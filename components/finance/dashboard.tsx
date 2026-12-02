@@ -405,16 +405,16 @@ export function Dashboard({
         />
       }
     >
-      {/* Orden = urgencia de decisión: cuánto queda → voy bien → dónde se va → qué pasó → con qué
+      {/* Orden = urgencia de decisión: cuánto queda → voy bien → qué pasó → dónde se va → con qué
           cuento. Móvil: una columna en ese orden. Desde 1200 px, dos columnas parejas: plan y ritmo
-          arriba, la banda de excedente a lo ancho, y movimientos y cuentas a la izquierda, categorías a la derecha. */}
+          arriba, la banda de excedente a lo ancho, movimientos a la izquierda, categorías a la derecha y cuentas debajo. */}
       <div className="page-container">
         <div
           className={cn(
             "grid grid-cols-1 gap-4 md:gap-6 min-[75rem]:grid-cols-2",
             hasBand
-              ? "min-[75rem]:[grid-template-areas:'hero_pace'_'band_band'_'side_cats']"
-              : "min-[75rem]:[grid-template-areas:'hero_pace'_'side_cats']"
+              ? "min-[75rem]:[grid-template-areas:'hero_pace'_'band_band'_'side_cats'_'accounts_accounts']"
+              : "min-[75rem]:[grid-template-areas:'hero_pace'_'side_cats'_'accounts_accounts']"
           )}
         >
           {/* Estado del mes: la respuesta a "¿cuánto puedo gastar?" antes que cualquier detalle. */}
@@ -479,68 +479,6 @@ export function Dashboard({
             />
           </SectionCard>
 
-          <SectionCard
-            id="presupuestos"
-            title="Categorías"
-            action={
-              expenseCategories.length > 0 && (
-                <SectionAction onClick={newExpenseCategory} aria-label="Nueva categoría de gasto">
-                  <Plus aria-hidden /> Nueva
-                </SectionAction>
-              )
-            }
-            className="min-[75rem]:[grid-area:cats]"
-          >
-            {expenseCategories.length === 0 ? (
-              // Vacío: un solo CTA (el "+ Nueva" de la cabecera se esconde mientras tanto).
-              <div className="flex flex-col items-start gap-3 py-2">
-                <p className="text-callout text-ink-2">
-                  Reparte tu tope de gasto en categorías para ver su ritmo.
-                </p>
-                <Button variant="secondary" onClick={newExpenseCategory}>
-                  <Plus aria-hidden /> Crear categoría
-                </Button>
-              </div>
-            ) : (
-              <>
-                {planCategories.length > 0 && (
-                  <div className="flex flex-col gap-2">{planCategories.map((c) => renderExpenseCat(c))}</div>
-                )}
-                {/* Fuera del plan: consultables, cerradas al entrar o cambiar de período. */}
-                {outOfPlanCategories.length > 0 && (
-                  <Collapsible
-                    key={periodKey}
-                    defaultOpen={false}
-                    className={cn("rounded-lg bg-secondary px-3", planCategories.length > 0 && "mt-3")}
-                  >
-                    <CollapsibleTrigger asChild>
-                      <button
-                        type="button"
-                        className="group flex min-h-12 w-full items-center gap-2 rounded-lg text-left"
-                      >
-                        <span className="font-semibold">Sin tope</span>
-                        <span className="text-caption text-ink-3">{outOfPlanCategories.length}</span>
-                        <Chevron className="ml-auto" />
-                      </button>
-                    </CollapsibleTrigger>
-                    <CollapsibleContent>
-                      <p className="pb-1 text-caption text-ink-3">
-                        Fuera del tope de gasto: no afectan lo gastado ni lo disponible del plan.
-                      </p>
-                      <div className="flex flex-col gap-2 pb-3">
-                        {outOfPlanCategories.map((c) => renderExpenseCat(c, true))}
-                      </div>
-                    </CollapsibleContent>
-                  </Collapsible>
-                )}
-              </>
-            )}
-          </SectionCard>
-
-          {/* Columna izquierda (≥1200): movimientos del día y cuentas. En móvil se disuelve en la columna. */}
-          <div className="contents min-[75rem]:flex min-[75rem]:min-w-0 min-[75rem]:flex-col min-[75rem]:gap-6 min-[75rem]:[grid-area:side]">
-            {/* Los movimientos del día elegido: flechas al día anterior/siguiente y, tocando la
-                fecha, un calendario del período. El mes completo, en Movimientos o la búsqueda. */}
             <SectionCard
               id="movimientos"
               title="Movimientos"
@@ -554,7 +492,7 @@ export function Dashboard({
                   </Link>
                 </SectionAction>
               }
-              className="min-[75rem]:flex-1"
+              className="min-[75rem]:[grid-area:side]"
             >
               <div className="-ml-3 mb-2 flex min-w-0 items-center gap-1">
                 <button
@@ -670,10 +608,69 @@ export function Dashboard({
               )}
             </SectionCard>
 
+          <SectionCard
+            id="presupuestos"
+            title="Categorías"
+            action={
+              expenseCategories.length > 0 && (
+                <SectionAction onClick={newExpenseCategory} aria-label="Nueva categoría de gasto">
+                  <Plus aria-hidden /> Nueva
+                </SectionAction>
+              )
+            }
+            className="min-[75rem]:[grid-area:cats]"
+          >
+            {expenseCategories.length === 0 ? (
+              // Vacío: un solo CTA (el "+ Nueva" de la cabecera se esconde mientras tanto).
+              <div className="flex flex-col items-start gap-3 py-2">
+                <p className="text-callout text-ink-2">
+                  Reparte tu tope de gasto en categorías para ver su ritmo.
+                </p>
+                <Button variant="secondary" onClick={newExpenseCategory}>
+                  <Plus aria-hidden /> Crear categoría
+                </Button>
+              </div>
+            ) : (
+              <>
+                {planCategories.length > 0 && (
+                  <div className="flex flex-col gap-2">{planCategories.map((c) => renderExpenseCat(c))}</div>
+                )}
+                {/* Fuera del plan: consultables, cerradas al entrar o cambiar de período. */}
+                {outOfPlanCategories.length > 0 && (
+                  <Collapsible
+                    key={periodKey}
+                    defaultOpen={false}
+                    className={cn("rounded-lg bg-secondary px-3", planCategories.length > 0 && "mt-3")}
+                  >
+                    <CollapsibleTrigger asChild>
+                      <button
+                        type="button"
+                        className="group flex min-h-12 w-full items-center gap-2 rounded-lg text-left"
+                      >
+                        <span className="font-semibold">Sin tope</span>
+                        <span className="text-caption text-ink-3">{outOfPlanCategories.length}</span>
+                        <Chevron className="ml-auto" />
+                      </button>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent>
+                      <p className="pb-1 text-caption text-ink-3">
+                        Fuera del tope de gasto: no afectan lo gastado ni lo disponible del plan.
+                      </p>
+                      <div className="flex flex-col gap-2 pb-3">
+                        {outOfPlanCategories.map((c) => renderExpenseCat(c, true))}
+                      </div>
+                    </CollapsibleContent>
+                  </Collapsible>
+                )}
+              </>
+            )}
+          </SectionCard>
+
             {/* Cuentas: consulta, no decisión diaria. Arriba, lo disponible en cuentas. Móvil: carrusel que sale al borde de la tarjeta, con la
                 siguiente asomando. Escritorio: grilla. */}
             <SectionCard
               title="Cuentas"
+              className="min-[75rem]:[grid-area:accounts]"
               action={
                 hasConnected && (
                   <SyncBancoChileButton
@@ -746,7 +743,6 @@ export function Dashboard({
                 )}
               </div>
             </SectionCard>
-          </div>
         </div>
       </div>
 

@@ -44,6 +44,7 @@ import {
   toleranceRange,
 } from "../../domain/finance/installment.domain.ts"
 import { Money } from "../../domain/finance/money.ts"
+import { closingOf, type ClosingOverrides } from "../../../shared/billing-cycle.ts"
 import { todayKey } from "../../../shared/today.ts"
 
 type InstallmentDeps = {
@@ -133,7 +134,7 @@ export async function listInstallmentPlans(
  *     metería gasto en meses que el usuario nunca vio en la aplicación.
  */
 export async function createInstallmentPlan(
-  deps: InstallmentDeps & { transactions?: TransactionRepository },
+  deps: InstallmentDeps & { transactions?: TransactionRepository; cardClosingOverrides?: ClosingOverrides },
   userId: string,
   input: InstallmentPlanInput
 ): Promise<InstallmentPlan> {
@@ -149,12 +150,19 @@ export async function createInstallmentPlan(
       "La cuota inicial debe estar dentro del plan"
     )
 
-  const dates = schedule(
+  const monthlyDates = schedule(
     input.startDate,
     input.dayOfMonth,
     input.installmentsCount,
     startIndex
   )
+  // El mes de la primera cuota es el ancla; cada cuota usa su propio cierre.
+  const overrides = deps.cardClosingOverrides
+  const dates = input.kind === "card" && overrides !== undefined
+    ? monthlyDates.map((date) => new Date(closingOf(
+        date.getUTCFullYear(), date.getUTCMonth() + 1, overrides
+      ).date))
+    : monthlyDates
   // El total es el SALDO: cubre solo las cuotas que este plan va a seguir. Las anteriores ya se
   // pagaron fuera de la app y no participan del reparto ni del saldo pendiente.
   const pendingCount = input.installmentsCount - startIndex + 1
@@ -180,8 +188,8 @@ export async function createInstallmentPlan(
       description: input.description.trim(),
       totalAmount: total,
       installmentsCount: input.installmentsCount,
-      startDate: input.startDate,
-      dayOfMonth: input.dayOfMonth,
+      startDate: input.kind === "card" && overrides !== undefined ? dates[startIndex - 1] : input.startDate,
+      dayOfMonth: input.kind === "card" && overrides !== undefined ? dates[startIndex - 1].getUTCDate() : input.dayOfMonth,
       tolerancePct: input.tolerancePct,
     },
     dates.map((dueDate, i) => ({ index: i + 1, dueDate, amount: amounts[i] }))

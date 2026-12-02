@@ -399,7 +399,7 @@ function Chrome({
         {/* Escritorio: sidebar en el papel, separado del contenido por un filete interior; el ítem
             activo va en superficie. En móvil sigue siendo el drawer. */}
         <Sidebar collapsible="icon">
-          <SidebarHeader className="px-4 pt-3">
+          <SidebarHeader className="px-4 pt-3 group-data-[collapsible=icon]:px-2">
             <div className="flex min-h-10 items-center gap-3 px-2 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
               <div className="grid size-8 shrink-0 place-items-center rounded-sm bg-primary font-semibold text-primary-foreground">
                 L
@@ -411,12 +411,12 @@ function Chrome({
           </SidebarHeader>
 
           <SidebarContent className="px-2">
-            <SidebarGroup>
+            <SidebarGroup className="group-data-[collapsible=icon]:p-0">
               <NavMenu active={active} onNavigate={onNavigate} />
             </SidebarGroup>
           </SidebarContent>
 
-          <SidebarFooter className="px-4 pb-4">
+          <SidebarFooter className="px-4 pb-4 group-data-[collapsible=icon]:px-2">
             {user && (
               <UserMenu user={user} onSignOut={onSignOut} onProfile={onProfile} />
             )}
@@ -571,7 +571,7 @@ function NavMenu({
             asChild
             isActive={activeKey === key}
             tooltip={label}
-            className="press [&_svg]:size-5"
+            className="press group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0! [&_svg]:size-5"
           >
             <Link
               href={href}
@@ -586,7 +586,7 @@ function NavMenu({
               }}
             >
               <Icon />
-              <span>{label}</span>
+              <span className="group-data-[collapsible=icon]:sr-only">{label}</span>
             </Link>
           </SidebarMenuButton>
         </SidebarMenuItem>
@@ -805,10 +805,10 @@ function UserMenu({
       <DropdownMenuTrigger asChild>
         <SidebarMenuButton
             size="lg"
-            className="min-h-14 rounded-lg px-2 data-[state=open]:bg-secondary [&_svg]:size-4"
+            className="min-h-14 rounded-lg px-2 group-data-[collapsible=icon]:min-h-0 group-data-[collapsible=icon]:justify-center data-[state=open]:bg-secondary [&_svg]:size-4"
           >
             {/* Sin el aro del Avatar de shadcn (`after:border`): con el relleno ya se lee el círculo. */}
-            <Avatar className="size-9 rounded-full after:hidden">
+            <Avatar className="size-9 shrink-0 rounded-full after:hidden group-data-[collapsible=icon]:size-8">
               <AvatarFallback className="rounded-full bg-primary-soft text-callout font-semibold text-primary">
                 {user.initial}
               </AvatarFallback>

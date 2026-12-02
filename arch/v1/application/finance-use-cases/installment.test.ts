@@ -256,6 +256,32 @@ test("crear un plan genera el cronograma completo", async () => {
   )
 })
 
+test("card del MCP usa el cierre de cada mes, incluso al cambiar de año", async () => {
+  const { repo, neutralized } = makeRepo()
+  const deps = { installments: repo, accounts: makeAccounts(), categories,
+    cardClosingOverrides: { "2027-01": "2027-01-20" } }
+  const plan = await createInstallmentPlan(deps, "u1", {
+    ...baseInput, totalAmount: 64840, installmentsCount: 3,
+    startDate: new Date("2026-12-23"), dayOfMonth: 23, sourceTransactionId: "compra1",
+  })
+  assert.deepEqual(plan.items.map(i => i.dueDate.toISOString().slice(0, 10)),
+    ["2026-12-23", "2027-01-20", "2027-02-18"])
+  assert.deepEqual(plan.items.map(i => i.amount.toMajor()), [21613, 21613, 21614])
+  assert.deepEqual(neutralized, ["compra1"])
+})
+
+test("loan conserva su día pactado aunque existan cierres de tarjeta", async () => {
+  const { repo } = makeRepo()
+  const deps = { installments: repo, accounts: makeAccounts("checking"), categories,
+    cardClosingOverrides: {} }
+  const plan = await createInstallmentPlan(deps, "u1", {
+    ...baseInput, kind: "loan", installmentsCount: 2,
+    startDate: new Date("2026-12-05"), dayOfMonth: 5,
+  })
+  assert.deepEqual(plan.items.map(i => i.dueDate.toISOString().slice(0, 10)),
+    ["2026-12-05", "2027-01-05"])
+})
+
 test("un plan card sobre cuenta corriente se rechaza", async () => {
   const { repo } = makeRepo()
   const deps = {

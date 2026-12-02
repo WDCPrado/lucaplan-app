@@ -652,7 +652,7 @@ export const pluginTools = {
   ),
   lucaplan_crear_plan_cuotas: write(
     { title: "Crear plan de cuotas" },
-    "Crea un plan. card: exige la compra origen (sourceTransactionId, cargo confirmado de esa tarjeta), que deja de contar entera y se reparte en cuotas; cada cuota se salda al conciliar la factura con lucaplan_pagar_cuota (no como alta de la conciliación), no con el pago de la tarjeta; startDate y dayOfMonth son el día de facturación de la cuota. loan: sin compra origen; las cuotas se enganchan a los pagos del banco. No mueve caja. startIndex = número de la primera cuota que sigue el plan (créditos ya empezados: totalAmount es el saldo restante).",
+    "Crea un plan. card: exige la compra origen (sourceTransactionId, cargo confirmado de esa tarjeta), que deja de contar entera y se reparte en cuotas; cada cuota se salda al conciliar la factura con lucaplan_pagar_cuota (no como alta de la conciliación), no con el pago de la tarjeta; startDate identifica el mes de facturación de la primera cuota seguida; el servidor resuelve cada cierre efectivo (corregido o estimado), ignorando dayOfMonth para card. Consulta planificar_periodo para elegir el primer ciclo; respeta diferimientos confirmados. loan: sin compra origen; las cuotas se enganchan a los pagos del banco. No mueve caja. startIndex = número de la primera cuota que sigue el plan (créditos ya empezados: totalAmount es el saldo restante).",
     z
       .strictObject({
         kind: z
@@ -673,10 +673,10 @@ export const pluginTools = {
           .max(MAX_INSTALLMENTS)
           .describe("Número total de cuotas"),
         startDate: date.describe(
-          "Vencimiento de la cuota startIndex, YYYY-MM-DD; card: el día de facturación de esa cuota"
+          "Vencimiento de la cuota startIndex, YYYY-MM-DD; card: fecha dentro del mes de facturación de esa cuota, el servidor ajusta al cierre"
         ),
         dayOfMonth: day.describe(
-          "Día de vencimiento de cada mes, 1 a 31; card: el día de facturación de la cuota"
+          "Día de vencimiento de cada mes, 1 a 31; requerido por compatibilidad, ignorado para card"
         ),
         tolerancePct: amount
           .min(0)

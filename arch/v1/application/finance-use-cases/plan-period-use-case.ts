@@ -35,6 +35,7 @@ import { todayKey } from "../../../shared/today.ts"
 import { rangeOf, scopeBudgetPeriod } from "./budget-period-use-cases.ts"
 import { inRange, isPlanIncome, planIncome } from "./budget-formulas.ts"
 import { expectedAt, type IncomeSourceRepository } from "../../domain/finance/income-source.domain.ts"
+import { netBudgetTransactions } from "./net-budget-transactions.ts"
 import { getBudgetView } from "./finance-read.ts"
 
 const CURRENCIES: CurrencyCode[] = ["CLP", "USD"]
@@ -99,6 +100,7 @@ export async function getPeriodPlan(
     getBudgetView(deps, userId, year, month),
     deps.incomeSources?.listByUser(userId) ?? Promise.resolve([]),
   ])
+  const netTxs = await netBudgetTransactions(deps, userId, txs)
   const byCurrency = new Map(
     CURRENCIES.map((c) => [
       c,
@@ -129,8 +131,8 @@ export async function getPeriodPlan(
     incomeSourceId: string | null
   }[] = []
   for (const c of CURRENCIES) {
-    const plan = planIncome(txs, range, c, sources)
-    const done = txs
+    const plan = planIncome(netTxs, range, c, sources)
+    const done = netTxs
       .filter((t) => isPlanIncome(t) && t.amount.currency === c && inRange(t.date, range))
       .reduce((sum, t) => sum.add(t.amount), Money.zero(c))
     totals(c).income.expected = plan.total
@@ -152,7 +154,7 @@ export async function getPeriodPlan(
             incomeSourceId: s.source.id,
           })
   }
-  for (const t of txs)
+  for (const t of netTxs)
     if (isPlanIncome(t) && inRange(t.date, range))
       incomeRows.push({
         id: t.id,

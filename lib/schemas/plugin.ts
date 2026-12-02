@@ -284,7 +284,7 @@ export const pluginTools = {
   ),
   lucaplan_vincular_reembolso: write(
     { title: "Vincular reembolso a gasto" },
-    "Vincula un abono real a una compra y aumenta automáticamente el tope de la categoría de GASTO por el importe vinculado, solo en el período de la compra y modo activo. Mantiene gasto bruto, categoría de ingreso del abono y saldos intactos: el beneficio cuenta una vez. NO aumentes la categoría por separado ni crees ingresos ficticios. Requiere categoría de gasto activa; acumulados no exceden compra ni abono. Reintentar el mismo par no repite el aumento; los vínculos antiguos no se recalculan automáticamente. La respuesta informa período, categoría y si se aplicó el aumento.",
+    "Vincula un abono real a una compra. Reduce el gasto efectivo y ritmo por el importe vinculado en ambos modos, sin aumentar topes ni duplicar ingresos. Conserva montos bancarios y saldos. Requiere categoría de gasto activa y capacidad disponible en ambos movimientos. El mismo par es idempotente; recalcula el presupuesto al vincular.",
     z.strictObject({
       expenseId: ref("ID del gasto bancario confirmado"),
       creditId: ref("ID del ingreso bancario confirmado"),
@@ -294,7 +294,7 @@ export const pluginTools = {
   ),
   lucaplan_desvincular_reembolso: write(
     { title: "Desvincular reembolso de gasto", destructive: true },
-    "Deshace un vínculo de reembolso (el reimbursementId que devolvió lucaplan_vincular_reembolso): quita el aumento automático del tope de la categoría del gasto y, si el abono era reembolso y ya no queda cubierto entero, vuelve a contar como ingreso del plan. No borra ni cambia el gasto ni el abono. Confirma con el usuario antes.",
+    "Deshace un vínculo de reembolso (el reimbursementId que devolvió lucaplan_vincular_reembolso): restaura el gasto neto de la categoría y, si el abono era reembolso y ya no queda cubierto entero, vuelve a contar como ingreso del plan. No borra ni cambia el gasto ni el abono. Confirma con el usuario antes.",
     z.strictObject({ reimbursementId: ref("Vínculo de reembolso a deshacer"), ...operation })
   ),
   lucaplan_asignar_categoria: write(

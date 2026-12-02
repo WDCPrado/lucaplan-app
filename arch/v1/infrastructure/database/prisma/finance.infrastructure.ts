@@ -271,28 +271,11 @@ export const categoryRepository: CategoryRepository = {
     await prisma.category.delete({ where: { id: categoryId } })
   },
   async listLimitsByUser(userId, mode) {
-    const [limits, effects] = await Promise.all([
-      prisma.categoryLimit.findMany({ where: { category: { userId }, mode } }),
-      prisma.reimbursementBudgetEffect.findMany({
-        where: { mode, treatment: "automatic", reimbursement: { userId } },
-        include: { reimbursement: { select: { amount: true } } },
-      }),
-    ])
-    return [...limits.map(toLimit), ...effects.map(e => ({
-      id: `reimbursement:${e.reimbursementId}:${mode}`, categoryId: e.categoryId,
-      year: e.year, month: e.month, limit: Money.of(e.reimbursement.amount.toString(), "CLP"), periodOnly: true,
-    }))]
+    return (await prisma.categoryLimit.findMany({ where: { category: { userId }, mode } })).map(toLimit)
   },
   async setLimit(input) {
     return reimbursementTransaction(async db => {
-      const effects = await db.reimbursementBudgetEffect.findMany({
-        where: { categoryId: input.categoryId, mode: input.mode, year: input.year, month: input.month, treatment: "automatic" },
-        include: { reimbursement: { select: { amount: true } } },
-      })
-      const extra = effects.reduce((sum, e) => sum.add(Money.of(e.reimbursement.amount.toString(), "CLP")), Money.zero("CLP"))
-      const base = input.limit.subtract(extra)
-      if (base.isNegative)
-        throw new InvalidMonthlyBudgetError(`El tope incluye ${extra.toMajor()} CLP de reembolsos; no puede ser menor que ese suplemento`)
+      const base = input.limit
       const row = await db.categoryLimit.upsert({
         where: {
           categoryId_mode_year_month: {

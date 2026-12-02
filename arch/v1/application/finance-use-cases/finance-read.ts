@@ -63,6 +63,7 @@ import {
   computeSpendable,
   computeGlobalPaceDaily,
 } from "./budget-formulas.ts"
+import { netBudgetTransactions } from "./net-budget-transactions.ts"
 import { calculateFinancialHealth } from "../../../../lib/financial-health.ts"
 import type { PaceFrequency } from "../../domain/finance/pace.domain.ts"
 import type { BudgetPeriodRepository } from "../../domain/finance/budget-period.domain.ts"
@@ -75,7 +76,7 @@ import { currencyPositions } from "./financial-position.ts"
 const CLP = "CLP" as const
 
 import type { IncomeSourceRepository } from "../../domain/finance/income-source.domain.ts"
-import { usesGrossExpense, type ReimbursementRead } from "../../domain/finance/reimbursement.domain.ts"
+import { type ReimbursementRead } from "../../domain/finance/reimbursement.domain.ts"
 
 type ReadDeps = {
   balanceBuckets?: BalanceBucketRepository
@@ -363,7 +364,8 @@ export async function getMonthlySummary(
   ])
   const withLimit = await categoriesWithLimit(deps, userId, year, month)
   // Montos en otra moneda (USD) convertidos a CLP por el dólar de su fecha, para que cuenten.
-  const { clpTxs } = await clpView(deps.exchangeRates, txs)
+  const netTxs = await netBudgetTransactions(deps, userId, txs)
+  const { clpTxs } = await clpView(deps.exchangeRates, netTxs)
 
   // Gastos: todo gasto real, con o sin categoría o tope (mismo criterio que `spent` del plan).
   const expense = clpTxs
@@ -389,7 +391,7 @@ export async function getMonthlySummary(
       debt: currencyPositions([a], buckets).find(p => p.currency === CLP)!.cardDebt,
     })).filter(d => d.debt > 0),
     // Ingreso del plan CLP del período: programados + abonos sueltos (el USD va aparte, nunca convertido).
-    income: incomeOfPeriod(txs, range, CLP, sources).toMajor(),
+    income: incomeOfPeriod(netTxs, range, CLP, sources).toMajor(),
     expense: expense.toMajor(),
     // Solo categorías de gasto: mismo criterio que `allocated` en la vista de presupuestos.
     totalBudget: withLimit
@@ -479,7 +481,7 @@ export async function listTransactions(
   const limitById = new Map(withLimit.map((x) => [x.category.id, x.limit]))
   // "Quedan" histórico en CLP (USD ya convertidos), indexado por id.
   const remaining = historicalRemaining(
-    clpTxs,
+    await netBudgetTransactions(deps, userId, clpTxs),
     (id) => limitById.get(id) ?? null
   )
   // La lista no muestra reversados ni duplicados (ruido); sí muestra confirmed y pending.
@@ -764,19 +766,7 @@ async function budgetInputs(
   plans: InstallmentPlan[],
   range: PeriodRange
 ) {
-  const reimbursementRows = await deps.reimbursements?.listForTransactions(
-    userId, clpTxs.filter(t => t.direction === "debit").map(t => t.id)
-  ) ?? []
-  const reimbursed = new Map<string, number>()
-  const { mode } = await getBudgetPeriod(deps)
-  const legacyRows = reimbursementRows.filter(row => !usesGrossExpense(row, mode))
-  for (const row of legacyRows)
-    reimbursed.set(row.expenseId, (reimbursed.get(row.expenseId) ?? 0) + Number(row.amount))
-  const netBudgetTxs = clpTxs.map(t => {
-    const deducted = reimbursed.get(t.id) ?? 0
-    if (!deducted || t.direction !== "debit") return t
-    return { ...t, amount: Money.of(Math.max(0, t.amount.toMajor() - deducted), "CLP") }
-  })
+  const netBudgetTxs = await netBudgetTransactions(deps, userId, clpTxs)
   const installmentCommitted = new Map<string, Money>()
   for (const plan of plans) {
     const amount = committedForMonth(plan, range)
@@ -784,7 +774,7 @@ async function budgetInputs(
     const prev = installmentCommitted.get(plan.categoryId)
     installmentCommitted.set(plan.categoryId, prev ? prev.add(amount) : amount)
   }
-  return { legacyRows, netBudgetTxs, installmentCommitted }
+  return { netBudgetTxs, installmentCommitted }
 }
 
 // Comprometido de una categoría: recurrentes por cobrar + cuotas de sus planes. Las cuotas solo si
@@ -827,13 +817,13 @@ export async function getBudgetView(
     ])
   // USD → CLP por fecha para que el uso por categoría cuente esos movimientos.
   const { clpTxs, rateUnavailable } = await clpView(deps.exchangeRates, txs)
-  const { legacyRows, netBudgetTxs, installmentCommitted } = await budgetInputs(
+  const { netBudgetTxs, installmentCommitted } = await budgetInputs(
     deps, userId, clpTxs, plans, range
   )
   // Ingreso del plan CLP del período (programados + abonos sueltos), calculado al leer (el USD nunca
   // se suma al CLP). La meta de cada categoría de ingreso es lo que el plan le cuenta: el aporte de
   // sus programados más sus abonos sueltos.
-  const plan = planIncome(txs, range, CLP, sources)
+  const plan = planIncome(netBudgetTxs, range, CLP, sources)
   const income = plan.total
   const incomeGoal = new Map<string, Money>()
   const addGoal = (categoryId: string | null, amount: Money) => {
@@ -968,29 +958,8 @@ export async function getBudgetView(
         .filter((t) => isPlanDebit(t) && t.status === "pending")
         .reduce((s, t) => s.add(t.amount), Money.zero(CLP))
     )
-  // Solo el legado netea gasto y necesita compensar el ingreso. Los reembolsos con
-  // suplemento (o ya ajustados manualmente) mantienen gasto bruto e ingreso una vez.
-  const byId = new Map(txs.map(t => [t.id, t]))
-  const expenseRemaining = new Map<string, number>()
-  const creditRemaining = new Map<string, number>()
-  let reimbursementAdjustment = 0
-  for (const row of legacyRows) {
-    const expense = byId.get(row.expenseId)
-    const credit = byId.get(row.creditId)
-    if (!expense || !credit || expense.direction !== "debit" || credit.direction !== "credit" ||
-        expense.status !== "confirmed" || credit.status !== "confirmed" ||
-        expense.isInternal || credit.isInternal ||
-        expense.amount.currency !== CLP || credit.amount.currency !== CLP ||
-        !inRange(expense.date, range) || !inRange(credit.date, range)) continue
-    const expenseLeft = expenseRemaining.get(expense.id) ?? expense.amount.toMajor()
-    const creditLeft = creditRemaining.get(credit.id) ?? credit.amount.toMajor()
-    // Solo un abono que el plan cuenta como ingreso necesita compensarse; un reembolso no suma.
-    const incomeLeft = isPlanIncome(credit) ? creditLeft : 0
-    const adjustment = Math.max(0, Math.min(Number(row.amount), expenseLeft, creditLeft, incomeLeft))
-    reimbursementAdjustment += adjustment
-    expenseRemaining.set(expense.id, expenseLeft - adjustment)
-    creditRemaining.set(credit.id, creditLeft - adjustment)
-  }
+  // Los abonos vinculados ya se netean en la proyección, también entre ciclos.
+  const reimbursementAdjustment = 0
   // Disponible para gastar (WDC-177): solo categorías CLP en el plan; el margen es el balance del medidor.
   const spendable = computeSpendable({
     margin: calculateFinancialHealth({
@@ -1001,7 +970,8 @@ export async function getBudgetView(
       .map(({ limit, used, committed }) => ({ limit: limit.toMajor(), used: used.toMajor(), committed: committed.toMajor() }))
       .filter(isInPlan),
   })
-  const daily = computeGlobalPaceDaily(netBudgetTxs, range, CLP)
+  const paceCategoryIds = new Set(computed.filter(({category}) => category.type === "expense" && category.paceEnabled).map(({category}) => category.id))
+  const daily = computeGlobalPaceDaily(netBudgetTxs.filter(t => t.categoryId !== null && paceCategoryIds.has(t.categoryId)), range, CLP)
   return {
     categories,
     spendable,
@@ -1061,6 +1031,7 @@ export async function listIncomeCredits(
     accounts: AccountRepository
     transactions: TransactionRepository
     budgetPeriod?: BudgetPeriodRepository
+    reimbursements?: ReadDeps["reimbursements"]
   },
   userId: string,
   year: number,
@@ -1073,7 +1044,7 @@ export async function listIncomeCredits(
     deps.accounts.listByUser(userId),
   ])
   const accountName = new Map(accounts.map((a) => [a.id, a.name]))
-  return txs
+  return (await netBudgetTransactions(deps, userId, txs))
     .filter((t) => isPlanIncome(t) && inRange(t.date, range))
     .map((t) => ({
       id: t.id,
@@ -1269,7 +1240,7 @@ export async function getCategoryDetail(
     deps, userId, clpTxs, plans.filter((p) => p.categoryId === categoryId), range
   )
   const { used, available } = computeCategoryUsage(categoryId, limit, netBudgetTxs, range, direction)
-  const remaining = historicalRemaining(clpTxs, () => limit)
+  const remaining = historicalRemaining(netBudgetTxs, () => limit)
   const committed = categoryCommitted(
     categoryId, limit.currency, netBudgetTxs, installmentCommitted, range, direction
   )

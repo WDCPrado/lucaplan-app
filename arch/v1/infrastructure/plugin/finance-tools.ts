@@ -486,16 +486,16 @@ const handlers: Handlers = {
     const creationDeps = input.kind === "card"
       ? { ...deps, cardClosingOverrides: (await getBudgetPeriod(deps)).overrides }
       : deps
-    return createInstallmentPlan(creationDeps, userId, {
+    return follow(userId, () => createInstallmentPlan(creationDeps, userId, {
       ...input,
       startDate: new Date(input.startDate),
-    })
+    }))
   },
   lucaplan_editar_cuota: (userId, input) =>
-    updateInstallmentItem(deps, userId, {
+    follow(userId, () => updateInstallmentItem(deps, userId, {
       ...input,
       dueDate: new Date(input.dueDate),
-    }),
+    })),
   lucaplan_categorizar_plan_cuotas: (userId, input) =>
     setInstallmentPlanCategory(deps, userId, input),
   lucaplan_eliminar_plan_cuotas: (userId, input) =>

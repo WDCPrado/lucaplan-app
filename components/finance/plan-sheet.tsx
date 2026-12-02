@@ -71,7 +71,7 @@ export function PlanSheet({
   period: { year: number; month: number; mode: PeriodMode }
   cycleRange?: { start: string; end: string }
   mode: PeriodMode // modo guardado del período: mes calendario o ciclo de la tarjeta
-  closing?: { date: string; estimated: boolean } // cierre del mes en pantalla; en modo calendario se muestra deshabilitado
+  closing?: { date: string; estimated: boolean; estimate?: string } // cierre del mes en pantalla; en modo calendario se muestra deshabilitado
   globalLimit: number | null
   globalLimitFollowsIncome: boolean // el tope sigue solo al ingreso del plan (no fijado a mano)
   allocated: number

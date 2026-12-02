@@ -5,6 +5,7 @@ import {
   withUser,
   financeDeps,
 } from "@/arch/v1/presentation/finance/finance-http"
+import { runFollowIncome } from "@/arch/v1/infrastructure/database/prisma/follow-income.infrastructure"
 import { setCardClosing } from "@/arch/v1/application/finance-use-cases/budget-period-use-cases"
 
 export async function PUT(req: Request) {
@@ -16,7 +17,9 @@ export async function PUT(req: Request) {
       { error: "date debe ser YYYY-MM-DD o null" },
       { status: 400 }
     )
-  return withUser(req, async () =>
-    setCardClosing(financeDeps, Number(body?.year), Number(body?.month), date)
-  )
+  return withUser(req, async () => {
+    const result = await setCardClosing(financeDeps, Number(body?.year), Number(body?.month), date)
+    await runFollowIncome()
+    return result
+  })
 }

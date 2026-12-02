@@ -8,13 +8,12 @@ import { ChevronRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
 import { ResponsivePopover } from "@/components/ui/responsive-modal"
-import { cn } from "@/lib/utils"
 import { haptic } from "@/lib/haptics"
 import { formatCLP, monthName, usagePct } from "@/lib/finance-format"
 import { closedPeriodLine, isFuturePeriod } from "@/lib/period-status"
 import { estimateClosing, type PeriodMode } from "@/arch/shared/billing-cycle"
 import { PlanSummary, type PlanInput } from "./financial-health-meter"
-import { InlineNotice } from "./blocks"
+import { InlineNotice, SectionCard } from "./blocks"
 import { Segmented } from "./segmented"
 import type { CycleProps } from "./dashboard"
 
@@ -49,14 +48,11 @@ export function MonthStatus({
   className?: string
 }) {
   const mes = monthName(period.month).toLowerCase()
-  const card = cn(
-    "flex min-w-0 flex-col gap-4 rounded-xl bg-card p-(--pad-card) text-card-foreground",
-    className
-  )
 
   if (globalLimit === null) {
     return (
-      <section aria-label="Plan del mes" className={card}>
+      <SectionCard title="Resumen" className={className}>
+        <div className="flex min-w-0 flex-1 flex-col gap-4">
         <div className="flex flex-col items-start gap-1">
           <h2 className="text-title font-semibold text-pretty">
             Define tu tope de gasto de {mes}
@@ -69,7 +65,8 @@ export function MonthStatus({
           </Button>
         </div>
         <PlanSummary {...plan} closed={!isCurrentMonth && !isFuturePeriod(period, cycle.current)} />
-      </section>
+      </div>
+      </SectionCard>
     )
   }
 
@@ -84,21 +81,24 @@ export function MonthStatus({
             cycle.mode === "calendar" ? ` · ${shortDate(cycle.range.end)}` : ""
           }`
     return (
-      <section aria-label="Plan del mes" className={card}>
+      <SectionCard title="Resumen" className={className}>
+        <div className="flex min-w-0 flex-1 flex-col gap-4">
         <PlanSummary
           {...plan}
           limit={globalLimit}
           subtitle={daysLine}
           onOpenLiquidity={onOpenLiquidity}
         />
-      </section>
+      </div>
+      </SectionCard>
     )
   }
 
   const usedPct = usagePct(spent, globalLimit)
   const future = isFuturePeriod(period, cycle.current)
   return (
-    <section aria-label="Plan del mes" className={card}>
+    <SectionCard title="Resumen" className={className}>
+        <div className="flex min-w-0 flex-1 flex-col gap-4">
       <div className="flex flex-col gap-1">
         <p className="text-title font-semibold text-pretty">
           {closedPeriodLine({ period, current: cycle.current, globalLimit, spent })}
@@ -118,7 +118,8 @@ export function MonthStatus({
         limit={globalLimit}
         onOpenLiquidity={onOpenLiquidity}
       />
-    </section>
+    </div>
+      </SectionCard>
   )
 }
 
@@ -220,14 +221,14 @@ export function ClosingPicker({
   disabled = false,
 }: {
   period: { year: number; month: number }
-  closing: { date: string; estimated: boolean }
+  closing: { date: string; estimated: boolean; estimate?: string }
   disabled?: boolean
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const mes = monthName(period.month).toLowerCase()
-  const estimate = estimateClosing(period.year, period.month)
+  const estimate = closing.estimate ?? estimateClosing(period.year, period.month)
   const [y, m, d] = closing.date.split("-").map(Number)
 
   async function save(date: string | null) {

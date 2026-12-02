@@ -5,6 +5,7 @@ import { auth } from "@/arch/v1/infrastructure/auth/auth"
 import { todayKey } from "@/lib/finance-format"
 import {
   closingOf,
+  estimateClosing,
   periodOfDay,
   periodRange,
 } from "@/arch/shared/billing-cycle"
@@ -48,15 +49,15 @@ export default async function DashboardPage({
   // la tarjeta), con el "hoy" del calendario del usuario (APP_TZ), no el de UTC. Con el servidor en
   // UTC, el último día del mes saltaba al mes siguiente a media tarde en Chile.
   const today = todayKey()
-  const { mode, overrides } = await getBudgetPeriod(financePageDeps)
-  const current = periodOfDay(today, mode, overrides)
+  const { mode, overrides, holidays } = await getBudgetPeriod(financePageDeps)
+  const current = periodOfDay(today, mode, overrides, holidays)
   const year = Number(sp.year) || current.year
   const month = Number(sp.month) || current.month
-  const range = periodRange(year, month, mode, overrides)
+  const range = periodRange(year, month, mode, overrides, holidays)
   const cycle = {
     mode,
     range,
-    closing: closingOf(year, month, overrides),
+    closing: { ...closingOf(year, month, overrides, holidays), estimate: estimateClosing(year, month, holidays) },
     current,
   }
   const userId = session.user.id

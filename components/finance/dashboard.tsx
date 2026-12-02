@@ -407,14 +407,14 @@ export function Dashboard({
     >
       {/* Orden = urgencia de decisión: cuánto queda → voy bien → dónde se va → qué pasó → con qué
           cuento. Móvil: una columna en ese orden. Desde 1200 px, dos columnas parejas: plan y ritmo
-          arriba, la banda de excedente a lo ancho, y categorías junto a movimientos y cuentas. */}
+          arriba, la banda de excedente a lo ancho, y movimientos y cuentas a la izquierda, categorías a la derecha. */}
       <div className="page-container">
         <div
           className={cn(
             "grid grid-cols-1 gap-4 md:gap-6 min-[75rem]:grid-cols-2",
             hasBand
-              ? "min-[75rem]:[grid-template-areas:'hero_pace'_'band_band'_'cats_side']"
-              : "min-[75rem]:[grid-template-areas:'hero_pace'_'cats_side']"
+              ? "min-[75rem]:[grid-template-areas:'hero_pace'_'band_band'_'side_cats']"
+              : "min-[75rem]:[grid-template-areas:'hero_pace'_'side_cats']"
           )}
         >
           {/* Estado del mes: la respuesta a "¿cuánto puedo gastar?" antes que cualquier detalle. */}
@@ -537,7 +537,7 @@ export function Dashboard({
             )}
           </SectionCard>
 
-          {/* Columna derecha (≥1200): movimientos del día y cuentas. En móvil se disuelve en la columna. */}
+          {/* Columna izquierda (≥1200): movimientos del día y cuentas. En móvil se disuelve en la columna. */}
           <div className="contents min-[75rem]:flex min-[75rem]:min-w-0 min-[75rem]:flex-col min-[75rem]:gap-6 min-[75rem]:[grid-area:side]">
             {/* Los movimientos del día elegido: flechas al día anterior/siguiente y, tocando la
                 fecha, un calendario del período. El mes completo, en Movimientos o la búsqueda. */}

@@ -234,7 +234,7 @@ async function contextualViews(
   )
   return rows.map((row) => {
     const day = row.transactionDate.toISOString().slice(0, 10)
-    const period = periodOfDay(day, settings.mode, settings.overrides)
+    const period = periodOfDay(day, settings.mode, settings.overrides, settings.holidays)
     const context = movementFinancialContext({
       amount: Number(row.amount),
       currency: row.currency,
@@ -277,7 +277,8 @@ async function contextualViews(
           period.year,
           period.month,
           settings.mode,
-          settings.overrides
+          settings.overrides,
+          settings.holidays
         ),
       },
     }

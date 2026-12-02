@@ -5,6 +5,7 @@ import {
 import { createInstallmentPlan } from "@/arch/v1/application/finance-use-cases/installment-use-cases"
 import { listInstallmentsView } from "@/arch/v1/application/finance-use-cases/finance-read"
 import type { InstallmentKind } from "@/arch/v1/domain/finance/installment.domain"
+import { getBudgetPeriod } from "@/arch/v1/application/finance-use-cases/budget-period-use-cases"
 import { todayKey } from "@/arch/shared/today"
 
 // Planes de cuotas del usuario (compras con tarjeta y créditos de consumo), ya en DTO: es lo que
@@ -19,8 +20,9 @@ export async function POST(req: Request) {
   const body = await req.json()
   return withUser(
     req,
-    (userId) =>
-      createInstallmentPlan(financeDeps, userId, {
+    async (userId) => {
+      const settings = await getBudgetPeriod(financeDeps)
+      return createInstallmentPlan({ ...financeDeps, cardClosingOverrides: settings.overrides, cardHolidays: settings.holidays }, userId, {
         kind: (body.kind === "loan" ? "loan" : "card") as InstallmentKind,
         accountId: String(body.accountId),
         categoryId: String(body.categoryId),
@@ -40,7 +42,8 @@ export async function POST(req: Request) {
         sourceTransactionId: body.sourceTransactionId
           ? String(body.sourceTransactionId)
           : null,
-      }),
+      })
+    },
     201
   )
 }

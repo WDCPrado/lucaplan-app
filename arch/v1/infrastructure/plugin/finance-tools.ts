@@ -483,8 +483,9 @@ const handlers: Handlers = {
       })
       if (!source) throw new NotOwnerError()
     }
+    const settings = await getBudgetPeriod(deps)
     const creationDeps = input.kind === "card"
-      ? { ...deps, cardClosingOverrides: (await getBudgetPeriod(deps)).overrides }
+      ? { ...deps, cardClosingOverrides: settings.overrides, cardHolidays: settings.holidays }
       : deps
     return follow(userId, () => createInstallmentPlan(creationDeps, userId, {
       ...input,

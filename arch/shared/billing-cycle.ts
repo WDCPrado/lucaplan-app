@@ -30,13 +30,13 @@ function nextMonth(year: number, month: number) {
 /**
  * Cierre estimado del mes: el 7.º día lunes a viernes contando hacia atrás desde el último día.
  * Acierta los cierres de Banco de Chile de 2026 salvo cuando un feriado lo corre (mayo: 21 vs 20).
- * ponytail: sin tabla de feriados; el usuario corrige a mano el mes que falle.
+ * Los feriados nacionales se reciben del calendario persistido; sin datos se conserva la estimación.
  */
-export function estimateClosing(year: number, month: number): string {
+export function estimateClosing(year: number, month: number, holidays: readonly string[] = []): string {
   const d = new Date(Date.UTC(year, month, 0))
   for (let n = 0; ; d.setUTCDate(d.getUTCDate() - 1)) {
     const w = d.getUTCDay()
-    if (w !== 0 && w !== 6 && ++n === 7) return key(d)
+    if (w !== 0 && w !== 6 && !holidays.includes(key(d)) && ++n === 7) return key(d)
   }
 }
 
@@ -44,12 +44,13 @@ export function estimateClosing(year: number, month: number): string {
 export function closingOf(
   year: number,
   month: number,
-  overrides: ClosingOverrides
+  overrides: ClosingOverrides,
+  holidays: readonly string[] = []
 ): { date: string; estimated: boolean } {
   const saved = overrides[monthKey(year, month)]
   return saved
     ? { date: saved, estimated: false }
-    : { date: estimateClosing(year, month), estimated: true }
+    : { date: estimateClosing(year, month, holidays), estimated: true }
 }
 
 /** Una corrección válida del cierre de M es una fecha real dentro de M. */
@@ -65,7 +66,8 @@ export function periodRange(
   year: number,
   month: number,
   mode: PeriodMode,
-  overrides: ClosingOverrides
+  overrides: ClosingOverrides,
+  holidays: readonly string[] = []
 ): PeriodRange {
   if (mode === "calendar") {
     return {
@@ -75,8 +77,8 @@ export function periodRange(
   }
   const p = prevMonth(year, month)
   return {
-    start: addDays(closingOf(p.year, p.month, overrides).date, 1),
-    end: closingOf(year, month, overrides).date,
+    start: addDays(closingOf(p.year, p.month, overrides, holidays).date, 1),
+    end: closingOf(year, month, overrides, holidays).date,
   }
 }
 
@@ -84,11 +86,12 @@ export function periodRange(
 export function periodOfDay(
   day: string,
   mode: PeriodMode,
-  overrides: ClosingOverrides
+  overrides: ClosingOverrides,
+  holidays: readonly string[] = []
 ): { year: number; month: number } {
   const year = Number(day.slice(0, 4))
   const month = Number(day.slice(5, 7))
-  if (mode === "calendar" || day <= closingOf(year, month, overrides).date)
+  if (mode === "calendar" || day <= closingOf(year, month, overrides, holidays).date)
     return { year, month }
   return nextMonth(year, month)
 }

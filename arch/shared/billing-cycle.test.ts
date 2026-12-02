@@ -65,3 +65,12 @@ test("isValidClosing: solo fechas reales dentro del mes", () => {
   assert.equal(isValidClosing(2026, 5, "2026-05-32"), false)
   assert.equal(isValidClosing(2026, 5, "2026-05-00"), false)
 })
+
+test("feriados nacionales: diciembre cierra el 22 y enero empieza el 23; manual prevalece", () => {
+  const holidays = ["2026-12-25", "2026-05-21"]
+  assert.equal(estimateClosing(2026, 12, holidays), "2026-12-22")
+  assert.equal(estimateClosing(2026, 5, holidays), "2026-05-20")
+  assert.equal(periodRange(2027, 1, "card_cycle", {}, holidays).start, "2026-12-23")
+  assert.equal(periodRange(2026, 12, "card_cycle", {"2026-12":"2026-12-23"}, holidays).end, "2026-12-23")
+  assert.deepEqual(periodOfDay("2026-12-23", "card_cycle", {}, holidays), {year:2027, month:1})
+})

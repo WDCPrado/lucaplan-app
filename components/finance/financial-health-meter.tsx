@@ -64,15 +64,7 @@ export function PlanSummary({
       aria-label="Resumen del plan"
     >
       <div className="flex flex-col gap-1">
-        <p className="text-body text-ink-2">
-          {closed
-            ? remaining < 0
-              ? "Faltó para el plan"
-              : "Quedó del plan"
-            : remaining < 0
-              ? "Te pasaste del plan"
-              : "Disponible para gastar"}
-        </p>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <p
           className={cn(
             "font-semibold whitespace-nowrap",
@@ -82,6 +74,16 @@ export function PlanSummary({
         >
           {formatCLP(Math.abs(remaining))}
         </p>
+        <p className="text-body text-ink-2">
+          {closed
+            ? remaining < 0
+              ? "Faltó para el plan"
+              : "Quedó del plan"
+            : remaining < 0
+              ? "Te pasaste del plan"
+              : "Disponible para gastar"}
+        </p>
+        </div>
         {subtitle && <p className="text-callout text-ink-2">{subtitle}</p>}
         {exchangeRateUnavailable && (
           <p className="text-caption text-ink-3">

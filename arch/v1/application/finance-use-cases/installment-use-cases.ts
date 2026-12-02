@@ -134,7 +134,7 @@ export async function listInstallmentPlans(
  *     metería gasto en meses que el usuario nunca vio en la aplicación.
  */
 export async function createInstallmentPlan(
-  deps: InstallmentDeps & { transactions?: TransactionRepository; cardClosingOverrides?: ClosingOverrides },
+  deps: InstallmentDeps & { transactions?: TransactionRepository; cardClosingOverrides?: ClosingOverrides; cardHolidays?: readonly string[] },
   userId: string,
   input: InstallmentPlanInput
 ): Promise<InstallmentPlan> {
@@ -160,7 +160,7 @@ export async function createInstallmentPlan(
   const overrides = deps.cardClosingOverrides
   const dates = input.kind === "card" && overrides !== undefined
     ? monthlyDates.map((date) => new Date(closingOf(
-        date.getUTCFullYear(), date.getUTCMonth() + 1, overrides
+        date.getUTCFullYear(), date.getUTCMonth() + 1, overrides, deps.cardHolidays
       ).date))
     : monthlyDates
   // El total es el SALDO: cubre solo las cuotas que este plan va a seguir. Las anteriores ya se

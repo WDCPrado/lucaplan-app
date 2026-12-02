@@ -17,7 +17,7 @@ export class InvalidBudgetPeriodError extends Error {
 
 export interface BudgetPeriodRepository {
   /** `mode: null` = nunca se configuró; el caso de uso resuelve el valor por defecto. */
-  get(): Promise<{ mode: PeriodMode | null; overrides: ClosingOverrides }>
+  get(): Promise<{ mode: PeriodMode | null; overrides: ClosingOverrides; holidays?: string[] }>
   setMode(mode: PeriodMode): Promise<void>
   /** Fija el cierre de (year, month); `null` borra la corrección y vuelve al estimado. */
   setClosing(year: number, month: number, date: string | null): Promise<void>

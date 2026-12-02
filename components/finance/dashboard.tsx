@@ -66,7 +66,7 @@ const resetDayFormat = new Intl.DateTimeFormat("es-CL", {
 export type CycleProps = {
   mode: PeriodMode
   range: PeriodRange // del mes en pantalla
-  closing: { date: string; estimated: boolean } // cierre del mes en pantalla
+  closing: { date: string; estimated: boolean; estimate?: string } // cierre del mes en pantalla
   current: { year: number; month: number } // mes en curso según el modo
 }
 

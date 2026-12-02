@@ -25,6 +25,7 @@ export type BudgetPeriodDeps = {
 export type BudgetPeriodSettings = {
   mode: PeriodMode
   overrides: ClosingOverrides
+  holidays?: string[]
 }
 
 /** Modo y cierres guardados; sin modo configurado, mes calendario. */
@@ -33,8 +34,8 @@ export async function getBudgetPeriod(
 ): Promise<BudgetPeriodSettings> {
   if (deps.periodSettings) return deps.periodSettings
   if (!deps.budgetPeriod) return { mode: "calendar", overrides: {} }
-  const { mode, overrides } = await deps.budgetPeriod.get()
-  return { mode: mode ?? "calendar", overrides }
+  const { mode, overrides, holidays } = await deps.budgetPeriod.get()
+  return { mode: mode ?? "calendar", overrides, holidays }
 }
 
 /** Captura modo y cierres una vez; las lecturas y escrituras anidadas usan el mismo plan. */
@@ -54,8 +55,8 @@ export async function rangeOf(
   year: number,
   month: number
 ): Promise<PeriodRange> {
-  const { mode, overrides } = await getBudgetPeriod(deps)
-  return periodRange(year, month, mode, overrides)
+  const { mode, overrides, holidays } = await getBudgetPeriod(deps)
+  return periodRange(year, month, mode, overrides, holidays)
 }
 
 /** Mes del presupuesto en curso para el día civil `today` ("YYYY-MM-DD"), con su rango. */
@@ -63,9 +64,9 @@ export async function currentBudgetPeriod(
   deps: BudgetPeriodDeps,
   today: string
 ): Promise<{ year: number; month: number; range: PeriodRange }> {
-  const { mode, overrides } = await getBudgetPeriod(deps)
-  const { year, month } = periodOfDay(today, mode, overrides)
-  return { year, month, range: periodRange(year, month, mode, overrides) }
+  const { mode, overrides, holidays } = await getBudgetPeriod(deps)
+  const { year, month } = periodOfDay(today, mode, overrides, holidays)
+  return { year, month, range: periodRange(year, month, mode, overrides, holidays) }
 }
 
 export async function setBudgetPeriodMode(
@@ -99,6 +100,6 @@ export async function setCardClosing(
       "El cierre debe ser una fecha dentro de ese mes"
     )
   await deps.budgetPeriod.setClosing(year, month, date)
-  const key = `${year}-${String(month).padStart(2, "0")}`
-  return closingOf(year, month, date === null ? {} : { [key]: date })
+  const { overrides, holidays } = await deps.budgetPeriod.get()
+  return closingOf(year, month, overrides, holidays)
 }

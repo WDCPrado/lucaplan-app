@@ -48,11 +48,11 @@ export default async function MovementsPage({
   const sp = await searchParams
   const userId = session.user.id
   // Mes/ciclo como en el Inicio: por defecto el del presupuesto que contiene a hoy según el modo.
-  const { mode, overrides } = await getBudgetPeriod(financePageDeps)
-  const current = periodOfDay(todayKey(), mode, overrides)
+  const { mode, overrides, holidays } = await getBudgetPeriod(financePageDeps)
+  const current = periodOfDay(todayKey(), mode, overrides, holidays)
   const year = Number(sp.year) || current.year
   const month = Number(sp.month) || current.month
-  const range = periodRange(year, month, mode, overrides)
+  const range = periodRange(year, month, mode, overrides, holidays)
   // Las fechas elegidas en el panel mandan sobre el mes; sin ellas, el rango del mes/ciclo.
   const from = isDay(sp.from) ? sp.from! : range.start
   const to = isDay(sp.to) ? sp.to! : isDay(sp.from) ? sp.from! : range.end

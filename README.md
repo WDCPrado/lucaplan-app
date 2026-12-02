@@ -467,3 +467,7 @@ Hecho en Chile 🇨🇱 por [Welliton da Costa Prado](https://www.linkedin.com/i
 Privacidad conforme a la Ley 19.628 y preparada para la Ley 21.719 (Chile).
 
 </div>
+
+### Calendario de feriados y cierre de tarjeta
+
+El cierre estimado usa siete días de lunes a viernes desde fin de mes, excluyendo feriados nacionales persistidos. Los cierres manuales prevalecen. En Railway, crear un cron independiente mensual (UTC `0 8 1 * *`) con comando `node scripts/sync-holidays.ts` o llamar al endpoint protegido `POST /api/cron/sync-holidays`. Ejecutar una vez después de aplicar la migración para la carga inicial. Conserva el último calendario si Boostr falla; no cambia cuotas pagadas ni fechas de cobro recurrentes. El cron de seguimiento de ingresos mantiene su horario.

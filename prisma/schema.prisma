@@ -792,3 +792,12 @@ model BankReconciliation {
   @@index([userId, accountId])
   @@map("bank_reconciliation")
 }
+
+// Calendario nacional de Chile, compartido por los presupuestos.
+model Holiday {
+  date DateTime @id @db.Date
+  name String
+  source String @default("boostr")
+  updatedAt DateTime @updatedAt
+  @@map("holiday")
+}

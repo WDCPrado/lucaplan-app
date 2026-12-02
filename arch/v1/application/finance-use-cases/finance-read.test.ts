@@ -896,15 +896,15 @@ for (const scenario of [
     deps.reimbursements = { listForTransactions: async () => [{ expenseId: "expense", creditId: "credit", amount: 40000 }] }
     const result = await getBudgetView(deps, "u1", 2026, 8)
     assert.equal(result.spent, 20000)
-    assert.equal(result.reimbursementAdjustment, scenario.expected)
-    assert.equal(result.income, scenario.expected)
+    assert.equal(result.reimbursementAdjustment, 0)
+    assert.equal(result.income, 0)
     assert.equal(rows[0].amount.toMajor(), 60000, "no altera el movimiento bancario")
   })
 }
 
 for (const treatment of ["automatic", "manual"] as const) {
   {
-    test(`reembolso ${treatment}: gasto bruto, aumento único y sin compensación extra`, async () => {
+    test(`reembolso ${treatment}: gasto neto y sin compensación extra`, async () => {
       const deps = budgetDeps(globalBudget(100000))
       deps.categories.listLimitsByUser = async () => [
         { id: "base", categoryId: "c-super", year: 2026, month: 7, limit: Money.of(treatment === "manual" ? 120000 : 100000, "CLP") },
@@ -919,9 +919,9 @@ for (const treatment of ["automatic", "manual"] as const) {
         effects: [{ mode: "calendar", year: 2026, month: 8, categoryId: "c-super", treatment }] }] }
       const view = await getBudgetView(deps, "u1", 2026, 8)
       assert.equal(view.allocated, 120000)
-      assert.equal(view.spent, 60000)
-      assert.equal(view.categories.find(c => c.id === "c-super")?.available, 60000)
-      assert.equal(view.income, 20000)
+      assert.equal(view.spent, 40000)
+      assert.equal(view.categories.find(c => c.id === "c-super")?.available, 80000)
+      assert.equal(view.income, 0)
       assert.equal(view.reimbursementAdjustment, 0)
       assert.equal(view.remainingToAllocate, -20000)
       assert.equal(await getPreviousMonthDebt(deps, "u1", 2026, 9), 40000)
@@ -931,7 +931,7 @@ for (const treatment of ["automatic", "manual"] as const) {
   }
 }
 
-test("mezcla legado y suplemento: netea únicamente el vínculo sin tratamiento del modo", async () => {
+test("mezcla legado y suplemento: netea todos los vínculos", async () => {
   const deps = budgetDeps(globalBudget(100000))
   deps.transactions.listByUserPeriod = async () => [
     budgetTx({ id: "expense", categoryId: "c-super", amount: Money.of(60000, "CLP") }),
@@ -942,9 +942,9 @@ test("mezcla legado y suplemento: netea únicamente el vínculo sin tratamiento 
     { expenseId: "expense", creditId: "credit", amount: 10000 },
   ] }
   const view = await getBudgetView(deps, "u1", 2026, 8)
-  assert.equal(view.spent, 50000)
-  assert.equal(view.reimbursementAdjustment, 10000)
-  assert.equal(view.income, 30000)
+  assert.equal(view.spent, 30000)
+  assert.equal(view.reimbursementAdjustment, 0)
+  assert.equal(view.income, 0)
 })
 
 test("resumen y plan usan los mismos buckets aunque el saldo legado esté desactualizado", async () => {

@@ -51,7 +51,7 @@ export async function linkReimbursement(userId: string, input: { expenseId: stri
     if (current) {
       if (Number(current.amount) !== input.amount) throw new PluginRejection("Vínculo existente con otro importe")
       return { reimbursementId: current.id, amount: input.amount, created: false,
-        budgetAdjustment: { applied: false, alreadyApplied: current.budgetEffects.some(e => e.treatment === "automatic"),
+        budgetAdjustment: { applied: false, alreadyApplied: false,
           effects: current.budgetEffects, legacy: current.budgetEffects.length === 0 } }
     }
     if (expense.categoryId) await db.$queryRaw`SELECT id FROM category
@@ -80,8 +80,8 @@ export async function linkReimbursement(userId: string, input: { expenseId: stri
         cents(creditLinks._sum.amount) + cents(input.amount) === cents(credit.amount))
       await db.transaction.update({ where: { id: credit.id, userId }, data: { creditKind: "reimbursement" } })
     return { reimbursementId: linked.id, amount: input.amount, created: true,
-      budgetAdjustment: { applied: true, alreadyApplied: false, amount: input.amount,
-        ...effect, categoryName: category.name, legacy: false } }
+      budgetAdjustment: { applied: false, alreadyApplied: false, amount: 0,
+        ...effect, categoryName: category.name, legacy: false }, netExpenseReduction: input.amount }
   })
 }
 

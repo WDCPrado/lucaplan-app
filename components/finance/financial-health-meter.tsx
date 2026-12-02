@@ -28,7 +28,6 @@ export function PlanSummary({
   income,
   spent,
   committed,
-  reimbursementAdjustment = 0,
   cash,
   overdraftDebt,
   exchangeRateUnavailable = false,
@@ -47,7 +46,7 @@ export function PlanSummary({
   const net = cash - overdraftDebt // liquidez registrada: caja menos línea usada
   const keyed = limit !== null
   // Una sola cifra de gastado en la tarjeta (línea, barra y tile), la de antes del rediseño.
-  const gastado = spent + reimbursementAdjustment
+  const gastado = spent
   const spentColor = limit !== null ? spendingColors(gastado, limit) : null
   // Muestra de color sobre la etiqueta: une «Gastado» y «Comprometido» con su tramo de la barra.
   const swatch = (cls: string) =>

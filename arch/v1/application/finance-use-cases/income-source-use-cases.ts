@@ -20,6 +20,7 @@ import type {
 } from "../../../../lib/schemas/income-source.ts"
 import { todayKey } from "../../../shared/today.ts"
 import { currentBudgetPeriod, rangeOf, scopeBudgetPeriod } from "./budget-period-use-cases.ts"
+import { netBudgetTransactions } from "./net-budget-transactions.ts"
 import { planIncome } from "./budget-formulas.ts"
 import { followIncome, type FollowIncomeDeps } from "./follow-income.ts"
 
@@ -75,10 +76,11 @@ async function toDTOs(
     deps.transactions.listByUserPeriod(userId, range),
     deps.categories.listByUser(userId),
   ])
+  const netTxs = await netBudgetTransactions(deps, userId, txs)
   const categoryName = new Map(categories.map((c) => [c.id, c.name]))
   const breakdown = new Map(
     (["CLP", "USD"] as const).flatMap((c) =>
-      planIncome(txs, range, c, sources).sources.map((s) => [s.source.id, s] as const)
+      planIncome(netTxs, range, c, sources).sources.map((s) => [s.source.id, s] as const)
     )
   )
   return sources.map((s) => {

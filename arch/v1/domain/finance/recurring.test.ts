@@ -4,6 +4,7 @@ import assert from "node:assert/strict"
 import { Money } from "./money.ts"
 import {
   executionDateFor,
+  isValidTolerance,
   matchesTemplate,
   periodKeyFor,
   pickTemplateFor,
@@ -44,6 +45,30 @@ test("rango de tolerancia: ±10% del monto base", () => {
   const { min, max } = toleranceRange(template())
   assert.equal(min.toMajor(), 315_000)
   assert.equal(max.toMajor(), 385_000)
+})
+
+test("tolerancia personalizada: acepta enteros de 0 a 100, incluso fuera del slider", () => {
+  for (const valid of [0, 37, 61, 100]) {
+    assert.equal(isValidTolerance(valid), true)
+  }
+  for (const invalid of [-1, 41.5, 101, NaN]) {
+    assert.equal(isValidTolerance(invalid), false)
+  }
+})
+
+test("una recurrente de 5100 al 61% reconoce un cobro de 8200", () => {
+  const recurring = template({ baseAmount: Money.of(5100, "CLP"), tolerancePct: 61 })
+  const { min, max } = toleranceRange(recurring)
+  assert.equal(min.toMajor(), 1989)
+  assert.equal(max.toMajor(), 8211)
+  assert.equal(matchesTemplate(movement(8200), recurring), true)
+  assert.equal(matchesTemplate(movement(8200), { ...recurring, tolerancePct: 50 }), false)
+})
+
+test("el rango personalizado en USD conserva los centavos", () => {
+  const { min, max } = toleranceRange({ baseAmount: Money.of(5.01, "USD"), tolerancePct: 61 })
+  assert.equal(min.toDecimalString(), "1.96")
+  assert.equal(max.toDecimalString(), "8.06")
 })
 
 test("match: monto dentro del rango y texto normalizado igual", () => {

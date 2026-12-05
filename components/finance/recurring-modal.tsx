@@ -28,7 +28,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
 import { haptic } from "@/lib/haptics"
-import { todayKey } from "@/lib/finance-format"
+import { groupByCurrency, todayKey } from "@/lib/finance-format"
 import { RECURRING_URL_MAX, linkHost, recurringUrlSchema } from "@/lib/schemas/recurring-url"
 import { useMoneyInput } from "@/hooks/use-money-input"
 import { CategoryIcon } from "./category-icons"
@@ -39,7 +39,11 @@ import {
   RecurringLinkPicker,
   type CandidateFilters,
 } from "./recurring-link-picker"
-import type { CurrencyCode } from "@/arch/v1/domain/finance/money"
+import { Money, type CurrencyCode } from "@/arch/v1/domain/finance/money"
+import {
+  isValidTolerance,
+  toleranceRange,
+} from "@/arch/v1/domain/finance/recurring.domain"
 import type {
   AccountDTO,
   CategoryDTO,
@@ -111,6 +115,15 @@ export function RecurringModal({
   // no se elige aquí, es de solo lectura.
   const categoryId = template?.categoryId ?? preset?.categoryId ?? null
   const [tolerancePct, setTolerancePct] = useState(template?.tolerancePct ?? 10)
+  const [customTolerance, setCustomTolerance] = useState<string | null>(() => {
+    const initial = template?.tolerancePct ?? 10
+    return initial > 50 || initial % 5 !== 0 ? String(initial) : null
+  })
+  const customToleranceId = `${formId}-tolerance`
+  const invalidTolerance =
+    customTolerance !== null &&
+    (!/^\d+$/.test(customTolerance.trim()) ||
+      !isValidTolerance(Number(customTolerance)))
   const [periodicity, setPeriodicity] = useState<string>(
     template?.periodicity ?? "monthly"
   )
@@ -143,8 +156,9 @@ export function RecurringModal({
 
   const inheritedCategory = categories.find((c) => c.id === categoryId)
   const account = accounts.find((a) => a.id === accountId) ?? accounts[0]
+  const currency = (account?.currency as CurrencyCode) ?? "CLP"
   const money = useMoneyInput(
-    (account?.currency as CurrencyCode) ?? "CLP",
+    currency,
     template?.baseAmount ?? preset?.baseAmount ?? 0
   )
   const needsDay = periodicity !== "biweekly"
@@ -165,12 +179,23 @@ export function RecurringModal({
     !!account &&
     !!categoryId &&
     money.value > 0 &&
+    !invalidTolerance &&
     (!needsDay || (day >= 1 && day <= 31)) &&
     !saving
 
-  const min = Math.round(money.value * (1 - tolerancePct / 100))
-  const max = Math.round(money.value * (1 + tolerancePct / 100))
-  const fmt = (n: number) => n.toLocaleString("es-CL")
+  const { min, max } = toleranceRange({
+    baseAmount: Money.of(money.value, currency),
+    tolerancePct,
+  })
+  const sliderValue = Math.min(50, tolerancePct)
+
+  function changeCustomTolerance(raw: string) {
+    setCustomTolerance(raw)
+    const value = Number(raw)
+    if (/^\d+$/.test(raw.trim()) && isValidTolerance(value)) {
+      setTolerancePct(value)
+    }
+  }
 
   // Valida el enlace con el esquema compartido; devuelve el valor normalizado o undefined si falla.
   function parseUrl(): string | null | undefined {
@@ -531,28 +556,82 @@ export function RecurringModal({
                     Reconoce cargos entre
                   </span>
                   <span className="tabular text-callout text-muted-foreground">
-                    ±{tolerancePct}%
+                    {invalidTolerance ? "—" : `±${tolerancePct}%`}
                   </span>
                 </div>
                 <div className="tabular flex flex-wrap items-baseline gap-x-2 text-body font-semibold">
-                  <span>{fmt(min)}</span>
-                  <span className="text-muted-foreground">—</span>
-                  <span>{fmt(max)}</span>
+                  {invalidTolerance ? (
+                    <span className="text-muted-foreground">—</span>
+                  ) : (
+                    <>
+                      <span>{groupByCurrency(min.toMajor(), currency)}</span>
+                      <span className="text-muted-foreground">—</span>
+                      <span>{groupByCurrency(max.toMajor(), currency)}</span>
+                    </>
+                  )}
                 </div>
-                <Slider
-                  min={0}
-                  max={50}
-                  step={5}
-                  value={[tolerancePct]}
-                  onValueChange={([v]) => {
-                    if (v === tolerancePct) return
-                    haptic("light")
-                    setTolerancePct(v)
-                  }}
-                  className="mt-2"
-                  aria-label="Tolerancia del monto"
-                  aria-valuetext={`Más o menos ${tolerancePct} por ciento`}
-                />
+                <div className="mt-2 flex items-center gap-3">
+                  <Slider
+                    min={0}
+                    max={50}
+                    step={5}
+                    value={[sliderValue]}
+                    onValueChange={([v]) => {
+                      if (v === tolerancePct && customTolerance === null) return
+                      haptic("light")
+                      setCustomTolerance(null)
+                      setTolerancePct(v)
+                    }}
+                    className="min-w-0 flex-1"
+                    aria-label="Tolerancia rápida del monto (0 a 50%)"
+                    aria-valuetext={`${sliderValue} por ciento`}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-11"
+                    aria-expanded={customTolerance !== null}
+                    aria-controls={customToleranceId}
+                    onClick={() =>
+                      setCustomTolerance(
+                        customTolerance === null ? String(tolerancePct) : null
+                      )
+                    }
+                  >
+                    Personalizado
+                  </Button>
+                </div>
+                <div id={customToleranceId} hidden={customTolerance === null}>
+                  {customTolerance !== null && (
+                    <div className="mt-2 space-y-1.5">
+                      <label
+                        htmlFor={`${customToleranceId}-input`}
+                        className="text-callout text-muted-foreground"
+                      >
+                        Tolerancia personalizada (%)
+                      </label>
+                      <Input
+                        id={`${customToleranceId}-input`}
+                        inputMode="numeric"
+                        value={customTolerance}
+                        onChange={(e) => changeCustomTolerance(e.target.value)}
+                        aria-invalid={invalidTolerance}
+                        aria-describedby={`${customToleranceId}-hint`}
+                        className="h-11 max-w-32 tabular"
+                      />
+                      <p
+                        id={`${customToleranceId}-hint`}
+                        className={cn(
+                          "text-callout",
+                          invalidTolerance ? "text-destructive" : "text-muted-foreground"
+                        )}
+                      >
+                        Ingresa un número entero entre 0 y 100.
+                      </p>
+                    </div>
+                  )}
+                </div>
               </div>
             </ModalSection>
 

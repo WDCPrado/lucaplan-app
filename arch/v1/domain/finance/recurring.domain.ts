@@ -184,7 +184,9 @@ export function canReactivate(
 // --- Regla de match ---
 
 /** Rango [base·(1−tol), base·(1+tol)] en el que un cargo se considera ejecución de la plantilla. */
-export function toleranceRange(template: RecurringTemplate): {
+export function toleranceRange(
+  template: Pick<RecurringTemplate, "baseAmount" | "tolerancePct">
+): {
   min: Money
   max: Money
 } {

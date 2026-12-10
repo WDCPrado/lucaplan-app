@@ -25,7 +25,7 @@ import {
   modalActionRow,
   modalRow,
 } from "@/components/ui/responsive-modal"
-import { DatePicker } from "./transaction-modal"
+import { DateTimePicker } from "./date-picker"
 import type { CurrencyCode } from "@/arch/v1/domain/finance/money"
 import { useMoneyInput } from "@/hooks/use-money-input"
 import type { CardVariant } from "@/lib/bank-cards"
@@ -1181,30 +1181,9 @@ export function SnapshotForm({
         title="Fecha y hora del saldo"
         footer="Los movimientos previos a este saldo se importan, pero no vuelven a descontarse. CLP y USD se mantienen separados."
       >
-        {/* snapshotAt = "YYYY-MM-DDTHH:mm": Calendar+Popover de shadcn para la fecha (regla del
-            proyecto: nunca input date nativo) + input de hora al lado. */}
-        <div className="flex items-center gap-2 px-4 py-2">
-          <label htmlFor={dateId} className="sr-only">
-            Fecha del saldo
-          </label>
-          <div className="min-w-0 flex-1">
-            <DatePicker
-              id={dateId}
-              value={snapshotAt.slice(0, 10)}
-              onChange={(d) =>
-                setSnapshotAt(`${d}T${snapshotAt.slice(11, 16)}`)
-              }
-            />
-          </div>
-          <Input
-            type="time"
-            value={snapshotAt.slice(11, 16)}
-            onChange={(e) =>
-              setSnapshotAt(`${snapshotAt.slice(0, 10)}T${e.target.value}`)
-            }
-            aria-label="Hora del saldo"
-            className="h-12 w-auto shrink-0"
-          />
+        <div className="min-w-0 px-4 py-2">
+          <label htmlFor={dateId} className="sr-only">Fecha y hora del saldo</label>
+          <DateTimePicker id={dateId} value={snapshotAt} onChange={setSnapshotAt} />
         </div>
       </ModalSection>
       {checking && (

@@ -3,6 +3,8 @@
 import * as React from "react"
 import { Slider as SliderPrimitive } from "radix-ui"
 
+import { ControlGlass } from "@/components/ui/control-glass"
+
 import { cn } from "@/lib/utils"
 
 // Hasta cuántos pasos se dibujan marcas en la pista: más ya es un continuo y las marcas son ruido.
@@ -75,6 +77,7 @@ function Slider({
       {values.map((_, i) => (
         <SliderPrimitive.Thumb
           key={i}
+          data-glass-host=""
           data-slot="slider-thumb"
           aria-label={
             values.length > 1 && ariaLabel
@@ -94,7 +97,9 @@ function Slider({
               ? "motion-safe:group-active/slider:scale-110"
               : "motion-safe:active:scale-110"
           )}
-        />
+        >
+          <ControlGlass material="clear" disabled={props.disabled} />
+        </SliderPrimitive.Thumb>
       ))}
     </SliderPrimitive.Root>
   )

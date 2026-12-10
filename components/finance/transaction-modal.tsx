@@ -15,9 +15,7 @@ import {
 } from "./finance-form-field"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { es } from "date-fns/locale"
 import {
-  CalendarIcon,
   ChevronRight,
   CircleDashed,
   CreditCard,
@@ -33,7 +31,6 @@ import {
   ModalDataRow,
   ModalSection,
   ResponsiveModal,
-  ResponsivePopover,
   modalActionRow,
 } from "@/components/ui/responsive-modal"
 import {
@@ -47,8 +44,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
-import { Button } from "@/components/ui/button"
-import { Calendar } from "@/components/ui/calendar"
+import { DatePicker } from "./date-picker"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
@@ -177,86 +173,7 @@ function parseInstallmentNumber(description: string): number | null {
 }
 
 // YYYY-MM-DD ↔ Date en horario local (mediodía evita el corrimiento de día por zona horaria).
-const parseISODate = (s: string) => new Date(`${s}T12:00:00`)
-export const toISODate = (d: Date) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
-
-// Selector de fecha (Calendar en ResponsivePopover: popover en escritorio, hoja en móvil), en español. Exportado: lo reutiliza el sheet
-// de nueva transacción.
-export function DatePicker({
-  value,
-  onChange,
-  id,
-  invalid,
-  describedBy,
-  placeholder = "Elegir fecha",
-  fromDate,
-  toDate,
-}: {
-  id?: string
-  invalid?: boolean
-  describedBy?: string
-  value: string // "" = sin fecha elegida todavía
-  onChange: (v: string) => void
-  placeholder?: string
-  fromDate?: string // YYYY-MM-DD: días anteriores deshabilitados
-  toDate?: string // YYYY-MM-DD: días posteriores deshabilitados
-}) {
-  const [open, setOpen] = useState(false)
-  // Sin valor no hay día seleccionado: el calendario abre en el mes actual y el botón muestra
-  // el placeholder, en vez de fingir una fecha que el usuario no eligió.
-  const selected = value ? parseISODate(value) : undefined
-  return (
-    <ResponsivePopover
-      open={open}
-      onOpenChange={setOpen}
-      title={placeholder}
-      className="w-auto p-0"
-      trigger={
-        <Button
-          type="button"
-          id={id}
-          aria-invalid={invalid}
-          aria-describedby={describedBy}
-          variant="secondary"
-          className="w-full min-w-0 justify-start font-normal"
-        >
-          <CalendarIcon className="text-ink-3" />
-          {selected ? (
-            // Mes completo y año: en una fecha de vigencia, "25/08" oculta justo el dato que
-            // más se equivoca.
-            <span className="truncate">
-              {selected.toLocaleDateString("es-CL", {
-                day: "numeric",
-                month: "long",
-                year: "numeric",
-              })}
-            </span>
-          ) : (
-            <span className="truncate text-ink-3">{placeholder}</span>
-          )}
-        </Button>
-      }
-    >
-      <Calendar
-        mode="single"
-        locale={es}
-        selected={selected}
-        defaultMonth={selected}
-        disabled={[
-          ...(fromDate ? [{ before: parseISODate(fromDate) }] : []),
-          ...(toDate ? [{ after: parseISODate(toDate) }] : []),
-        ]}
-        onSelect={(d) => {
-          if (!d) return
-          onChange(toISODate(d))
-          setOpen(false)
-        }}
-        autoFocus
-      />
-    </ResponsivePopover>
-  )
-}
+export { DatePicker, toISODate } from "./date-picker"
 
 // Movimiento manual → editable (form tipo crear + eliminar). Movimiento conectado → solo lectura.
 export function TransactionModal({

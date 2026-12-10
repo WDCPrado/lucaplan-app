@@ -1,7 +1,8 @@
 # Design System — Luca Plan
 
 Lenguaje **«Finanzas en calma»** (WDC-188): papel cálido, superficies por tono, una sola fuente y un
-acento verde bosque. Sin vidrio, sin filetes entre secciones, sin decoración: cada elemento sirve a
+acento verde bosque. Liquid Glass en controles y superficies flotantes; las tarjetas financieras
+conservan superficies sólidas. Sin filetes entre secciones: cada elemento sirve a
 una decisión o acción de la persona; lo que repite o decora se quita.
 Fuente de verdad: [app/globals.css](../../app/globals.css). Ningún componente lleva un hex, un
 oklch, un tamaño de letra o un radio sueltos: todo sale de estos tokens. Reglas de uso de
@@ -91,8 +92,8 @@ Los nombres viejos (`text-hero`, `text-headline`, `text-footnote`…) ya no exis
 
 ## Lo que flota y el nivel de Apariencia
 
-No hay vidrio. Lo único que flota sobre el contenido son la barra superior móvil y la barra
-inferior: fondo propio `--float` (la superficie con opacidad) con desenfoque `--float-blur`
+Los controles compartidos y la barra inferior usan el motor de Liquid Glass UI. Los datos,
+tarjetas y formularios mantienen sus superficies por tono. Las barras conservan su fondo propio `--float` (la superficie con opacidad) con desenfoque `--float-blur`
 (utilidad `float`). La preferencia **Ajustes → Apariencia** (`data-glass` en `<html>`, 0–4, por
 usuario en la base, `lib/appearance.ts`) mueve esas dos barras de más transparente a sólido:
 
@@ -102,8 +103,10 @@ usuario en la base, `lib/appearance.ts`) mueve esas dos barras de más transpare
 | `--float-blur` | 24 px | 20 px | 16 px | 8 px | 0 |
 
 `prefers-reduced-transparency`, `prefers-contrast: more` (que además oscurece filetes y tinta 3) y la
-falta de `backdrop-filter` las dejan sólidas siempre. Los nombres heredados del vidrio
-(`liquid-glass`, `material`, `.glass`, `--glass-*`, `--sheet*`, `--tab-active`…) se borraron.
+falta de `backdrop-filter` las dejan sólidas siempre. El nivel 4, reducir transparencia, contraste
+alto y colores forzados desactivan también los efectos WebGL de los controles; sin WebGL2
+se conserva su CSS. La refracción sigue los niveles 0–3, sin modificar los valores guardados.
+Detalles y límites en [Liquid Glass](liquid-glass.md).
 
 **Barra superior móvil** (como G): avatar a la izquierda (abre la hoja «Tu cuenta»), el selector de
 mes de una sola superficie al centro (flechas, mes y chevron que gira; abre la hoja «Elegir mes») y

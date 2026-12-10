@@ -2,6 +2,8 @@ import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 import { Slot } from "radix-ui"
 
+import { ControlGlass } from "@/components/ui/control-glass"
+
 import { cn } from "@/lib/utils"
 
 // Sistema de controles (WDC-188): un alto (--ctl: 44 táctil, 36 con puntero fino), radio 8, texto
@@ -18,15 +20,14 @@ const buttonVariants = cva(
           "bg-secondary text-secondary-foreground hover:bg-surface-3 aria-expanded:bg-surface-3",
         ghost:
           "text-ink-2 hover:bg-secondary hover:text-foreground aria-expanded:bg-secondary aria-expanded:text-foreground",
-        destructive:
-          "bg-destructive-soft text-destructive hover:brightness-95",
+        destructive: "bg-destructive-soft text-destructive hover:brightness-95",
         link: "text-primary hover:bg-primary-soft",
       },
       size: {
         default:
           "h-(--ctl) gap-2 px-4 has-data-[icon=inline-end]:pr-3 has-data-[icon=inline-start]:pl-3",
         xs: "h-7 gap-1 rounded-sm px-2.5 text-caption has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 [&_svg:not([class*='size-'])]:size-3",
-        sm: "h-8 gap-1.5 px-3 text-callout pointer-coarse:min-h-11 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
+        sm: "h-8 gap-1.5 px-3 text-callout has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 pointer-coarse:min-h-11",
         lg: "h-11 gap-2 px-5 has-data-[icon=inline-end]:pr-4 has-data-[icon=inline-start]:pl-4",
         icon: "size-(--ctl)",
         "icon-xs": "size-6 rounded-sm [&_svg:not([class*='size-'])]:size-3",
@@ -46,6 +47,7 @@ function Button({
   variant = "default",
   size = "default",
   asChild = false,
+  children,
   ...props
 }: React.ComponentProps<"button"> &
   VariantProps<typeof buttonVariants> & {
@@ -53,14 +55,42 @@ function Button({
   }) {
   const Comp = asChild ? Slot.Root : "button"
 
+  const glass =
+    variant !== "link" && (variant !== "ghost" || size?.startsWith("icon"))
+  const layer = (
+    <ControlGlass
+      material={variant === "ghost" ? "clear" : "tinted"}
+      disabled={props.disabled}
+    />
+  )
+  const content = asChild
+    ? (React.Children.only(children) as React.ReactElement<{
+        children?: React.ReactNode
+      }>)
+    : null
+
   return (
     <Comp
+      data-glass-host={glass ? "" : undefined}
       data-slot="button"
       data-variant={variant}
       data-size={size}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
-    />
+    >
+      {content ? (
+        glass ? (
+          React.cloneElement(content, {}, layer, content.props.children)
+        ) : (
+          content
+        )
+      ) : (
+        <>
+          {glass && layer}
+          {children}
+        </>
+      )}
+    </Comp>
   )
 }
 

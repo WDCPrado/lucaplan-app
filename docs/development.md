@@ -55,7 +55,9 @@ Todo el backend (doc + código) vive en `arch/`; no hay carpeta `src/`. Dentro d
 
 - **La UI se construye con shadcn/ui + Base UI** (`components.json`, estilo `radix-maia`),
   Tailwind v4, `lucide-react`, `next-themes`. Respeta siempre esos primitivos; no
-  introduzcas otra librería de componentes.
+  introduzcas otra librería de componentes. La excepción autorizada es Liquid Glass UI:
+  su motor visual se compone sobre los primitivos existentes y Date Reel usa UI SDK con versión
+  fija. Ver [integración Liquid Glass](design/liquid-glass.md).
 - **Componente que no existe → instálalo con el comando**, no lo escribas a mano:
   `pnpm dlx shadcn@latest add <componente>` → cae en `components/ui/`.
 - **Siempre shadcn, nunca primitivos del navegador.** Prohibido `window.confirm/alert/prompt` y
@@ -75,8 +77,8 @@ Todo el backend (doc + código) vive en `arch/`; no hay carpeta `src/`. Dentro d
   [components/ui/responsive-modal.tsx](../components/ui/responsive-modal.tsx) (dialog en escritorio,
   drawer vaul con altura según el contenido y tope de 96dvh en móvil — **sin** `shouldScaleBackground`: escalar el fondo
   le pone un `transform` al wrapper y eso rompe todo `position: fixed` de la página, empezando por
-  la barra de navegación inferior). Listas de chips/badges van en **scroll-x sin wrap**; fechas con **Calendar +
-  Popover de shadcn**, nunca `<input type="date">`. Escala **hacia abajo** con breakpoints
+  la barra de navegación inferior). Listas de chips/badges van en **scroll-x sin wrap**; fechas con **DatePicker (ruedas o Calendar) +
+  ResponsivePopover**, nunca `<input type="date">`. Escala **hacia abajo** con breakpoints
   (`sm`/`md`/`lg`): en móvil el shell colapsa a drawer y el contenido se apila en una columna.
   Reglas mínimas (en ambos extremos): sin scroll horizontal; `min-h-dvh` (no `100vh`); targets
   táctiles ≥44px (`h-11`) y texto ≥16px (`text-base`) en móvil para evitar zoom de iOS;
@@ -143,7 +145,8 @@ Rigen para todo lo nuevo; una pantalla existente se adapta cuando se toca.
   botones de envío con IDs por instancia; las demás acciones, `type="button"`.
 - **Formularios.** Un `<form id>` por sección; error de cada campo debajo con `aria-invalid` y
   `aria-describedby`; Guardar manda solo lo que cambió. Dinero con `useMoneyInput`/`formatCLP`,
-  nunca `type="number"`. Fechas con Calendar en `ResponsivePopover`; enums con `Select`.
+  nunca `type="number"`. Fechas con `DatePicker` (Date Reel o Calendar) en `ResponsivePopover`; fecha y hora con
+  `DateTimePicker`, sin convertir los valores locales a UTC; enums con `Select`.
 - **Un componente de campo no hace fetch ni muta**: recibe valores y callbacks. La mutación vive en
   quien abre el modal, que se cierra en el éxito, nunca antes.
 

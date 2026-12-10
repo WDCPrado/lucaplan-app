@@ -816,3 +816,13 @@ details[open]::details-content {
     transform: none;
   }
 }
+
+/* Liquid Glass adapters keep the financial palette and focus ring. Upstream files stay verbatim. */
+@layer components {
+  :where([data-glass-host]) { position: relative; isolation: isolate; }
+}
+.liquid-date-reel [data-reel-drum] { color: var(--ink-3); }
+.liquid-date-reel [data-reel-window] { color: var(--foreground); }
+.liquid-date-reel [data-invalid] [data-reel-window] { color: var(--destructive); }
+.liquid-date-reel [data-reel] { font-size: 1rem; }
+.liquid-date-reel input:focus-visible { outline: 2px solid var(--ring) !important; }

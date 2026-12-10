@@ -809,7 +809,11 @@ function UserMenu({
   }
 
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChangeComplete={(open) => {
+      if (open || !pendingProfile.current) return
+      pendingProfile.current = false
+      onProfile?.()
+    }}>
       <DropdownMenuTrigger asChild>
         <SidebarMenuButton
             size="lg"
@@ -838,11 +842,6 @@ function UserMenu({
         side="top"
         align="start"
         className="w-60"
-        onCloseAutoFocus={() => {
-          if (!pendingProfile.current) return
-          pendingProfile.current = false
-          onProfile?.()
-        }}
       >
         <DropdownMenuLabel className="font-normal">
           <div className="grid leading-tight">

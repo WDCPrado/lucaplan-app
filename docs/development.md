@@ -106,13 +106,13 @@ Rigen para todo lo nuevo; una pantalla existente se adapta cuando se toca.
   `StatTile` y `Chevron` (gira al abrir). Una pantalla las usa antes de inventar las suyas.
 - **Tokens, no valores.** Color, fuente, tamaño, radio y espaciado salen de `app/globals.css`, en
   los dos temas ([design-system.md](design/design-system.md)). Un color nuevo es un token nuevo.
-- **Controles: un sistema.** Un alto (`h-(--ctl)`: 44 táctil, 36 con puntero fino), radio 8, el
-  foco por dentro sin cambiar el tamaño. Botón primario en acento; secundario en tono; `outline` con
+- **Controles: un sistema.** Un alto (`h-(--ctl)`: 44 táctil, 36 con puntero fino), botones y grupos en píldora, el
+  foco visible sin cambiar el tamaño. Botón primario en acento; secundario en tono; `outline` con
   filete sobre superficie (los de la barra superior); `ghost` en tinta 2; `destructive` en óxido
   suave; `link` es la acción de texto verde. Campos rellenos de tono, sin borde. Un selector
   exclusivo de pocas opciones es `Segmented` (una superficie de tono con el elegido en superficie),
-  también Gasto/Ingreso, sin colorear la selección. Nunca `<input type="range">` ni
-  `<input type="date">`.
+  también Gasto/Ingreso, sin colorear la selección. No introducir rangos ni fechas nativos directamente: el rango interno de UI SDK pertenece
+  al componente Liquid Glass; las fechas se componen con DatePicker.
 - **Tarjeta** (`SectionCard`): superficie, radio 16, padding `--pad-card` (16 móvil, 24 escritorio).
   Encabezado en una fila: título en tinta 2 a la izquierda y su acción (texto verde) a la derecha;
   debajo, la línea clave (la cifra en tinta primaria y su contexto en callout), luego el contenido.

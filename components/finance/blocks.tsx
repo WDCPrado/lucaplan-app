@@ -1,6 +1,6 @@
 import * as React from "react"
 import { ChevronDown, ChevronRight } from "lucide-react"
-import { Slot } from "radix-ui"
+import { Button } from "@/components/ui/button"
 
 import { cn } from "@/lib/utils"
 import { spendingColors } from "@/lib/spending-colors"
@@ -64,18 +64,17 @@ export function SectionAction({
   asChild = false,
   ...props
 }: React.ComponentProps<"button"> & { asChild?: boolean }) {
-  const Comp = asChild ? Slot.Root : "button"
   return (
-    <Comp
+    <Button asChild={asChild} variant="outline" size="sm"
       {...(asChild ? {} : { type: "button" as const })}
       className={cn(
-        "press inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-callout font-semibold whitespace-nowrap text-primary hover:bg-primary-soft disabled:opacity-45 md:min-h-8 [&_svg]:size-4",
+        "min-h-11 gap-1 px-3 text-callout text-primary pointer-fine:min-h-8 [&_svg]:size-4",
         className
       )}
       {...props}
     >
       {children}
-    </Comp>
+    </Button>
   )
 }
 

@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from "react"
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react"
 import { ResponsivePopover } from "@/components/ui/responsive-modal"
+import { ButtonGroupItem } from "@/components/ui/button-group"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { haptic } from "@/lib/haptics"
@@ -33,7 +34,9 @@ export function MonthPicker({
   current,
   className,
   cycleRange,
+  grouped = false,
 }: {
+  grouped?: boolean
   period: { year: number; month: number }
   onSelect: (year: number, month: number) => void
   withYear?: boolean // "octubre 2026" en vez de "octubre": fuera de la topbar el año no es obvio
@@ -47,7 +50,10 @@ export function MonthPicker({
   const selectedMonth = useRef<HTMLButtonElement>(null)
   // Estable: corre al montar el contenido (cada vez que se abre), no en cada render.
   const focusSelected = useCallback((el: HTMLDivElement | null) => {
-    if (el) requestAnimationFrame(() => selectedMonth.current?.focus({ preventScroll: true }))
+    if (el)
+      requestAnimationFrame(() =>
+        selectedMonth.current?.focus({ preventScroll: true })
+      )
   }, [])
 
   return (
@@ -61,22 +67,45 @@ export function MonthPicker({
       align="center"
       className="w-64 p-3"
       trigger={
-        <button
-          type="button"
-          className={cn(
-            "press group/mp inline-flex min-h-(--ctl) max-w-full min-w-0 items-center justify-center gap-1.5 rounded-md px-3 text-center text-body font-semibold hover:bg-secondary",
-            className
-          )}
-        >
-          <span className="truncate">
-            {periodLabel(period, cycleRange)}
-            {withYear && <span className="tabular-nums"> {period.year}</span>}
-          </span>
-          <ChevronDown
-            aria-hidden
-            className="size-4 shrink-0 text-ink-3 transition-transform duration-180 ease-(--ease-out) group-data-[state=open]/mp:rotate-180 motion-reduce:transition-none"
-          />
-        </button>
+        grouped ? (
+          <ButtonGroupItem asChild>
+            <button
+              type="button"
+              className={cn(
+                "press group/mp inline-flex min-h-(--ctl) max-w-full min-w-0 items-center justify-center gap-1.5 rounded-md px-3 text-center text-body font-semibold hover:bg-secondary",
+                className
+              )}
+            >
+              <span className="truncate">
+                {periodLabel(period, cycleRange)}
+                {withYear && (
+                  <span className="tabular-nums"> {period.year}</span>
+                )}
+              </span>
+              <ChevronDown
+                aria-hidden
+                className="size-4 shrink-0 text-ink-3 transition-transform duration-180 ease-(--ease-out) group-data-[state=open]/mp:rotate-180 motion-reduce:transition-none"
+              />
+            </button>
+          </ButtonGroupItem>
+        ) : (
+          <button
+            type="button"
+            className={cn(
+              "press group/mp inline-flex min-h-(--ctl) max-w-full min-w-0 items-center justify-center gap-1.5 rounded-md px-3 text-center text-body font-semibold hover:bg-secondary",
+              className
+            )}
+          >
+            <span className="truncate">
+              {periodLabel(period, cycleRange)}
+              {withYear && <span className="tabular-nums"> {period.year}</span>}
+            </span>
+            <ChevronDown
+              aria-hidden
+              className="size-4 shrink-0 text-ink-3 transition-transform duration-180 ease-(--ease-out) group-data-[state=open]/mp:rotate-180 motion-reduce:transition-none"
+            />
+          </button>
+        )
       }
     >
       <div
@@ -92,9 +121,7 @@ export function MonthPicker({
           >
             <ChevronLeft className="size-4" />
           </button>
-          <span className="text-body font-semibold">
-            {year}
-          </span>
+          <span className="text-body font-semibold">{year}</span>
           <button
             type="button"
             onClick={() => setYear((y) => y + 1)}

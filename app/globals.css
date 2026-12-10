@@ -826,3 +826,10 @@ details[open]::details-content {
 .liquid-date-reel [data-invalid] [data-reel-window] { color: var(--destructive); }
 .liquid-date-reel [data-reel] { font-size: 1rem; }
 .liquid-date-reel input:focus-visible { outline: 2px solid var(--ring) !important; }
+
+/* Upstream controls retain their geometry; adapt only palette, touch targets and labels. */
+.liquid-slider > div { max-width: none; width: 100%; }
+.liquid-slider label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.liquid-slider input[type="range"]:focus-visible { outline-color: var(--ring); }
+.liquid-menu[data-glass-off] { background: var(--popover) !important; color: var(--popover-foreground); }
+.liquid-menu [data-destructive] { color: var(--destructive); }

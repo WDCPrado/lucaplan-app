@@ -1,0 +1,2 @@
+# Preserve vendored upstream source byte-for-byte, including its whitespace.
+components/liquid-glass/** -whitespace

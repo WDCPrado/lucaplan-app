@@ -2,6 +2,7 @@ import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 import { Slot } from "radix-ui"
 
+import { LiquidButton } from "@/components/ui/liquid-button"
 import { ControlGlass } from "@/components/ui/control-glass"
 
 import { cn } from "@/lib/utils"
@@ -48,18 +49,23 @@ function Button({
   size = "default",
   asChild = false,
   children,
+  "data-liquid-popup-trigger": popupTrigger,
   ...props
 }: React.ComponentProps<"button"> &
   VariantProps<typeof buttonVariants> & {
     asChild?: boolean
+    "data-liquid-popup-trigger"?: string
   }) {
   const Comp = asChild ? Slot.Root : "button"
 
   const glass =
-    variant !== "link" && (variant !== "ghost" || size?.startsWith("icon"))
+    popupTrigger === undefined &&
+    variant !== "link" &&
+    (variant !== "ghost" || size?.startsWith("icon"))
   const layer = (
     <ControlGlass
-      material={variant === "ghost" ? "clear" : "tinted"}
+      material={variant === "default" || variant === "destructive" ? "tinted" : "clear"}
+      pull
       disabled={props.disabled}
     />
   )
@@ -69,13 +75,29 @@ function Button({
       }>)
     : null
 
+  if (!asChild && glass)
+    return (
+      <LiquidButton
+        {...props}
+        variant={variant ?? "default"}
+        size={size ?? "default"}
+        className={cn(
+          buttonVariants({ variant, size, className }),
+          "rounded-full pointer-coarse:min-h-11"
+        )}
+      >
+        {children}
+      </LiquidButton>
+    )
+
   return (
     <Comp
-      data-glass-host={glass ? "" : undefined}
+      data-glass-host={glass || popupTrigger !== undefined ? "" : undefined}
+      data-liquid-popup-trigger={popupTrigger}
       data-slot="button"
       data-variant={variant}
       data-size={size}
-      className={cn(buttonVariants({ variant, size, className }))}
+      className={cn(buttonVariants({ variant, size, className }), glass && "rounded-full")}
       {...props}
     >
       {content ? (

@@ -3,6 +3,8 @@
 import * as React from "react"
 import { Switch as SwitchPrimitive } from "radix-ui"
 
+import { ControlGlass } from "@/components/ui/control-glass"
+
 import { cn } from "@/lib/utils"
 
 function Switch({
@@ -23,13 +25,16 @@ function Switch({
       {...props}
     >
       <SwitchPrimitive.Thumb
+        data-glass-host=""
         data-slot="switch-thumb"
         className={cn(
           "pointer-events-none block size-5 rounded-full bg-card shadow-[0_1px_2px_rgb(0_0_0/0.2)]",
           "transition-transform duration-200 ease-(--ease-out) motion-reduce:transition-none",
           "data-[state=checked]:translate-x-[1.3125rem] data-[state=unchecked]:translate-x-[0.1875rem]"
         )}
-      />
+      >
+        <ControlGlass material="clear" disabled={props.disabled} />
+      </SwitchPrimitive.Thumb>
     </SwitchPrimitive.Root>
   )
 }

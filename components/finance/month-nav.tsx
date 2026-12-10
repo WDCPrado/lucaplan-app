@@ -2,6 +2,7 @@
 
 import { startTransition, useOptimistic, useState } from "react"
 import { ChevronLeft, ChevronRight } from "lucide-react"
+import { ControlGlass } from "@/components/ui/control-glass"
 import { cn } from "@/lib/utils"
 import { haptic } from "@/lib/haptics"
 import { MonthPicker, periodLabel } from "./month-picker"
@@ -67,8 +68,10 @@ export function MonthNav({
       className="flex w-full min-w-0 items-center md:w-auto"
     >
       <div
+        data-glass-host=""
         className="flex h-(--ctl) min-w-0 flex-1 items-stretch overflow-hidden rounded-md border border-border bg-card md:flex-none"
       >
+        <ControlGlass material="tinted" swell={false} disabled={disabled} />
         <button
           type="button"
           onClick={() => step(-1)}
@@ -78,33 +81,36 @@ export function MonthNav({
         >
           <ChevronLeft className="size-4" />
         </button>
-        <div aria-live="polite" className="flex min-w-0 flex-1 items-center justify-center overflow-hidden border-x border-border md:min-w-42">
+        <div
+          aria-live="polite"
+          className="flex min-w-0 flex-1 items-center justify-center overflow-hidden border-x border-border md:min-w-42"
+        >
           {disabled ? (
             <span className="idle-ink flex max-w-full items-center truncate px-3 text-body font-semibold">
               {periodLabel(period, cycleRange)}
             </span>
           ) : (
-          <span
-            key={key}
-            className={cn(
-              "flex min-w-0 justify-center",
-              anim.dir > 0 && "month-in-next",
-              anim.dir < 0 && "month-in-prev"
-            )}
-          >
-            <MonthPicker
-              period={shown}
-              current={current}
-              // El rango del ciclo es el de la página: mientras llega la nueva solo se ve el mes.
-              cycleRange={
-                shown.year === period.year && shown.month === period.month
-                  ? cycleRange
-                  : undefined
-              }
-              onSelect={go}
-              className="min-h-0 self-stretch rounded-none"
-            />
-          </span>
+            <span
+              key={key}
+              className={cn(
+                "flex min-w-0 justify-center",
+                anim.dir > 0 && "month-in-next",
+                anim.dir < 0 && "month-in-prev"
+              )}
+            >
+              <MonthPicker
+                period={shown}
+                current={current}
+                // El rango del ciclo es el de la página: mientras llega la nueva solo se ve el mes.
+                cycleRange={
+                  shown.year === period.year && shown.month === period.month
+                    ? cycleRange
+                    : undefined
+                }
+                onSelect={go}
+                className="min-h-0 self-stretch rounded-none"
+              />
+            </span>
           )}
         </div>
         <button
@@ -122,8 +128,10 @@ export function MonthNav({
         inert={isCurrent}
         className={cn(
           // En móvil «Hoy» vive en la hoja «Elegir mes»: la barra queda avatar · mes · búsqueda, como en G.
-          "grid transition-[grid-template-columns,opacity] duration-260 ease-(--ease-out) max-md:hidden motion-reduce:transition-none",
-          isCurrent ? "grid-cols-[0fr] opacity-0" : "grid-cols-[1fr] opacity-100"
+          "grid transition-[grid-template-columns,opacity] duration-260 ease-(--ease-out) motion-reduce:transition-none max-md:hidden",
+          isCurrent
+            ? "grid-cols-[0fr] opacity-0"
+            : "grid-cols-[1fr] opacity-100"
         )}
       >
         {/* Recorta solo mientras está escondido. */}

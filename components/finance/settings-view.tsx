@@ -258,7 +258,7 @@ const GLASS_NAMES = [
   "Sólida",
 ]
 
-// Tema y transparencia de las barras flotantes (barra superior e inferior del móvil). El nivel es
+// Tema y transparencia de controles y barras flotantes. El nivel es
 // del usuario (en la base): se ve al arrastrar y se guarda al soltar. Cinco pasos.
 function AppearanceSection({
   dark,
@@ -278,13 +278,13 @@ function AppearanceSection({
       footer={
         <>
           <p>
-            Más transparente deja ver el contenido bajo las barras; sólida da
+            Más transparente deja ver el contenido bajo los controles y las barras; sólida da
             más contraste.
           </p>
           {/* Con «Reducir transparencia» del sistema las barras son sólidas, sea cual sea el nivel. */}
           <p className="mt-1 hidden [@media(prefers-reduced-transparency:reduce)]:block">
-            Tu dispositivo tiene activado «Reducir transparencia»: las barras se
-            ven sólidas igual.
+            Tu dispositivo tiene activado «Reducir transparencia»: los controles y las barras
+            se ven sólidos igual.
           </p>
         </>
       }
@@ -302,7 +302,7 @@ function AppearanceSection({
       </div>
       <div className="mt-2 flex flex-col gap-1">
         <div className="flex items-baseline justify-between gap-3">
-          <span>Barras flotantes</span>
+          <span>Transparencia</span>
           <span aria-hidden className="text-callout text-ink-2">
             {GLASS_NAMES[level]}
           </span>
@@ -318,7 +318,7 @@ function AppearanceSection({
           min={0}
           max={GLASS_MAX}
           step={1}
-          aria-label="Transparencia de las barras flotantes"
+          aria-label="Transparencia de controles y barras"
           aria-valuetext={GLASS_NAMES[level]}
           className="h-11"
         />

@@ -1,5 +1,7 @@
 "use client"
 
+import { ControlLens } from "@/components/ui/control-glass"
+
 import { cn } from "@/lib/utils"
 import { RadioGroup } from "radix-ui"
 
@@ -23,9 +25,9 @@ export function Segmented<T extends string>({
   disabled?: boolean
   className?: string
 }) {
-  const activeIndex = options.findIndex((o) => o.value === value)
   return (
     <RadioGroup.Root
+      data-glass-host=""
       value={value}
       onValueChange={(next) => onChange(next as T)}
       disabled={disabled}
@@ -36,19 +38,7 @@ export function Segmented<T extends string>({
         className
       )}
     >
-      {/* Segmento elegido: superficie que se desliza hasta él (salta con movimiento reducido).
-          Los segmentos miden lo mismo: basta su índice. */}
-      <span
-        aria-hidden
-        className={cn(
-          "pointer-events-none absolute inset-y-1 left-1 rounded-sm bg-card shadow-thumb transition-transform duration-240 ease-(--ease-out) motion-reduce:transition-none",
-          activeIndex < 0 && "opacity-0"
-        )}
-        style={{
-          width: `calc((100% - 0.5rem) / ${options.length})`,
-          transform: `translateX(${Math.max(activeIndex, 0) * 100}%)`,
-        }}
-      />
+      <ControlLens value={value} disabled={disabled} />
       {options.map((o) => {
         const active = o.value === value
         return (
@@ -58,12 +48,17 @@ export function Segmented<T extends string>({
             disabled={disabled}
             className={cn(
               "relative flex-1 rounded-sm px-3 text-callout font-semibold whitespace-nowrap transition-colors disabled:opacity-45",
-              active
-                ? "text-foreground"
-                : "text-ink-2 hover:text-foreground"
+              active ? "text-foreground" : "text-ink-2 hover:text-foreground"
             )}
           >
-            {o.label}
+            {active && (
+              <span
+                aria-hidden
+                data-glass-highlight=""
+                className="pointer-events-none absolute inset-0 rounded-sm bg-card shadow-thumb [[data-glass-moving]_&]:opacity-0"
+              />
+            )}
+            <span className="relative">{o.label}</span>
           </RadioGroup.Item>
         )
       })}

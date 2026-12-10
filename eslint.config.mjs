@@ -8,6 +8,8 @@ const eslintConfig = defineConfig([
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:
+    // Vendored MIT source from Liquid Glass UI; kept byte-for-byte for upstream updates.
+    "components/liquid-glass/**",
     ".next/**",
     "out/**",
     "build/**",

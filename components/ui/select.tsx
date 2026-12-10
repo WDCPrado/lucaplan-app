@@ -3,8 +3,15 @@
 import * as React from "react"
 import { Select as SelectPrimitive } from "radix-ui"
 
+import { ControlGlass } from "@/components/ui/control-glass"
+
 import { cn } from "@/lib/utils"
-import { ChevronDownIcon, CheckIcon, ChevronUpIcon, ChevronsUpDownIcon } from "lucide-react"
+import {
+  ChevronDownIcon,
+  CheckIcon,
+  ChevronUpIcon,
+  ChevronsUpDownIcon,
+} from "lucide-react"
 
 // Select: el disparador es un control del sistema (tono surface-2, radio 8, alto --ctl, body) con
 // ChevronsUpDown; la lista es un menú (superficie popover) con el elegido marcado con ✓ a la izquierda.
@@ -44,14 +51,16 @@ function SelectTrigger({
 }) {
   return (
     <SelectPrimitive.Trigger
+      data-glass-host=""
       data-slot="select-trigger"
       data-size={size}
       className={cn(
-        "flex w-fit items-center justify-between gap-1.5 rounded-md border-0 bg-secondary px-3 py-2 text-body whitespace-nowrap transition-colors outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:outline-2 aria-invalid:-outline-offset-2 aria-invalid:outline-destructive data-placeholder:text-ink-3 data-[size=default]:h-(--ctl) data-[size=sm]:h-8 pointer-coarse:min-h-11 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-1.5 hover:bg-surface-3 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "flex w-fit items-center justify-between gap-1.5 rounded-md border-0 bg-secondary px-3 py-2 text-body whitespace-nowrap transition-colors outline-none hover:bg-surface-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:outline-2 aria-invalid:-outline-offset-2 aria-invalid:outline-destructive data-placeholder:text-ink-3 data-[size=default]:h-(--ctl) data-[size=sm]:h-8 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-1.5 pointer-coarse:min-h-11 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className
       )}
       {...props}
     >
+      <ControlGlass material="tinted" disabled={props.disabled} />
       {children}
       <SelectPrimitive.Icon asChild>
         <ChevronsUpDownIcon className="pointer-events-none size-4 text-muted-foreground" />
@@ -70,10 +79,11 @@ function SelectContent({
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Content
+        data-glass-host=""
         data-slot="select-content"
         data-align-trigger={position === "item-aligned"}
         className={cn(
-          "relative z-50 max-h-(--radix-select-content-available-height) min-w-36 origin-(--radix-select-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-lg bg-popover text-popover-foreground shadow-(--shadow-float) duration-160 data-closed:duration-120 data-[align-trigger=true]:animate-none data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 **:data-[slot$=-item]:focus:bg-secondary **:data-[slot$=-item]:data-highlighted:bg-secondary **:data-[slot$=-separator]:bg-border **:data-[slot$=-trigger]:focus:bg-secondary **:data-[slot$=-trigger]:aria-expanded:bg-secondary! data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "relative z-50 max-h-(--radix-select-content-available-height) min-w-36 origin-(--radix-select-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-lg bg-popover text-popover-foreground shadow-(--shadow-float) duration-160 data-[align-trigger=true]:animate-none data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 **:data-[slot$=-item]:focus:bg-secondary **:data-[slot$=-item]:data-highlighted:bg-secondary **:data-[slot$=-separator]:bg-border **:data-[slot$=-trigger]:focus:bg-secondary **:data-[slot$=-trigger]:aria-expanded:bg-secondary! data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:duration-120 data-closed:fade-out-0 data-closed:zoom-out-95",
           position === "popper" &&
             "data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1",
           className
@@ -82,6 +92,7 @@ function SelectContent({
         align={align}
         {...props}
       >
+        <ControlGlass material="clear" swell={false} />
         <SelectScrollUpButton />
         <SelectPrimitive.Viewport
           data-position={position}
@@ -142,10 +153,7 @@ function SelectSeparator({
   return (
     <SelectPrimitive.Separator
       data-slot="select-separator"
-      className={cn(
-        "pointer-events-none -mx-1 my-1 h-px bg-border",
-        className
-      )}
+      className={cn("pointer-events-none -mx-1 my-1 h-px bg-border", className)}
       {...props}
     />
   )

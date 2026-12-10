@@ -4,6 +4,11 @@ import { ArrowUpRight } from "lucide-react"
 // Galería de mocks de diseño. Agrega aquí cada vista nueva (carpeta en app/design/<slug>).
 const mocks = [
   {
+    slug: "liquid-glass",
+    title: "Liquid Glass · controles",
+    desc: "Botones, menús, filtros y ruedas de fecha y hora",
+  },
+  {
     slug: "desktop-shell",
     title: "Shell desktop-first",
     desc: "Sidebar + drawer móvil, layout multi-columna responsive",

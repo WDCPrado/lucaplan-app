@@ -37,6 +37,8 @@ import {
 } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { ResponsivePopover, modalActionRow } from "@/components/ui/responsive-modal"
+import { ControlGlass } from "@/components/ui/control-glass"
+
 import { cn } from "@/lib/utils"
 import { haptic } from "@/lib/haptics"
 import { authClient } from "@/lib/auth-client"
@@ -456,10 +458,12 @@ function Chrome({
                 <button
                   type="button"
                   onClick={onSearch}
+                  data-glass-host=""
                   aria-label="Buscar movimientos"
                   title="Buscar (/ o Ctrl K)"
                   className="press ml-auto flex h-(--ctl) w-(--ctl) shrink-0 items-center justify-center gap-2 rounded-md border border-border bg-card text-callout text-ink-3 hover:border-rule-strong hover:text-foreground lg:w-[min(22.5rem,30vw)] lg:justify-start lg:pr-2 lg:pl-3"
                 >
+                  <ControlGlass material="tinted" />
                   <Search className="size-4 shrink-0" />
                   <span className="hidden flex-1 text-left lg:inline">
                     Buscar movimientos
@@ -508,9 +512,11 @@ function Chrome({
               <button
                 type="button"
                 onClick={onSearch}
+                data-glass-host=""
                 aria-label="Buscar movimientos"
                 className="press grid size-(--ctl) shrink-0 place-items-center rounded-md border border-border bg-card text-ink-2 hover:border-rule-strong hover:text-foreground"
               >
+                <ControlGlass material="tinted" />
                 <Search aria-hidden className="size-5" />
               </button>
             )}
@@ -631,9 +637,11 @@ function BottomNav({
       className="pointer-events-none fixed right-[env(safe-area-inset-right)] bottom-0 left-[env(safe-area-inset-left)] z-30 flex items-center gap-3 px-4 pt-6 pb-(--tab-bar-inset) md:hidden"
     >
       <nav
+        data-glass-host=""
         aria-label="Navegación principal"
         className="float pointer-events-auto flex h-15 min-w-0 flex-1 rounded-full p-1"
       >
+        <ControlGlass material="clear" swell={false} />
         <div className="relative flex min-w-0 flex-1">
           {/* Las pestañas no miden lo mismo: la pastilla se ubica con left/right en % de la fila
               (es un elemento chico; animarlos no pesa). */}

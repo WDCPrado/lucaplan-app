@@ -1,0 +1,13 @@
+{
+  "source": "https://github.com/bilalgursen/liquid-glass",
+  "registry": "https://liquidglass.onemorethink.dev/r/liquid-glass.json",
+  "retrieved": "2026-12-10",
+  "license": "MIT",
+  "files": {
+    "dom-snapshot.ts": "219d64087296dc4e6890f986cd5a6f4ec48d20418b4b4926392a3965ae5f7866",
+    "engine.ts": "039cdf773335016243c7db7e60faf7038e555878bd8b6f34295e9a280acbd680",
+    "glass-date-reel.tsx": "0a626cf3ae9335b9de131e343a258ecf6995d970562b737e7952bdf0a86ba464",
+    "glass-layer.tsx": "9d89d976522845d026efc7a69e82fda27c442901b6fdd7acd0101363447c0f42",
+    "glass-lens.tsx": "3eea7db919cba35a28b29cf6c2847f2568988e9935b814220dcc0ee84f44d0d9"
+  }
+}

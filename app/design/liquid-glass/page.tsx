@@ -20,6 +20,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  DropdownMenuLabel,
 } from "@/components/ui/dropdown-menu"
 import { ResponsiveModal } from "@/components/ui/responsive-modal"
 import { DatePicker, DateTimePicker } from "@/components/finance/date-picker"
@@ -70,6 +71,15 @@ export default function LiquidGlassPreview() {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
+                <DropdownMenuLabel>Cuenta demo</DropdownMenuLabel>
+                <DropdownMenuItem
+                  onSelect={(event) => {
+                    event.preventDefault()
+                    setNotice("Menú conservado abierto")
+                  }}
+                >
+                  Mantener abierto
+                </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setModal(true)}>
                   <Pencil />
                   Editar
@@ -151,6 +161,7 @@ export default function LiquidGlassPreview() {
             max={4}
             step={1}
             onValueChange={([next]) => setGlass(next)}
+            onValueCommit={([next]) => setNotice(`Transparencia guardada: ${next}`)}
           />
           <p className="text-callout">
             Monto: ${range[0].toLocaleString("es-CL")} a $
@@ -184,6 +195,23 @@ export default function LiquidGlassPreview() {
             Abre el selector para comprobar la hoja superpuesta y el regreso del
             foco.
           </p>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="secondary"
+                aria-label="Más acciones del formulario"
+              >
+                Acciones del formulario
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuItem
+                onSelect={() => setNotice("Acción del formulario completada")}
+              >
+                Acción de prueba
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <DatePicker
             value={date}
             onChange={setDate}

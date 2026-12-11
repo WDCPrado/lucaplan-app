@@ -2,7 +2,7 @@
 
 import { startTransition, useOptimistic, useState } from "react"
 import { ChevronLeft, ChevronRight } from "lucide-react"
-import { ControlGlass } from "@/components/ui/control-glass"
+import { ButtonGroup, ButtonGroupItem } from "@/components/ui/button-group"
 import { cn } from "@/lib/utils"
 import { haptic } from "@/lib/haptics"
 import { MonthPicker, periodLabel } from "./month-picker"
@@ -67,12 +67,12 @@ export function MonthNav({
       aria-disabled={disabled || undefined}
       className="flex w-full min-w-0 items-center md:w-auto"
     >
-      <div
-        data-glass-host=""
-        className="flex h-(--ctl) min-w-0 flex-1 items-stretch overflow-hidden rounded-md border border-border bg-card md:flex-none"
+      <ButtonGroup
+        aria-label="Elegir período"
+        disabled={disabled}
+        className="flex h-(--ctl) min-w-0 flex-1 items-stretch rounded-full bg-card md:flex-none"
       >
-        <ControlGlass material="tinted" swell={false} disabled={disabled} />
-        <button
+        <ButtonGroupItem
           type="button"
           onClick={() => step(-1)}
           disabled={disabled}
@@ -80,7 +80,7 @@ export function MonthNav({
           aria-label="Mes anterior"
         >
           <ChevronLeft className="size-4" />
-        </button>
+        </ButtonGroupItem>
         <div
           aria-live="polite"
           className="flex min-w-0 flex-1 items-center justify-center overflow-hidden border-x border-border md:min-w-42"
@@ -99,6 +99,7 @@ export function MonthNav({
               )}
             >
               <MonthPicker
+                grouped
                 period={shown}
                 current={current}
                 // El rango del ciclo es el de la página: mientras llega la nueva solo se ve el mes.
@@ -113,7 +114,7 @@ export function MonthNav({
             </span>
           )}
         </div>
-        <button
+        <ButtonGroupItem
           type="button"
           onClick={() => step(1)}
           disabled={disabled}
@@ -121,8 +122,8 @@ export function MonthNav({
           aria-label="Mes siguiente"
         >
           <ChevronRight className="size-4" />
-        </button>
-      </div>
+        </ButtonGroupItem>
+      </ButtonGroup>
       {/* «Hoy» entra en la fila: su columna crece de 0 y la cápsula se encoge al mismo ritmo. */}
       <div
         inert={isCurrent}

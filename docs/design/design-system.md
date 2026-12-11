@@ -72,11 +72,10 @@ Los nombres viejos (`text-hero`, `text-headline`, `text-footnote`…) ya no exis
 
 ## Forma y espacio
 
-- **Radios**: `rounded-md`/`rounded-sm` 8 (controles: botón, input, select, segmentado, ítem de
-  menú, aviso), `rounded-lg` 12 (filas, grupos, menús), `rounded-xl` 16 (tarjetas, popovers),
-  `rounded-2xl` y `rounded-(--radius-sheet)` 24 (hojas y diálogos). `rounded-full` solo en lo que es
-  círculo por significado (avatar, punto de estado, switch, barras de progreso) y la barra inferior
-  flotante.
+- **Radios**: botones y grupos Liquid Glass usan píldora; sus menús, radio 24 e ítems de radio 16.
+  El resto conserva `rounded-md`/`rounded-sm` 8 (campos, select, segmentado y avisos),
+  `rounded-lg` 12 (filas y grupos), `rounded-xl` 16 (tarjetas y popovers), y 24 en hojas y diálogos.
+  Los avatares, puntos, switches y barras conservan su forma circular o de cápsula.
 - **Espacio** en la escala 4/8 (`gap-1`, `gap-2`, `gap-3`, `gap-4`, `gap-6`). Las secciones se separan
   por tono y espacio, nunca por líneas.
 - **Página**: `page-container` (tope 1520, 16 px de margen en móvil, 32 en escritorio), el mismo borde

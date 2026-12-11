@@ -143,7 +143,7 @@ export function InstallmentLinkPicker({
               </button>
             )}
             {expectedAmount ? (
-              <label className="flex min-w-0 flex-1 items-center gap-2 text-caption text-muted-foreground">
+              <div className="flex min-w-0 flex-1 items-center gap-2 text-caption text-muted-foreground">
                 <span className="tabular shrink-0 whitespace-nowrap">
                   Monto ±{tolerance}%
                 </span>
@@ -158,7 +158,7 @@ export function InstallmentLinkPicker({
                   disabled={!!q}
                   className="min-w-0 flex-1"
                 />
-              </label>
+              </div>
             ) : null}
           </div>
         )}

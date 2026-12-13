@@ -1,0 +1,41 @@
+name: Release
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, closed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validar:
+    if: github.event.action != 'closed'
+    name: Origen y notas del release
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_BRANCH: ${{ github.head_ref }}
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          [[ "$HEAD_REPO" == "$GITHUB_REPOSITORY" && "$HEAD_BRANCH" == development ]]
+          [[ "$TITLE" =~ ^release:\ v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          awk '/^## Notas[[:space:]]*$/{f=1;next} /^## /{f=0} f' <<< "$BODY" | grep -q '[^[:space:]]'
+  publicar:
+    if: github.event.pull_request.merged && github.head_ref == 'development' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+          SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          [[ "$TITLE" =~ ^release:\ v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version="${TITLE#release: }"
+          awk '/^## Notas[[:space:]]*$/{f=1;next} /^## /{f=0} f' <<< "$BODY" > notas.md
+          grep -q '[^[:space:]]' notas.md
+          gh release create "$version" --repo "$GITHUB_REPOSITORY" --target "$SHA" --title "$version" --notes-file notas.md

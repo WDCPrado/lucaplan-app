@@ -4,13 +4,17 @@ Guía de trabajo dentro del repo, para personas y agentes. El contexto general (
 stack, puesta en marcha, scripts, deploy) vive en el [README](../README.md); este documento cubre
 solo **cómo se trabaja aquí**.
 
-Los checks del PR deben pasar antes del merge. Al integrar en `master`, el webhook firmado de
-GitHub dispara el auto-deploy nativo de Coolify. Sigue la [guía de Coolify](coolify.md).
-Cerrar un PR sin merge no despliega. La app Dockerfile y PostgreSQL son recursos nativos separados;
-se conservan los secretos y datos de Coolify. Usa backups nativos programados y un respaldo manual
-verificado antes de migraciones destructivas.
-
 ## Flujo de trabajo
+
+1. Abre una rama desde `origin/development`. Para una regla nueva, escribe el escenario como
+   nombre del test, confirma por qué falla, implementa el cambio mínimo y vuelve a probarlo.
+   En un bug, reproduce primero el fallo. La revisión comprueba que la regla tenga un solo dueño.
+2. Abre el PR hacia `development`. La integración requiere los checks y la revisión del entorno
+   con datos ficticios. El merge actualiza el entorno de desarrollo.
+3. Para publicar, abre un PR de `development` a `main` titulado `release: vX.Y.Z` con una sección
+   `## Notas`. Incluye los cambios desde el último tag, migraciones, variables y pasos manuales.
+   Al integrarlo, Railway despliega `main` y GitHub publica la versión sobre el commit integrado.
+   Antes de una migración destructiva, verifica un respaldo.
 
 Por defecto se trabaja desde el pedido y el issue: entender el alcance, implementar, revisar y
 verificar. No se crea una propuesta OpenSpec ni se exige aprobarla antes de implementar.
@@ -218,38 +222,33 @@ Entrega su URL desde que esté disponible, sin esperar un pedido adicional.
   server, `rm -rf .next` y reinicia. Mejor: crea la carpeta de la ruta **antes** de levantar el
   server.
 
-## Antes del PR
+## Verificaciones
 
-```bash
-pnpm lint && pnpm typecheck && pnpm test
-DATABASE_URL='postgresql://build:build@127.0.0.1:5432/build?schema=public' NEXT_PUBLIC_LANDING_ONLY=true pnpm build
-```
+En local corre los tests afectados con Node 24, por ejemplo `node --test lib/pr-demo.test.ts`.
+Para reproducir ambos trabajos completos con Docker usa `pnpm verificar`. El comando
+`pnpm check:arquitectura` imprime el archivo, la línea y cómo resolver cada infracción.
 
-`pnpm test` corre `node --test` sobre los tres directorios que tienen tests (`arch/`, `lib/` y
-`scripts/`). Antes el glob iba escrito a mano y solo cubría `arch/`: los de `lib/` y `scripts/` no
-los corría nadie.
+El proyecto Railway `lucaplan-runners` usa el entorno base `checks` y dos servicios del repo
+en la rama `development`, ambos con `checks/Dockerfile` y reinicio desactivado. Cada servicio
+toma su nombre de trabajo de la variable `CHECK`. El build falla si el trabajo falla.
+El entorno base omite las verificaciones al integrar. Los PR externos se verifican en GitHub
+con permisos de lectura y sin credenciales persistentes.
 
-Las tres son estáticas: **ninguna necesita Postgres**. El entorno local de revisión sí usa una
-base aislada y el mismo seed demo que el PR; aplica sus migraciones y siembra sus datos al
-preparar el worktree. Railway construye su propia imagen y base al publicar el PR.
+- `calidad` revisa capas, tipos, tests, lint, dependencias de producción y secretos en el código.
+- `integracion` arranca PostgreSQL 17 dentro del build, aplica las migraciones sobre bases
+  desechables separadas y comprueba la demo, tarjetas, préstamos y reembolsos.
 
-CI también ejecuta el build con Node 24, igual que Docker; el placeholder no conecta a Postgres.
-La regresión de planes por modo se ejecuta con `node scripts/verify-plan-modes.ts`.
-Crea y elimina su propio contenedor PostgreSQL 17 de Docker, aplica todo el historial de
-migraciones con datos anteriores al cambio y verifica backfill, rollback transaccional,
-independencia de planes y generación concurrente de un solo cobro. Ignora `DATABASE_URL`
-externa y no usa datos reales.
-Las fuentes viven en `app/fonts/` con sus licencias y se cargan con `next/font/local`, sin
-descargas de Google Fonts durante la compilación.
-
-El pedido de implementar autoriza preparar dependencias y configuración demo del worktree.
-Publica según las reglas globales de Git; pedir el enlace de revisión cuenta como OK para abrir
-el PR. Las operaciones destructivas y los cambios de secretos reales requieren autorización.
+El build de la app se comprueba en el despliegue de la preview. Para probar por separado la
+migración histórica de planes por modo usa `node scripts/verify-plan-modes.ts` con Docker.
 
 ### Entornos de PR en Railway con datos falsos
 
+Railway crea los entornos desde `development` con app y PostgreSQL propios. Mantén las tareas
+programadas y las credenciales reales exclusivamente en producción. Configura `BETTER_AUTH_URL`
+como `https://${{RAILWAY_PUBLIC_DOMAIN}}` en las demos.
+
 Al arrancar, la imagen aplica las migraciones y corre `scripts/seed.ts`. La cuenta demo
-(`demo@lucaplan.cl`) solo se siembra en un entorno de PR de Railway (`RAILWAY_ENVIRONMENT_NAME`
+(`demo@lucaplan.cl`) se siembra en `development` con `LUCA_DEMO=true`, en un PR de Railway (`RAILWAY_ENVIRONMENT_NAME`
 termina en `pr-<número>`; Railway inyecta esa variable sola y nombra así los entornos efímeros, o
 `lucaplan-app-pr-<n>` cuando el proyecto tiene varios servicios) o en local con
 `NODE_ENV=development` contra una base en `localhost` (`pnpm seed`, `pnpm setup:db`). En producción
@@ -261,7 +260,7 @@ y en Docker Compose se salta sin tocar la base. No hay nada que configurar.
 | `SEED_DEMO_FORCE` | —                  | `1` borra los datos de la cuenta demo y la vuelve a sembrar |
 
 Es idempotente: si la cuenta demo ya tiene datos, los redeploys del PR no la tocan (lo que
-probaste sigue ahí). Hay **una sola cuenta demo** con toda la data, no una por PR: 2 cuentas con
+probaste sigue ahí). Con `SEED_STRICT=true` un fallo de escenario devuelve un error al CI. Hay **una sola cuenta demo** con toda la data, no una por PR: 2 cuentas con
 cupos separados por moneda y la corriente usando su sobregiro, categorías con y sin tope,
 presupuesto distinto por modo (calendario y ciclo de tarjeta), sueldo, movimientos del mes en curso
 y del anterior (que cerró por sobre el tope), recurrentes en sus tres estados más un arriendo por
@@ -271,7 +270,7 @@ plugin.
 
 ### Sembrar los datos de la feature
 
-Hay **una sola cuenta demo**, `demo@lucaplan.cl`, con toda la data: la siembra `scripts/seed.ts` en
+Con `SEED_STRICT=true` un fallo de escenario devuelve un error al CI. Hay **una sola cuenta demo**, `demo@lucaplan.cl`, con toda la data: la siembra `scripts/seed.ts` en
 la base vacía de cada entorno de PR y en la local (`pnpm setup:db` o `pnpm seed`)
 ([cómo se siembra en Railway](#entornos-de-pr-en-railway-con-datos-falsos)). Una feature que
 necesite datos que ahí no existen no se puede revisar: hay que agregarlos a esa cuenta.
@@ -302,7 +301,7 @@ Reglas:
 
 ### Entrar en local y en el entorno de PR
 
-La cuenta demo entra con `demo@lucaplan.cl` y **`000000`**, sin correo, en dos lugares: en local con
+La cuenta demo entra con `demo@lucaplan.cl` y **`000000`**, sin correo, en `development` de Railway con demo activa, en local con
 `pnpm dev` (`NODE_ENV=development` exacto y sin `RAILWAY_ENVIRONMENT_NAME`) y en un entorno de PR de
 Railway (`…pr-<n>`, solo datos sembrados). Nunca en producción. Cualquier otra cuenta recibe su
 código aleatorio por correo, también en local y en PR. No depende de Next (`next start` solo pone

@@ -13,3 +13,5 @@ npm-debug.log*
 Dockerfile
 .dockerignore
 docker-compose.yml
+arch/v1/infrastructure/database/prisma/generated
+*.tsbuildinfo

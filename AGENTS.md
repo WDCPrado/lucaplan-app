@@ -22,8 +22,8 @@ Desde ahí abre lo que necesites, sobre todo:
 
 ## Rama base
 
-Los PR de Luca Plan van contra `master`; la rama de trabajo sale de `origin/master`.
-Esta regla del proyecto tiene prioridad sobre la base global `development`.
+Trabaja desde `origin/development` y abre los PR hacia `development`. El flujo de release y las
+verificaciones se describen en [Desarrollo](docs/development.md#flujo-de-trabajo).
 
 Este archivo no duplica reglas: si algo falta o se contradice, se corrige en el README o en
 `docs/`, no aquí.

@@ -13,17 +13,10 @@ import { formatCLP, monthName, usagePct } from "@/lib/finance-format"
 import { closedPeriodLine, isFuturePeriod } from "@/lib/period-status"
 import { estimateClosing, type PeriodMode } from "@/arch/shared/billing-cycle"
 import { PlanSummary, type PlanInput } from "./financial-health-meter"
-import { InlineNotice, SectionCard } from "./blocks"
+import { InlineNotice, SectionAction, SectionCard } from "./blocks"
 import { Segmented } from "./segmented"
 import type { CycleProps } from "./dashboard"
 
-/**
- * Estado del período en el Inicio (la tarjeta principal). En el mes en curso, lo primero y más grande
- * es cuánto queda del plan; los días para cerrar van en la línea de abajo y, al pie, la barra del
- * tope, las tres cifras y lo disponible en cuentas. «Ajustar plan» vive en la tarjeta del ritmo.
- * Fuera del mes en curso, una línea: un futuro todavía no empieza; uno pasado cerró sin gastar o
- * pasado por cuánto (`closedPeriodLine`).
- */
 export function MonthStatus({
   period,
   cycle,
@@ -33,7 +26,7 @@ export function MonthStatus({
   spent,
   plan,
   onOpenPlan,
-  onOpenLiquidity,
+  remainingToAllocate,
   className,
 }: {
   period: { year: number; month: number }
@@ -42,92 +35,43 @@ export function MonthStatus({
   daysLeft: number // días que quedan, hoy incluido; 0 fuera del mes en curso
   globalLimit: number | null
   spent: number
-  plan: PlanInput // disponible para gastar (servidor), los componentes del margen y liquidez
+  plan: PlanInput // disponible para gastar (servidor), los componentes del margen
   onOpenPlan: () => void
-  onOpenLiquidity?: () => void
+  remainingToAllocate: number | null
   className?: string
 }) {
-  const mes = monthName(period.month).toLowerCase()
-
-  if (globalLimit === null) {
-    return (
-      <SectionCard title="Resumen" className={className}>
-        <div className="flex min-w-0 flex-1 flex-col gap-4">
-        <div className="flex flex-col items-start gap-1">
-          <h2 className="text-title font-semibold text-pretty">
-            Define tu tope de gasto de {mes}
-          </h2>
-          <p className="text-callout text-pretty text-ink-2">
-            Configura el plan de este período para organizar tus ingresos y gastos.
-          </p>
-          <Button onClick={onOpenPlan} className="mt-3">
-            Definir tope de gasto
-          </Button>
-        </div>
-        <PlanSummary {...plan} closed={!isCurrentMonth && !isFuturePeriod(period, cycle.current)} />
-      </div>
-      </SectionCard>
-    )
-  }
-
-  if (isCurrentMonth) {
-    // daysLeft incluye hoy; el contador muestra días completos hasta la fecha de cierre.
-    const remainingDays = Math.max(0, daysLeft - 1)
-    const daysLine =
-      daysLeft === 1
-        ? "Hoy termina el período"
-        : `${remainingDays} ${remainingDays === 1 ? "día" : "días"} para cerrar${
-            // En ciclo, el rango ya lo dice el MonthNav de arriba.
-            cycle.mode === "calendar" ? ` · ${shortDate(cycle.range.end)}` : ""
-          }`
-    return (
-      <SectionCard title="Resumen" className={className}>
-        <div className="flex min-w-0 flex-1 flex-col gap-4">
-        <PlanSummary
-          {...plan}
-          limit={globalLimit}
-          subtitle={daysLine}
-          onOpenLiquidity={onOpenLiquidity}
-        />
-      </div>
-      </SectionCard>
-    )
-  }
-
-  const usedPct = usagePct(spent, globalLimit)
   const future = isFuturePeriod(period, cycle.current)
+  const closed = !isCurrentMonth && !future
+  // El período incluye hoy. El contador indica días completos hasta el cierre.
+  const left = Math.max(0, daysLeft - 1)
+  const closing = left === 0 ? "Cierra hoy" : `Cierra en ${left} ${left === 1 ? "día" : "días"}`
+  const usedPct = globalLimit === null ? null : usagePct(spent, globalLimit)
+
   return (
-    <SectionCard title="Resumen" className={className}>
-        <div className="flex min-w-0 flex-1 flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <p className="text-title font-semibold text-pretty">
+    <SectionCard
+      title="Mi plan"
+      className={className}
+      action={globalLimit !== null && (
+        <SectionAction onClick={onOpenPlan}>Ajustar plan <ChevronRight aria-hidden /></SectionAction>
+      )}
+    >
+      {globalLimit === null ? (
+        <Button onClick={onOpenPlan} className="mb-4 self-start">
+          Definir tope de {monthName(period.month).toLowerCase()}
+        </Button>
+      ) : !isCurrentMonth && (
+        <p className="mb-4 text-body font-semibold text-pretty">
           {closedPeriodLine({ period, current: cycle.current, globalLimit, spent })}
+          {closed && usedPct !== null && <span className="text-callout font-normal text-ink-2"> · {Math.round(usedPct)}% usado</span>}
         </p>
-        {/* Un período que no empieza no tiene gasto que contar. */}
-        {!future && (
-          <p className="text-callout text-ink-2">
-            Gastaste <span className="whitespace-nowrap">{formatCLP(spent)}</span> de{" "}
-            <span className="whitespace-nowrap">{formatCLP(globalLimit)}</span>
-            {usedPct !== null && <> · {Math.round(usedPct)}%</>}
-          </p>
-        )}
-      </div>
-      <PlanSummary
-        {...plan}
-        closed={!future}
-        limit={globalLimit}
-        onOpenLiquidity={onOpenLiquidity}
-      />
-    </div>
-      </SectionCard>
+      )}
+      <PlanSummary {...plan} closed={closed} limit={globalLimit} subtitle={isCurrentMonth ? closing : undefined} />
+      <AllocationNudge remainingToAllocate={remainingToAllocate} onOpenPlan={onOpenPlan} className="mt-3" />
+    </SectionCard>
   )
 }
 
-/**
- * Aviso de asignación, al pie de la tarjeta del ritmo: solo aparece cuando hay algo que hacer (falta
- * repartir o te pasaste asignando). Abre el plan, que es donde se reparte. En $0 no molesta.
- */
-export function AllocationNudge({
+function AllocationNudge({
   remainingToAllocate,
   onOpenPlan,
   className,
@@ -140,8 +84,9 @@ export function AllocationNudge({
   const over = remainingToAllocate < 0
   return (
     <InlineNotice
+      wrap
       tone={over ? "alert" : "warn"}
-      label={over ? "Sobre-asignado en categorías" : "Te falta repartir en categorías"}
+      label={over ? "Asignado de más" : "Sin asignar"}
       value={formatCLP(Math.abs(remainingToAllocate))}
       onClick={onOpenPlan}
       className={className}

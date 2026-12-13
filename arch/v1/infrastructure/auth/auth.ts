@@ -37,11 +37,19 @@ const canonical = (() => {
   }
 })()
 
+const demoOrigin = prDemoAccount() && process.env.RAILWAY_PUBLIC_DOMAIN
+  ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`
+  : undefined
+
 export const auth = betterAuth({
-  baseURL: canonical?.issuer,
+  baseURL: demoOrigin ?? canonical?.issuer,
   disabledPaths: [
     ...PASSWORD_DISABLED_PATHS,
     ...PASSKEY_DISABLED_PATHS,
+    // Una passkey persistiría en el entorno compartido incluso después de apagar la demo.
+    ...(process.env.RAILWAY_ENVIRONMENT_NAME === "development"
+      ? ["/passkey/generate-register-options", "/passkey/verify-registration"]
+      : []),
     "/token",
     "/oauth2/update-consent",
     "/oauth2/delete-consent",
@@ -109,17 +117,8 @@ export const auth = betterAuth({
   },
   appName: "Luca Plan",
   database: prismaAdapter(prisma, { provider: "postgresql" }),
-  // Entornos efímeros de PR (Railway): el dominio es dinámico (…-pr-N.up.railway.app), así que
-  // Better Auth rechazaría el login por origin desconocido. Se confía el dominio del servicio y,
-  // como red, cualquier https de Railway — SOLO en PR (datos seed); producción no agrega nada.
-  trustedOrigins: prDemoAccount()
-    ? [
-        ...(process.env.RAILWAY_PUBLIC_DOMAIN
-          ? [`https://${process.env.RAILWAY_PUBLIC_DOMAIN}`]
-          : []),
-        "https://*.up.railway.app",
-      ]
-    : [],
+  // Cada demo solo confía en el dominio de su propio servicio.
+  trustedOrigins: demoOrigin ? [demoOrigin] : [],
   emailAndPassword: { enabled: false },
   plugins: [
     createLoginCodePlugin(
@@ -138,12 +137,7 @@ export const auth = betterAuth({
       }
     ),
     admin({ defaultRole: "USER", adminRoles: ["ADMIN"] }),
-    // En un PR de Railway, el dominio público del PR (`request.url` es la dirección interna).
-    createPasskeyPlugin(
-      prDemoAccount() && process.env.RAILWAY_PUBLIC_DOMAIN
-        ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`
-        : canonical?.origin
-    ),
+    createPasskeyPlugin(demoOrigin ?? canonical?.origin),
     jwt({ jwt: { issuer: canonical?.issuer } }),
     oauthProvider({
       schema: {

@@ -56,7 +56,10 @@ de `/setup`), y una cuenta bloqueada responde 403 `BANNED_USER` como con el cód
 exige una sesión de menos de un día (`freshAge` por defecto de Better Auth): si no, 403
 `SESSION_NOT_FRESH` y hay que volver a entrar. Se exige que el aparato verifique a la persona
 (huella, cara o PIN): sin eso no se guarda la passkey (400) ni se entra (401), con el código
-`PASSKEY_USER_NOT_VERIFIED`.
+`PASSKEY_USER_NOT_VERIFIED`. El login pide `userVerification: "required"` al gestor desde el
+inicio. Una credencial sincronizada se puede usar en otro dispositivo para el mismo dominio.
+En el entorno compartido `development` el registro de llaves está deshabilitado. Para probar
+el registro usa el entorno temporal del PR con una llave de prueba.
 
 En pantalla (`app/login/passkey-sign-in.tsx`, `components/finance/passkeys-section.tsx`; textos en
 `lib/passkey.ts`) se dice siempre «biometría». En el login, bajo «Enviar código», una línea «o» y
@@ -98,7 +101,8 @@ El adapter Resend se prueba con transporte HTTP falso, sin destinatarios reales 
 
 Para una preview local se usa una base desechable separada y `next dev -p 3154 -H 127.0.0.1`.
 La cuenta `demo@lucaplan.cl` entra siempre con `000000` y no se le envía correo (`devLoginCode`)
-en local (`NODE_ENV=development` exacto y sin `RAILWAY_ENVIRONMENT_NAME`) y en un entorno de PR de
+en local (`NODE_ENV=development` exacto y sin `RAILWAY_ENVIRONMENT_NAME`), en el entorno de
+desarrollo con `LUCA_DEMO=true` y la identidad sembrada, y en un entorno de PR de
 Railway (`…pr-<n>`, que solo tiene datos sembrados); cualquier otra cuenta recibe su código
 aleatorio por correo. Nunca en producción. Next no protege esto: `next start` solo pone
 `production` si `NODE_ENV` viene vacío. Lo cierran el nombre exacto del entorno y que solo vale

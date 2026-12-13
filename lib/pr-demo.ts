@@ -1,9 +1,15 @@
-// Cuenta de demostración de los entornos EFÍMEROS de PR en Railway: la siembra scripts/seed.ts y
+// Cuenta de demostración de los entornos de prueba en Railway: la siembra scripts/seed.ts y
 // la muestra el formulario de login. Vive en un solo lugar para que nunca se ofrezcan credenciales
 // distintas a las sembradas. Server-only: RAILWAY_ENVIRONMENT_NAME no existe en el cliente.
 
 // Correo de la cuenta demo que siembra scripts/seed.ts (en PR, salvo SEED_PR_EMAIL).
 export const DEMO_EMAIL = "demo@lucaplan.cl"
+export const DEVELOPMENT_DEMO_ID = "luca-development-demo"
+
+// El correo por sí solo no identifica a la cuenta sembrada en la base compartida.
+export function isDevelopmentDemoUser(user?: { id: string; role?: unknown }) {
+  return user?.id === DEVELOPMENT_DEMO_ID && (user.role === "USER" || user.role === "PREMIUM")
+}
 
 export type DemoAccount = { env: string; email: string; password: string }
 
@@ -25,14 +31,24 @@ export function isPrEnvironment(name: string | undefined): boolean {
   return PR_ENVIRONMENT.test(name ?? "")
 }
 
-// null en cualquier entorno que no sea un PR de Railway (producción, local, Docker Compose).
-export function prDemoAccount(): DemoAccount | null {
-  const match = PR_ENVIRONMENT.exec(process.env.RAILWAY_ENVIRONMENT_NAME ?? "")
-  if (!match) return null
+// Development necesita opt-in. Nunca inferir que un entorno es seguro por NODE_ENV.
+export type DemoEnv = { RAILWAY_ENVIRONMENT_NAME?: string; LUCA_DEMO?: string }
+
+export function demoEnvironment(env: DemoEnv): string | null {
+  const name = env.RAILWAY_ENVIRONMENT_NAME
+  if (name === "development" && env.LUCA_DEMO === "true") return name
+  return PR_ENVIRONMENT.exec(name ?? "")?.[1] ?? null
+}
+
+export function prDemoAccount(
+  config: DemoEnv & { SEED_PR_EMAIL?: string; SEED_PR_PASSWORD?: string } = process.env
+): DemoAccount | null {
+  const env = demoEnvironment(config)
+  if (!env) return null
   return {
-    env: match[1], // "pr-2", sin el prefijo del servicio
-    email: process.env.SEED_PR_EMAIL ?? DEMO_EMAIL,
-    password: process.env.SEED_PR_PASSWORD ?? "lucaplan1234",
+    env,
+    email: env === "development" ? DEMO_EMAIL : config.SEED_PR_EMAIL ?? DEMO_EMAIL,
+    password: config.SEED_PR_PASSWORD ?? "lucaplan1234",
   }
 }
 

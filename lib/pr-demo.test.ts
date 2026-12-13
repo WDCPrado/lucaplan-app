@@ -31,8 +31,8 @@ describe("prDemoAccount", () => {
     assert.equal(withEnv("lucaplan-app-pr-137")?.env, "pr-137")
   })
 
-  it("Railway development con LUCA_DEMO=true ofrece la cuenta demo", () => {
-    delete process.env.SEED_PR_EMAIL
+  it("Railway development con LUCA_DEMO=true ignora el correo personalizado de PR", () => {
+    process.env.SEED_PR_EMAIL = "otra@example.com"
     const account = withEnv("development", "true")
     assert.ok(account)
     assert.equal(account.email, "demo@lucaplan.cl")

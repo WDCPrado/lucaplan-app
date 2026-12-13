@@ -158,7 +158,7 @@ function fixture({
   return { db, jar, call, signIn, mine, other, blocked }
 }
 
-test("entrar con passkey no pide sesión ni correo y crea la sesión de su dueño", async () => {
+test("entrar con passkey exige verificar a la persona sin pedir sesión ni correo", async () => {
   const f = fixture()
   const res = await f.call("GET", "/passkey/generate-authenticate-options")
   assert.equal(res.status, 200)
@@ -166,7 +166,10 @@ test("entrar con passkey no pide sesión ni correo y crea la sesión de su dueñ
   assert.equal(options.rpId, "localhost")
   assert.ok(options.challenge)
   assert.equal(options.allowCredentials, undefined)
-  const signedIn = await f.signIn()
+  assert.equal(options.userVerification, "required")
+  const signedIn = await f.call("POST", "/passkey/verify-authentication", {
+    response: f.mine.assertion(options.challenge),
+  })
   assert.equal(signedIn.status, 200)
   assert.equal((await signedIn.json()).user.id, "me")
   assert.equal(f.db.session.length, 1)

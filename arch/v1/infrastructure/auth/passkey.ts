@@ -1,4 +1,5 @@
 import { passkey } from "@better-auth/passkey"
+import type { BetterAuthPlugin } from "better-auth"
 import { APIError, createAuthMiddleware } from "better-auth/api"
 
 // Biometría (huella o cara): passkeys WebAuthn con las rutas del plugin, sin rutas propias.
@@ -22,8 +23,8 @@ const userNotVerified = (status: "UNAUTHORIZED" | "BAD_REQUEST") =>
  * passkeys son de ese host y solo valen desde ese origen. Sin URL, el plugin toma el host de
  * `request.url` (detrás de un proxy, la dirección interna) y el origen del header `Origin`.
  * `residentKey: "required"`: la credencial queda en el aparato y se entra sin escribir el correo.
- * Se exige verificar a la persona (huella, cara o PIN del aparato), no solo tenerlo: al registrar se
- * pide al navegador y en ambos lados se comprueba en el servidor, porque el plugin no lo exige.
+ * Al registrar y al entrar, se pide al navegador verificar a la persona (huella, cara o PIN)
+ * y el servidor comprueba la verificación antes de guardar la passkey o crear la sesión.
  */
 export function createPasskeyPlugin(url?: string) {
   const plugin = passkey({
@@ -36,8 +37,6 @@ export function createPasskeyPlugin(url?: string) {
       },
     },
     authentication: {
-      // Corre antes de crear la sesión. Las opciones de entrar piden UV "preferred" (fijo en el
-      // plugin); el lector de huella o cara del aparato la hace igual, y si no la hizo no entra.
       afterVerification: async ({ verification }) => {
         if (!verification.authenticationInfo.userVerified) throw userNotVerified("UNAUTHORIZED")
       },
@@ -60,6 +59,22 @@ export function createPasskeyPlugin(url?: string) {
         })
     }),
   }
-  const hooks = (plugin as { hooks?: { before?: (typeof guard)[] } }).hooks
-  return { ...plugin, hooks: { ...hooks, before: [...(hooks?.before ?? []), guard] } }
+  // El plugin 1.6.33 fija "preferred" al entrar. authenticatorSelection solo rige al registrar.
+  const requireUserVerification = {
+    matcher: (ctx: { path?: string }) => ctx.path === "/passkey/generate-authenticate-options",
+    handler: createAuthMiddleware(async (ctx) => {
+      const options = ctx.context.returned
+      if (!options || typeof options !== "object" || !("challenge" in options)) return
+      return ctx.json({ ...options, userVerification: "required" })
+    }),
+  }
+  const { hooks }: BetterAuthPlugin = plugin
+  return {
+    ...plugin,
+    hooks: {
+      ...hooks,
+      before: [...(hooks?.before ?? []), guard],
+      after: [...(hooks?.after ?? []), requireUserVerification],
+    },
+  }
 }

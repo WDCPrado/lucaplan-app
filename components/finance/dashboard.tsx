@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, type ReactNode } from "react"
+import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react"
@@ -18,14 +18,14 @@ import { haptic } from "@/lib/haptics"
 import { useCardCarousel } from "@/hooks/use-card-carousel"
 import { AppShell } from "./app-shell"
 import { MonthNav } from "./month-nav"
-import { AllocationNudge, MonthStatus } from "./month-status"
+import { MonthStatus } from "./month-status"
 import { OverspendBanner } from "./overspend-banner"
 import { PlanSheet } from "./plan-sheet"
 import { AccountCard } from "./account-card"
 import { MovementRow } from "./movement-row"
 import { SpendPaceChart } from "./spend-pace-chart"
 import { CategoryIcon } from "./category-icons"
-import { Chevron, IconTile, ProgressBar, SectionAction, SectionCard, statusTone } from "./blocks"
+import { Chevron, IconTile, InlineNotice, ProgressBar, SectionAction, SectionCard, statusTone } from "./blocks"
 import { CategoryModal } from "./category-modal"
 import { BudgetLimitModal } from "./budget-limit-modal"
 import { CategoryDetailSheet } from "./category-detail-sheet"
@@ -209,28 +209,20 @@ export function Dashboard({
     const paceLeft = c.pace && c.pace.budget > 0 ? c.pace.budget - c.pace.spent : null
     // Con ritmo pero sin presupuesto del período, ya no queda nada que repartir.
     const noMargin = !!c.pace && c.pace.budget <= 0
-    // «quedan» descuenta lo comprometido (tope − usado − comprometido); «sobre el tope» sale de `available`.
-    const quedan = Math.max(0, c.free)
-    const [figure, figureLabel]: [ReactNode, string] = noMargin
+    // El disponible descuenta lo comprometido (tope − usado − comprometido); «sobre el tope» sale de `available`.
+    const free = Math.max(0, c.free)
+    const weekly = c.pace?.frequency === "weekly"
+    const [figure, figureLabel] = noMargin
       ? ["Sin margen", ""]
-      : c.pace && paceLeft !== null
-        ? paceLeft >= 0
-          ? [formatCLP(paceLeft), c.pace.frequency === "daily" ? "libres hoy" : "libres esta semana"]
-          : [
-              formatCLP(-paceLeft),
-              c.pace.frequency === "daily" ? "sobre el ritmo de hoy" : "sobre el ritmo semanal",
-            ]
-        : capped
-          ? c.available < 0
-            ? [formatCLP(-c.available), "sobre el tope"]
-            : [
-                // «quedan» descuenta lo comprometido: tope − usado − comprometido.
-                <>
-                  quedan <span className="tabular">{formatCLP(quedan)}</span>
-                </>,
-                "",
-              ]
-          : [formatCLP(c.used), "sin tope"]
+      : paceLeft !== null
+        ? [formatCLP(Math.abs(paceLeft)), paceLeft < 0
+            ? weekly ? "Exceso semanal" : "Exceso de hoy"
+            : weekly ? "Libre esta semana" : "Libre hoy"]
+        : !capped
+          ? [formatCLP(c.used), "Gastado"]
+          : c.available < 0
+            ? [formatCLP(-c.available), "Sobre el tope"]
+            : [<>quedan <span className="tabular">{formatCLP(free)}</span></>, ""]
     const tone: "alert" | "warn" | "default" =
       noMargin ||
       (paceLeft !== null && c.pace?.status === "excedido") ||
@@ -241,14 +233,7 @@ export function Dashboard({
             (paceLeft === null && capped && c.free < 0)
           ? "warn"
           : "default"
-    // Frecuencia del ritmo y tope, a la izquierda bajo el nombre.
-    const meta = [
-      c.pace ? (c.pace.frequency === "weekly" ? "Semanal" : "Diario") : null,
-      capped ? `tope ${formatCLP(c.limit)}` : null,
-    ]
-      .filter(Boolean)
-      .join(" · ")
-    const weekly = c.pace?.frequency === "weekly"
+    const meta = capped ? `Tope ${formatCLP(c.limit)}` : "Sin tope"
     return (
       <button
         key={c.id}
@@ -268,7 +253,7 @@ export function Dashboard({
         >
           <CategoryIcon icon={c.icon} size={18} />
         </IconTile>
-        <span className="min-w-0 truncate font-semibold">{c.name}</span>
+        <span className="min-w-0 truncate text-body">{c.name}</span>
         <span
           className={cn(
             "text-right font-semibold whitespace-nowrap",
@@ -300,7 +285,7 @@ export function Dashboard({
         )}
         {weekly && c.pace && (
           <span className="col-span-2 col-start-2 text-caption text-ink-3">
-            Se reinicia el {resetDayFormat.format(new Date(`${c.pace.nextResetDate}T00:00:00Z`))}
+            Reinicia el {resetDayFormat.format(new Date(`${c.pace.nextResetDate}T00:00:00Z`))}
           </span>
         )}
       </button>
@@ -374,12 +359,9 @@ export function Dashboard({
   )
   // Resumen del plan: el titular llega resuelto del servidor; la liquidez es la CLP registrada.
   const planProps = {
-    cash: summary.activeCash,
-    overdraftDebt: summary.overdraftDebt,
     income: activeIncomeTotal,
     spent: totalUsed,
     committed: totalCommitted,
-    reimbursementAdjustment: budget.reimbursementAdjustment,
     exchangeRateUnavailable: budget.exchangeRateUnavailable,
     spendable: budget.spendable,
   }
@@ -390,7 +372,8 @@ export function Dashboard({
     setEditCat(null)
   }
 
-  const hasBand = budget.monthOverspend > 0 || budget.capsOverspend > 0
+  const hasPace = budget.globalPace.budget > 0
+  const hasBand = summary.netPosition < 0 || budget.monthOverspend > 0 || budget.capsOverspend > 0
   const dayArrow =
     "press grid size-(--ctl) shrink-0 place-items-center rounded-md text-ink-2 hover:bg-secondary hover:text-foreground aria-disabled:cursor-default aria-disabled:opacity-35 aria-disabled:hover:bg-transparent"
 
@@ -409,14 +392,7 @@ export function Dashboard({
           cuento. Móvil: una columna en ese orden. Desde 1200 px, dos columnas parejas: plan y ritmo
           arriba, la banda de excedente a lo ancho, movimientos a la izquierda, categorías a la derecha y cuentas debajo. */}
       <div className="page-container">
-        <div
-          className={cn(
-            "grid grid-cols-1 gap-4 md:gap-6 min-[75rem]:grid-cols-2",
-            hasBand
-              ? "min-[75rem]:[grid-template-areas:'hero_pace'_'band_band'_'side_cats'_'accounts_accounts']"
-              : "min-[75rem]:[grid-template-areas:'hero_pace'_'side_cats'_'accounts_accounts']"
-          )}
-        >
+        <div className="grid grid-cols-1 gap-4 md:gap-6 min-[75rem]:grid-cols-2">
           {/* Estado del mes: la respuesta a "¿cuánto puedo gastar?" antes que cualquier detalle. */}
           <MonthStatus
             period={period}
@@ -427,14 +403,18 @@ export function Dashboard({
             spent={totalUsed}
             plan={planProps}
             onOpenPlan={() => setPlanOpen(true)}
-            onOpenLiquidity={() => setLiquidityOpen(true)}
-            className="min-[75rem]:[grid-area:hero]"
+            remainingToAllocate={budget.remainingToAllocate}
+            className={cn(!hasPace && "min-[75rem]:col-span-2")}
           />
 
           {/* Cuánto te pasaste, junto: el excedente del mes (contra el presupuesto global) y el de
               los topes por categoría, que no son la misma cifra. Con ambos en $0 no se renderiza. */}
           {hasBand && (
-            <div className="min-w-0 min-[75rem]:[grid-area:band]">
+            <div className="grid min-w-0 gap-3 min-[75rem]:col-span-2">
+              {summary.netPosition < 0 && (
+                <InlineNotice wrap tone="alert" label="Cuentas en negativo" value={formatCLP(summary.netPosition)}
+                  onClick={() => setLiquidityOpen(true)} />
+              )}
               <OverspendBanner
                 period={period}
                 capsOverspend={budget.capsOverspend}
@@ -446,38 +426,25 @@ export function Dashboard({
             </div>
           )}
 
-          {/* Ritmo global: reparte lo disponible al inicio del período y solo cuenta el gasto que no
-              salda un compromiso. Desde acá se abre el plan, que es lo que lo determina. */}
-          <SectionCard
-            title="Ritmo del mes"
-            action={
-              <SectionAction onClick={() => setPlanOpen(true)}>
-                Ajustar plan
-                <ChevronRight aria-hidden />
-              </SectionAction>
-            }
-            className="min-[75rem]:[grid-area:pace]"
-          >
-            {budget.globalPace.budget > 0 ? (
-              <SpendPaceChart
-                days={days}
-                spend={budget.globalPace.daily}
-                limit={budget.globalPace.budget}
-                income={budget.income}
-                lastIndex={chartLastIndex}
-                current={todayInRange}
-              />
-            ) : (
-              <p className="flex-1 py-2 text-callout text-ink-2">
-                Este período no tiene nada que repartir: no hay ritmo que seguir.
-              </p>
-            )}
-            <AllocationNudge
-              remainingToAllocate={budget.remainingToAllocate}
-              onOpenPlan={() => setPlanOpen(true)}
-              className="mt-3"
-            />
-          </SectionCard>
+          {hasPace && (
+            <section className="flex min-w-0 flex-col min-[75rem]:col-start-2 min-[75rem]:row-start-1">
+              <h2 className="mb-3 flex min-h-11 items-center text-title font-semibold text-ink-2 max-md:sr-only pointer-fine:min-h-8">
+                Ritmo de gasto
+              </h2>
+              <div className="flex flex-1 flex-col rounded-xl bg-card p-(--pad-card) text-card-foreground">
+                <SpendPaceChart
+                  key={periodKey}
+                  collapsible
+                  days={days}
+                  spend={budget.globalPace.daily}
+                  limit={budget.globalPace.budget}
+                  income={budget.income}
+                  lastIndex={chartLastIndex}
+                  current={todayInRange}
+                />
+              </div>
+            </section>
+          )}
 
             <SectionCard
               id="movimientos"
@@ -492,7 +459,6 @@ export function Dashboard({
                   </Link>
                 </SectionAction>
               }
-              className="min-[75rem]:[grid-area:side]"
             >
               <div className="-ml-3 mb-2 flex min-w-0 items-center gap-1">
                 <button
@@ -618,13 +584,12 @@ export function Dashboard({
                 </SectionAction>
               )
             }
-            className="min-[75rem]:[grid-area:cats]"
           >
             {expenseCategories.length === 0 ? (
               // Vacío: un solo CTA (el "+ Nueva" de la cabecera se esconde mientras tanto).
               <div className="flex flex-col items-start gap-3 py-2">
                 <p className="text-callout text-ink-2">
-                  Reparte tu tope de gasto en categorías para ver su ritmo.
+                  Define cuánto gastar en cada categoría.
                 </p>
                 <Button variant="secondary" onClick={newExpenseCategory}>
                   <Plus aria-hidden /> Crear categoría
@@ -670,7 +635,7 @@ export function Dashboard({
                 siguiente asomando. Escritorio: grilla. */}
             <SectionCard
               title="Cuentas"
-              className="min-[75rem]:[grid-area:accounts]"
+              className="min-[75rem]:col-span-2"
               action={
                 hasConnected && (
                   <SyncBancoChileButton

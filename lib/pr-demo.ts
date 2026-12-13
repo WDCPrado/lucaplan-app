@@ -32,7 +32,7 @@ export function isPrEnvironment(name: string | undefined): boolean {
 }
 
 // Development necesita opt-in. Nunca inferir que un entorno es seguro por NODE_ENV.
-export type DemoEnv = { RAILWAY_ENVIRONMENT_NAME?: string; LUCA_DEMO?: string }
+export type DemoEnv = { NODE_ENV?: string; RAILWAY_ENVIRONMENT_NAME?: string; LUCA_DEMO?: string }
 
 export function demoEnvironment(env: DemoEnv): string | null {
   const name = env.RAILWAY_ENVIRONMENT_NAME
@@ -47,7 +47,7 @@ export function prDemoAccount(
   if (!env) return null
   return {
     env,
-    email: env === "development" ? DEMO_EMAIL : config.SEED_PR_EMAIL ?? DEMO_EMAIL,
+    email: env === "development" ? DEMO_EMAIL : config.SEED_PR_EMAIL?.trim().toLowerCase() || DEMO_EMAIL,
     password: config.SEED_PR_PASSWORD ?? "lucaplan1234",
   }
 }

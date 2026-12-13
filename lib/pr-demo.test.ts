@@ -59,7 +59,7 @@ describe("prDemoAccount", () => {
   })
 
   it("un PR conserva su correo personalizado aunque LUCA_DEMO sea false", () => {
-    process.env.SEED_PR_EMAIL = "pr@example.com"
+    process.env.SEED_PR_EMAIL = "PR@Example.com"
     assert.equal(withEnv("pr-17", "false")?.email, "pr@example.com")
   })
 

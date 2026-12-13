@@ -307,6 +307,11 @@ test("development reserva el correo incluso con registro abierto y rechaza otra 
   }
 })
 
+test("development reserva el correo de la demo incluso con la demo apagada", async () => {
+  const result = await sesion(railwayDev, "demo@lucaplan.cl", seeded)
+  assert.deepEqual(result, { sent: [], ok: false })
+})
+
 test("development vuelve a revisar el rol al canjear un código ya emitido", async () => {
   const result = await sesion(development, "demo@lucaplan.cl", seeded, (user) => { user.role = "ADMIN" })
   assert.deepEqual(result, { sent: [], ok: false })

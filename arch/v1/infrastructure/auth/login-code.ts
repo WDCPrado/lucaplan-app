@@ -49,7 +49,7 @@ export function assertLoginCodeRequest(path: string, body: unknown) {
  * por correo. `null` = código aleatorio y por correo, como siempre.
  */
 export function devLoginCode(
-  env: DemoEnv & { NODE_ENV?: string } = process.env
+  env: DemoEnv = process.env
 ): string | null {
   const local = env.NODE_ENV === "development" && !env.RAILWAY_ENVIRONMENT_NAME
   return local || demoEnvironment(env) ? "000000" : null
@@ -133,12 +133,12 @@ export function createLoginCodePlugin(
       ctx.path === "/email-otp/send-verification-otp" || ctx.path === "/sign-in/email-otp",
     handler: createAuthMiddleware(async (ctx) => {
       const email = String((ctx.body as { email?: unknown } | undefined)?.email ?? "").toLowerCase()
-      const reserved = demo?.env === "development" && email === demoEmail
+      const reserved = env.RAILWAY_ENVIRONMENT_NAME === "development" && email === demoEmail
       if (!email || (!reserved && !setup)) return
       const account = await ctx.context.internalAdapter.findUserByEmail(email)
       // Se comprueba también al canjear el código, por si cambió la cuenta o su rol.
       if (reserved) {
-        if (isDevelopmentDemoUser(account?.user)) return
+        if (demo && isDevelopmentDemoUser(account?.user)) return
       } else if (account || (await signUpAllowed(ctx.headers ?? new Headers()))) return
       if (ctx.path === "/sign-in/email-otp")
         throw new APIError("BAD_REQUEST", { message: "Invalid OTP", code: "INVALID_OTP" })

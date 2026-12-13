@@ -15,6 +15,14 @@ export type ReimbursementRead = {
   effects?: ReimbursementEffect[]
 }
 
+export type ReimbursementLink = Omit<ReimbursementRead, "effects"> & { id: string }
+
+export interface ReimbursementReadRepository {
+  listForTransactions(userId: string, ids: string[]): Promise<ReimbursementRead[]>
+  /** En orden de creación. Si el movimiento no es del usuario, devuelve una lista vacía. */
+  listLinksForTransaction(userId: string, transactionId: string): Promise<ReimbursementLink[]>
+}
+
 /** Sin marca en este modo conserva el contrato histórico (gasto neto). */
 export function usesGrossExpense(row: ReimbursementRead, mode: PeriodMode): boolean {
   return row.effects?.some(effect => effect.mode === mode) ?? false

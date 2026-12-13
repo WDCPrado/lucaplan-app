@@ -125,23 +125,23 @@ function fixture(mode: PeriodMode) {
     const summary = await getMonthlySummary(deps, "u1", 2026, 10)
     return { view, summary, dailyTotal: view.globalPace.daily.reduce((s, n) => s + n, 0) }
   }
-  return { txs, limits, deps, read }
+  return { txs, limits, categories, deps, read }
 }
 
 for (const mode of ["calendar", "card_cycle"] as const) {
   // WDC-171 (invierte WDC-165): el gastado es todo gasto real, con o sin categoría y con o sin tope.
-  test(`${mode}: resumen, presupuesto y barras suman todo gasto real, con o sin tope ni categoría`, async () => {
+  test(`${mode}: resumen y presupuesto suman todo gasto real, las barras solo el de categorías con ritmo activo`, async () => {
     const { read } = fixture(mode)
     const { view, summary, dailyTotal } = await read()
     // 10.000 con tope + 20.000 sin tope + 30.000 sin categoría; ni pendientes, ni interno, ni reversado, ni duplicado.
     assert.equal(view.spent, 60000)
     assert.equal(summary.expense, 60000)
-    assert.equal(dailyTotal, 60000)
+    assert.equal(dailyTotal, 30000, "10.000 con tope y 20.000 sin tope tienen ritmo")
     // El comprometido también cuenta lo pendiente sin tope: 4.000 + 50.000.
     assert.equal(view.committed, 54000)
     assert.equal(view.globalLimit! - view.spent - view.committed, -14000)
     assert.equal(summary.income, 90000)
-    // Fuera del plan sigue siendo consultable: se excluye del total, no se borra su historial.
+    // La categoría sin tope también conserva su propio desglose.
     assert.equal(view.categories.find((c) => c.id === "sin-tope")!.used, 20000)
     assert.equal(
       view.categories.find((c) => c.id === "sin-tope")!.committed,
@@ -156,8 +156,17 @@ for (const mode of ["calendar", "card_cycle"] as const) {
       const result = await f.read()
       assert.equal(result.view.spent, 60000, `categoría ${categoryId}`)
       assert.equal(result.summary.expense, 60000, `categoría ${categoryId}`)
-      assert.equal(result.dailyTotal, 60000, `categoría ${categoryId}`)
+      assert.equal(result.dailyTotal, categoryId === null ? 20000 : 30000, `categoría ${categoryId}`)
     }
+  })
+
+  test(`${mode}: apagar el ritmo de una categoría solo retira sus gastos de la curva`, async () => {
+    const f = fixture(mode)
+    f.categories.find((c) => c.id === "plan")!.paceEnabled = false
+    const { view, summary, dailyTotal } = await f.read()
+    assert.equal(view.spent, 60000)
+    assert.equal(summary.expense, 60000)
+    assert.equal(dailyTotal, 20000, "solo queda la categoría sin tope con ritmo activo")
   })
 
   test(`${mode}: las cuotas pendientes comprometen el plan con o sin tope (WDC-171)`, async () => {
@@ -222,13 +231,13 @@ for (const mode of ["calendar", "card_cycle"] as const) {
     assert.equal(result.view.spent, 60000)
     assert.equal(result.view.committed, 54000)
     assert.equal(result.summary.expense, 60000)
-    assert.equal(result.dailyTotal, 60000)
+    assert.equal(result.dailyTotal, 30000)
     f.limits[1].limit = Money.of(100000, "CLP")
     result = await f.read()
     assert.equal(result.view.spent, 60000)
     assert.equal(result.view.committed, 54000)
     assert.equal(result.summary.expense, 60000)
-    assert.equal(result.dailyTotal, 60000)
+    assert.equal(result.dailyTotal, 30000)
   })
 
   test(`${mode}: el exceso cuenta completo y la deuda siguiente incluye gastos sin tope (WDC-171)`, async () => {
@@ -237,7 +246,7 @@ for (const mode of ["calendar", "card_cycle"] as const) {
     const { view, summary, dailyTotal } = await f.read()
     assert.equal(view.spent, 170000)
     assert.equal(summary.expense, 170000)
-    assert.equal(dailyTotal, 170000)
+    assert.equal(dailyTotal, 140000)
     assert.equal(view.capsOverspend, 40000) // 20.000 sobre el tope + 20.000 de la sin tope (WDC-177)
     assert.equal(view.monthOverspend, 70000)
     assert.equal(await getPreviousMonthDebt(f.deps, "u1", 2026, 11), 80000)
@@ -248,10 +257,10 @@ for (const mode of ["calendar", "card_cycle"] as const) {
     f.txs[0].date = new Date("2026-09-25T00:00:00Z")
     f.txs[0].amount = Money.of(10, "USD")
     const { view, summary, dailyTotal } = await f.read()
-    const expected = (mode === "card_cycle" ? 9500 : 0) + 50000 // WDC-171: + sin tope y sin categoría
-    assert.equal(view.spent, expected)
-    assert.equal(summary.expense, expected)
-    assert.equal(dailyTotal, expected)
+    const converted = mode === "card_cycle" ? 9500 : 0
+    assert.equal(view.spent, converted + 50000)
+    assert.equal(summary.expense, converted + 50000)
+    assert.equal(dailyTotal, converted + 20000)
   })
 }
 

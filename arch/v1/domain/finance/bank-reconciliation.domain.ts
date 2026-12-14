@@ -184,10 +184,26 @@ export const STATEMENT_ROW_KINDS = [
   "overdraft_draw",
   "overdraft_payment",
   "own_transfer",
+  "transfer",
   "card_payment",
   "installment",
 ] as const
 export type StatementRowKind = (typeof STATEMENT_ROW_KINDS)[number]
+
+/** Una glosa genérica no identifica al dueño de la cuenta de origen. */
+export function needsTransferReview(row: {
+  kind: StatementRowKind
+  direction: string
+  description: string
+}): boolean {
+  if (row.direction !== "credit") return false
+  if (row.kind === "transfer") return true
+  if (!["own_transfer", "income", "reimbursement"].includes(row.kind)) return false
+  const text = normalizeMerchant(row.description)
+  if (row.kind === "own_transfer")
+    return !/(?:CUENTAS?PROPIAS?|ENTREMISCUENTAS|TRASPASOPROPIO|TRASPASODESDECTA[0-9]+)/.test(text)
+  return /^(?:ABONO)?(?:TRANSF(?:ERENCIA)?|TRASPASO|TEF)(?:RECIBID[AO]|ENTRANTE)?$/.test(text)
+}
 
 /** Cargo del correo sin par en la cartola: queda `reversed` (no se borra) con su evidencia. */
 export type ReconciliationRetention = {
@@ -231,6 +247,7 @@ export type BankReconciliationPlan = {
   cardCorrections: ReconciliationCardCorrection[]
   projectedBuckets: ReconciliationProjectedBucket[]
   replayedIds: string[]
+  inferredCash?: Pick<ReconciliationMovement, "id" | "description" | "amount" | "currency" | "date" | "direction">[]
   // Monto de un mes de un programado que queda fijado a lo recibido (abonos income vinculados).
   incomeSourceAmounts?: { sourceId: string; month: string; amount: number }[]
   snapshotAt: string

@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import { cn } from "@/lib/utils"
 import { ProgressBar } from "./blocks"
 import { formatCLP } from "@/lib/finance-format"
+import { closingDeficit } from "@/arch/v1/domain/finance/budget-period.domain"
 import { spendingColors } from "@/lib/spending-colors"
 import type { SpendableDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
 
@@ -9,15 +10,17 @@ export type PlanInput = {
   income: number
   spent: number
   committed: number
+  reimbursementAdjustment?: number
   exchangeRateUnavailable?: boolean // sin dólar observado: lo en USD no entra en las cifras
   spendable: SpendableDTO // titular: lo menor entre el margen y lo planificado que queda (servidor)
 }
 
-// El disponible llega del servidor. Al cierre mostramos el margen real.
+// El disponible llega del servidor. Solo el déficit confirmado pasa al período siguiente.
 export function PlanSummary({
   income,
   spent,
   committed,
+  reimbursementAdjustment,
   exchangeRateUnavailable = false,
   spendable,
   subtitle,
@@ -25,15 +28,13 @@ export function PlanSummary({
   limit = null,
 }: PlanInput & {
   subtitle?: ReactNode
-  closed?: boolean // período que no es el en curso: compacto, la cifra grande es la línea de cierre
+  closed?: boolean
   limit?: number | null
 }) {
-  const remaining = closed ? spendable.margin : spendable.amount
+  const remaining = closed ? -closingDeficit({ income, spent, reimbursementAdjustment }) : spendable.amount
   const amount = formatCLP(Math.abs(remaining))
   const label = closed
-    ? remaining < 0
-      ? "Faltó para el plan"
-      : "Sobró del plan"
+    ? "Déficit para arrastrar"
     : remaining < 0
       ? "Exceso del plan"
       : "Disponible para gastar"
@@ -72,7 +73,7 @@ export function PlanSummary({
         </p>
         <span className="sr-only">
           {closed
-            ? "Ingresos menos gastos y compromisos."
+            ? "Solo los gastos confirmados que superaron los ingresos."
             : "El menor entre el margen de tus ingresos y lo disponible en tus categorías."}
         </span>
         {exchangeRateUnavailable && (
@@ -97,9 +98,9 @@ export function PlanSummary({
           <ProgressBar
             spending
             value={spent}
-            committed={committed}
+            committed={closed ? 0 : committed}
             max={limit}
-            label="Gastado y comprometido del tope de gasto"
+            label={closed ? "Gastado del tope de gasto" : "Gastado y comprometido del tope de gasto"}
             className="h-2.5"
           />
         )}
@@ -123,8 +124,8 @@ export function PlanSummary({
           </div>
           <div className="text-right">
             <dt className="flex items-center justify-end gap-1.5 text-callout text-ink-2">
-              Comprometido
-              {limit !== null && (
+              {closed ? "Por conciliar" : "Comprometido"}
+              {!closed && limit !== null && (
                 <span
                   aria-hidden
                   className="size-2 rounded-full bg-committed"

@@ -8,6 +8,15 @@ import type {
 
 export const PERIOD_MODES = ["calendar", "card_cycle"] as const
 
+/** Solo se arrastra el gasto confirmado que los ingresos del período no cubrieron. */
+export function closingDeficit(plan: {
+  spent: number
+  income: number
+  reimbursementAdjustment?: number
+}): number {
+  return Math.max(0, plan.spent + (plan.reimbursementAdjustment ?? 0) - plan.income)
+}
+
 export class InvalidBudgetPeriodError extends Error {
   constructor(message: string) {
     super(message)

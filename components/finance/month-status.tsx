@@ -1,6 +1,6 @@
 "use client"
 
-import { useOptimistic, useState, useTransition } from "react"
+import { type ReactNode, useOptimistic, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { es } from "date-fns/locale"
 import { toast } from "sonner"
@@ -10,43 +10,27 @@ import { Calendar } from "@/components/ui/calendar"
 import { ResponsivePopover } from "@/components/ui/responsive-modal"
 import { haptic } from "@/lib/haptics"
 import { formatCLP, monthName, usagePct } from "@/lib/finance-format"
-import { closedPeriodLine, isFuturePeriod } from "@/lib/period-status"
+import { closedPeriodLine } from "@/lib/period-status"
 import { estimateClosing, type PeriodMode } from "@/arch/shared/billing-cycle"
 import { PlanSummary, type PlanInput } from "./financial-health-meter"
 import { InlineNotice, SectionAction, SectionCard } from "./blocks"
 import { Segmented } from "./segmented"
-import type { CycleProps } from "./dashboard"
 
 export function MonthStatus({
   period,
-  cycle,
-  isCurrentMonth,
-  daysLeft,
   globalLimit,
-  spent,
-  plan,
+  children,
   onOpenPlan,
   remainingToAllocate,
   className,
 }: {
   period: { year: number; month: number }
-  cycle: CycleProps
-  isCurrentMonth: boolean
-  daysLeft: number // días que quedan, hoy incluido; 0 fuera del mes en curso
   globalLimit: number | null
-  spent: number
-  plan: PlanInput // disponible para gastar (servidor), los componentes del margen
+  children: ReactNode
   onOpenPlan: () => void
   remainingToAllocate: number | null
   className?: string
 }) {
-  const future = isFuturePeriod(period, cycle.current)
-  const closed = !isCurrentMonth && !future
-  // El período incluye hoy. El contador indica días completos hasta el cierre.
-  const left = Math.max(0, daysLeft - 1)
-  const closing = left === 0 ? "Cierra hoy" : `Cierra en ${left} ${left === 1 ? "día" : "días"}`
-  const usedPct = globalLimit === null ? null : usagePct(spent, globalLimit)
-
   return (
     <SectionCard
       title="Mi plan"
@@ -55,19 +39,47 @@ export function MonthStatus({
         <SectionAction onClick={onOpenPlan}>Ajustar plan <ChevronRight aria-hidden /></SectionAction>
       )}
     >
-      {globalLimit === null ? (
+      {globalLimit === null && (
         <Button onClick={onOpenPlan} className="mb-4 self-start">
           Definir tope de {monthName(period.month).toLowerCase()}
         </Button>
-      ) : !isCurrentMonth && (
-        <p className="mb-4 text-body font-semibold text-pretty">
-          {closedPeriodLine({ period, current: cycle.current, globalLimit, spent })}
-          {closed && usedPct !== null && <span className="text-callout font-normal text-ink-2"> · {Math.round(usedPct)}% usado</span>}
-        </p>
       )}
-      <PlanSummary {...plan} closed={closed} limit={globalLimit} subtitle={isCurrentMonth ? closing : undefined} />
+      {children}
       <AllocationNudge remainingToAllocate={remainingToAllocate} onOpenPlan={onOpenPlan} className="mt-3" />
     </SectionCard>
+  )
+}
+
+export function PeriodSummary({
+  period,
+  current,
+  status,
+  daysLeft,
+  globalLimit,
+  plan,
+}: {
+  period: { year: number; month: number }
+  current: { year: number; month: number }
+  status: "current" | "closed" | "future"
+  daysLeft: number
+  globalLimit: number | null
+  plan: PlanInput
+}) {
+  const closed = status === "closed"
+  // El período incluye hoy. El contador indica días completos hasta el cierre.
+  const left = Math.max(0, daysLeft - 1)
+  const closing = left === 0 ? "Cierra hoy" : `Cierra en ${left} ${left === 1 ? "día" : "días"}`
+  const usedPct = globalLimit === null ? null : usagePct(plan.spent, globalLimit)
+  return (
+    <>
+      {globalLimit !== null && status !== "current" && (
+        <p className="mb-4 text-body font-semibold text-pretty">
+          {closedPeriodLine({ period, current, globalLimit, spent: plan.spent })}
+          {closed && usedPct !== null && <span className="text-callout font-normal text-ink-2"> · {Math.round(usedPct)}% del tope usado</span>}
+        </p>
+      )}
+      <PlanSummary {...plan} closed={closed} limit={globalLimit} subtitle={status === "current" ? closing : undefined} />
+    </>
   )
 }
 

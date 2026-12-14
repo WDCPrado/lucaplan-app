@@ -66,6 +66,39 @@ try {
   assert.equal((await prisma.transaction.findUniqueOrThrow({ where: { id: credit.id } })).categoryId, income.id)
   assert.equal(Number((await prisma.financialAccount.findUniqueOrThrow({ where: { id: account.id } })).balance), 700000)
 
+  // El abono figura al día siguiente, sin caja y con la categoría del ingreso original.
+  const { bankReconciliationStore } = await import("../arch/v1/infrastructure/database/prisma/bank-reconciliation.infrastructure.ts")
+  const { proponerConciliacion } = await import("../arch/v1/application/finance-use-cases/propose-reconciliation.ts")
+  const { reconcileBankAccount } = await import("../arch/v1/application/finance-use-cases/bank-reconciliation.ts")
+  const { firstDecisions, withDecisions } = await import("../components/finance/reconciliation/statement-decisions.ts")
+  const { reconciliationPreviewSchema } = await import("../lib/schemas/bank-reconciliation.ts")
+  await prisma.balanceBucket.create({ data: {
+    userId, accountId: account.id, kind: "cash", currency: "CLP", limitAmount: 0, used: 0, available: 700000,
+  } })
+  const reconciliation = { bankReconciliation: bankReconciliationStore, installments: { listActiveByAccount: async () => [] } }
+  const statement = await proponerConciliacion(reconciliation, userId, account.id, {
+    snapshotAt: "2026-10-31T21:00:00Z", source: "Cartola demo",
+    buckets: [{ kind: "cash", currency: "CLP", limit: 0, used: 0, available: 700000 }],
+    rows: [
+      { date: "2026-10-31", description: "expense", amount: 60000, currency: "CLP", direction: "debit", kind: "purchase" },
+      { date: "2026-10-31", description: "Transferencia recibida", amount: 20000, currency: "CLP", direction: "credit", kind: "transfer" },
+    ],
+  })
+  const now = new Date("2026-11-02T18:00:00Z")
+  assert.equal(statement.ambiguous[0].candidates[0].id, credit.id)
+  const choice = withDecisions(statement, { ...firstDecisions(statement), rows: { 1: credit.id } })
+  const input = { ...choice, accountId: account.id }
+  const statementPreview = reconciliationPreviewSchema.parse(await reconcileBankAccount(reconciliation, userId, input, undefined, now))
+  assert.ok(statementPreview.previewToken)
+  assert.equal(statementPreview.corrections[0].after.date, "2026-10-31")
+  assert.deepEqual(statementPreview.additions, [])
+  assert.equal(statementPreview.projectedBuckets[0].available, 700000)
+  await reconcileBankAccount(reconciliation, userId, input, statementPreview.previewToken, now)
+  assert.equal((await view("card_cycle")).spent, 40000)
+  assert.equal((await view("card_cycle")).income, 0)
+  assert.equal(await prisma.expenseReimbursement.count({ where: { userId, ...linkInput } }), 1)
+  assert.equal(await prisma.transaction.count({ where: { userId } }), 2)
+
   // El reembolso no fija un mínimo al tope ni se suma al monto editado.
   await categoryRepository.setLimit({ categoryId: category.id, mode: "card_cycle", year: 2026, month: 11, limit: Money.of(10000, "CLP") })
   assert.equal((await view("card_cycle")).allocated, 10000)
@@ -219,6 +252,7 @@ try {
   await assert.rejects(unlinkReimbursement(userId, refundLink.reimbursementId), /no pertenece/)
   console.log("Reimbursements: net budget, periods/modes, caps, retries, concurrency, rollback, legacy normalization and cascades OK")
 } finally {
+  await prisma.bankReconciliation.deleteMany({ where: { userId } })
   if (bankId) await prisma.bank.delete({ where: { id: bankId } })
   await prisma.category.deleteMany({ where: { userId } })
   await prisma.monthlyBudget.deleteMany({ where: { userId } })

@@ -173,13 +173,13 @@ export function planBankReconciliation(
       )
     if (c.date > cutoffDay || !precise(c.amount, c.currency))
       reject("Fecha posterior al corte o precisión inválida")
+    // Un abono vinculado como reembolso puede conservar su categoría original de ingreso.
+    const expense = old.direction === "debit" || old.creditKind === "reimbursement" || old.creditKind === "reversal"
     if (
       c.categoryId &&
-      !state.categories.some(
-        (k) =>
-          k.id === c.categoryId &&
-          k.type === (old.direction === "debit" ? "expense" : "income")
-      )
+      !state.categories.some((k) => k.id === c.categoryId &&
+        (k.type === (expense ? "expense" : "income") ||
+          (old.creditKind === "reimbursement" && old.categoryId === c.categoryId)))
     )
       reject("Categoría ajena o incompatible con cargo/abono")
     const recurringSettlement = c.settleRecurringCharge === true
@@ -383,6 +383,7 @@ export function planBankReconciliation(
         "excludedSameDayIds contiene un ID ajeno al día del corte o que también está incluido"
       )
   const replay: ReconciliationMovement[] = []
+  const inferredCash: NonNullable<BankReconciliationPlan["inferredCash"]> = []
   for (const m of movements.filter((m) => m.status === "confirmed")) {
     if (m.date < cutoffDay || included.has(m.id) || ids.has(m.id)) continue
     if (m.date > today) continue // el plan futuro no es dinero bancario ocurrido
@@ -398,11 +399,18 @@ export function planBankReconciliation(
       reject(
         `Confirma si el documento incluye el movimiento del día del corte ${m.id}`
       )
-    if (!m.bucketId)
-      reject(
-        `Movimiento posterior sin bucket: ${m.id}; requiere revisión explícita`
-      )
-    replay.push(m)
+    if (!m.bucketId) {
+      // Solo para movimientos antiguos del corte explícitamente fuera de la cartola.
+      // No se reescribe el movimiento ni se altera su vínculo con el gasto.
+      const cash = projected.find(b => b.kind === "cash" && b.currency === m.currency)
+      if (!cash || m.isInternal || m.internalKind || m.date !== cutoffDay || !excluded.has(m.id))
+        return reject(
+          `No se pudo asociar «${m.description}» del ${m.date} (${m.currency} ${m.amount}) a un saldo. Revisa si coincide con una fila o usa una cartola más reciente que lo incluya.`
+        )
+      const { id, description, date, currency, direction, amount } = m
+      inferredCash.push({ id, description, date, currency, direction, amount })
+      replay.push({ ...m, bucketId: cash.id })
+    } else replay.push(m)
   }
   if (state.accountType === "checking") {
     for (const day of new Set(replay.map((m) => m.date))) {
@@ -472,6 +480,7 @@ export function planBankReconciliation(
     cardCorrections: cardChanges,
     projectedBuckets: projected,
     replayedIds: replay.map((m) => m.id),
+    ...(inferredCash.length ? { inferredCash } : {}),
     snapshotAt: input.snapshotAt,
     source: input.source,
   }

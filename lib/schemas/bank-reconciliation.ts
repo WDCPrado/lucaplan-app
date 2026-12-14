@@ -255,6 +255,7 @@ const ROW_DIRECTION: Partial<
   fee: "debit",
   installment: "debit",
   overdraft_payment: "debit",
+  transfer: "credit",
   income: "credit",
   reimbursement: "credit",
   reversal: "credit",
@@ -352,6 +353,7 @@ export const reconciliationProposalSchema = z.strictObject({
         "card_payment",
         "reversal_without_charge",
         "multiple_candidates",
+        "transfer_kind",
       ]),
       // Movimientos de la app que podrían ser su par (vacío en installment y sin cargo que anular).
       candidates: z.array(
@@ -363,6 +365,8 @@ export const reconciliationProposalSchema = z.strictObject({
           currency: true,
           categoryId: true,
           origin: true,
+          creditKind: true,
+          internalKind: true,
         }).extend({
           recurringOnly: z.boolean().optional(),
           // En un reverso distingue el abono ya registrado del cargo a anular.
@@ -372,8 +376,14 @@ export const reconciliationProposalSchema = z.strictObject({
       // El alta lista para cuando la persona dice «es otro movimiento»: con categoría, tipo y
       // distinctFrom hacia todos los candidatos. null en installment (se salda con pagar_cuota).
       addition: addition.nullable(),
+      transferOptions: z.strictObject({
+        reimbursement: addition,
+        ownTransfer: addition.optional(),
+        income: addition.optional(),
+      }).optional(),
     })
   ),
+  retentionNotices: z.array(z.object({ before: movementOut, evidence: z.string() })).optional(),
   skippedBeforeCutoff: z.int().nonnegative(),
   // Lo que no se puede conciliar en esta cuenta y queda fuera de reconcileInput (no bloquea aplicar):
   // currency_without_bucket: fila en una moneda sin cupo en la cuenta (USD en una corriente CLP) ·
@@ -414,6 +424,9 @@ export const reconciliationPreviewSchema = z.object({
   ),
   retentions: z.array(z.object({ before: movementOut, evidence: z.string() })),
   replayedIds: z.array(id),
+  inferredCash: z.array(movementOut.pick({
+    id: true, description: true, date: true, amount: true, currency: true, direction: true,
+  })).optional(),
   // Solo en tarjeta: cuotas card que vencen hasta el corte, para saldar con pagar_cuota.
   cuotasPendientes: z
     .array(

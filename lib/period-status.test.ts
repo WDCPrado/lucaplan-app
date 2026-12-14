@@ -1,13 +1,79 @@
-// WDC-171 · la línea con que el Inicio resume un período que NO es el en curso (pasado o futuro).
-// Propuesta de firma: `closedPeriodLine` en lib/period-status.ts, puro, para que MonthStatus lo
-// pinte y `node --test` lo pruebe (el repo no tiene infraestructura de componentes).
-// Corre con: node --test lib/period-status.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { require as requireTsx } from "tsx/cjs/api"
 import { formatCLP } from "./finance-format.ts"
-import { closedPeriodLine, isFuturePeriod } from "./period-status.ts"
+import { closedPeriodLine, isFuturePeriod, periodStatus } from "./period-status.ts"
+import { periodOfDay } from "../arch/shared/billing-cycle.ts"
+import { Money } from "../arch/v1/domain/finance/money.ts"
+import {
+  getBudgetView,
+  getPreviousMonthDebt,
+} from "../arch/v1/application/finance-use-cases/finance-read.ts"
 
 const NOV_2026 = { year: 2026, month: 11 }
+
+for (const mode of ["calendar", "card_cycle"] as const) {
+  test(`${mode}: el cierre separa los $20.000 por conciliar y coincide con el arrastre del mes siguiente`, async () => {
+    const { PeriodSummary }: typeof import("../components/finance/month-status") =
+      requireTsx("../components/finance/month-status.tsx", import.meta.url)
+    const period = { year: 2026, month: 10 }
+    const base = {
+      userId: "u", accountId: "a", date: new Date("2026-10-10"), categoryId: null,
+      status: "confirmed", direction: "debit", isInternal: false, creditKind: null,
+    }
+    const income = { ...base, id: "sueldo", amount: Money.of(100_000, "CLP"), direction: "credit", creditKind: "income" }
+    const bill = { ...base, id: "cuenta", amount: Money.of(20_000, "CLP"), status: "pending" }
+    const deps = {
+      budgetPeriod: { get: async () => ({ mode, overrides: {} }) },
+      categories: { listByUser: async () => [], listLimitsByUser: async () => [] },
+      monthlyBudgets: { listByUser: async () => [{ ...period, globalLimit: Money.of(100_000, "CLP") }] },
+      transactions: {
+        listByUserPeriod: async () => [income, bill, { ...base, id: "gasto", amount: Money.of(90_000, "CLP") }],
+      },
+    } as unknown as Parameters<typeof getBudgetView>[0]
+
+    async function renderSummary(current: typeof period) {
+      const plan = await getBudgetView(deps, "u", 2026, 10)
+      const status = periodStatus(period, current)
+      const html = renderToStaticMarkup(createElement(PeriodSummary, {
+        period, current, status, daysLeft: status === "current" ? 2 : 0,
+        globalLimit: plan.globalLimit, plan,
+      }))
+      const text = html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ")
+      if (status === "closed") {
+        const debt = await getPreviousMonthDebt(deps, "u", 2026, 11)
+        assert.ok(text.includes(`Déficit para arrastrar ${formatCLP(debt)} `), text)
+      }
+      return { html, text }
+    }
+
+    const open = await renderSummary(period)
+    assert.match(open.text, /Exceso del plan Cierra en 1 día \$10\.000/)
+    assert.match(open.text, /Comprometido \$20\.000/)
+    const { html, text } = await renderSummary(NOV_2026)
+    assert.match(text, /cerró con \$10\.000 sin gastar/)
+    assert.match(text, /Déficit para arrastrar \$0/)
+    assert.match(text, /Por conciliar \$20\.000/)
+    assert.match(html, /width:90%/)
+    assert.doesNotMatch(text, /Faltó para el plan/)
+
+    // Al confirmar, el exceso del tope es $10.000 y el déficit frente al ingreso es solo $5.000.
+    bill.status = "confirmed"
+    income.amount = Money.of(105_000, "CLP")
+    assert.match((await renderSummary(NOV_2026)).text, /Déficit para arrastrar \$5\.000/)
+  })
+}
+
+test("el 28 de octubre, octubre sigue abierto en calendario y ya cerró en el ciclo de tarjeta", () => {
+  const period = { year: 2026, month: 10 }
+  const day = "2026-10-28"
+  const closings = { "2026-10": "2026-10-22" }
+  assert.equal(periodStatus(period, periodOfDay(day, "calendar", closings)), "current")
+  assert.equal(periodStatus(period, periodOfDay(day, "card_cycle", closings)), "closed")
+  assert.equal(periodStatus(period, NOV_2026), "closed")
+})
 
 test("pres-periodo-futuro: un período que todavía no empieza no dice «cerró con»", () => {
   const plan = { globalLimit: 500000, spent: 0 }

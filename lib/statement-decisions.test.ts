@@ -4,6 +4,7 @@ import {
   additionDetail,
   correctionDetail,
   decisionOptions,
+  firstDecisions,
   needsDecision,
   withDecisions,
 } from "../components/finance/reconciliation/statement-decisions.ts"
@@ -249,7 +250,12 @@ test("Elegir el abono que ya existe para un reverso lo incluye en el corte sin c
   p.ambiguous.push({
     rowIndex: 0,
     reason: "multiple_candidates",
-    candidates: ["a", "b"].map((id) => ({ ...row, id, direction: "credit" as const, categoryId: null })),
+    candidates: ["a", "b"].map((id) => ({
+      ...row,
+      id,
+      direction: "credit" as const,
+      categoryId: null,
+    })),
     addition: { ...addition, direction: "credit", creditKind: "reversal" },
   })
   p.reconcileInput.excludedSameDayIds = ["a", "b"]
@@ -258,4 +264,79 @@ test("Elegir el abono que ya existe para un reverso lo incluye en el corte sin c
   assert.deepEqual(input.excludedSameDayIds, ["a"])
   assert.deepEqual(input.additions, [])
   assert.deepEqual(input.corrections, [])
+})
+
+test("Confirmar un reembolso existente, agregar otro o elegir traspaso generan entradas distintas", () => {
+  const p = proposal()
+  const credit = { ...addition, direction: "credit" } as const
+  const reimbursement = { ...credit, creditKind: "reimbursement" } as const
+  const ownTransfer = {
+    ...credit,
+    isInternal: true,
+    internalKind: "own_transfer",
+  } as const
+  p.rows = [{ ...row, direction: "credit", kind: "own_transfer" }]
+  p.ambiguous = [
+    {
+      rowIndex: 0,
+      reason: "transfer_kind",
+      addition: null,
+      transferOptions: { ownTransfer, reimbursement },
+      candidates: [
+        {
+          ...row,
+          id: "sin-fila",
+          categoryId: null,
+          creditKind: "reimbursement",
+        },
+      ],
+    },
+  ]
+  assert.ok(needsDecision(p.ambiguous[0]))
+  const options = decisionOptions(p.ambiguous[0], undefined, new Set())
+  assert.deepEqual(
+    options.map((o) => o.value),
+    ["sin-fila", "reimbursement", "ownTransfer", "omitir"]
+  )
+  assert.match(options[0].detail, /Reembolso/)
+  const choose = (value: string) =>
+    withDecisions(p, { rows: { 0: value }, kept: new Map() })
+  const same = choose("sin-fila")
+  assert.deepEqual(same.includedSameDayIds, ["con-fila", "sin-fila"])
+  assert.equal(same.excludedSameDayIds, undefined)
+  assert.deepEqual(same.additions, [])
+  assert.deepEqual(choose("ownTransfer").additions, [ownTransfer])
+  assert.deepEqual(choose("reimbursement").additions, [reimbursement])
+  assert.deepEqual(choose("omitir").additions, [])
+})
+
+test("Una cartola parcial conserva todos los avisos por defecto y solo anula una retención confirmada", () => {
+  const p = proposal()
+  p.retentionNotices = p.reconcileInput.retentions!.map(
+    ({ transactionId, evidence }, i) => ({
+      before: {
+        ...row,
+        id: transactionId,
+        date: i ? date : "2026-11-09",
+        categoryId: null,
+      },
+      evidence,
+    })
+  )
+  p.reconcileInput.retentions = []
+  const decisions = firstDecisions(p)
+  const safe = withDecisions(p, decisions)
+  assert.deepEqual(safe.retentions, [])
+  assert.deepEqual(safe.excludedSameDayIds, ["sin-fila", "corte"])
+  const kept = new Map(decisions.kept)
+  kept.delete("corte")
+  const confirmed = withDecisions(p, { ...decisions, kept })
+  assert.deepEqual(confirmed.retentions, [
+    { transactionId: "corte", evidence: "Sin fila el día 10" },
+  ])
+  assert.deepEqual(confirmed.excludedSameDayIds, ["sin-fila"])
+})
+
+test("Una propuesta de la versión anterior no permite aplicar anulaciones premarcadas", () => {
+  assert.throws(() => firstDecisions(proposal()), /Actualiza la página/)
 })

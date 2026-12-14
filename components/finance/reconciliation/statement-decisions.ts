@@ -1,0 +1,189 @@
+import { todayKey } from "../../../arch/shared/today.ts"
+import {
+  formatMoney,
+  formatLongDate,
+  formatShortDateHeader,
+} from "../../../lib/finance-format.ts"
+import type { CurrencyCode } from "../../../arch/v1/domain/finance/money.ts"
+import type {
+  ReconcileInput,
+  ReconciliationProposal,
+  ReconciliationPreview,
+} from "./http"
+
+type Ambiguous = ReconciliationProposal["ambiguous"][number]
+export type Decisions = {
+  // Candidato elegido por fila, "otro", "agregar" u "omitir".
+  rows: Record<number, string>
+  // Id y fecha del aviso que se conserva, que ya no viene en la siguiente vista previa.
+  kept: ReadonlyMap<string, string>
+}
+
+// Una cuota o un pago de tarjeta van por su propio flujo: no se deciden aquí ni bloquean Aplicar.
+export const needsDecision = (a: Ambiguous) =>
+  a.reason === "reversal_without_charge" ||
+  (a.reason === "multiple_candidates" &&
+    (a.candidates.length > 0 || a.addition !== null))
+
+type DecisionOption = {
+  value: string
+  label: string
+  detail: string
+  taken?: boolean
+}
+
+export function decisionOptions(
+  item: Ambiguous,
+  value: string | undefined,
+  assigned: ReadonlySet<string>
+): DecisionOption[] {
+  if (!needsDecision(item)) return []
+  const options: DecisionOption[] = item.candidates.map((c) => ({
+    value: c.id,
+    label: c.description,
+    taken: value !== c.id && assigned.has(c.id),
+    detail: `${formatShortDateHeader(c.date)} · ${formatMoney(c.amount, c.currency as CurrencyCode)}`,
+  }))
+  if (item.addition) {
+    options.push(
+      item.reason === "reversal_without_charge"
+        ? {
+            value: "agregar",
+            label: "Agregar como reverso",
+            detail: "Se agrega el abono sin anular un cargo",
+          }
+        : {
+            value: "otro",
+            label: "Agregar como movimiento nuevo",
+            detail: "Se conserva lo que ya está registrado",
+          }
+    )
+  }
+  options.push({
+    value: "omitir",
+    label: "Omitir fila",
+    detail: "Queda fuera de esta conciliación",
+  })
+  return options
+}
+
+const KIND_LABEL: Record<string, string> = {
+  income: "Ingreso",
+  reimbursement: "Reembolso",
+  reversal: "Reverso",
+  overdraft_draw: "Uso de línea",
+  overdraft_payment: "Pago de línea",
+  own_transfer: "Traspaso propio",
+  card_payment: "Pago de tarjeta",
+}
+
+const RECURRING_LABEL = "Se vincula a un pago recurrente"
+
+export function additionDetail(a: ReconciliationPreview["additions"][number]) {
+  if (a.reversalOfId) {
+    const charge = a.reversedCharge
+    return charge
+      ? `Reverso · Se anula el cargo de ${charge.description} del ${formatLongDate(charge.date)} por ${formatMoney(charge.amount, charge.currency as CurrencyCode)}`
+      : "Reverso · Se anula el cargo vinculado"
+  }
+  if (a.recurringTemplateId) return RECURRING_LABEL
+  return KIND_LABEL[a.creditKind ?? a.internalKind ?? ""] ?? "Cargo"
+}
+
+export function correctionDetail({
+  before,
+  after,
+}: ReconciliationPreview["corrections"][number]) {
+  const details = []
+  if (before.date !== after.date)
+    details.push(
+      `Fecha ${formatShortDateHeader(before.date)} → ${formatShortDateHeader(after.date)}`
+    )
+  if (after.recurringTemplateId) details.push(RECURRING_LABEL)
+  return details.join(" · ")
+}
+
+// La entrada propuesta (sin accountId, que va en la URL) más lo decidido en «Por decidir».
+export function withDecisions(
+  proposal: ReconciliationProposal,
+  decisions: Decisions
+): ReconcileInput {
+  const { accountId, excludedSameDayIds, ...input } = proposal.reconcileInput
+  void accountId
+  const additions = [...input.additions]
+  const corrections = [...input.corrections]
+  const includedSameDayIds = [...input.includedSameDayIds]
+  const excluded = new Set(excludedSameDayIds ?? [])
+  const picked = new Set<string>()
+  const cutoffDay = todayKey(new Date(input.snapshotAt))
+  for (const a of proposal.ambiguous) {
+    const pick = decisions.rows[a.rowIndex]
+    const row = proposal.rows.find((r) => r.rowIndex === a.rowIndex)
+    if (!row || pick === undefined || pick === "omitir") continue
+    // «Es otro movimiento» / «Agregar como reverso»: el alta viene lista del servidor.
+    if (pick === "otro" || pick === "agregar") {
+      if (a.addition) additions.push(a.addition)
+      continue
+    }
+    const c = a.candidates.find((x) => x.id === pick)
+    if (!c) continue
+    picked.add(c.id)
+    // Un reverso no se corrige contra el cargo: entra como alta que anula el cargo elegido.
+    if (row.kind === "reversal") {
+      if (a.addition) additions.push({ ...a.addition, reversalOfId: c.id })
+      continue
+    }
+    // Elegido con otro importe, moneda o fecha: se corrige con los datos de la cartola.
+    if (
+      c.amount !== row.amount ||
+      c.currency !== row.currency ||
+      c.date !== row.date
+    )
+      corrections.push({
+        transactionId: c.id,
+        date: row.date,
+        description: c.description,
+        amount: row.amount,
+        currency: row.currency,
+        categoryId: c.categoryId,
+        ...(c.recurringOnly &&
+        (c.amount !== row.amount || c.currency !== row.currency)
+          ? { settleRecurringCharge: true }
+          : {}),
+        evidence: `Fila ${row.rowIndex + 1} de la cartola: ${row.description}`,
+      })
+    // Queda con fecha del corte (par exacto o corregido a la fila): el documento ya lo incluye.
+    if (row.date === cutoffDay && !includedSameDayIds.includes(c.id))
+      includedSameDayIds.push(c.id)
+  }
+  // Candidato del día del corte que nadie eligió: el documento no lo incluye (posterior al corte).
+  for (const a of proposal.ambiguous)
+    for (const c of a.candidates)
+      if (
+        c.date === cutoffDay &&
+        !picked.has(c.id) &&
+        !includedSameDayIds.includes(c.id)
+      )
+        excluded.add(c.id)
+  // Solo un aviso conservado del día del corte se reproyecta. Al volver a marcarlo,
+  // reconstruimos la entrada original con su evidencia, sin arrastrar la exclusión.
+  const retentions = input.retentions?.filter(({ transactionId }) => {
+    if (!decisions.kept.has(transactionId)) return true
+    if (decisions.kept.get(transactionId) === cutoffDay)
+      excluded.add(transactionId)
+    return false
+  })
+  for (const id of picked) excluded.delete(id)
+  for (const id of includedSameDayIds) excluded.delete(id)
+  for (const r of retentions ?? []) excluded.delete(r.transactionId)
+  return {
+    ...input,
+    additions,
+    corrections,
+    includedSameDayIds: includedSameDayIds.filter(
+      (id) => !additions.some((a) => a.reversalOfId === id)
+    ),
+    ...(retentions && { retentions }),
+    ...(excluded.size ? { excludedSameDayIds: [...excluded] } : {}),
+  }
+}

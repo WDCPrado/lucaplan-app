@@ -2,6 +2,7 @@
 // ve Prisma. La idempotencia de una cuota la impone el índice único `Transaction.installmentItemId`
 // —no una comprobación previa sujeta a carrera—: por eso escribir sobre un ítem ya saldado devuelve
 // `false` en vez de crear un segundo movimiento.
+import { parseLoanPayment } from "../../../domain/finance/bank-text.ts"
 import { prisma } from "./client.ts"
 import { Prisma } from "./generated/client.ts"
 import { Money, type CurrencyCode } from "../../../domain/finance/money.ts"
@@ -492,7 +493,9 @@ export const installmentPlanRepository: InstallmentPlanRepository = {
         installmentItemId: null,
         isInternal: false,
         direction: "debit",
-        description: { contains: "crédito de consumo" },
+        status: "confirmed",
+        recurringTemplateId: null,
+        description: { contains: "pago", mode: "insensitive" },
       },
       select: {
         id: true,
@@ -503,20 +506,16 @@ export const installmentPlanRepository: InstallmentPlanRepository = {
       },
       orderBy: { transactionDate: "asc" },
     })
-    return rows.map((r) => ({
-      transactionId: r.id,
-      accountId,
-      amount: Money.of(r.amount.toString(), r.currency as CurrencyCode),
-      date: r.transactionDate,
-      installmentNumber: parseInstallmentNumber(r.description),
-    }))
+    return rows.flatMap((r) => {
+      const payment = parseLoanPayment(r.description)
+      if (!payment) return []
+      return [{
+        transactionId: r.id,
+        accountId,
+        amount: Money.of(r.amount.toString(), r.currency as CurrencyCode),
+        date: r.transactionDate,
+        ...payment,
+      }]
+    })
   },
-}
-
-// El importador escribe "Pago cuota N de crédito de consumo" cuando el correo trae el N° de cuota
-// (ver bancochile-email-map). Recuperarlo de ahí evita agregar una columna para un dato que ya
-// viaja en la descripción.
-function parseInstallmentNumber(description: string): number | null {
-  const m = description.match(/cuota\s+(\d{1,3})\b/i)
-  return m ? Number(m[1]) : null
 }

@@ -8,9 +8,10 @@ import { Money } from "../../domain/finance/money.ts"
 import { nearestOccurrence } from "../../domain/finance/income-source.domain.ts"
 import { planLoanCorrections } from "./loan-reconciliation.ts"
 import { planCardCorrections } from "./card-reconciliation.ts"
+import { linkRecurringCharges } from "./recurring-additions.ts"
 import {
   canReconcileCorrection,
-  isSameBankMovement,
+  isReconciliationDuplicate,
   StalePreviewError,
   type BankReconciliationPlan,
   type BankReconciliationStore,
@@ -277,11 +278,13 @@ export function planBankReconciliation(
       )
     return { before, evidence: r.evidence }
   })
+  const reversedCharges = new Map<string, ReconciliationMovement>()
   const reversedIds = new Set(retentions.map((r) => r.before.id))
   for (const a of input.additions)
     if (a.reversalOfId) {
       const charge = voidable(a.reversalOfId, "Reverso")
       if (charge.direction !== "debit") reject("Reverso: solo anula un cargo")
+      reversedCharges.set(charge.id, charge)
       reversedIds.add(charge.id)
     }
   const movements = state.movements.map((m) =>
@@ -328,8 +331,8 @@ export function planBankReconciliation(
     )
       reject("Categoría inválida")
     // Conservador: incluso otra moneda del mismo comercio es candidata, no un alta automática.
-    const similar = (m: Parameters<typeof isSameBankMovement>[1]) =>
-      isSameBankMovement(a, m, { days: 4, match: "amountOrDescription" })
+    const similar = (m: Parameters<typeof isReconciliationDuplicate>[1]) =>
+      isReconciliationDuplicate(a, m)
     // Las altas del mismo lote no tienen identidad persistida: resolver en lotes separados.
     if (input.additions.slice(0, index).some(similar))
       reject(
@@ -358,7 +361,11 @@ export function planBankReconciliation(
       reject(
         `Posible duplicado en alta ${index}; revisa con distinctFrom los candidatos: ${unresolved.map((m) => m.id).join(", ")}`
       )
-    return { ...a, bucketId: target(a.currency, false, null) }
+    const result = { ...a, bucketId: target(a.currency, false, null) }
+    const charge = a.reversalOfId && reversedCharges.get(a.reversalOfId)
+    if (!charge) return result
+    const { date, description, amount, currency } = charge
+    return { ...result, reversedCharge: { date, description, amount, currency } }
   })
   const included = new Set(input.includedSameDayIds)
   const excluded = new Set(input.excludedSameDayIds ?? [])
@@ -457,8 +464,7 @@ export function planBankReconciliation(
       )
   }
   return {
-    corrections,
-    additions,
+    ...linkRecurringCharges(state, input.accountId, additions, corrections),
     retentions,
     incomeSourceAmounts: incomeSourceAmounts(state, movements, corrections.map((c) => c.after), additions),
     loanCorrections: loanChanges.loans,

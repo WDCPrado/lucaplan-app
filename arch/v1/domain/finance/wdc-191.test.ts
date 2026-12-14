@@ -41,9 +41,20 @@ const plan: InstallmentPlan = {
 }
 
 for (const installmentNumber of [null, 1]) {
-  const aviso = installmentNumber === null ? "sin número de cuota" : "que identifica la cuota 1"
+  const aviso =
+    installmentNumber === null
+      ? "sin número de cuota"
+      : "que identifica la cuota 1"
   const elegir = (amount: number) =>
-    pickLoanItemFor({ accountId: plan.accountId, date, amount: clp(amount), installmentNumber }, [plan])
+    pickLoanItemFor(
+      {
+        accountId: plan.accountId,
+        date,
+        amount: clp(amount),
+        installmentNumber,
+      },
+      [plan]
+    )
 
   test(`el préstamo activo acepta un pago ${aviso} en los límites del 10 %`, () => {
     for (const amount of [9_000, 11_000]) {
@@ -101,11 +112,13 @@ for (const modo of ["automático", "elegido a mano"]) {
   }
 
   test(`Seguro 360 acepta «Cargo Seguro 360» en los límites del 5 % (cobro ${modo})`, () => {
-    for (const amount of [9_500, 10_500]) comprobar(cargo("Cargo Seguro 360", amount), null)
+    for (const amount of [9_500, 10_500])
+      comprobar(cargo("Cargo Seguro 360", amount), null)
   })
 
   test(`Seguro 360 rechaza «Cargo Seguro 360» por monto fuera del 5 % (cobro ${modo})`, () => {
-    for (const amount of [9_499, 10_501]) comprobar(cargo("Cargo Seguro 360", amount), /monto/i)
+    for (const amount of [9_499, 10_501])
+      comprobar(cargo("Cargo Seguro 360", amount), /monto/i)
   })
 
   test(`Seguro 360 rechaza «Seguro 720» aunque coincida el monto (cobro ${modo})`, () => {
@@ -116,3 +129,16 @@ for (const modo of ["automático", "elegido a mano"]) {
     comprobar(cargo("Librería 360", 10_000), /texto/i)
   })
 }
+
+test("un aviso numerado del día anterior al vencimiento salda la primera cuota", () => {
+  const picked = pickLoanItemFor(
+    {
+      accountId: plan.accountId,
+      date: new Date("2030-04-14"),
+      amount: clp(10_000),
+      installmentNumber: 1,
+    },
+    [plan]
+  )
+  assert.equal(picked?.item.id, "cuota-1")
+})

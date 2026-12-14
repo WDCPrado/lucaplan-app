@@ -14,7 +14,7 @@ import {
   type Direction,
   type Transaction,
 } from "./finance.domain.ts"
-import { normalizeMovementText } from "./categorization-learning.domain.ts"
+import { equivalentBankText } from "./bank-text.ts"
 import { type CurrencyCode } from "./money.ts"
 import { Money } from "./money.ts"
 
@@ -206,18 +206,18 @@ export type MovementForMatch = {
 }
 
 /**
- * ¿Este movimiento es la ejecución de esta plantilla? Texto normalizado igual (la MISMA
- * normalización de las correcciones) + monto dentro del rango + misma moneda y dirección.
+ * ¿Este movimiento es la ejecución de esta plantilla? Glosa bancaria equivalente,
+ * monto dentro del rango, misma moneda y dirección.
  * Solo plantillas activas matchean.
  */
 export function matchesTemplate(
   movement: MovementForMatch,
   template: RecurringTemplate
 ): boolean {
-  // Planificada sin cobro real todavía: no tiene clave de match y no reclama nada por texto (un
-  // texto vacío calzaría con cualquier descripción que normalice a vacío).
-  if (!normalizeMovementText(template.description)) return false
-  return matchesTemplateText(movement.description, template) && matchesAmount(movement, template)
+  return (
+    matchesAmount(movement, template) &&
+    equivalentBankText(movement.description, template.description)
+  )
 }
 
 /**
@@ -226,8 +226,7 @@ export function matchesTemplate(
  * vinculado a mano le fija el texto (`attachImportedMovement`).
  */
 export function matchesTemplateText(description: string, template: RecurringTemplate): boolean {
-  const key = normalizeMovementText(template.description)
-  return !key || normalizeMovementText(description) === key
+  return !template.description.trim() || equivalentBankText(description, template.description)
 }
 
 /** Lo que pide el match sin mirar el texto: activa, misma dirección y moneda, monto en tolerancia. */

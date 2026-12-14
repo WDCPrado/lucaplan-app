@@ -363,7 +363,7 @@ export const reconciliationProposalSchema = z.strictObject({
           currency: true,
           categoryId: true,
           origin: true,
-        })
+        }).extend({ recurringOnly: z.boolean().optional() })
       ),
       // El alta lista para cuando la persona dice «es otro movimiento»: con categoría, tipo y
       // distinctFrom hacia todos los candidatos. null en installment (se salda con pagar_cuota).
@@ -391,10 +391,23 @@ export const reconciliationPreviewSchema = z.object({
   corrections: z.array(
     z.object({
       before: movementOut,
-      after: movementOut.extend({ evidence: z.string() }),
+      after: movementOut.extend({
+        evidence: z.string(),
+        recurringTemplateId: id.optional(),
+        periodKey: id.optional(),
+      }),
     })
   ),
-  additions: z.array(addition.safeExtend({ bucketId: id })),
+  additions: z.array(
+    addition.safeExtend({
+      bucketId: id,
+      reversedCharge: movementOut.pick({
+        date: true, description: true, amount: true, currency: true,
+      }).optional(),
+      recurringTemplateId: id.optional(),
+      periodKey: id.optional(),
+    })
+  ),
   retentions: z.array(z.object({ before: movementOut, evidence: z.string() })),
   replayedIds: z.array(id),
   // Solo en tarjeta: cuotas card que vencen hasta el corte, para saldar con pagar_cuota.

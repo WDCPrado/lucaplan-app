@@ -32,7 +32,7 @@ export type InstallmentPlan = {
   installmentsCount: number
   startDate: Date // vencimiento de la cuota 1
   dayOfMonth: number
-  tolerancePct: number // solo desempate entre planes loan
+  tolerancePct: number // margen sobre el monto de la cuota de un préstamo
   completedAt: Date | null
   items: InstallmentItem[]
 }
@@ -203,14 +203,8 @@ function loanItemFor(plan: InstallmentPlan, date: Date): InstallmentItem | null 
   return nextDueItem(plan, date)
 }
 
-/** Cuota generada a mano que nombra el correo, si el pago cae dentro del período de esa cuota. */
-function namedReplaceable(plan: InstallmentPlan, payment: LoanPayment): InstallmentItem | null {
-  const named = plan.items.find((i) => i.index === payment.installmentNumber)
-  return named &&
-    isReplaceableByEmail(named) &&
-    daysApart(named.dueDate, payment.date) <= REPLACE_WITH_NUMBER_WINDOW_DAYS
-    ? named
-    : null
+function inLoanPeriod(item: InstallmentItem, payment: LoanPayment): boolean {
+  return daysApart(item.dueDate, payment.date) <= REPLACE_WITH_NUMBER_WINDOW_DAYS
 }
 
 /**
@@ -229,12 +223,13 @@ export function itemForPayment(
 ): InstallmentItem | null {
   if (payment.installmentNumber !== null) {
     const named = plan.items.find((i) => i.index === payment.installmentNumber)
-    if (named) return isSettled(named) ? namedReplaceable(plan, payment) : named
+    if (!named || !inLoanPeriod(named, payment)) return null
+    return !isSettled(named) || isReplaceableByEmail(named) ? named : null
   }
   return loanItemFor(plan, payment.date)
 }
 
-/** Rango [monto·(1−tol), monto·(1+tol)]: si un pago ya importado calza con una cuota al crear el plan. */
+/** Rango [monto·(1−tol), monto·(1+tol)] en que un pago calza con una cuota. */
 export function toleranceRange(expected: Money, tolerancePct: number): {
   min: Money
   max: Money
@@ -260,65 +255,59 @@ export function amountDistance(payment: Money, expected: Money): bigint {
   return d < BigInt(0) ? -d : d
 }
 
-/**
- * Un plan cerrado solo toma un pago que reemplaza una cuota generada a mano, y aun así solo con
- * evidencia: el correo nombra esa cuota (la ventana de un período ya la exige `namedReplaceable`)
- * o, sin número, el monto cae en la tolerancia del plan (la ventana de días ya la exige
- * `loanItemFor`). Sin esto, siendo el único candidato ganaría sin comparar nada, y el primer correo
- * de OTRO crédito sin plan en la app borraría su última cuota.
- */
-function closedPlanTakes(
+function loanTakesPayment(
   plan: InstallmentPlan,
   item: InstallmentItem,
   payment: LoanPayment
 ): boolean {
-  if (!isReplaceableByEmail(item)) return false
-  if (payment.installmentNumber !== null) return payment.installmentNumber === item.index
+  if (plan.completedAt !== null) {
+    // En un plan cerrado solo se reemplaza una cuota generada. Si el correo
+    // identifica esa cuota, el monto definitivo puede diferir del estimado.
+    if (!isReplaceableByEmail(item)) return false
+    if (payment.installmentNumber !== null) return payment.installmentNumber === item.index
+  }
   const { min, max } = toleranceRange(item.amount, plan.tolerancePct)
   return payment.amount.compare(min) >= 0 && payment.amount.compare(max) <= 0
 }
 
 /**
- * Plan `loan` y cuota que salda un pago:
- *
- *   1. planes de esa cuenta de origen (activos, o cerrados según `closedPlanTakes`) — con uno solo, se acabó, y la cuota la elige
- *      `itemForPayment` (manda el N° del correo);
- *   2. con varios, el monto: gana el plan cuya cuota pendiente está más cerca del cargo, calce o no
- *      la tolerancia (la última cuota de un crédito suele desviarse del cronograma);
- *   3. solo a igual distancia desempata el N° de cuota del correo.
- *
- * Con varios candidatos la cuota es la pendiente con la que se comparó el monto, no la que nombra
- * el correo: dos créditos de la misma cuenta pueden ir en cuotas vecinas, y un cargo de $265.708
- * con «cuota 6» es la cuota 5 del crédito de $254.156, no la 6 del de $53.450.
- *
- * Ambiguo ⇒ null: el movimiento queda como gasto suelto, nunca se adivina. `item` null ⇒ el plan es
- * suyo pero no hay cuota que saldar (p. ej. el correo nombra una ya pagada).
+ * Con un solo crédito manda el número del banco. Con varios se compara la pendiente
+ * de cada uno y el número solo desempata. Se valida la cuota que se va a adoptar
+ * antes de comparar importes, incluso si solo queda una dentro de tolerancia.
  */
 export function pickLoanItemFor(
   payment: LoanPayment,
   plans: InstallmentPlan[]
-): { plan: InstallmentPlan; item: InstallmentItem | null } | null {
-  const candidates = plans.flatMap((p) => {
-    const item =
-      p.kind === "loan" &&
-      p.accountId === payment.accountId &&
-      p.currency === payment.amount.currency
-        ? (namedReplaceable(p, payment) ?? loanItemFor(p, payment.date))
-        : null
-    if (item && p.completedAt !== null && !closedPlanTakes(p, item, payment)) return []
-    return item ? [{ plan: p, item, distance: amountDistance(payment.amount, item.amount) }] : []
+): { plan: InstallmentPlan; item: InstallmentItem } | null {
+  const candidates = plans.flatMap((plan) => {
+    if (
+      plan.kind !== "loan" ||
+      plan.accountId !== payment.accountId ||
+      plan.currency !== payment.amount.currency
+    ) return []
+    const named = payment.installmentNumber === null ? null : itemForPayment(plan, payment)
+    const due = named && isReplaceableByEmail(named) ? named : loanItemFor(plan, payment.date)
+    // Una pendiente antigua no compite con los créditos de este período.
+    const item = due && inLoanPeriod(due, payment) ? due : named
+    if (!item || (plan.completedAt !== null && !loanTakesPayment(plan, item, payment))) return []
+    return [{ plan, item, named }]
   })
-  if (candidates.length === 0) return null
-  if (candidates.length === 1) {
-    const { plan } = candidates[0]
-    return { plan, item: itemForPayment(plan, payment) }
-  }
+  const useNumber = candidates.length === 1 && payment.installmentNumber !== null
+  const eligible = candidates.flatMap(({ plan, item, named }) => {
+    const selected = useNumber ? named : item
+    if (!selected || (plan.completedAt === null && !loanTakesPayment(plan, selected, payment))) return []
+    return [{ plan, item: selected, distance: amountDistance(payment.amount, selected.amount) }]
+  })
+  if (eligible.length === 0) return null
 
-  const best = candidates.reduce((min, c) => (c.distance < min ? c.distance : min), candidates[0].distance)
-  const closest = candidates.filter((c) => c.distance === best)
-  if (closest.length === 1) return closest[0]
-  const byNumber = closest.filter((c) => c.item.index === payment.installmentNumber)
-  return byNumber.length === 1 ? byNumber[0] : null
+  const best = eligible.reduce((min, c) => (c.distance < min ? c.distance : min), eligible[0].distance)
+  const closest = eligible.filter((c) => c.distance === best)
+  const winners = closest.length === 1
+    ? closest
+    : closest.filter((c) => c.item.index === payment.installmentNumber)
+  if (winners.length !== 1) return null
+  const { plan, item } = winners[0]
+  return { plan, item }
 }
 
 /** Plan `loan` al que pertenece un pago de cuota (ver `pickLoanItemFor`). */

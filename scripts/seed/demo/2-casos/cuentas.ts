@@ -20,6 +20,11 @@ export async function seed({ prisma, userId, checkingId }: DemoContext) {
   await prisma.balanceBucket.create({
     data: { userId, accountId: checkingId, kind: "overdraft", currency: "CLP", limitAmount: LINEA, used: USADO, available: LINEA - USADO, asOf },
   })
+  // Al conservar un aviso del día del corte, la conciliación lo reproyecta contra la caja.
+  await prisma.transaction.updateMany({
+    where: { userId, accountId: checkingId, currency: "CLP", bucketId: null, isInternal: false },
+    data: { bucketId: cash.id },
+  })
   const hoy = new Date()
   await prisma.transaction.create({
     data: {

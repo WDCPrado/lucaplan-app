@@ -9,13 +9,10 @@ import { z } from "zod"
 import { toast } from "sonner"
 import { ArrowRight, Check, FileText } from "lucide-react"
 import { ModalSection, ResponsiveModal } from "@/components/ui/responsive-modal"
+import { Button } from "@/components/ui/button"
 import { FinanceField } from "../finance-form-field"
 import { IconTile } from "../blocks"
-import {
-  formatMoney,
-  formatShortDateHeader,
-  todayKey,
-} from "@/lib/finance-format"
+import { formatMoney, formatShortDateHeader } from "@/lib/finance-format"
 import { haptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
 import type { CurrencyCode } from "@/arch/v1/domain/finance/money"
@@ -28,6 +25,14 @@ import {
   type ReconciliationPreview,
   type ReconciliationProposal,
 } from "./http"
+import {
+  additionDetail,
+  correctionDetail,
+  decisionOptions,
+  needsDecision,
+  withDecisions,
+  type Decisions,
+} from "./statement-decisions"
 
 const MAX_BYTES = 10 * 1024 * 1024
 const ACCEPT = ".pdf,.xls,.xlsx,.csv"
@@ -42,19 +47,13 @@ const fileSchema = z.object({
     ),
 })
 
-const KIND_LABEL: Record<string, string> = {
-  income: "Ingreso",
-  reimbursement: "Reembolso",
-  reversal: "Reverso",
-  overdraft_draw: "Uso de línea",
-  overdraft_payment: "Pago de línea",
-  own_transfer: "Traspaso propio",
-  card_payment: "Pago de tarjeta",
+const initialDecisions: Decisions = { rows: {}, kept: new Map() }
+type ReviewState = {
+  requestId: number
+  preview: ReconciliationPreview
+  input: ReconcileInput | null
+  retentions: ReconciliationPreview["retentions"]
 }
-
-// Por fila ambigua: el id del candidato elegido, "otro" (movimiento distinto de todos), "agregar"
-// u "omitir" (reverso sin cargo).
-type Decisions = Record<number, string>
 type Ambiguous = ReconciliationProposal["ambiguous"][number]
 
 export function snapshotLabel(iso: string) {
@@ -74,81 +73,17 @@ type Read = ReconciliationProposal
 type Row = Read["rows"][number]
 type Bucket = ReconciliationPreview["projectedBuckets"][number]
 
-// Una cuota o un pago de tarjeta van por su propio flujo: no se deciden aquí ni bloquean Aplicar.
-const needsDecision = (a: Ambiguous) =>
-  a.reason === "multiple_candidates" || a.reason === "reversal_without_charge"
-
-// La entrada propuesta (sin accountId, que va en la URL) más lo decidido en «Por decidir».
-function withDecisions(proposal: Read, decisions: Decisions): ReconcileInput {
-  const { accountId, ...input } = proposal.reconcileInput
-  void accountId
-  const additions = [...input.additions]
-  const corrections = [...input.corrections]
-  const includedSameDayIds = [...input.includedSameDayIds]
-  const excluded = new Set(input.excludedSameDayIds ?? [])
-  const picked = new Set<string>()
-  const cutoffDay = todayKey(new Date(input.snapshotAt))
-  for (const a of proposal.ambiguous) {
-    const pick = decisions[a.rowIndex]
-    const row = proposal.rows.find((r) => r.rowIndex === a.rowIndex)
-    if (!row || pick === undefined || pick === "omitir") continue
-    // «Es otro movimiento» / «Agregar como reverso»: el alta viene lista del servidor.
-    if (pick === "otro" || pick === "agregar") {
-      if (a.addition) additions.push(a.addition)
-      continue
-    }
-    const c = a.candidates.find((x) => x.id === pick)
-    if (!c) continue
-    picked.add(c.id)
-    // Un reverso no se corrige contra el cargo: entra como alta que anula el cargo elegido.
-    if (row.kind === "reversal") {
-      if (a.addition) additions.push({ ...a.addition, reversalOfId: c.id })
-      continue
-    }
-    // Elegido con otro importe, moneda o fecha: se corrige con los datos de la cartola.
-    if (
-      c.amount !== row.amount ||
-      c.currency !== row.currency ||
-      c.date !== row.date
-    )
-      corrections.push({
-        transactionId: c.id,
-        date: row.date,
-        description: c.description,
-        amount: row.amount,
-        currency: row.currency,
-        categoryId: c.categoryId,
-        evidence: `Fila ${row.rowIndex + 1} de la cartola: ${row.description}`,
-      })
-    // Queda con fecha del corte (par exacto o corregido a la fila): el documento ya lo incluye.
-    if (row.date === cutoffDay && !includedSameDayIds.includes(c.id))
-      includedSameDayIds.push(c.id)
-  }
-  // Candidato del día del corte que nadie eligió: el documento no lo incluye (posterior al corte).
-  for (const a of proposal.ambiguous)
-    for (const c of a.candidates)
-      if (c.date === cutoffDay && !picked.has(c.id) && !includedSameDayIds.includes(c.id))
-        excluded.add(c.id)
-  for (const id of picked) excluded.delete(id)
-  const excludedSameDayIds = [...excluded]
-  return {
-    ...input,
-    additions,
-    corrections,
-    includedSameDayIds,
-    ...(excludedSameDayIds.length ? { excludedSameDayIds } : {}),
-  }
-}
-
-export function ReconcileStatementModal({
-  accountId,
-  open,
-  onOpenChange,
-}: {
+type ModalProps = {
   accountId: string
   open: boolean
   onOpenChange: (open: boolean) => void
-}) {
+}
+
+export function ReconcileStatementModal(props: ModalProps) {
+  return <StatementSession key={props.accountId} {...props} />
+}
+
+function StatementSession({ accountId, open, onOpenChange }: ModalProps) {
   const router = useRouter()
   const formId = `statement-${useId()}`
   const fieldId = `${formId}-file`
@@ -158,16 +93,24 @@ export function ReconcileStatementModal({
   })
   const { errors, isSubmitting } = form.formState
   const [read, setRead] = useState<Read | null>(null)
-  const [preview, setPreview] = useState<ReconciliationPreview | null>(null)
-  const [decisions, setDecisions] = useState<Decisions>({})
+  const [review, setReview] = useState<ReviewState | null>(null)
+  const [decisions, setDecisions] = useState(initialDecisions)
+  const request = React.useRef(0)
+  React.useEffect(
+    () => () => {
+      request.current++
+    },
+    []
+  )
   const [busy, setBusy] = useState<"preview" | "apply" | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   function reset() {
+    request.current++
     form.reset()
     setRead(null)
-    setPreview(null)
-    setDecisions({})
+    setReview(null)
+    setDecisions(initialDecisions)
     setBusy(null)
     setError(null)
   }
@@ -177,62 +120,100 @@ export function ReconcileStatementModal({
   }
   const fail = (e: unknown, fallback: string) => {
     haptic("error")
+    if (isStalePreview(e)) {
+      // Una corrección de la propuesta anterior podría reponer datos ya editados.
+      reset()
+      setError(
+        "La cuenta cambió. Vuelve a leer la cartola para revisar los cambios."
+      )
+      return
+    }
     setError(e instanceof Error ? e.message : fallback)
   }
 
   async function readFile({ file }: { file: File | null }) {
     if (!file) return
     setError(null)
+    const id = ++request.current
     let next: Read
     try {
       next = await readStatement(accountId, file)
     } catch (e) {
-      return fail(e, "No se pudo leer la cartola")
+      if (id === request.current) fail(e, "No se pudo leer la cartola")
+      return
     }
-    // La lectura (lenta, con IA) se conserva: si la previsualización falla, se reintenta solo esa.
+    if (id !== request.current) return
+    // Conserva la lectura para reintentar la vista previa salvo si cambió la cuenta.
     setRead(next)
-    await runPreview(next, {})
+    await runPreview(next, initialDecisions)
   }
 
-  // Previsualiza `proposal` con `next`; las decisiones solo se guardan si responde.
   async function runPreview(proposal: Read, next: Decisions) {
+    const id = ++request.current
+    setDecisions(next)
+    // La entrada anterior queda invalidada incluso si falla el nuevo cálculo.
+    setReview((current) => current && { ...current, input: null })
     setBusy("preview")
     setError(null)
     try {
-      setPreview(
-        await previewReconciliation(accountId, withDecisions(proposal, next))
-      )
-      setDecisions(next)
-      return true
+      const input = withDecisions(proposal, next)
+      const preview = await previewReconciliation(accountId, input)
+      if (id !== request.current) return
+      if (!preview.previewToken)
+        throw new Error("Falta la confirmación de la vista previa. Reintenta.")
+      // Los avisos conservados desaparecen de la respuesta. Mantenerlos en su lugar
+      // permite volver a marcarlos y conserva el foco del botón.
+      const updated = new Map(preview.retentions.map((r) => [r.before.id, r]))
+      const retentions = review
+        ? review.retentions.map((r) => updated.get(r.before.id) ?? r)
+        : preview.retentions
+      setReview({ requestId: id, input, preview, retentions })
     } catch (e) {
-      fail(e, "No se pudo previsualizar")
-      return false
+      if (id === request.current) fail(e, "No se pudo previsualizar")
     } finally {
-      setBusy(null)
+      if (id === request.current) setBusy(null)
     }
   }
 
-  // Cada decisión cambia las altas o correcciones: se vuelve a previsualizar (token nuevo).
   function decide(rowIndex: number, value: string) {
     if (read && busy === null)
-      void runPreview(read, { ...decisions, [rowIndex]: value })
+      void runPreview(read, {
+        ...decisions,
+        rows: { ...decisions.rows, [rowIndex]: value },
+      })
+  }
+
+  function toggleRetention(id: string, date: string) {
+    if (!read || busy !== null) return
+    const kept = new Map(decisions.kept)
+    if (kept.has(id)) kept.delete(id)
+    else kept.set(id, date)
+    void runPreview(read, { ...decisions, kept })
   }
 
   async function apply() {
-    if (!read || !preview) return
+    if (
+      !read ||
+      !review?.input ||
+      !review.preview.previewToken ||
+      busy ||
+      pending ||
+      review.requestId !== request.current
+    )
+      return
+    const id = ++request.current
     setBusy("apply")
     setError(null)
     try {
-      if (!preview.previewToken)
-        throw new Error("Falta la previsualización; vuelve a leer la cartola")
       const applied = await applyReconciliation(
         accountId,
-        withDecisions(read, decisions),
-        preview.previewToken
+        review.input,
+        review.preview.previewToken
       )
+      if (id !== request.current) return
       haptic("success")
       toast.success(
-        `Conciliada hasta ${snapshotLabel(applied.reconciledUntil ?? preview.snapshotAt)}`,
+        `Conciliada hasta ${snapshotLabel(applied.reconciledUntil ?? review.preview.snapshotAt)}`,
         {
           description: summary(applied),
         }
@@ -240,18 +221,16 @@ export function ReconcileStatementModal({
       close()
       router.refresh()
     } catch (e) {
+      if (id !== request.current) return
       setBusy(null)
-      if (!isStalePreview(e))
-        return fail(e, "No se pudo aplicar la conciliación")
-      // Otro cambio en la cuenta dejó viejo el token: nueva propuesta con lo ya decidido.
-      if (await runPreview(read, decisions))
-        setError("La cuenta cambió; revisa la nueva propuesta")
+      if (!isStalePreview(e)) setReview({ ...review, requestId: id })
+      fail(e, "No se pudo aplicar la conciliación")
     }
   }
 
   const pending = read
     ? read.ambiguous.filter(
-        (a) => needsDecision(a) && decisions[a.rowIndex] === undefined
+        (a) => needsDecision(a) && decisions.rows[a.rowIndex] === undefined
       ).length
     : 0
 
@@ -260,7 +239,7 @@ export function ReconcileStatementModal({
       open={open}
       onOpenChange={(next) => (next ? onOpenChange(true) : close())}
       title="Conciliar cartola"
-      className={preview ? undefined : "sm:max-w-md"}
+      className={review ? undefined : "sm:max-w-md"}
       dismissible={busy === null && !isSubmitting}
       cancel={{
         label: "Cancelar",
@@ -268,7 +247,7 @@ export function ReconcileStatementModal({
         onClick: close,
       }}
       primary={
-        preview
+        review?.input
           ? {
               label: busy === "apply" ? "Aplicando…" : "Aplicar",
               onClick: apply,
@@ -277,7 +256,7 @@ export function ReconcileStatementModal({
             }
           : read
             ? {
-                label: busy === "preview" ? "Previsualizando…" : "Reintentar",
+                label: busy === "preview" ? "Calculando…" : "Reintentar",
                 onClick: () => void runPreview(read, decisions),
                 busy: busy === "preview",
                 disabled: busy !== null,
@@ -290,7 +269,7 @@ export function ReconcileStatementModal({
               }
       }
     >
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-6" aria-busy={busy === "preview"}>
         {error && (
           <p
             role="alert"
@@ -299,7 +278,7 @@ export function ReconcileStatementModal({
             {error}
           </p>
         )}
-        {read && !preview ? (
+        {read && !review ? (
           <p
             role="status"
             className="rounded-md bg-secondary px-3 py-3 text-callout text-ink-2"
@@ -308,10 +287,10 @@ export function ReconcileStatementModal({
               ? "Cartola leída. Preparando la propuesta…"
               : "La cartola ya está leída; solo falta la propuesta. Reintenta sin volver a subirla."}
           </p>
-        ) : !preview || !read ? (
+        ) : !review || !read ? (
           <form
             id={formId}
-            onSubmit={form.handleSubmit(readFile)}
+            onSubmit={(event) => void form.handleSubmit(readFile)(event)}
             className="flex flex-col gap-4"
           >
             <FinanceField
@@ -327,7 +306,7 @@ export function ReconcileStatementModal({
                   <label
                     htmlFor={fieldId}
                     className={cn(
-                      "sheet-group press flex min-h-14 cursor-pointer items-center gap-3 rounded-lg px-3 py-2 hover:bg-surface-3 focus-within:outline-2 focus-within:outline-ring",
+                      "sheet-group press flex min-h-14 cursor-pointer items-center gap-3 rounded-lg px-3 py-2 focus-within:outline-2 focus-within:outline-ring hover:bg-surface-3",
                       errors.file && "outline-2 outline-destructive"
                     )}
                   >
@@ -337,7 +316,9 @@ export function ReconcileStatementModal({
                     <span
                       className={cn(
                         "min-w-0 flex-1 truncate",
-                        field.value ? "font-semibold" : "text-primary font-semibold"
+                        field.value
+                          ? "font-semibold"
+                          : "font-semibold text-primary"
                       )}
                     >
                       {field.value?.name ?? "Elegir archivo"}
@@ -370,8 +351,11 @@ export function ReconcileStatementModal({
         ) : (
           <Review
             read={read}
-            preview={preview}
+            pending={pending}
+            preview={review.input || busy === "preview" ? review.preview : null}
+            retentions={review.retentions}
             decisions={decisions}
+            onToggleRetention={toggleRetention}
             disabled={busy !== null}
             onDecide={decide}
           />
@@ -396,6 +380,11 @@ function summary(p: ReconciliationPreview) {
     [p.additions.length, "agregado", "agregados"],
     [p.corrections.length, "corregido", "corregidos"],
     [p.retentions.length, "retención anulada", "retenciones anuladas"],
+    [
+      p.additions.filter((a) => a.reversalOfId).length,
+      "cargo anulado por reverso",
+      "cargos anulados por reversos",
+    ],
   ] as const
   return (
     parts
@@ -407,49 +396,71 @@ function summary(p: ReconciliationPreview) {
 
 function Review({
   read: proposal,
+  pending,
   preview,
+  retentions,
   decisions,
   disabled,
   onDecide,
+  onToggleRetention,
 }: {
   read: Read
-  preview: ReconciliationPreview
+  pending: number
+  preview: ReconciliationPreview | null
+  retentions: ReviewState["retentions"]
   decisions: Decisions
   disabled: boolean
   onDecide: (rowIndex: number, value: string) => void
+  onToggleRetention: (id: string, date: string) => void
 }) {
+  const choices = proposal.ambiguous.filter(needsDecision)
+  const assigned = new Set(Object.values(decisions.rows))
+  const outside = proposal.ambiguous.filter((a) => !needsDecision(a))
+  const skipped = proposal.skipped ?? []
   return (
     <>
-      <ModalSection
-        title="Saldos"
-        footer={`Al corte del ${snapshotLabel(preview.snapshotAt)}.${
-          proposal.skippedBeforeCutoff === 1
-            ? " 1 fila anterior ya estaba conciliada."
-            : proposal.skippedBeforeCutoff > 1
-              ? ` ${proposal.skippedBeforeCutoff} filas anteriores ya estaban conciliadas.`
-              : ""
-        }`}
-      >
-        {preview.projectedBuckets.map((after) => (
-          <BucketRow
-            key={after.kind}
-            before={preview.beforeBuckets.find((b) => b.kind === after.kind)}
-            after={after}
-          />
-        ))}
-      </ModalSection>
-
-      {proposal.ambiguous.length > 0 && (
+      {preview && (
         <ModalSection
-          title={<CountTitle label="Por decidir" count={proposal.ambiguous.length} />}
-          footer="Filas de la cartola que no se pueden emparejar solas. Aplicar se habilita cuando decides cada una."
+          title="Saldos"
+          footer={`Al corte del ${snapshotLabel(preview.snapshotAt).replace(/\.$/, "")}.${
+            proposal.skippedBeforeCutoff === 1
+              ? " 1 fila anterior ya estaba conciliada."
+              : proposal.skippedBeforeCutoff > 1
+                ? ` ${proposal.skippedBeforeCutoff} filas anteriores ya estaban conciliadas.`
+                : ""
+          }`}
         >
-          {proposal.ambiguous.map((a) => (
+          {preview.projectedBuckets.map((after) => (
+            <BucketRow
+              key={after.kind}
+              before={preview.beforeBuckets.find((b) => b.kind === after.kind)}
+              after={after}
+            />
+          ))}
+        </ModalSection>
+      )}
+
+      {choices.length > 0 && (
+        <ModalSection
+          title={
+            <CountTitle
+              label={pending ? "Por decidir" : "Decisiones"}
+              count={pending || choices.length}
+            />
+          }
+          footer={
+            pending
+              ? "Elige una opción en cada fila pendiente para poder aplicar."
+              : "Puedes cambiar tus decisiones antes de aplicar."
+          }
+        >
+          {choices.map((a) => (
             <AmbiguousRow
               key={a.rowIndex}
               item={a}
               row={proposal.rows.find((r) => r.rowIndex === a.rowIndex)}
-              value={decisions[a.rowIndex]}
+              value={decisions.rows[a.rowIndex]}
+              assigned={assigned}
               disabled={disabled}
               onDecide={(v) => onDecide(a.rowIndex, v)}
             />
@@ -457,12 +468,37 @@ function Review({
         </ModalSection>
       )}
 
-      {(proposal.skipped ?? []).length > 0 && (
+      {outside.length + skipped.length > 0 && (
         <ModalSection
-          title={<CountTitle label="Quedan fuera" count={(proposal.skipped ?? []).length} />}
-          footer="Filas que esta cuenta no puede conciliar. No impiden aplicar el resto."
+          title={
+            <CountTitle
+              label="Quedan fuera"
+              count={outside.length + skipped.length}
+            />
+          }
+          footer="Puedes aplicar el resto de la cartola."
         >
-          {(proposal.skipped ?? []).map((s, i) => {
+          {outside.map((a) => {
+            const row = proposal.rows.find((r) => r.rowIndex === a.rowIndex)
+            if (!row) return null
+            return (
+              <MovementLine
+                key={a.rowIndex}
+                date={row.date}
+                description={row.description}
+                tag={
+                  a.reason === "installment"
+                    ? "Revisa la cuota en su plan. El importe se mantiene."
+                    : a.reason === "card_payment"
+                      ? "Revisa el pago en la tarjeta"
+                      : "Sin opciones para conciliar en esta cartola"
+                }
+                amount={money(row.amount, row.currency)}
+                credit={row.direction === "credit"}
+              />
+            )
+          })}
+          {skipped.map((s, i) => {
             const row = proposal.rows.find((r) => r.rowIndex === s.rowIndex)
             return row ? (
               <MovementLine
@@ -482,16 +518,18 @@ function Review({
         </ModalSection>
       )}
 
-      {preview.additions.length > 0 && (
+      {preview && preview.additions.length > 0 && (
         <ModalSection
-          title={<CountTitle label="Se agregan" count={preview.additions.length} />}
+          title={
+            <CountTitle label="Se agregan" count={preview.additions.length} />
+          }
         >
           {preview.additions.map((a, i) => (
             <MovementLine
               key={i}
               date={a.date}
               description={a.description}
-              tag={KIND_LABEL[a.creditKind ?? a.internalKind ?? ""] ?? "Cargo"}
+              tag={additionDetail(a)}
               amount={money(a.amount, a.currency)}
               credit={a.direction === "credit"}
             />
@@ -499,20 +537,21 @@ function Review({
         </ModalSection>
       )}
 
-      {preview.corrections.length > 0 && (
+      {preview && preview.corrections.length > 0 && (
         <ModalSection
-          title={<CountTitle label="Se corrigen" count={preview.corrections.length} />}
+          title={
+            <CountTitle
+              label="Se corrigen"
+              count={preview.corrections.length}
+            />
+          }
         >
           {preview.corrections.map(({ before, after }) => (
             <MovementLine
               key={after.id}
               date={after.date}
               description={after.description}
-              tag={
-                before.date !== after.date
-                  ? `Fecha ${formatShortDateHeader(before.date)} → ${formatShortDateHeader(after.date)}`
-                  : undefined
-              }
+              tag={correctionDetail({ before, after })}
               amount={
                 <span className="inline-flex flex-wrap items-center justify-end gap-x-1.5">
                   <span className="text-muted-foreground line-through">
@@ -530,36 +569,64 @@ function Review({
         </ModalSection>
       )}
 
-      {preview.retentions.length > 0 && (
+      {retentions.length > 0 && (
         <ModalSection
           title={
             <CountTitle
-              label="Retenciones que se anulan"
-              count={preview.retentions.length}
+              label="Avisos sin movimiento en la cartola"
+              count={retentions.length}
             />
           }
-          footer="Cargos avisados por correo que la cartola no trae. Quedan anulados, no se borran."
+          footer="Al aplicar, los avisos marcados como retención se anulan sin borrarse."
         >
-          {preview.retentions.map(({ before }) => (
-            <MovementLine
-              key={before.id}
-              date={before.date}
-              description={before.description}
-              amount={
-                <span className="text-muted-foreground line-through">
-                  {money(before.amount, before.currency)}
-                </span>
-              }
-            />
-          ))}
+          {retentions.map(({ before }) => {
+            const kept = decisions.kept.has(before.id)
+            const action = kept ? "Marcar como retención" : "Conservar"
+            return (
+              <div
+                key={before.id}
+                className="flex flex-col pb-1 sm:flex-row sm:items-center sm:pr-2 sm:pb-0"
+              >
+                <MovementLine
+                  date={before.date}
+                  description={before.description}
+                  tag={kept ? "Se conserva" : "Retención · Se anula"}
+                  amount={
+                    <span
+                      className={cn(
+                        !kept && "text-muted-foreground line-through"
+                      )}
+                    >
+                      {before.direction === "credit" && "+"}
+                      {money(before.amount, before.currency)}
+                    </span>
+                  }
+                />
+                <Button
+                  type="button"
+                  variant="link"
+                  aria-disabled={disabled || undefined}
+                  aria-label={`${action} · ${before.description} · ${formatShortDateHeader(before.date)} · ${money(before.amount, before.currency)}`}
+                  onClick={() =>
+                    !disabled && onToggleRetention(before.id, before.date)
+                  }
+                  className="mx-2 min-h-11 self-end px-2 text-callout aria-disabled:opacity-60 sm:mx-0 sm:self-center"
+                >
+                  {action}
+                </Button>
+              </div>
+            )
+          })}
         </ModalSection>
       )}
 
-      {preview.additions.length +
-        preview.corrections.length +
-        preview.retentions.length ===
-        0 &&
-        proposal.ambiguous.length === 0 && (
+      {preview &&
+        preview.additions.length +
+          preview.corrections.length +
+          retentions.length ===
+          0 &&
+        proposal.ambiguous.length === 0 &&
+        skipped.length === 0 && (
           <p
             role="status"
             className="rounded-md bg-primary-soft px-3 py-3 text-callout text-primary"
@@ -626,10 +693,10 @@ function MovementLine({
   credit?: boolean
 }) {
   return (
-    <div className="flex min-h-11 items-center gap-3 px-4 py-3">
+    <div className="flex min-h-11 min-w-0 flex-1 items-center gap-3 px-4 py-3">
       <div className="min-w-0 flex-1">
         <p className="truncate font-semibold">{description}</p>
-        <p className="text-callout text-ink-2">
+        <p className="text-callout wrap-anywhere text-ink-2">
           {formatShortDateHeader(date)}
           {tag && ` · ${tag}`}
         </p>
@@ -650,60 +717,25 @@ function AmbiguousRow({
   item,
   row,
   value,
+  assigned,
   disabled,
   onDecide,
 }: {
   item: Ambiguous
   row: Row | undefined
   value: string | undefined
+  assigned: ReadonlySet<string>
   disabled: boolean
   onDecide: (value: string) => void
 }) {
   if (!row) return null
-  const options =
-    item.reason === "multiple_candidates"
-      ? [
-          ...item.candidates.map((c) => ({
-            value: c.id,
-            label: c.description,
-            detail: `${formatShortDateHeader(c.date)} · ${money(c.amount, c.currency)}`,
-          })),
-          ...(item.addition
-            ? [
-                {
-                  value: "otro",
-                  label: "Es otro movimiento",
-                  detail: "Se agrega como movimiento nuevo",
-                },
-              ]
-            : []),
-        ]
-      : item.reason === "reversal_without_charge"
-        ? [
-            ...(item.addition
-              ? [
-                  {
-                    value: "agregar",
-                    label: "Agregar como reverso",
-                    detail: "No hay un cargo que anular; entra como abono",
-                  },
-                ]
-              : []),
-            {
-              value: "omitir",
-              label: "No agregar",
-              detail: "La fila queda fuera de esta conciliación",
-            },
-          ]
-        : []
+  const options = decisionOptions(item, value, assigned)
   const hint =
     item.reason === "multiple_candidates"
-      ? "Puede ser cualquiera de estos movimientos"
-      : item.reason === "reversal_without_charge"
-        ? "Reverso sin cargo que anular"
-        : item.reason === "card_payment"
-          ? "Pago de tarjeta: va por su propio flujo"
-          : "Cuota: se salda desde su plan de cuotas"
+      ? item.candidates.length > 0
+        ? "¿Con qué movimiento coincide?"
+        : "Sin coincidencia segura. Confirma si es un movimiento nuevo."
+      : "Reverso sin cargo que anular"
   return (
     <div role="group" aria-label={row.description} className="py-1">
       <MovementLine
@@ -713,47 +745,47 @@ function AmbiguousRow({
         amount={money(row.amount, row.currency)}
         credit={row.direction === "credit"}
       />
-      {options.length > 0 && (
-        // Botones con aria-pressed (no radios): cada elección previsualiza, y las flechas de un
-        // radiogroup dispararían una previsualización por tecla. aria-disabled y no `disabled`
-        // mientras previsualiza, para no perder el foco.
-        <div className="flex flex-col gap-1 px-2 pb-2">
-          {options.map((o) => {
-            const selected = value === o.value
-            return (
-              <button
-                key={o.value}
-                type="button"
-                aria-pressed={selected}
-                aria-disabled={disabled || undefined}
-                onClick={() => !disabled && onDecide(o.value)}
-                className={cn(
-                  "press flex min-h-11 items-center gap-3 rounded-md px-2 py-2 text-left focus-visible:outline-2 focus-visible:outline-ring aria-disabled:opacity-60",
-                  selected
-                    ? "bg-primary-soft text-primary"
-                    : "hover:bg-surface-3"
-                )}
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-semibold">{o.label}</span>
-                  <span
-                    className={cn(
-                      "block text-caption",
-                      selected ? "text-primary" : "text-ink-3"
-                    )}
-                  >
-                    {o.detail}
-                  </span>
+      {/* Cada botón pide otra vista previa. aria-disabled conserva el foco mientras llega. */}
+      <div className="flex flex-col gap-1 px-2 pb-2">
+        {options.map((o) => {
+          const selected = value === o.value
+          const taken = o.taken
+          return (
+            <button
+              key={o.value}
+              type="button"
+              aria-pressed={selected}
+              aria-disabled={disabled || taken || undefined}
+              onClick={() => !disabled && !taken && onDecide(o.value)}
+              className={cn(
+                "press flex min-h-11 items-center gap-3 rounded-md px-2 py-2 text-left focus-visible:outline-2 focus-visible:outline-ring aria-disabled:opacity-60",
+                selected ? "bg-primary-soft text-primary" : "hover:bg-surface-3"
+              )}
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-semibold">{o.label}</span>
+                <span
+                  className={cn(
+                    "block text-caption",
+                    selected ? "text-primary" : "text-ink-3"
+                  )}
+                >
+                  {o.detail}
+                  {taken && " · Ya elegido en otra fila"}
                 </span>
-                {/* La elegida lleva su marca además del tono. */}
-                {selected && (
-                  <Check aria-hidden className="size-4 shrink-0" strokeWidth={2.5} />
-                )}
-              </button>
-            )
-          })}
-        </div>
-      )}
+              </span>
+              {/* La elegida lleva su marca además del tono. */}
+              {selected && (
+                <Check
+                  aria-hidden
+                  className="size-4 shrink-0"
+                  strokeWidth={2.5}
+                />
+              )}
+            </button>
+          )
+        })}
+      </div>
     </div>
   )
 }

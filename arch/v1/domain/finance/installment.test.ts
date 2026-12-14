@@ -1,5 +1,5 @@
 // Dominio de cuotas: cronograma, reparto, selección de la cuota a registrar, selección del plan
-// para un pago de crédito (con la tolerancia SOLO como desempate), avance y saldo.
+// para un pago de crédito, avance y saldo.
 // Corre con: node --test arch/v1/domain/finance/installment.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
@@ -13,6 +13,7 @@ import {
   itemStatus,
   nextDueItem,
   outstanding,
+  pickLoanItemFor,
   pickLoanPlanFor,
   progress,
   requiresExactSplit,
@@ -223,9 +224,7 @@ test("un plan card no se engancha a un pago de cuota de crédito", () => {
   assert.equal(pickLoanPlanFor(payment(), [plan]), null)
 })
 
-test("la última cuota fuera de tolerancia se registra igual si el plan es único", () => {
-  // El modo de fallo que hundía al crédito de consumo modelado como plantilla recurrente:
-  // el monto real se desvía muchísimo del estimado y el plan no se cerraría nunca.
+test("la última cuota fuera de tolerancia queda pendiente aunque el plan sea único", () => {
   const plan = makePlan()
   plan.items[0].transactionId = "t1"
   plan.items[1].transactionId = "t2"
@@ -233,7 +232,36 @@ test("la última cuota fuera de tolerancia se registra igual si el plan es únic
     payment({ amount: clp(43_120), date: day(2026, 10, 5) }),
     [plan]
   )
-  assert.equal(elegido?.id, "p1")
+  assert.equal(elegido, null)
+})
+
+test("si el banco nombra la segunda cuota, la tolerancia se calcula sobre esa cuota", () => {
+  const plan = makePlan()
+  plan.items[1].amount = clp(150_000)
+  const cargo = (amount: number) =>
+    payment({ date: day(2026, 9, 5), amount: clp(amount), installmentNumber: 2 })
+  assert.equal(pickLoanItemFor(cargo(100_000), [plan]), null)
+  assert.equal(pickLoanItemFor(cargo(165_000), [plan])?.item?.index, 2)
+})
+
+test("un pago fuera del período o con un número inexistente no salda otra cuota", () => {
+  const plan = makePlan()
+  for (const installmentNumber of [null, 1]) {
+    const cargo = (d: number) => payment({ date: day(2026, 9, d), installmentNumber })
+    assert.equal(pickLoanItemFor(cargo(5), [plan])?.item.index, 1) // 31 días
+    assert.equal(pickLoanItemFor(cargo(6), [plan]), null)
+  }
+  assert.equal(pickLoanItemFor(payment({ installmentNumber: 4 }), [plan]), null)
+})
+
+test("un préstamo de otro período no impide usar el número del aviso en el único vigente", () => {
+  const anterior = makePlan({ id: "anterior", startDate: day(2025, 8, 5) })
+  const plan = makePlan()
+  plan.items[1].amount = clp(150_000)
+  const cargo = payment({ date: day(2026, 9, 5), amount: clp(150_000), installmentNumber: 2 })
+  const elegido = pickLoanItemFor(cargo, [anterior, plan])
+  assert.equal(elegido?.plan.id, plan.id)
+  assert.equal(elegido?.item?.index, 2)
 })
 
 test("dos planes de la misma cuenta se desempatan por el N° de cuota del correo", () => {
@@ -301,18 +329,24 @@ test("Dado dos créditos con cuotas de $100.000 y $110.000, cuando llega un carg
   assert.equal(pickLoanPlanFor(cargo(105_001, 2), [a, b])?.id, "b")
 })
 
-test("Dado dos créditos de $100.000 y $400.000, cuando llega un cargo que no calza con ninguno, entonces se elige el más cercano en monto y, si están a igual distancia, queda como gasto suelto", () => {
+test("si el pago queda fuera de ambas tolerancias, ni la cercanía ni el número eligen un crédito", () => {
   const a = loanPlan("a", 100_000, 1, day(2026, 8, 5)) // pendiente: cuota 2
   const b = loanPlan("b", 400_000, 0, day(2026, 8, 5)) // pendiente: cuota 1
   const cargo = (monto: number, installmentNumber: number | null) =>
     payment({ amount: clp(monto), date: day(2026, 9, 5), installmentNumber })
-  assert.equal(pickLoanPlanFor(cargo(150_000, null), [a, b])?.id, "a")
-  assert.equal(
-    pickLoanPlanFor(cargo(150_000, 1), [a, b])?.id,
-    "a",
-    "el N° de cuota no le gana al monto"
-  )
+  assert.equal(pickLoanPlanFor(cargo(150_000, null), [a, b]), null)
+  assert.equal(pickLoanPlanFor(cargo(150_000, 1), [a, b]), null)
   assert.equal(pickLoanPlanFor(cargo(250_000, null), [a, b]), null)
+})
+
+test("con varios créditos se valida la cuota que se adoptaría antes de comparar montos", () => {
+  const a = makePlan({ id: "a", tolerancePct: 0 })
+  const b = makePlan({ id: "b", totalAmount: clp(330_000) })
+  b.items[1].amount = clp(200_000)
+  const cargo = payment({ amount: clp(101_000), installmentNumber: 2 })
+  const elegido = pickLoanItemFor(cargo, [a, b])
+  assert.equal(elegido?.plan.id, "b")
+  assert.equal(elegido?.item?.index, 1)
 })
 
 test("un pago en otra moneda no elige plan", () => {

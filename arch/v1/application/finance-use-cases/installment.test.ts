@@ -609,8 +609,8 @@ test("la cuota de crédito se adopta sin crear movimiento", async () => {
   assert.equal(registered.length, 0)
 })
 
-test("una última cuota muy distinta al cronograma se adopta igual y cierra el plan", async () => {
-  const { repo } = makeRepo()
+test("una última cuota fuera de tolerancia deja el pago suelto y el plan abierto", async () => {
+  const { repo, adopted } = makeRepo()
   const deps = {
     installments: repo,
     accounts: makeAccounts("checking"),
@@ -632,8 +632,9 @@ test("una última cuota muy distinta al cronograma se adopta igual y cierra el p
       installmentNumber: null,
     }
   )
-  assert.ok(plan, "un plan único no se descarta por el monto")
-  assert.notEqual((await repo.findById(created.id))!.completedAt, null)
+  assert.equal(plan, null)
+  assert.deepEqual(adopted, [])
+  assert.equal((await repo.findById(created.id))!.completedAt, null)
 })
 
 test("sin plan de esa cuenta, la cuota queda como gasto suelto", async () => {
@@ -1706,4 +1707,11 @@ test("Dado la cuota 2 del Notebook ($100.000) vencida, cuando al conciliar la fa
     InstallmentItemAlreadySettledError
   )
   assert.equal(registered.length, 1)
+})
+
+test("al crear el préstamo no elijo por orden entre dos cargos compatibles del mes", async () => {
+  assert.deepEqual(await altaConPagosDelMes([99_900, 100_100]), {
+    adoptados: [],
+    fueraDeLaApp: true,
+  })
 })

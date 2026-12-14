@@ -375,7 +375,10 @@ export async function linkTransactionToItem(
     )
   assertCanPayItem(tx, plan)
 
-  await deps.installments.adoptTransaction(plan, item.id, tx.id)
+  if (!(await deps.installments.adoptTransaction(plan, item.id, tx.id)))
+    throw new InvalidInstallmentPlanError(
+      "La cuota o el movimiento ya no están disponibles. Revisa sus vínculos."
+    )
   await closeIfComplete(deps, plan, item, tx.date)
   return (await deps.installments.findById(plan.id)) ?? plan
 }

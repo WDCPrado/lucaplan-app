@@ -145,7 +145,10 @@ export async function createRecurringTemplate(
       "El movimiento ya es el cobro de una recurrente"
     )
 
-  const template = await deps.recurring.create({
+  if (source.installmentItemId)
+    throw new InvalidRecurringTemplateError("El movimiento ya paga una cuota")
+
+  return deps.recurring.create({
     userId,
     accountId: input.accountId,
     categoryId: input.categoryId,
@@ -159,14 +162,7 @@ export async function createRecurringTemplate(
     startDate: input.startDate,
     endDate: input.endDate,
     url: input.url ?? null,
-  })
-
-  await deps.recurring.attachImportedMovement(
-    source.id,
-    template,
-    periodKeyFor(template, source.date)
-  )
-  return template
+  }, { id: source.id, periodKey: periodKeyFor(input, source.date) })
 }
 
 /**
@@ -378,6 +374,10 @@ export async function payRecurringPeriodWith(
   ) {
     // Si cambiaron la plantilla o el movimiento, se informa ese error antes del conflicto de período.
     await assertCandidate(await chargeableTemplate(deps, userId, input.id, today))
+    if (periodTx?.status === "confirmed" && periodTx.isManual)
+      throw new InvalidRecurringTemplateError(
+        "No se pudo reemplazar el pago manual. Revisa si tiene un reembolso vinculado o cambió el período."
+      )
     throw new RecurringPeriodBankPaidError()
   }
   return { ok: true }

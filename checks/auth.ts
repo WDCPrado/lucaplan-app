@@ -9,7 +9,7 @@ assert.ok(["localhost", "127.0.0.1"].includes(db.hostname))
 assert.equal(db.pathname, "/card_correction_test")
 assert.equal(process.env.RAILWAY_ENVIRONMENT_NAME, "lucaplan-pr-1")
 process.env.BETTER_AUTH_URL = "https://demo.example.com"
-process.env.BETTER_AUTH_SECRET = randomBytes(32).toString("hex")
+process.env.BETTER_AUTH_SECRET = "solo-pruebas-locales-".repeat(3)
 process.env.RAILWAY_PUBLIC_DOMAIN = "demo.example.com"
 const { auth } = await import("../arch/v1/infrastructure/auth/auth.ts")
 const response = await auth.handler(
@@ -128,8 +128,15 @@ const refresh_token = await token({
   code_verifier: verifier,
   redirect_uri,
 })
-await token({ grant_type: "refresh_token", refresh_token })
+const rotated = await token({ grant_type: "refresh_token", refresh_token })
 console.log("Acceso y renovación MCP con PostgreSQL")
 const { prisma } =
   await import("../arch/v1/infrastructure/database/prisma/client.ts")
+// Better Auth 1.6 no persistía el recurso ni el ID del código de autorización.
+await prisma.oAuthRefreshToken.update({
+  where: { token: createHash("sha256").update(rotated).digest("base64url") },
+  data: { resources: [], authorizationCodeId: null },
+})
+await token({ grant_type: "refresh_token", refresh_token: rotated })
+console.log("Se conserva una conexión MCP previa a la migración")
 await prisma.$disconnect()

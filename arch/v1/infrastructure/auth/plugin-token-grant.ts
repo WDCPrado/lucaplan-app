@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto"
 import { prisma } from "../database/prisma/client.ts"
+import { getPluginResourceUrl } from "./plugin-config.ts"
 import { getPluginGrant, setPluginGrant } from "./plugin-request.ts"
 
 type Grant = ReturnType<typeof getPluginGrant>
@@ -63,6 +64,7 @@ export async function preparePluginTokenGrant(
     createHash("sha256").update(value).digest("base64url")
   let grant: Grant
   let scopes: string[]
+  let legacyTokenId: string | undefined
   if (body.grant_type === "refresh_token") {
     const token = body.refresh_token
     if (typeof token !== "string" || token.length > 16000)
@@ -81,6 +83,8 @@ export async function preparePluginTokenGrant(
       throw new Error("Token inválido.")
     grant = { userId: row.userId, clientId, epoch: Number(match[1]) }
     scopes = row.scopes
+    if (row.authorizationCodeId === null && row.resources.length === 0)
+      legacyTokenId = row.id
   } else if (body.grant_type === "authorization_code") {
     if (typeof body.code !== "string" || body.code.length > 16000)
       throw new Error("Código inválido.")
@@ -108,5 +112,13 @@ export async function preparePluginTokenGrant(
   // El provider conserva la validación de secreto, PKCE, sesión, scopes y consumo atómico.
   // Este control agrega la vigencia del grant antes de cualquier emisión/rotación.
   await assertPluginGrantActive(grant, scopes)
+  // Con 1.6 solo existía /api/mcp y el token no guardaba su audiencia.
+  // Recuperarla del origen configurado, nunca del recurso enviado por el cliente.
+  if (legacyTokenId) {
+    await prisma.oAuthRefreshToken.updateMany({
+      where: { id: legacyTokenId, revoked: null, resources: { isEmpty: true } },
+      data: { resources: [getPluginResourceUrl()] },
+    })
+  }
   setPluginGrant(grant)
 }

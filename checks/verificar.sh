@@ -19,7 +19,7 @@ case "$1" in
     pnpm test
     pnpm lint
     pnpm audit --prod --audit-level high
-    gitleaks dir --redact --no-banner /source
+    gitleaks dir --config .gitleaks.toml --redact --no-banner /source
     ;;
   integracion)
     # PostgreSQL es efímero y escucha solo dentro de esta construcción.

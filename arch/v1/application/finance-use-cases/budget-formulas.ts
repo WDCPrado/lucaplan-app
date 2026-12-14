@@ -14,7 +14,7 @@ import type {
 import type { PaceFrequency } from "../../domain/finance/pace.domain.ts"
 import { Money, type CurrencyCode } from "../../domain/finance/money.ts"
 import { daysOf, type PeriodRange } from "../../../shared/billing-cycle.ts"
-import { expectedAt, occurrencesIn, type IncomeSource } from "../../domain/finance/income-source.domain.ts"
+import { expectedAt, incomeProgress, occurrencesIn, type IncomeSource } from "../../domain/finance/income-source.domain.ts"
 
 /**
  * ¿El día civil de `date` cae dentro del rango, bordes incluidos? UTC: las fechas de movimientos
@@ -43,39 +43,34 @@ export function isPlanIncome(
   )
 }
 
-export type SourceIncome = {
+type SourceCredits = {
   source: IncomeSource
   occurrences: string[] // fechas esperadas dentro del período
   expected: Money // Σ esperado de cada ocurrencia (monto del mes o el base)
   received: Money // Σ abonos vinculados que el plan le cuenta en el período
   credits: Transaction[] // esos abonos
-  contribution: Money // lo que aporta al ingreso del plan: recibido si llegó algo, si no esperado
 }
 
-/**
- * Ingreso del plan de un período, en UNA moneda (CLP y USD nunca se suman), con su desglose:
- * - cada programado de esa moneda con ocurrencias en el período aporta lo recibido (abonos de
- *   ingreso vinculados a él, con fecha en el período) o, si aún no llega nada, su esperado
- *   (por ocurrencia, el monto fijado para ese mes o el base);
- * - más los abonos de ingreso sueltos: sin programado, o vinculados a uno sin ocurrencia en el
- *   período (no se pierden).
- * Se calcula al leer: agregar, reclasificar o vincular un abono lo mueve solo.
+export type SourceIncome = SourceCredits & ReturnType<typeof incomeProgress>
+
+/** Un abono vinculado cubre el esperado de su fuente. Los sueltos se suman una sola vez.
+ * Sin fecha de cierre explícita, se calcula la proyección del período abierto.
  */
 export function planIncome(
   transactions: readonly Transaction[],
   range: PeriodRange,
   currency: CurrencyCode,
-  sources: readonly IncomeSource[] = []
-): { total: Money; sources: SourceIncome[]; loose: Transaction[] } {
-  const bySource = new Map<string, SourceIncome>()
+  sources: readonly IncomeSource[] = [],
+  today = range.end
+) {
+  const closed = range.end < today
+  const bySource = new Map<string, SourceCredits>()
   for (const source of sources) {
     if (source.currency !== currency) continue
     const occurrences = occurrencesIn(source, range)
     if (occurrences.length === 0) continue
     const expected = occurrences.reduce((sum, day) => sum.add(expectedAt(source, day)), Money.zero(currency))
-    bySource.set(source.id, {
-      source, occurrences, expected, received: Money.zero(currency), credits: [], contribution: expected,
-    })
+    bySource.set(source.id, { source, occurrences, expected, received: Money.zero(currency), credits: [] })
   }
   const loose: Transaction[] = []
   for (const t of transactions) {
@@ -87,13 +82,18 @@ export function planIncome(
     }
     s.received = s.received.add(t.amount)
     s.credits.push(t)
-    s.contribution = s.received
   }
-  const total = [...bySource.values()].reduce(
-    (sum, s) => sum.add(s.contribution),
-    loose.reduce((sum, t) => sum.add(t.amount), Money.zero(currency))
-  )
-  return { total, sources: [...bySource.values()], loose }
+  const rows: SourceIncome[] = [...bySource.values()].map(s => ({
+    ...s, ...incomeProgress(s.expected, s.received, closed),
+  }))
+  const extra = loose.reduce((sum, t) => sum.add(t.amount), Money.zero(currency))
+  return {
+    sources: rows, loose, closed,
+    total: rows.reduce((sum, s) => sum.add(s.contribution), extra),
+    expected: rows.reduce((sum, s) => sum.add(s.expected), Money.zero(currency)),
+    received: rows.reduce((sum, s) => sum.add(s.received), extra),
+    pending: rows.reduce((sum, s) => sum.add(s.pending), Money.zero(currency)),
+  }
 }
 
 /** El total de `planIncome`: la única definición del ingreso del plan. */
@@ -101,9 +101,10 @@ export function incomeOfPeriod(
   transactions: readonly Transaction[],
   range: PeriodRange,
   currency: CurrencyCode,
-  sources: readonly IncomeSource[] = []
+  sources: readonly IncomeSource[] = [],
+  today = range.end
 ): Money {
-  return planIncome(transactions, range, currency, sources).total
+  return planIncome(transactions, range, currency, sources, today).total
 }
 
 /** Caja activa: Σ saldo POSITIVO de cuentas `checking` de la moneda dada. Cupos y negativos no cuentan. */
@@ -442,18 +443,17 @@ export function isInPlan(c: { limit: number; used: number; committed: number }):
   return c.limit > 0 || c.used > 0 || c.committed > 0
 }
 
-/**
- * Disponible para gastar = mín(margen, lo planificado que queda). `margin` = ingresos − gastado −
- * comprometido (el balance del medidor); `plannedLeft` = Σ (tope − usado − comprometido) de las
- * categorías en el plan. Lo no repartido no se ofrece para gastar; si se repartió de más, manda el
- * margen. Empate: "plan". Sin ningún tope > 0 no hay plan que limite: manda el margen.
+/** El gasto y los compromisos consumen el plan una sola vez, incluso sin clasificar.
+ * Si no hay topes, manda el margen. En empate manda el plan.
  */
 export function computeSpendable(input: {
   margin: number
-  categories: { limit: number; used: number; committed: number }[]
+  allocated: number
+  spent: number
+  committed: number
 }): { amount: number; margin: number; plannedLeft: number; limitedBy: "margin" | "plan" } {
-  const plannedLeft = input.categories.reduce((s, c) => s + c.limit - c.used - c.committed, 0)
-  const hasPlan = input.categories.some((c) => c.limit > 0)
+  const plannedLeft = input.allocated - input.spent - input.committed
+  const hasPlan = input.allocated > 0
   const limitedBy = !hasPlan || input.margin < plannedLeft ? "margin" : "plan"
   return {
     amount: hasPlan ? Math.min(input.margin, plannedLeft) : input.margin,

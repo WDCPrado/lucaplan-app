@@ -1,5 +1,5 @@
 // Ingresos programados (WDC-185): lo que se espera recibir cada mes. Son la base del plan: el
-// esperado cuenta hasta que llega su abono vinculado (ver `planIncome`). Nunca crean movimientos.
+// esperado se cubre con uno o más abonos (ver `planIncome`). Nunca crean movimientos.
 // Toda escritura mueve el ingreso del plan, así que pasa por `followIncome` en los dos modos.
 import {
   AccountNotFoundError,
@@ -29,8 +29,8 @@ export type IncomeSourceDeps = FollowIncomeDeps & { incomeSources: IncomeSourceR
 export type IncomeSourcePeriodDTO = {
   expected: number // Σ esperado de sus ocurrencias en el período (0 = no le toca)
   received: number // Σ abonos vinculados que el plan le cuenta en el período
-  pending: number // lo esperado que aún no llega (0 si ya llegó algo)
-  status: "received" | "pending" | "none"
+  pending: number // diferencia aún no recibida, sin proyectarla al cerrar
+  status: "partial" | "received" | "pending" | "none"
   credits: { id: string; date: string; description: string; amount: number }[]
 }
 
@@ -68,7 +68,8 @@ async function toDTOs(
   opts: Opts
 ): Promise<IncomeSourceDTO[]> {
   const scoped = await scopeBudgetPeriod(deps)
-  const current = await currentBudgetPeriod(scoped, opts.today ?? todayKey())
+  const today = opts.today ?? todayKey()
+  const current = await currentBudgetPeriod(scoped, today)
   const year = period.year ?? current.year
   const month = period.month ?? current.month
   const range = await rangeOf(scoped, year, month)
@@ -80,7 +81,7 @@ async function toDTOs(
   const categoryName = new Map(categories.map((c) => [c.id, c.name]))
   const breakdown = new Map(
     (["CLP", "USD"] as const).flatMap((c) =>
-      planIncome(netTxs, range, c, sources).sources.map((s) => [s.source.id, s] as const)
+      planIncome(netTxs, range, c, sources, today).sources.map((s) => [s.source.id, s] as const)
     )
   )
   return sources.map((s) => {
@@ -101,8 +102,8 @@ async function toDTOs(
       period: {
         expected,
         received,
-        pending: received > 0 ? 0 : expected,
-        status: received > 0 ? "received" : expected > 0 ? "pending" : "none",
+        pending: b?.pending.toMajor() ?? 0,
+        status: b?.status ?? "none",
         credits: (b?.credits ?? [])
           .map((t) => ({
             id: t.id,

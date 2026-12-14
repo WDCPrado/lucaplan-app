@@ -48,7 +48,7 @@ import type {
   AccountDTO,
   CategoryDTO,
   RecurringDTO,
-  TransactionDTO,
+  RecurringCandidateDTO,
 } from "@/arch/v1/application/finance-use-cases/finance-read"
 
 // Fecha de término escrita completa, para revisar el año de un vistazo.
@@ -143,7 +143,7 @@ export function RecurringModal({
   // Selector de un movimiento existente como cobro del período. null = cargando.
   const [pickerOpen, setPickerOpen] = useState(false)
   const [candidates, setCandidates] = useState<
-    TransactionDTO[] | null | "error"
+    RecurringCandidateDTO[] | null | "error"
   >(null)
   const [filters, setFilters] = useState<CandidateFilters>({
     q: "",
@@ -330,7 +330,7 @@ export function RecurringModal({
         `/api/recurring/${template.id}/candidates?${params}`
       )
       if (!res.ok) throw new Error()
-      const data: { items: TransactionDTO[] } = await res.json()
+      const data: { items: RecurringCandidateDTO[] } = await res.json()
       if (id !== reqRef.current) return
       setCandidates(data.items)
     } catch {
@@ -355,10 +355,10 @@ export function RecurringModal({
   }
 
   // En error, patch no cierra nada: la lista sigue abierta para elegir otro.
-  function pickTransaction(transactionId: string) {
+  function pickTransaction(tx: RecurringCandidateDTO) {
     patch(
       "pick",
-      { paidWithTransactionId: transactionId },
+      { paidWithTransactionId: tx.id, confirmDifferentDescription: tx.requiresConfirmation },
       "Cobro vinculado al movimiento",
       "No se pudo vincular el movimiento"
     )
@@ -438,7 +438,9 @@ export function RecurringModal({
               <p className={cn(modalRow, "text-callout")}>
                 {template.currentPeriodPaid
                   ? "El cobro de este período ya está registrado."
-                  : "El cobro de este período todavía no llega."}
+                  : template.possiblePayment
+                    ? "Hay un posible pago con otra descripción. Revísalo antes de marcar la recurrente como pagada."
+                    : "El cobro de este período todavía no llega."}
               </p>
               {!template.currentPeriodPaid && (
                 <button
@@ -462,7 +464,9 @@ export function RecurringModal({
                   aria-busy={busy === "pick" || undefined}
                   className={modalActionRow}
                 >
-                  <span className="min-w-0 flex-1">Elegir movimiento</span>
+                  <span className="min-w-0 flex-1">
+                    {template.possiblePayment ? "Revisar posible pago" : "Elegir movimiento"}
+                  </span>
                   {busy === "pick" ? (
                     <BusySpinner />
                   ) : (
@@ -862,6 +866,7 @@ export function RecurringModal({
 
           {template && (
             <RecurringLinkPicker
+              template={template}
               open={pickerOpen}
               onOpenChange={setPickerOpen}
               items={candidates}

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { SearchInput } from "@/components/ui/search-input"
 
 import { ResponsiveModal } from "@/components/ui/responsive-modal"
@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { formatCLP, formatDateHeader, formatMoney } from "@/lib/finance-format"
 import type { CurrencyCode } from "@/arch/v1/domain/finance/money"
-import type { TransactionDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
+import type { RecurringCandidateDTO, RecurringDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
 import { Chip } from "./transaction-modal"
 
 // Filtros del pedido de candidatos. La categoría no es filtro: el backend siempre trae solo los
@@ -29,7 +29,7 @@ const DAY_PRESETS = [5, 10, 15, 20]
 const MAX_DAYS = 365
 
 // Monto con signo como en MovementRow: hay plantillas de ingreso.
-function signedAmount(tx: TransactionDTO): string {
+function signedAmount(tx: RecurringCandidateDTO): string {
   const abs = Math.abs(tx.amount)
   return (
     (tx.direction === "credit" ? "+" : "−") +
@@ -48,6 +48,7 @@ function signedAmount(tx: TransactionDTO): string {
  * `items`: null = cargando, "error" = falló la carga.
  */
 export function RecurringLinkPicker({
+  template,
   open,
   onOpenChange,
   items,
@@ -57,18 +58,20 @@ export function RecurringLinkPicker({
   onPick,
   onRetry,
 }: {
+  template: RecurringDTO
   open: boolean
   onOpenChange: (o: boolean) => void
-  items: TransactionDTO[] | null | "error"
+  items: RecurringCandidateDTO[] | null | "error"
   filters: CandidateFilters
   // debounce: el cambio viene de algo que se escribe y espera a que se deje de escribir.
   onFiltersChange: (f: CandidateFilters, debounce?: boolean) => void
   busy: boolean
-  onPick: (transactionId: string) => void
+  onPick: (tx: RecurringCandidateDTO) => void
   onRetry: () => void
 }) {
   // Fila tocada, esperando confirmación: vincular no se deshace desde aquí.
-  const [pending, setPending] = useState<TransactionDTO | null>(null)
+  const selectedRow = useRef<HTMLButtonElement>(null)
+  const [pending, setPending] = useState<RecurringCandidateDTO | null>(null)
   // Texto del campo de días propio; null = se usa uno de los atajos. Solo un valor en rango
   // llega a los filtros: mientras está fuera de rango la lista se queda con el último válido, y
   // el error lo dice. Vacío también es error: Personalizado se abre con los días actuales, así
@@ -196,10 +199,18 @@ export function RecurringLinkPicker({
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => setPending(tx)}
+                  onClick={(event) => {
+                    selectedRow.current = event.currentTarget
+                    setPending(tx)
+                  }}
                   className="press flex min-h-11 w-full items-center gap-3 rounded-lg px-4 py-2.5 text-left hover:bg-surface-3 disabled:pointer-events-none disabled:opacity-45"
                 >
                   <span className="min-w-0 flex-1">
+                    {tx.requiresConfirmation && (
+                      <span className="block text-caption font-semibold text-primary">
+                        Posible pago · Otra descripción
+                      </span>
+                    )}
                     <span className="block truncate text-callout font-semibold">
                       {tx.description}
                     </span>
@@ -222,18 +233,28 @@ export function RecurringLinkPicker({
         open={!!pending}
         onOpenChange={(o) => !o && setPending(null)}
       >
-        <AlertDialogContent>
+        <AlertDialogContent
+          className="max-h-[85dvh] overflow-y-auto"
+          onCloseAutoFocus={(event) => {
+            if (!selectedRow.current?.isConnected) return
+            event.preventDefault()
+            selectedRow.current.focus()
+          }}
+        >
           <AlertDialogHeader>
-            <AlertDialogTitle>¿Usar este movimiento?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {pending?.requiresConfirmation ? `¿Este cargo corresponde a ${template.label}?` : "¿Usar este movimiento?"}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              Queda como el cobro del período en curso y adopta la categoría de
-              la recurrente. No se puede deshacer desde aquí.
+              {pending?.requiresConfirmation
+                ? `La descripción del banco es distinta. Este cargo reemplazará la reserva de ${formatMoney(template.baseAmount, template.currency as CurrencyCode)} solo en este período. Si lo descartas, se conservan ambos.`
+                : "Queda como el cobro del período en curso y adopta la categoría de la recurrente. No se puede deshacer desde aquí."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {pending && (
             <div className="flex items-center gap-3 rounded-lg bg-secondary px-4 py-3">
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-callout font-semibold">
+                <span className="block text-callout font-semibold wrap-anywhere">
                   {pending.description}
                 </span>
                 <span className="block text-caption text-muted-foreground">
@@ -246,12 +267,12 @@ export function RecurringLinkPicker({
             </div>
           )}
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogCancel>{pending?.requiresConfirmation ? "Descartar" : "Cancelar"}</AlertDialogCancel>
             <AlertDialogAction
               disabled={busy}
-              onClick={() => pending && onPick(pending.id)}
+              onClick={() => pending && onPick(pending)}
             >
-              Vincular
+              {pending?.requiresConfirmation ? "Confirmar pago" : "Vincular"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

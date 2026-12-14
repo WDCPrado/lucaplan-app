@@ -2,8 +2,10 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { Money } from "./money.ts"
+import type { Transaction } from "./finance.domain.ts"
 import {
   executionDateFor,
+  isPossibleRecurringPayment,
   isValidTolerance,
   matchesTemplate,
   periodKeyFor,
@@ -39,6 +41,54 @@ const movement = (amount: number, description = "Arriendo Depto 07/26") => ({
   description,
   amount: Money.of(amount, "CLP"),
   direction: "debit" as const,
+})
+
+const transferencia: Transaction = {
+  ...movement(350_000, "Transferencia a inmobiliaria"),
+  id: "cargo",
+  userId: "u1",
+  accountId: "acc1",
+  categoryId: "c1",
+  date: new Date("2026-08-05"),
+  origin: "statement",
+  externalId: null,
+  isInternal: false,
+  status: "confirmed",
+}
+
+test("otra glosa se puede proponer solo dentro de los bordes de fecha y monto del período elegido", () => {
+  const posible = (fecha: string, monto: number) => isPossibleRecurringPayment(
+    { ...transferencia, date: new Date(fecha), amount: Money.of(monto, "CLP") },
+    template(),
+    "2026-08",
+    new Date("2026-08-20")
+  )
+  assert.equal(posible("2026-07-26", 315_000), true)
+  assert.equal(posible("2026-08-15", 385_000), true)
+  assert.equal(posible("2026-07-25", 350_000), false)
+  assert.equal(posible("2026-08-16", 350_000), false)
+  assert.equal(posible("2026-09-05", 350_000), false)
+  assert.equal(posible("2026-08-05", 314_999), false)
+  assert.equal(posible("2026-08-05", 385_001), false)
+})
+
+test("el pago con otra glosa excluye texto equivalente, planificadas, abonos y movimientos ajenos", () => {
+  const posible = (tx: Partial<Transaction>, recurrente: Partial<RecurringTemplate> = {}) =>
+    isPossibleRecurringPayment({ ...transferencia, ...tx }, template(recurrente), "2026-08", new Date("2026-08-12"))
+  assert.equal(posible({ description: "Arriendo Depto 08/26" }), false)
+  assert.equal(posible({}, { description: "" }), false)
+  assert.equal(posible({}, { isActive: false }), false)
+  assert.equal(posible({}, { endDate: new Date("2026-08-04") }), false)
+  assert.equal(posible({ userId: "u2" }), false)
+  assert.equal(posible({ direction: "credit" }, { direction: "credit" }), false)
+  assert.equal(posible({ amount: Money.of(350_000, "USD") }), false)
+})
+
+test("otra glosa admite el día de hoy, excluye mañana y deja de ofrecerse tras el fin de la recurrente", () => {
+  const hoy = new Date("2026-08-05")
+  assert.equal(isPossibleRecurringPayment(transferencia, template(), "2026-08", hoy), true)
+  assert.equal(isPossibleRecurringPayment(transferencia, template(), "2026-08", new Date("2026-08-04")), false)
+  assert.equal(isPossibleRecurringPayment(transferencia, template({ endDate: hoy }), "2026-08", new Date("2026-08-06")), false)
 })
 
 test("rango de tolerancia: ±10% del monto base", () => {

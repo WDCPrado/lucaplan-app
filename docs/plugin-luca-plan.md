@@ -101,6 +101,10 @@ Todas llevan el prefijo `lucaplan_`. Cómo se navega: **buscar o listar → ver 
 - `planificar_recurrente` crea un compromiso sin cobro real previo: sin movimientos y sin texto
   bancario inventado, así que no reclama cargos por texto. El primer cargo del banco vinculado con
   `vincular_pago_recurrente` le fija su texto para reconocer los siguientes.
+- Si `listar_recurrentes` señala `possiblePayment`, revisa `candidatos_pago_recurrente`. Cuando
+  `requiresConfirmation` es verdadero, muestra la glosa, la fecha y el monto. Solo tras confirmar
+  con la persona, envía `confirmDifferentDescription: true` al vincular ese movimiento.
+  Descartar conserva ambos registros. El vínculo vale para ese período y conserva la glosa original.
 - `url` de una recurrente es el enlace donde se paga. Se normaliza con el mismo esquema que la app
   (`lib/schemas/recurring-url.ts`: sin esquema se asume `https`, solo `http`/`https`); `null` la
   quita y, en `editar_recurrente`, omitirla la conserva. La app dice «Pagado» (no «Cobrado») cuando
@@ -137,9 +141,9 @@ programado es una **expectativa**: nunca crea movimientos ni dinero.
 
 El ingreso del plan de un período (mes o ciclo de tarjeta), por moneda, es:
 
-- por cada programado con una ocurrencia en el período: lo **recibido** (abonos de ingreso
-  confirmados vinculados a él, con fecha en el período) si llegó algo, o si no su **esperado**
-  (el monto de ese mes o el base, por ocurrencia; un ciclo que cruza dos meses puede tener dos);
+- por cada programado se toma el mayor entre lo esperado y la suma de sus abonos vinculados.
+  Al cierre solo cuenta lo recibido. El estado `partial` indica que llegó parte del monto y
+  `pending` muestra la diferencia. El exceso de una fuente no cubre otra.
 - más los abonos de ingreso (`creditKind = income`) confirmados, no internos, del período, **sin
   programado** o vinculados a uno sin ocurrencia en el período (no se pierden).
 
@@ -149,8 +153,10 @@ lo desvincula de su programado. `lucaplan_vincular_abono_ingreso` lo ata a su pr
 moneda) o lo suelta con `null`. Eliminar un programado con abonos vinculados no lo borra: termina
 su vigencia hoy. `lucaplan_listar_ingresos` devuelve los programados con `expected`, `received`,
 `pending`, `status` y sus `credits`, y los `looseCredits`. La misma regla usan el presupuesto,
-`lucaplan_planificar_periodo` (los programados aún sin abono son el `pending` del ingreso) y el
-medidor.
+`lucaplan_planificar_periodo` (solo proyecta el saldo pendiente mientras el período esté abierto) y el
+medidor. En `byCurrency[].income`, `expected` suma solo lo programado y `done` incluye también los
+abonos sueltos. Al cierre, `pending` queda en cero para la proyección y
+`budgetCLP.incomeProgress.pending` conserva lo que faltó recibir en pesos.
 
 **El tope sigue al ingreso.** Al total anterior se le resta el déficit del período anterior (gasto
 por encima de su ingreso). Un presupuesto global lleva una marca, `followsIncome`, que se hereda
@@ -288,9 +294,8 @@ suponen al menos `al_limite`. `projectedStatus` combina la proyección del plan 
 misma liquidez registrada: no predice un saldo bancario futuro. No incluye cupos como
 caja, ni resta toda la deuda de tarjeta a un plan que ya cuenta sus compras/cuotas.
 `spendable` es la cifra grande del Inicio: disponible para gastar = menor entre margen y
-topes que quedan. `margin` es el mismo `balance`; `plannedLeft` suma tope − gastado −
-comprometido de las categorías de gasto en el plan (con tope, o sin tope pero con gasto o
-comprometido en el período, que entran con tope 0); `limitedBy` dice cuál manda (empate:
+topes que quedan. `margin` es el mismo `balance`; `plannedLeft` resta de los topes todo el gasto y
+los compromisos, incluso sin categoría. Sin topes manda el margen. `limitedBy` dice cuál manda (empate:
 `plan`). Puede ser negativo y no es caja. `balance` se mantiene para los clientes existentes.
 
 Modo débito (`calendar`) organiza por mes; modo crédito (`card_cycle`) por ciclo.
@@ -324,8 +329,7 @@ archivo no se guarda. La propuesta es determinística, sin IA:
 4. Sin par: `additions` con su `creditKind`/`internalKind` (un ingreso con la categoría aprendida
    por texto o la de ingreso más usada). Un ingreso lleva `incomeSourceId` si hay UN programado de
    la misma moneda con ocurrencia a ±5 días e importe ±15%, o con la misma categoría aprendida y
-   nombre parecido; con dos o más, sin vínculo. Al aplicar un alta o corrección de ingreso
-   vinculada, el monto de ese mes del programado queda fijado a lo recibido. Un reverso apunta al cargo que anula (`reversalOfId`,
+   nombre parecido; con dos o más, sin vínculo. Vincular el abono conserva el monto esperado. Un reverso apunta al cargo que anula (`reversalOfId`,
    mismo comercio e importe hasta 30 días antes). Las cuotas y los pagos de tarjeta no se dan de
    alta: quedan en `ambiguous`, igual que un reverso sin cargo o varios candidatos (con el alta
    lista por si la persona dice «es otro movimiento»).

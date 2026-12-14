@@ -384,46 +384,45 @@ test("setMonthlyBudget: rechaza decimales, negativos y periodos inválidos (sin 
 // --- WDC-177 · disponible para gastar = mín(margen, lo planificado que queda) ---
 
 test("disp-empate-y-bordes: con margen 1.100.000 y lo planificado que queda 1.100.000 manda el plan; $1 de diferencia cambia quién manda, y una sin tope resta todo su gasto", () => {
-  const super_ = (limit: number) => ({ limit, used: 300000, committed: 0 })
-  const arriendo = { limit: 600000, used: 0, committed: 600000 } // tope justo para la recurrente
+  const gastos = { spent: 300000, committed: 600000 }
 
-  const empate = computeSpendable({ margin: 1100000, categories: [arriendo, super_(1400000)] })
+  const empate = computeSpendable({ margin: 1100000, allocated: 2000000, ...gastos })
   assert.deepEqual(empate, { amount: 1100000, margin: 1100000, plannedLeft: 1100000, limitedBy: "plan" }, "empate: manda el plan")
 
-  const planUnPesoMenos = computeSpendable({ margin: 1100000, categories: [arriendo, super_(1399999)] })
+  const planUnPesoMenos = computeSpendable({ margin: 1100000, allocated: 1999999, ...gastos })
   assert.equal(planUnPesoMenos.amount, 1099999)
   assert.equal(planUnPesoMenos.limitedBy, "plan")
 
-  const planUnPesoMas = computeSpendable({ margin: 1100000, categories: [arriendo, super_(1400001)] })
+  const planUnPesoMas = computeSpendable({ margin: 1100000, allocated: 2000001, ...gastos })
   assert.equal(planUnPesoMas.amount, 1100000)
   assert.equal(planUnPesoMas.limitedBy, "margin")
 
   // Sin tope (tope 0) con 50.000 gastados y 10.000 por cobrar: aporta −60.000 a lo que queda.
   const conSinTope = computeSpendable({
     margin: 1100000,
-    categories: [arriendo, super_(1200000), { limit: 0, used: 50000, committed: 10000 }],
+    allocated: 1800000, spent: 350000, committed: 610000,
   })
   assert.equal(conSinTope.plannedLeft, 900000 - 60000)
   assert.equal(conSinTope.amount, 840000)
 
   // Negativo: el monto no se recorta a 0.
-  const enRojo = computeSpendable({ margin: -150000, categories: [{ limit: 450000, used: 450000, committed: 0 }] })
+  const enRojo = computeSpendable({ margin: -150000, allocated: 450000, spent: 450000, committed: 0 })
   assert.deepEqual(enRojo, { amount: -150000, margin: -150000, plannedLeft: 0, limitedBy: "margin" })
 })
 
 test("computeSpendable sin ningún tope definido: manda el margen aunque una sin tope haya gastado", () => {
   // Usuario nuevo: ingresos 1.000.000 y 50.000 en Regalos (sin tope). Sin plan no hay de qué pasarse.
   assert.deepEqual(
-    computeSpendable({ margin: 950000, categories: [{ limit: 0, used: 50000, committed: 0 }] }),
+    computeSpendable({ margin: 950000, allocated: 0, spent: 50000, committed: 0 }),
     { amount: 950000, margin: 950000, plannedLeft: -50000, limitedBy: "margin" }
   )
   assert.deepEqual(
-    computeSpendable({ margin: 1000000, categories: [] }),
+    computeSpendable({ margin: 1000000, allocated: 0, spent: 0, committed: 0 }),
     { amount: 1000000, margin: 1000000, plannedLeft: 0, limitedBy: "margin" }
   )
   // Con $1 de tope en alguna ya hay plan y vuelve a mandar el menor.
   assert.equal(
-    computeSpendable({ margin: 950000, categories: [{ limit: 1, used: 0, committed: 0 }, { limit: 0, used: 50000, committed: 0 }] }).limitedBy,
+    computeSpendable({ margin: 950000, allocated: 1, spent: 50000, committed: 0 }).limitedBy,
     "plan"
   )
 })

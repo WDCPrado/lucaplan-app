@@ -288,11 +288,10 @@ export async function seed({
     },
   })
 
-  // Sueldo ya recibido de cada mes: el abono de ingreso que trajo el aviso del banco, vinculado a su
-  // programado (lo recibido reemplaza al esperado).
+  // Sueldo de $1.400.000 con un primer depósito de $1.200.000 y $200.000 pendientes.
   await prisma.transaction.createMany({
     data: [
-      { year, month, amount: 1400000 },
+      { year, month, amount: 1200000 },
       { year: prevYear, month: prevMonth, amount: 1350000 },
     ].map(({ year: y, month: m, amount }) => ({
       userId,

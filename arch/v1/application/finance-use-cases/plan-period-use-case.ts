@@ -97,7 +97,7 @@ export async function getPeriodPlan(
     deps.recurring.listActiveByUser(userId),
     deps.installments.listByUser(userId),
     deps.transactions.listByUserPeriod(userId, range),
-    getBudgetView(deps, userId, year, month),
+    getBudgetView(deps, userId, year, month, { today }),
     deps.incomeSources?.listByUser(userId) ?? Promise.resolve([]),
   ])
   const netTxs = await netBudgetTransactions(deps, userId, txs)
@@ -118,8 +118,7 @@ export async function getPeriodPlan(
   )
   const totals = (c: CurrencyCode) => byCurrency.get(c)!
 
-  // Ingresos, por moneda: el ingreso del plan es lo esperado; lo hecho, los abonos que ya entraron;
-  // lo pendiente, el esperado de los programados que aún no llegan.
+  // Solo las fuentes programadas generan expectativa. Los abonos sueltos sí cuentan como recibidos.
   const incomeRows: {
     id: string
     description: string
@@ -131,28 +130,30 @@ export async function getPeriodPlan(
     incomeSourceId: string | null
   }[] = []
   for (const c of CURRENCIES) {
-    const plan = planIncome(netTxs, range, c, sources)
-    const done = netTxs
-      .filter((t) => isPlanIncome(t) && t.amount.currency === c && inRange(t.date, range))
-      .reduce((sum, t) => sum.add(t.amount), Money.zero(c))
-    totals(c).income.expected = plan.total
-    totals(c).income.done = done
-    totals(c).income.pending = plan.sources
-      .filter((s) => s.received.isZero)
-      .reduce((sum, s) => sum.add(s.expected), Money.zero(c))
-    for (const s of plan.sources)
-      if (s.received.isZero)
-        for (const day of s.occurrences)
-          incomeRows.push({
-            id: s.source.id,
-            description: s.source.name,
-            accountId: null,
-            date: day,
-            amount: expectedAt(s.source, day).toMajor(),
-            currency: c,
-            status: "esperado",
-            incomeSourceId: s.source.id,
-          })
+    const plan = planIncome(netTxs, range, c, sources, today)
+    totals(c).income.expected = plan.expected
+    totals(c).income.done = plan.received
+    totals(c).income.pending = plan.closed ? Money.zero(c) : plan.pending
+    if (plan.closed) continue
+    for (const s of plan.sources) {
+      // En un ciclo con dos vencimientos se cubre primero el más antiguo.
+      let paid = s.received
+      for (const day of s.occurrences) {
+        const due = expectedAt(s.source, day).subtract(paid)
+        paid = due.isNegative ? due.negate() : Money.zero(c)
+        if (!due.isPositive) continue
+        incomeRows.push({
+          id: s.source.id,
+          description: s.source.name,
+          accountId: null,
+          date: day,
+          amount: due.toMajor(),
+          currency: c,
+          status: "esperado",
+          incomeSourceId: s.source.id,
+        })
+      }
+    }
   }
   for (const t of netTxs)
     if (isPlanIncome(t) && inRange(t.date, range))
@@ -290,6 +291,7 @@ export async function getPeriodPlan(
         "Tope en CLP; los gastos en USD entran convertidos de forma referencial con el dólar de su fecha",
       globalLimit: budget.globalLimit,
       income: budget.income,
+      incomeProgress: budget.incomeProgress,
       allocated: budget.allocated,
       remainingToAllocate: budget.remainingToAllocate,
       spent: budget.spent,

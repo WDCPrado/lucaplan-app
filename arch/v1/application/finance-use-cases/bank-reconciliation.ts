@@ -5,7 +5,6 @@ import { todayKey } from "../../../shared/today.ts"
 import { EmailSetupStateError } from "../../domain/finance/email-connection.domain.ts"
 import { NotOwnerError } from "../../domain/finance/finance.domain.ts"
 import { Money } from "../../domain/finance/money.ts"
-import { nearestOccurrence } from "../../domain/finance/income-source.domain.ts"
 import { planLoanCorrections } from "./loan-reconciliation.ts"
 import { planCardCorrections } from "./card-reconciliation.ts"
 import { linkRecurringCharges } from "./recurring-additions.ts"
@@ -475,7 +474,6 @@ export function planBankReconciliation(
   return {
     ...linkRecurringCharges(state, input.accountId, additions, corrections),
     retentions,
-    incomeSourceAmounts: incomeSourceAmounts(state, movements, corrections.map((c) => c.after), additions),
     loanCorrections: loanChanges.loans,
     cardCorrections: cardChanges,
     projectedBuckets: projected,
@@ -484,48 +482,6 @@ export function planBankReconciliation(
     snapshotAt: input.snapshotAt,
     source: input.source,
   }
-}
-
-// Ventana para atribuir un abono a la ocurrencia de su programado (el sueldo que llega antes o después).
-const OCCURRENCE_DAYS = 31
-
-/**
- * El monto de cada mes de un programado que tocó este lote (alta o corrección de un abono income
- * vinculado) queda fijado a lo recibido: Σ de los abonos vinculados atribuidos a esa ocurrencia.
- * ponytail: suma solo los abonos de esta cuenta; un programado cobrado en dos cuentas el mismo mes
- * queda con lo de la última conciliada. Leer todas las cuentas si eso llega a pasar.
- */
-function incomeSourceAmounts(
-  state: ReconciliationState,
-  movements: ReconciliationMovement[],
-  corrected: ReconciliationMovement[],
-  additions: { date: string; amount: number; creditKind?: string | null; incomeSourceId?: string | null }[]
-): { sourceId: string; month: string; amount: number }[] {
-  const monthOf = (sourceId: string, day: string) => {
-    const s = state.incomeSources?.find((x) => x.id === sourceId)
-    return s ? nearestOccurrence(s, day, OCCURRENCE_DAYS)?.slice(0, 7) ?? null : null
-  }
-  const linked = [
-    ...movements.filter((m) => m.status === "confirmed" && m.direction === "credit" && !m.isInternal),
-    ...additions,
-  ].filter((m) => m.creditKind === "income" && m.incomeSourceId)
-  const key = (sourceId: string, month: string) => `${sourceId}|${month}`
-  const touched = new Set(
-    [
-      ...corrected.filter((m) => m.creditKind === "income" && m.incomeSourceId),
-      ...additions.filter((a) => a.creditKind === "income" && a.incomeSourceId),
-    ].flatMap((m) => {
-      const month = monthOf(m.incomeSourceId!, m.date)
-      return month ? [key(m.incomeSourceId!, month)] : []
-    })
-  )
-  return [...touched].map((k) => {
-    const [sourceId, month] = k.split("|")
-    const cents = linked
-      .filter((m) => m.incomeSourceId === sourceId && monthOf(sourceId, m.date) === month)
-      .reduce((sum, m) => sum + Math.round(m.amount * 100), 0)
-    return { sourceId, month, amount: cents / 100 }
-  }).filter((a) => a.amount > 0)
 }
 
 /**

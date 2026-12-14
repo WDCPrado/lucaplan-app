@@ -1,8 +1,18 @@
 // Ingreso programado (WDC-185): lo que se espera recibir cada mes (el sueldo). Es una EXPECTATIVA:
 // nunca crea dinero ni movimientos. El plan cuenta su monto en cada período donde tiene una
-// ocurrencia, hasta que llega un abono de ingreso vinculado a él (ver `planIncome`).
-import type { Money, CurrencyCode } from "./money.ts"
+// ocurrencia mientras siga abierto. Al cierre solo cuenta lo abonado.
+import { Money, type CurrencyCode } from "./money.ts"
 import type { PeriodRange } from "../../../shared/billing-cycle.ts"
+
+/** El exceso de una fuente no cubre lo que todavía falta de otra. */
+export function incomeProgress(expected: Money, received: Money, closed: boolean) {
+  const missing = expected.subtract(received)
+  const pending = missing.isPositive ? missing : Money.zero(expected.currency)
+  const status = received.isPositive
+    ? pending.isPositive ? "partial" : "received"
+    : expected.isPositive ? "pending" : "none"
+  return { pending, status, contribution: closed ? received : received.add(pending) } as const
+}
 
 export type IncomeSource = {
   id: string

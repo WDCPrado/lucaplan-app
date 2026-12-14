@@ -1,5 +1,5 @@
 // WDC-185 · Ingresos programados: la base del plan («siempre está mi sueldo») más los abonos sueltos.
-// Un programado es una expectativa: cuenta su esperado hasta que llega su abono vinculado.
+// Un programado es una expectativa: se conserva hasta el cierre, incluso si llegó solo una parte.
 // Corre con: node --test arch/v1/application/finance-use-cases/wdc-185/ingresos-programados.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
@@ -29,7 +29,7 @@ import {
 } from "../income-source-use-cases.ts"
 import { proposeReconciliation } from "../propose-reconciliation.ts"
 import { planBankReconciliation } from "../bank-reconciliation.ts"
-import { getBudgetView } from "../finance-read.ts"
+import { getBudgetView, getMonthlySummary, getPreviousMonthDebt } from "../finance-read.ts"
 
 const source = (id: string, over: Partial<IncomeSource> = {}): IncomeSource => {
   const currency = over.currency ?? "CLP"
@@ -68,13 +68,13 @@ const credit = (id: string, date: string, amount: number, over: Partial<Transact
 const major = (m: Money) => m.toMajor()
 const nov = { start: "2026-11-01", end: "2026-11-30" }
 
-test("ingreso del plan: el programado aporta su esperado mientras no llega; lo recibido lo reemplaza (mayor o menor); los sueltos suman aparte", () => {
+test("ingreso del plan: el programado aporta al menos lo esperado en el período abierto y los sueltos suman aparte", () => {
   const sueldo = source("sueldo")
   // Pendiente: aún no llega nada → cuenta el esperado.
   assert.equal(major(incomeOfPeriod([], nov, "CLP", [sueldo])), 1_500_000)
-  // Llegó menos: cuenta lo recibido, no el esperado.
+  // Un anticipo no reduce la proyección.
   const menos = [credit("abono", "2026-11-05", 1_400_000, { incomeSourceId: "sueldo" })]
-  assert.equal(major(incomeOfPeriod(menos, nov, "CLP", [sueldo])), 1_400_000)
+  assert.equal(major(incomeOfPeriod(menos, nov, "CLP", [sueldo])), 1_500_000)
   // Llegó en dos partes: la suma reemplaza al esperado.
   const partes = [
     credit("a", "2026-11-05", 1_000_000, { incomeSourceId: "sueldo" }),
@@ -107,7 +107,7 @@ test("CLP y USD por separado: un programado en USD no suma al CLP y sus abonos t
   const clp = source("sueldo")
   const txs = [credit("usd-abono", "2026-11-07", 480, { amount: Money.of(480, "USD"), incomeSourceId: "freelance" })]
   assert.equal(major(incomeOfPeriod(txs, nov, "CLP", [usd, clp])), 1_500_000)
-  assert.equal(major(incomeOfPeriod(txs, nov, "USD", [usd, clp])), 480)
+  assert.equal(major(incomeOfPeriod(txs, nov, "USD", [usd, clp])), 500)
   assert.equal(major(incomeOfPeriod([], nov, "USD", [usd, clp])), 500)
 })
 
@@ -219,7 +219,8 @@ const anticipo = () => credit("anticipo", "2026-11-05", 20_000, { incomeSourceId
 test("WDC-200: al recibir 20.000 de 100.000, el sueldo figura parcial con 80.000 pendientes", async () => {
   const { deps } = fixture([anticipo()], [sueldoProgramado()])
   const [{ period }] = await listIncomeSources(deps, "u1", {}, TODAY)
-  assert.partialDeepStrictEqual(period, { expected: 100_000, received: 20_000, pending: 80_000, status: "partial" })
+  assert.deepEqual([period.expected, period.received, period.pending, period.status],
+    [100_000, 20_000, 80_000, "partial"])
 })
 
 test("WDC-200: hasta el último día se conserva el sueldo esperado, se suma el exceso de otra fuente y se cuenta el abono suelto", () => {
@@ -231,6 +232,9 @@ test("WDC-200: hasta el último día se conserva el sueldo esperado, se suma el 
   ]
   const plan = planIncome(txs, nov, "CLP", sources, nov.end)
   assert.equal(major(plan.total), 165_000)
+  assert.equal(major(plan.expected), 150_000, "la venta suelta no estaba programada")
+  assert.equal(major(plan.received), 85_000)
+  assert.equal(major(plan.pending), 80_000)
   assert.equal(major(planIncome(txs, nov, "CLP", sources, "2026-12-01").total), 85_000)
 })
 
@@ -243,7 +247,7 @@ for (const [abono, recibido, pendiente, estado, total] of [
     const segundo = credit("segundo", "2026-11-10", abono, { incomeSourceId: "sueldo" })
     const { deps, txs, sources } = fixture([anticipo(), segundo], [sueldoProgramado()])
     const [{ period }] = await listIncomeSources(deps, "u1", {}, TODAY)
-    assert.partialDeepStrictEqual(period, { received: recibido, pending: pendiente, status: estado })
+    assert.deepEqual([period.received, period.pending, period.status], [recibido, pendiente, estado])
     assert.equal(major(planIncome(txs, nov, "CLP", sources, TODAY.today).total), total)
   })
 }
@@ -261,7 +265,8 @@ test("WDC-200: en dólares el abono parcial conserva los centavos pendientes sin
   assert.equal(major(planIncome(txs, nov, "CLP", sources, TODAY.today).total), 100_000)
   assert.equal(major(planIncome(txs, nov, "USD", sources, TODAY.today).total), 100.50)
   const list = await listIncomeSources(deps, "u1", {}, TODAY)
-  assert.partialDeepStrictEqual(list.find((s) => s.id === usd.id)?.period, { status: "partial", pending: 80.25 })
+  const period = list.find((s) => s.id === usd.id)!.period
+  assert.deepEqual([period.status, period.pending], ["partial", 80.25])
 })
 
 test("eliminar un programado sin abonos vinculados lo borra; con vínculos termina su vigencia hoy y conserva los abonos", async () => {
@@ -294,18 +299,18 @@ test("vincular: el abono de ingreso se ata a un programado de su moneda; otra mo
   assert.equal(dto.period.status, "pending")
   assert.equal(dto.period.pending, 1_500_000)
   // El presupuesto usa la misma definición: esperado + suelto.
-  assert.equal((await getBudgetView(f.deps, "u1", 2026, 11)).income, 2_950_000)
+  assert.equal((await getBudgetView(f.deps, "u1", 2026, 11, TODAY)).income, 2_950_000)
 
   assert.deepEqual(await linkCreditToIncomeSource(f.deps, "u1", "abono", "sueldo", TODAY), { id: "abono", incomeSourceId: "sueldo" })
   ;[dto] = await listIncomeSources(f.deps, "u1", {}, TODAY)
-  assert.equal(dto.period.status, "received")
+  assert.equal(dto.period.status, "partial")
   assert.equal(dto.period.received, 1_450_000)
-  assert.equal(dto.period.pending, 0)
+  assert.equal(dto.period.pending, 50_000)
   assert.deepEqual(dto.period.credits.map((c) => c.id), ["abono"])
-  // Vinculado, lo recibido reemplaza al esperado: ya no se cuenta dos veces.
-  const view = await getBudgetView(f.deps, "u1", 2026, 11)
-  assert.equal(view.income, 1_450_000)
-  assert.equal(view.categories.find((c) => c.id === "sueldo")?.limit, 1_450_000)
+  // Vinculado, lo recibido cubre parte del esperado y deja de sumar como suelto.
+  const view = await getBudgetView(f.deps, "u1", 2026, 11, TODAY)
+  assert.equal(view.income, 1_500_000)
+  assert.equal(view.categories.find((c) => c.id === "sueldo")?.limit, 1_500_000)
 
   await assert.rejects(linkCreditToIncomeSource(f.deps, "u1", "usd", "sueldo", TODAY), InvalidIncomeSourceError)
   await assert.rejects(linkCreditToIncomeSource(f.deps, "u1", "reembolso", "sueldo", TODAY), InvalidIncomeSourceError)
@@ -412,12 +417,13 @@ test("propuesta: un alta de ingreso sugiere el ÚNICO programado de su moneda co
   assert.equal(proposeReconciliation(learned("Arriendo depto"), "corriente", doc(900_000)).reconcileInput.additions[0].incomeSourceId, undefined)
 })
 
-test("aplicar: un alta o corrección de ingreso vinculada fija el monto de ese mes del programado a lo recibido; otra moneda se rechaza", () => {
+test("aplicar: un alta o corrección de ingreso vinculada conserva el monto programado; otra moneda se rechaza", () => {
   const now = new Date("2026-11-10T22:00:00Z")
   const state = checking([reconSource("sueldo"), reconSource("usd", { currency: "USD", amount: 500 })])
   const proposal = proposeReconciliation(state, "corriente", doc(1_400_000))
   const plan = planBankReconciliation(state, proposal.reconcileInput, now)
-  assert.deepEqual(plan.incomeSourceAmounts, [{ sourceId: "sueldo", month: "2026-11", amount: 1_400_000 }])
+  assert.equal(plan.additions[0].incomeSourceId, "sueldo")
+  assert.ok(!("incomeSourceAmounts" in plan))
 
   const wrong: BankReconciliationInput = {
     ...proposal.reconcileInput,
@@ -445,6 +451,20 @@ test("aplicar: un alta o corrección de ingreso vinculada fija el monto de ese m
     },
     now
   )
-  assert.deepEqual(corrected.incomeSourceAmounts, [{ sourceId: "sueldo", month: "2026-11", amount: 1_350_000 }])
+  assert.ok(!("incomeSourceAmounts" in corrected))
   assert.equal(corrected.corrections[0].after.incomeSourceId, "sueldo")
+})
+
+test("Un anticipo de 20.000 cubre solo esa parte del gasto de 90.000 al cerrar", async () => {
+  const expense = credit("compra", "2026-11-06", 90_000, { direction: "debit", creditKind: null, categoryId: null })
+  const { deps } = fixture([anticipo(), expense], [sueldoProgramado()])
+  for (const [today, income] of [["2026-11-30", 100_000], ["2026-12-01", 20_000]] as const) {
+    const view = await getBudgetView(deps, "u1", 2026, 11, { today })
+    const summary = await getMonthlySummary(deps, "u1", 2026, 11, today)
+    assert.equal(view.income, income)
+    assert.equal(summary.income, income)
+    assert.equal(view.spendable.margin, income - 90_000)
+    assert.deepEqual(view.incomeProgress, { expected: 100_000, received: 20_000, pending: 80_000 })
+  }
+  assert.equal(await getPreviousMonthDebt(deps, "u1", 2026, 12, "2026-12-01"), 70_000)
 })

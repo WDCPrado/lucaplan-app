@@ -56,10 +56,12 @@ Reglas de dominio — no son detalles de UI; romper una rompe los números:
 - Los saldos y cupos CLP y USD permanecen separados: nunca se mezclan. Los movimientos USD
   entran al plan convertidos a CLP con el dólar observado de su fecha (referencial); sin dólar
   observado quedan fuera de los totales con aviso, nunca con una tasa inventada.
+- Cada ingreso programado aporta el mayor entre lo esperado y lo abonado mientras el período
+  sigue abierto. Al cierre solo cuentan los abonos reales. Los abonos sueltos cuentan una vez.
 - El gastado del plan es todo gasto real confirmado, con o sin categoría o tope; los topes
   miden categorías y ritmo.
 - El titular del Inicio es lo disponible para gastar según lo planificado: lo menor entre el
-  margen (ingresos − gastado − comprometido) y lo que queda de los topes. La curva del ritmo
+  margen (ingresos − gastado − comprometido) y lo que queda de los topes tras descontar todo gasto y compromiso, incluso sin categoría. La curva del ritmo
   global reparte lo disponible al inicio del período y no cuenta los pagos de recurrentes ni
   cuotas.
 - Sobregiro y cupos de crédito son deuda, no caja disponible.

@@ -33,9 +33,11 @@ import { planTotal, previousMonthLabel, shouldSuggest } from "@/lib/plan-total"
 import type { PeriodMode } from "@/arch/shared/billing-cycle"
 import { ClosingPicker, PeriodModeControl } from "./month-status"
 import type {
+  BudgetViewDTO,
   CategoryDTO,
   TransactionDTO,
 } from "@/arch/v1/application/finance-use-cases/finance-read"
+import { IncomeProgress, SourceStatus } from "./income-sources/income-progress"
 import { IncomeSourceModal } from "./income-sources/income-source-modal"
 import { listIncomeSources, type IncomeSourceDTO } from "./income-sources/http"
 
@@ -47,7 +49,8 @@ import { listIncomeSources, type IncomeSourceDTO } from "./income-sources/http"
  */
 export function PlanSheet({
   children,
-  closingSummary,
+  closed,
+  planSummary,
   open,
   onOpenChange,
   period,
@@ -60,6 +63,7 @@ export function PlanSheet({
   incomeCategories,
   expenseCategories,
   activeIncomeTotal,
+  incomeProgress,
   transactions,
   previousMonthDebt,
   onEditBudget,
@@ -67,7 +71,8 @@ export function PlanSheet({
   onNewIncomeCategory,
 }: {
   children?: ReactNode
-  closingSummary: ReactNode
+  closed: boolean
+  planSummary: ReactNode
   open: boolean
   onOpenChange: (o: boolean) => void
   period: { year: number; month: number; mode: PeriodMode }
@@ -80,6 +85,7 @@ export function PlanSheet({
   incomeCategories: CategoryDTO[]
   expenseCategories: CategoryDTO[]
   activeIncomeTotal: number
+  incomeProgress?: BudgetViewDTO["incomeProgress"]
   // Movimientos del período: separan de cada categoría lo que ya cuenta bajo un programado.
   transactions: TransactionDTO[]
   // Gastos realizados que superaron los ingresos del período anterior, resueltos en el servidor.
@@ -111,7 +117,7 @@ export function PlanSheet({
   // Un tope que sigue al ingreso se recalcula solo; uno fijado a mano ofrece volver a seguirlo
   // (`followIncome`), aunque ya calce con el total.
   const suggest = shouldSuggest(toAllocate, globalLimit, globalLimitFollowsIncome)
-  const income = useIncomeSources(open, period, activeIncomeTotal)
+  const income = useIncomeSources(open, period, transactions)
   // Abonos que el plan ya cuenta bajo un programado: «Otros ingresos» muestra el resto de cada
   // categoría, así Programados + Otros = Total. `c.used` viene en CLP (USD convertido).
   const counted = new Set(income.sources.flatMap((s) => s.period.credits.map((c) => c.id)))
@@ -193,7 +199,7 @@ export function PlanSheet({
             </div>
           )}
         </section>
-        {closingSummary && <section className="px-4">{closingSummary}</section>}
+        {closed && <section className="px-4">{planSummary}</section>}
         {/* Presupuesto del mes. De dónde sale el descuento va en el pie y FUERA de la
             sugerencia a propósito: aplicarla apaga `suggest`, y si el porqué viviera ahí adentro
             desaparecería justo cuando el presupuesto queda más chico —sin rastro de por qué—.
@@ -277,13 +283,11 @@ export function PlanSheet({
           )}
         </ModalSection>
 
-        {/* Ingresos programados: la base del plan (el sueldo). Cuentan por lo esperado hasta que
-            llega su abono; desde ahí, por lo recibido. */}
         <ModalSection
           title="Ingresos programados"
           footer={
             income.sources.length === 0 && !income.error
-              ? "Lo que recibes todos los meses, como tu sueldo. Cuenta en el plan desde el día 1, aunque todavía no llegue."
+              ? "Agrega lo que esperas recibir cada mes, como tu sueldo."
               : undefined
           }
         >
@@ -308,13 +312,13 @@ export function PlanSheet({
             >
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-semibold">{s.name}</span>
-                <span className="block truncate text-caption text-ink-3">
-                  Día {s.dayOfMonth} · esperado{" "}
-                  {formatMoney(s.period.expected || s.amount, s.currency)}
+                <span className="block text-caption text-ink-3">
+                  Día {s.dayOfMonth}
+                  {s.period.status === "none" && ` · base ${formatMoney(s.amount, s.currency)}`}
                   {s.endsOn && ` · hasta ${shortDay(s.endsOn.slice(0, 10))}`}
                 </span>
+                <SourceStatus period={s.period} currency={s.currency} closed={closed} />
               </span>
-              <SourceStatus source={s} />
               <ChevronRight aria-hidden className="size-4 shrink-0 text-ink-3" />
             </button>
           ))}
@@ -381,11 +385,12 @@ export function PlanSheet({
               : undefined
           }
         >
-          <div className="flex min-h-11 items-center justify-between gap-3 px-4 py-3">
-            <span className="text-body font-semibold">Ingreso del {periodNoun}</span>
-            <span className="font-semibold whitespace-nowrap">
-              {formatCLP(activeIncomeTotal)}
-            </span>
+          <div className="space-y-2 px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 font-semibold">
+              <span>Ingresos del plan</span>
+              <span className="whitespace-nowrap">{formatCLP(activeIncomeTotal)}</span>
+            </div>
+            {!closed && incomeProgress && <IncomeProgress progress={incomeProgress} closed={closed} />}
           </div>
         </ModalSection>
 
@@ -452,36 +457,11 @@ export function PlanSheet({
   )
 }
 
-/** Estado del programado en el período: recibido (verde) o lo que falta por llegar. */
-function SourceStatus({ source: s }: { source: IncomeSourceDTO }) {
-  const { status, received, pending } = s.period
-  if (status === "received")
-    return (
-      <span className="shrink-0 text-right text-callout whitespace-nowrap text-success">
-        Recibido {formatMoney(received, s.currency)}
-      </span>
-    )
-  if (status === "pending")
-    return (
-      <span className="shrink-0 text-right text-callout whitespace-nowrap text-ink-2">
-        Pendiente {formatMoney(pending, s.currency)}
-      </span>
-    )
-  return (
-    <span className="shrink-0 text-right text-callout text-ink-2">
-      Sin ingreso este período
-    </span>
-  )
-}
-
-/**
- * Programados del período del plan. Se leen de la API al abrir el plan (no hay render del servidor
- * dentro de la hoja) y otra vez cuando cambia el ingreso del plan: vincular un abono lo mueve.
- */
+// Al vincular un abono pueden cambiar los programados sin que cambie el total del plan.
 function useIncomeSources(
   open: boolean,
   period: { year: number; month: number },
-  incomeTotal: number
+  transactions: TransactionDTO[]
 ) {
   const [sources, setSources] = useState<IncomeSourceDTO[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -501,7 +481,7 @@ function useIncomeSources(
           setError(e instanceof Error ? e.message : "No se pudieron cargar los ingresos programados.")
       })
     return () => controller.abort()
-  }, [open, year, month, incomeTotal, version])
+  }, [open, year, month, transactions, version])
   return { sources, error, reload: () => setVersion((v) => v + 1) }
 }
 

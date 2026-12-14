@@ -210,7 +210,7 @@ function RecurringRow({
   const status = t.hasEnded
     ? `Terminó el ${shortDate(t.endDate!)}`
     : t.isActive && !t.currentPeriodPaid
-      ? nextChargeLabel(t.nextExecution)
+      ? t.possiblePayment ? "Posible pago" : nextChargeLabel(t.nextExecution)
       : null
   return (
     <li>

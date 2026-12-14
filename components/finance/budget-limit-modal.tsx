@@ -12,6 +12,8 @@ import { ResponsiveModal } from "@/components/ui/responsive-modal"
 import { Switch } from "@/components/ui/switch"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { formatCLP, monthName } from "@/lib/finance-format"
+import type { BudgetViewDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
+import { IncomeProgress } from "./income-sources/income-progress"
 import { planTotal } from "@/lib/plan-total"
 import {
   FinanceField,
@@ -28,6 +30,8 @@ export function BudgetLimitModal({
   current,
   followsIncome,
   income,
+  incomeProgress,
+  closed,
   previousMonthDebt,
 }: {
   open: boolean
@@ -36,6 +40,8 @@ export function BudgetLimitModal({
   current: number | null
   followsIncome: boolean
   income: number
+  incomeProgress?: BudgetViewDTO["incomeProgress"]
+  closed: boolean
   previousMonthDebt: number
 }) {
   const router = useRouter()
@@ -140,9 +146,10 @@ export function BudgetLimitModal({
               )}
             />
           </FinanceField>
+          {incomeProgress && <IncomeProgress progress={incomeProgress} closed={closed} />}
           <dl className="rounded-lg bg-secondary px-4 py-1">
             {[
-              ["Ingresos del período", formatCLP(income)],
+              ["Ingresos del plan", formatCLP(income)],
               ["Déficit del período anterior", previousMonthDebt > 0 ? `−${formatCLP(previousMonthDebt)}` : formatCLP(0)],
               [automatic ? "Tope automático" : "Tope automático sugerido", formatCLP(automaticLimit)],
             ].map(([label, value]) => (

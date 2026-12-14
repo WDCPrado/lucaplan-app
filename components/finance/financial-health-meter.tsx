@@ -4,10 +4,12 @@ import { ProgressBar } from "./blocks"
 import { formatCLP } from "@/lib/finance-format"
 import { closingDeficit } from "@/arch/v1/domain/finance/budget-period.domain"
 import { spendingColors } from "@/lib/spending-colors"
-import type { SpendableDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
+import { IncomeProgress } from "./income-sources/income-progress"
+import type { BudgetViewDTO, SpendableDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
 
 export type PlanInput = {
   income: number
+  incomeProgress?: BudgetViewDTO["incomeProgress"]
   spent: number
   committed: number
   reimbursementAdjustment?: number
@@ -18,6 +20,7 @@ export type PlanInput = {
 // El disponible llega del servidor. Solo el déficit confirmado pasa al período siguiente.
 export function PlanSummary({
   income,
+  incomeProgress,
   spent,
   committed,
   reimbursementAdjustment,
@@ -95,7 +98,7 @@ export function PlanSummary({
       <div className="mt-auto flex flex-col gap-3">
         <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-callout text-ink-2">
           <span>
-            Ingresos{" "}
+            {incomeProgress ? "Ingresos del plan" : "Ingresos"}{" "}
             <span className="whitespace-nowrap">{formatCLP(income)}</span>
           </span>
           {limit !== null && (
@@ -104,6 +107,7 @@ export function PlanSummary({
             </span>
           )}
         </div>
+        {incomeProgress && <IncomeProgress progress={incomeProgress} closed={closed} />}
         {limit !== null && (
           <ProgressBar
             spending

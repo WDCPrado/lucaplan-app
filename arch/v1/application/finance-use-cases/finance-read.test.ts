@@ -1316,7 +1316,7 @@ test("disp-sin-tope-con-gasto: Regalos no tiene tope y se gastan 50.000: entra a
   assert.equal(unPeso.spendable.amount, 449999)
 })
 
-test("disp-sin-tope-vuelve: si se elimina o se recategoriza el único gasto de Regalos, vuelve a «sin tope» y el disponible se recupera", async () => {
+test("disp-sin-tope-vuelve: solo eliminar el gasto de Regalos recupera el disponible, reclasificarlo lo conserva", async () => {
   const mes = (regalo: Transaction | null) =>
     viewOf(wdc171Deps({ cats: HOGAR_REGALOS, txs: regalo ? [sueldo(1000000), regalo] : [sueldo(1000000)] }))
   const regalo = (categoryId: string | null) => novTx({ id: "regalo", categoryId, amount: Money.of(50000, "CLP") })
@@ -1331,8 +1331,8 @@ test("disp-sin-tope-vuelve: si se elimina o se recategoriza el único gasto de R
 
   const aSinCategoria = await mes(regalo(null))
   assert.equal(catOf(aSinCategoria, "c-regalos").inPlan, false)
-  assert.equal(aSinCategoria.spendable.plannedLeft, 450000, "sin categoría no resta del plan")
-  assert.equal(aSinCategoria.spendable.margin, 950000, "pero sí del margen: es plata que salió")
+  assert.equal(aSinCategoria.spendable.plannedLeft, 400000, "sigue restando del plan sin categoría")
+  assert.equal(aSinCategoria.spendable.margin, 950000, "el gasto también reduce el margen")
 })
 
 test("disp-sin-tope-comprometido: Regalos sin tope solo tiene una recurrente de 30.000 por cobrar: entra al plan y el disponible baja a 420.000", async () => {

@@ -242,3 +242,20 @@ test("al elegir un reverso del día del corte se retira el cargo anulado de los 
   assert.equal(result.additions[0].reversalOfId, "con-fila")
   assert.deepEqual(result.includedSameDayIds, [])
 })
+
+test("Elegir el abono que ya existe para un reverso lo incluye en el corte sin crear ni anular", () => {
+  const p = proposal()
+  p.rows = [{ ...row, kind: "reversal", direction: "credit" }]
+  p.ambiguous.push({
+    rowIndex: 0,
+    reason: "multiple_candidates",
+    candidates: ["a", "b"].map((id) => ({ ...row, id, categoryId: null })),
+    addition: null,
+  })
+  p.reconcileInput.excludedSameDayIds = ["a", "b"]
+  const input = withDecisions(p, { rows: { 0: "b" }, kept: new Map() })
+  assert.deepEqual(input.includedSameDayIds, ["con-fila", "b"])
+  assert.deepEqual(input.excludedSameDayIds, ["a"])
+  assert.deepEqual(input.additions, [])
+  assert.deepEqual(input.corrections, [])
+})

@@ -11,6 +11,7 @@ import { planCardCorrections } from "./card-reconciliation.ts"
 import { linkRecurringCharges } from "./recurring-additions.ts"
 import {
   canReconcileCorrection,
+  isDuplicateAddition,
   isReconciliationDuplicate,
   StalePreviewError,
   type BankReconciliationPlan,
@@ -334,7 +335,7 @@ export function planBankReconciliation(
     const similar = (m: Parameters<typeof isReconciliationDuplicate>[1]) =>
       isReconciliationDuplicate(a, m)
     // Las altas del mismo lote no tienen identidad persistida: resolver en lotes separados.
-    if (input.additions.slice(0, index).some(similar))
+    if (input.additions.slice(0, index).some((other) => isDuplicateAddition(a, other)))
       reject(
         `Posible duplicado entre altas del lote ${index}; concilia por separado`
       )

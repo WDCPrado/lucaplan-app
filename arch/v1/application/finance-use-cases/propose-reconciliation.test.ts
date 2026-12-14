@@ -451,3 +451,26 @@ test("compra y reverso del corte no incluyen otra vez el cargo anulado", () => {
   assert.deepEqual(p.reconcileInput.includedSameDayIds, [])
   assert.equal(plan.additions[0].reversalOfId, "cargo")
 })
+
+test("Dos compras nuevas de distinto monto en el mismo comercio entran juntas aunque pasen cinco días", () => {
+  const rows = [row("2026-11-05", "Café", 8000), row("2026-11-10", "Café", 10000)]
+  for (const order of [rows, [...rows].reverse()]) {
+    const { p, plan } = propose(checking([]), checkingDoc(order))
+    assert.deepEqual(plan.additions.map(a => a.amount), order.map(r => r.amount))
+    assert.deepEqual(p.ambiguous, [])
+  }
+})
+
+test("Un reverso con dos abonos iguales al corte permite escoger el existente sin anular el cargo", () => {
+  const date = "2026-11-10"
+  const state = checking([
+    mov("cargo", date, "Café", 10000),
+    ...["a", "b"].map(id => mov(id, date, "Café", 10000, { direction: "credit", creditKind: "reversal" })),
+  ])
+  const { p, plan } = propose(state, checkingDoc([reversal(date)]))
+  assert.deepEqual(p.ambiguous[0].candidates.map(c => c.id), ["a", "b"])
+  assert.equal(p.ambiguous[0].addition, null)
+  assert.deepEqual(plan.additions, [])
+  assert.deepEqual(plan.retentions, [])
+  assert.deepEqual(plan.replayedIds.sort(), ["a", "b", "cargo"])
+})

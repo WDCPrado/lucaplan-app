@@ -5,6 +5,7 @@ import { todayKey } from "../../../shared/today.ts"
 import { NotOwnerError } from "../../domain/finance/finance.domain.ts"
 import {
   canReconcileCorrection,
+  isDuplicateAddition,
   isReconciliationDuplicate,
   STATEMENT_PAIR_DAYS as PAIR_DAYS,
   normalizeMerchant,
@@ -146,6 +147,7 @@ export function proposeReconciliation(
   )
   const pairedRows = new Set<number>()
   const disputed = new Set<number>()
+  const disputedReversals = new Map<number, ReconciliationMovement[]>()
   for (let distance = 0; distance <= PAIR_DAYS; distance++) {
     const group = exact.filter(({ r, m, distance: d }) =>
       d === distance && !pairedRows.has(r.rowIndex) && !used.has(m.id) && !disputed.has(r.rowIndex))
@@ -153,6 +155,11 @@ export function proposeReconciliation(
     const byMovement = Map.groupBy(group, ({ m }) => m)
     for (const { r, m } of group) {
       if (byRow.get(r)?.length !== 1 || byMovement.get(m)?.length !== 1) {
+        if (r.kind === "reversal") {
+          const credits = disputedReversals.get(r.rowIndex) ?? []
+          credits.push(m)
+          disputedReversals.set(r.rowIndex, credits)
+        }
         disputed.add(r.rowIndex)
         used.add(m.id)
         continue
@@ -364,10 +371,22 @@ export function proposeReconciliation(
     )
     // Dos altas parecidas en el mismo lote se rechazan: la segunda se concilia por separado.
     const twin = additions.some((a) =>
-      isReconciliationDuplicate(addition, a)
+      isDuplicateAddition(addition, a)
     )
     if (r.kind === "reversal") {
       const charges = chargesByRow.get(r.rowIndex) ?? []
+      const credits = disputedReversals.get(r.rowIndex)
+      if (credits) {
+        // Elegir el abono existente no crea un reverso ni permite anular otro cargo.
+        for (const charge of charges) used.add(charge.id)
+        ambiguous.push({
+          rowIndex: r.rowIndex,
+          reason: "multiple_candidates",
+          candidates: credits.map(candidate),
+          addition: null,
+        })
+        continue
+      }
       if (charges.length === 1 && reversalsPerCharge.get(charges[0].id) === 1 &&
           !unexplained.length && !twin) {
         reversalTargets.add(charges[0].id)
@@ -462,13 +481,13 @@ export function proposeReconciliation(
       return !!m && !reversalTargets.has(id) && dateOf(m) === cutoffDay
     })
     .concat([...heldSameDay].filter((id) => !retained.has(id) && !reversalTargets.has(id)))
-  // Del día del corte sin fila, ni retención ni otra decisión: el documento no lo incluye, se
-  // reproyecta como posterior al corte.
+  // Los candidatos reservados para revisión también se reproyectan hasta que se elija
+  // uno. Solo un par resuelto ya está cubierto por la fila o su corrección.
   const excludedSameDayIds = confirmed
     .filter(
       (m) =>
         m.date === cutoffDay &&
-        !used.has(m.id) &&
+        !pairOf.has(m.id) &&
         !heldSameDay.has(m.id) &&
         !retained.has(m.id) &&
         !reversalTargets.has(m.id)

@@ -278,3 +278,80 @@ test("corriente: dos movimientos del día del corte sin aviso del banco que el d
   // 400.000 de caja menos los dos posteriores al corte.
   assert.equal(plan.projectedBuckets.find((b) => b.kind === "cash")!.available, 388_000)
 })
+
+test("A igual fecha e importe, la glosa identifica el comercio aunque su ID venga después", () => {
+  const { p } = propose(
+    checking([
+      mov("a", "2026-11-05", "Farmacia Brisa", 12_000),
+      mov("z", "2026-11-05", "Café Lila", 12_000),
+    ]),
+    checkingDoc([row("2026-11-05", "CAFE LILA", 12_000)])
+  )
+  assert.deepEqual(p.matched, [{ rowIndex: 0, transactionId: "z" }])
+})
+
+test("Si la glosa no desempata dos cargos del mismo día e importe, ambos quedan para revisión sin anularse", () => {
+  const { p, plan } = propose(
+    checking([
+      mov("farmacia", "2026-11-05", "Farmacia Brisa", 12_000),
+      mov("cafe", "2026-11-05", "Café Lila", 12_000),
+    ]),
+    checkingDoc([row("2026-11-05", "COMPRA DEBITO", 12_000)])
+  )
+  assert.deepEqual(p.matched, [])
+  assert.deepEqual(
+    p.ambiguous.map((a) => [a.rowIndex, a.reason, a.candidates.map((c) => c.id).sort()]),
+    [[0, "multiple_candidates", ["cafe", "farmacia"]]]
+  )
+  assert.deepEqual(plan.additions, [])
+  assert.deepEqual(plan.retentions, [])
+})
+
+test("La cartola admite dos giros de línea de distinto importe con la misma glosa y protege el giro idéntico", () => {
+  const state = checking([])
+  const giro = (amount: number) =>
+    row("2026-11-05", "GIRO DESDE LINEA", amount, { direction: "credit", kind: "overdraft_draw" })
+  const { p: duplicate } = propose(state, checkingDoc([giro(20_000), giro(20_000)]))
+  const [first] = duplicate.reconcileInput.additions
+  assert.equal(duplicate.reconcileInput.additions.length, 1)
+  assert.throws(
+    () => planBankReconciliation(state, { ...duplicate.reconcileInput, additions: [first, first] }, NOW),
+    /duplicado/
+  )
+
+  const { p, plan } = propose(state, checkingDoc([giro(20_000), giro(35_000)]))
+  assert.deepEqual(
+    plan.additions.map((a) => [a.amount, a.isInternal, a.internalKind]),
+    [[20_000, true, "overdraft_draw"], [35_000, true, "overdraft_draw"]]
+  )
+  assert.deepEqual(p.ambiguous, [])
+})
+
+test("Un pago de préstamo con importe cercano a una cuota ya vinculada queda para revisión sin crear ni anular cargos", () => {
+  const { p, plan } = propose(
+    checking([
+      mov("cuota", "2026-11-05", "Pago cuota 3 de crédito de consumo", 120_000, {
+        linked: true,
+        installmentItemId: "item-3",
+        installmentOnly: true,
+      }),
+    ]),
+    checkingDoc([row("2026-11-05", "Pago Préstamo", 120_500)])
+  )
+  assert.deepEqual(plan.additions, [])
+  assert.deepEqual(plan.retentions, [])
+  assert.deepEqual(plan.corrections, [])
+  assert.deepEqual(p.matched, [])
+  assert.deepEqual(p.ambiguous.map((a) => a.rowIndex), [0])
+})
+
+test("Si dos compras compiten por un aviso del mismo importe, la de otro comercio no se lo lleva por aparecer primero", () => {
+  const { p } = propose(
+    checking([mov("cafe", "2026-11-05", "Café Lila", 12_000)]),
+    checkingDoc([
+      row("2026-11-05", "Farmacia Brisa", 12_000),
+      row("2026-11-05", "Café Lila", 12_000),
+    ])
+  )
+  assert.deepEqual(p.matched, [{ rowIndex: 1, transactionId: "cafe" }])
+})

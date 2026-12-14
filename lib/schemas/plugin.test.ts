@@ -68,3 +68,55 @@ test("Dado una cuota de tarjeta, cuando el chat lee la herramienta lucaplan_paga
   assert.match(description, /no se (cobran|saldan|pagan) sol/i)
   assert.match(description, /concilia/i)
 })
+
+const guiaConciliacion = [
+  pluginTools.lucaplan_proponer_conciliacion.description,
+  pluginTools.lucaplan_previsualizar_conciliacion.description,
+].flatMap((texto) => texto.split(/[.\n]/))
+
+function indicacionesSobre(tema: RegExp) {
+  return guiaConciliacion.filter((frase) => tema.test(frase)).join(" ")
+}
+
+test("Al conciliar una tarjeta, el chat distingue el estado de cuenta por su cierre o período facturado", () => {
+  assert.match(indicacionesSobre(/estado de cuenta/i), /cierre|corte|facturaci[oó]n|per[ií]odo facturado/i)
+})
+
+test("El chat distingue los movimientos no facturados de los que entraron al cierre", () => {
+  assert.match(indicacionesSobre(/no facturados?/i), /posterior|despu[eé]s|desde|cierre|corte|ciclo|per[ií]odo/i)
+})
+
+test("Si el corte está incompleto, el chat recibe instrucciones para detenerse o pedir lo que falta", () => {
+  const instrucciones = indicacionesSobre(
+    /incomplet|parcial|faltan? (?:el |la |los |las )?(?:saldo|corte|fecha|cupo)/i
+  )
+  assert.match(instrucciones, /no (?:apli|concil|avan|continu|cier|fij)|pide|solicita|det[eé]n|espera/i)
+})
+
+test("Antes de aplicar una conciliación el chat debe obtener la confirmación de la persona", () => {
+  const { description } = pluginTools.lucaplan_aplicar_conciliacion
+  assert.match(description, /confirmaci[oó]n|confirm[aeó]\b|aprobaci[oó]n|autoriza/i)
+  assert.match(description, /usuario|persona|expl[ií]cit|expres[ao]/i)
+})
+
+for (const herramienta of ["lucaplan_crear_recurrente", "lucaplan_planificar_recurrente"] as const) {
+  test(`${herramienta} solo admite gastos (debit) y así lo indica al chat`, () => {
+    const { inputSchema, description } = pluginTools[herramienta]
+    const alta = {
+      operationId: "alta-internet",
+      accountId: "cuenta-propia",
+      categoryId: "servicios",
+      label: "Internet",
+      baseAmount: 20_000,
+      tolerancePct: 0,
+      periodicity: "monthly",
+      dayOfMonth: 5,
+      startDate: "2026-10-05",
+      endDate: null,
+      ...(herramienta === "lucaplan_crear_recurrente" ? { sourceTransactionId: "cobro" } : {}),
+    }
+    assert.equal(inputSchema.safeParse({ ...alta, direction: "debit" }).success, true)
+    assert.equal(inputSchema.safeParse({ ...alta, direction: "credit" }).success, false)
+    assert.match(description, /gasto|d[eé]bito|\bdebit\b/i)
+  })
+}

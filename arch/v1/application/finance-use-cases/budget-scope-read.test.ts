@@ -10,6 +10,10 @@ import type {
   InstallmentPlanRepository,
 } from "../../domain/finance/installment.domain.ts"
 import type { PeriodMode } from "../../../shared/billing-cycle.ts"
+import type {
+  RecurringTemplate,
+  RecurringTemplateRepository,
+} from "../../domain/finance/recurring.domain.ts"
 import {
   getBudgetView,
   getMonthlySummary,
@@ -136,6 +140,107 @@ function planConCompra(mode: PeriodMode) {
   txs.splice(0, txs.length, ingreso, compra)
   return { compra, limits, deps }
 }
+
+function planConRecurrente(mode: PeriodMode = "calendar") {
+  const { txs, deps } = fixture(mode)
+  const ingreso = txs.find((t) => t.id === "ingreso")!
+  const cobro = txs.find((t) => t.id === "incluido")!
+  txs.splice(0, txs.length, ingreso)
+  const internet: RecurringTemplate = {
+    id: "internet", userId: "u1", accountId: "a1", categoryId: "plan",
+    label: "Internet", description: "Internet", direction: "debit",
+    baseAmount: Money.of(20_000, "CLP"), currency: "CLP", tolerancePct: 0,
+    periodicity: "monthly", dayOfMonth: 5, startDate: new Date("2026-08-05"),
+    endDate: null, isActive: true, url: null,
+  }
+  const templates = [internet]
+  const recurring: Pick<
+    RecurringTemplateRepository,
+    "listActiveByUser" | "listByUser" | "findPeriodTransaction" | "materializePeriod"
+  > = {
+    listActiveByUser: async () => templates,
+    listByUser: async () => templates,
+    findPeriodTransaction: async (id, key) => {
+      const tx = txs.find((t) => t.recurringTemplateId === id)
+      return tx && key === "2026-10" ? { ...tx, isManual: tx.externalId === null } : null
+    },
+    materializePeriod: async () => assert.fail("Leer el presupuesto no debe crear movimientos"),
+  }
+  deps.recurring = recurring as RecurringTemplateRepository
+  function registrar(status: "pending" | "confirmed", date: string) {
+    txs.push({
+      ...cobro, status, date: new Date(date), amount: internet.baseAmount,
+      description: internet.description, recurringTemplateId: internet.id,
+      externalId: status === "confirmed" ? "banco" : null,
+    })
+  }
+  const octubre = (today: string) => getBudgetView(deps, "u1", 2026, 10, { today })
+  return { internet, templates, registrar, octubre }
+}
+
+for (const [periodo, hoy] of [["futuro", "2026-09-15"], ["actual", "2026-10-01"]]) {
+  test(`En el mes ${periodo}, Internet aún sin movimiento reserva $20.000 del plan y de su categoría sin crear el cobro`, async () => {
+    const { octubre, templates, internet } = planConRecurrente()
+    templates.push(
+      { ...internet, id: "terminada", endDate: new Date("2026-10-04") },
+      { ...internet, id: "próxima", startDate: new Date("2026-10-06") }
+    )
+    const view = await octubre(hoy)
+    const categoria = view.categories.find((c) => c.id === "plan")!
+    assert.equal(view.spent, 0)
+    assert.equal(view.committed, 20_000)
+    assert.equal(categoria.used, 0)
+    assert.equal(categoria.committed, 20_000)
+    assert.equal(categoria.free, 80_000)
+    assert.deepEqual(view.spendable, {
+      amount: 70_000, margin: 70_000, plannedLeft: 80_000, limitedBy: "margin",
+    })
+  })
+}
+
+test("Al cerrar octubre desaparece la reserva sin movimiento, sin inventar un cobro en el pasado", async () => {
+  const { octubre } = planConRecurrente()
+  const cerrado = await octubre("2026-11-01")
+  assert.equal(cerrado.committed, 0)
+  assert.equal(cerrado.spent, 0)
+  assert.equal(cerrado.spendable.amount, 90_000)
+  assert.equal((await octubre("2026-10-01")).committed, 20_000)
+})
+
+for (const [estado, fecha, total] of [
+  ["pending", "2026-10-05", 27_000],
+  ["confirmed", "2026-09-30", 7_000],
+] as const) {
+  const caso = estado === "pending" ? "ya pendiente" : "pagado en septiembre"
+  test(`Internet de octubre ${caso} no se duplica y sí se reserva el otro gasto sin movimiento`, async () => {
+    const { registrar, octubre, templates, internet } = planConRecurrente()
+    registrar(estado, fecha)
+    templates.push({ ...internet, id: "luz", label: "Luz", description: "Luz", baseAmount: Money.of(7_000, "CLP") })
+    const view = await octubre("2026-10-01")
+    assert.equal(view.spent, 0)
+    assert.equal(view.committed, total)
+    assert.equal(view.categories.find((c) => c.id === "plan")!.committed, total)
+    assert.equal(view.spendable.amount, 90_000 - total)
+  })
+}
+
+test("El ciclo de tarjeta de octubre incluye el 25 de septiembre y el 5 de octubre, pero no el 25 de octubre", async () => {
+  const { octubre, templates, internet } = planConRecurrente("card_cycle")
+  templates.push(
+    {
+      ...internet, id: "luz", dayOfMonth: 25, endDate: new Date("2026-09-25"),
+      baseAmount: Money.of(7_000, "CLP"),
+    },
+    {
+      ...internet, id: "gas", dayOfMonth: 25, startDate: new Date("2026-10-25"),
+      baseAmount: Money.of(9_000, "CLP"),
+    }
+  )
+  const view = await octubre("2026-09-23")
+  assert.equal(view.committed, 27_000)
+  assert.equal(view.categories.find((c) => c.id === "plan")!.committed, 27_000)
+  assert.equal(view.spendable.amount, 63_000)
+})
 
 for (const mode of ["calendar", "card_cycle"] as const) {
   test(`WDC-201: ${mode}, una compra de 30.000 deja 70.000 disponibles con tope, sin tope o sin categoría`, async () => {

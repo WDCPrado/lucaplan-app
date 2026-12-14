@@ -116,6 +116,12 @@ export function periodKeyFor(template: Pick<RecurringTemplate, "periodicity" | "
   }
 }
 
+/** Dos quincenas con distinta clave siguen siendo obligaciones distintas aunque se mueva el inicio. */
+export function sameFrequency(key: string, frequency: Periodicity): boolean {
+  const original = key.includes("-Q") ? "biweekly" : key.includes("-") ? "monthly" : "yearly"
+  return original === frequency
+}
+
 /**
  * Fecha de ejecución del período: el `dayOfMonth` de la plantilla, recortado al último día cuando
  * el mes es más corto (31 en un mes de 30 → 30). En quincenal, `startDate + 14·índice`. Siempre
@@ -411,6 +417,7 @@ export function canPayPeriod(
 
 type PeriodTransaction = {
   status: string
+  categoryId?: string | null
   isManual: boolean
   date: Date
   amount?: Money

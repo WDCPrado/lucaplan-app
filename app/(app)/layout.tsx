@@ -12,6 +12,7 @@ import {
   getAmountBounds,
 } from "@/arch/v1/application/finance-use-cases/finance-read"
 import { AppFrame } from "@/components/finance/app-shell"
+import { CardCalendarProvider } from "@/components/finance/card-calendar"
 import { AppearanceProvider } from "@/components/appearance-provider"
 import { appearanceScript } from "@/lib/appearance"
 import { getUserSettingsState } from "@/arch/v1/application/user-use-cases/user-settings-use-cases"
@@ -60,25 +61,27 @@ export default async function AppLayout({
       <script
         dangerouslySetInnerHTML={{ __html: appearanceScript(settings, stored) }}
       />
-      <AppFrame
-        user={{
-          name: session.user.name ?? "",
-          initial: label.charAt(0).toUpperCase(),
-          email: session.user.email,
-        }}
-        accounts={accounts}
-        categories={budget.categories}
-        amountBounds={amountBounds}
-        currentPeriod={{
-          ...now,
-          cycleRange:
-            mode === "card_cycle"
-              ? periodRange(now.year, now.month, mode, overrides, holidays)
-              : undefined,
-        }}
-      >
-        {children}
-      </AppFrame>
+      <CardCalendarProvider calendar={{ overrides, holidays }}>
+        <AppFrame
+          user={{
+            name: session.user.name ?? "",
+            initial: label.charAt(0).toUpperCase(),
+            email: session.user.email,
+          }}
+          accounts={accounts}
+          categories={budget.categories}
+          amountBounds={amountBounds}
+          currentPeriod={{
+            ...now,
+            cycleRange:
+              mode === "card_cycle"
+                ? periodRange(now.year, now.month, mode, overrides, holidays)
+                : undefined,
+          }}
+        >
+          {children}
+        </AppFrame>
+      </CardCalendarProvider>
     </AppearanceProvider>
   )
 }

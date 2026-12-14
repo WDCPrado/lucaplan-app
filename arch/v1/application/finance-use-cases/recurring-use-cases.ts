@@ -14,6 +14,7 @@ import {
 import {
   type MovementForMatch,
   type Periodicity,
+  PERIODICITIES,
   type RecurringTemplate,
   type RecurringTemplateRepository,
   InvalidRecurringTemplateError,
@@ -74,6 +75,8 @@ async function validateInput(
   existing?: RecurringTemplate
 ): Promise<{ account: Account; category: Category; money: Money }> {
   assertRecurringDirection(input.direction, existing?.direction)
+  if (!PERIODICITIES.includes(input.periodicity))
+    throw new InvalidRecurringTemplateError("Elige una frecuencia mensual, quincenal o anual")
   const account = await deps.accounts.findById(input.accountId)
   if (!account) throw new AccountNotFoundError(input.accountId)
   if (account.userId !== userId) throw new NotOwnerError()

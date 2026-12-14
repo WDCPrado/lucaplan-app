@@ -151,19 +151,14 @@ export async function getPeriodPlan(
   for (const { template, key, executes, periodTx } of periods) {
     if (!periodTx && range.end < today) continue
     const paid = periodTx?.status === "confirmed"
-    const paidAmount = paid
-      ? periodTx.amount ?? txs.find(t => t.id === periodTx.id)?.amount
-      : undefined
-    const amount = paidAmount ?? template.baseAmount
+    const amount = periodTx?.amount ??
+      (periodTx && txs.find(t => t.id === periodTx.id)?.amount) ?? template.baseAmount
     const side = template.direction === "debit" ? "recurringDebit" : "recurringCredit"
     const planned = totals(template.currency)[side]
     planned.expected = planned.expected.add(template.baseAmount)
-    if (paid) {
-      const settled = totals(amount.currency)[side]
-      settled.done = settled.done.add(amount)
-    } else {
-      planned.pending = planned.pending.add(template.baseAmount)
-    }
+    const actual = totals(amount.currency)[side]
+    if (paid) actual.done = actual.done.add(amount)
+    else actual.pending = actual.pending.add(amount)
     recurringRows.push({
       id: template.id,
       label: template.label,

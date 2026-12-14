@@ -231,6 +231,31 @@ function internetAnualConPendienteMensual() {
   return caso
 }
 
+test("Al adelantar el inicio quincenal, el pendiente de la primera quincena no cubre también la segunda", async () => {
+  const { internet, registrar, deps, planificar } = planConRecurrente("calendar", 2099)
+  internet.periodicity = "biweekly"
+  internet.startDate = new Date("2099-10-01")
+  registrar("pending", "2099-10-15")
+  const repo = deps.recurring!
+  const original = repo.findPeriodTransaction
+  repo.findPeriodTransaction = async (id, key) =>
+    key === "2099-Q00" ? original(id, "2099-10") : null
+  const plan = await planificar("2099-10-01")
+  assert.equal(plan.budgetCLP.committed, 60_000)
+  assert.equal(plan.recurring.filter(r => r.transactionId).length, 1)
+  assert.equal(plan.byCurrency.find(c => c.currency === "CLP")!.recurringExpenses.pending, 60_000)
+})
+
+test("El plan usa el importe del pendiente ya registrado aunque el valor de la plantilla haya cambiado", async () => {
+  const { internet, planificar } = internetAnualConPendienteMensual()
+  internet.baseAmount = Money.of(50_000, "CLP")
+  const plan = await planificar("2099-10-01")
+  assert.equal(plan.budgetCLP.committed, 20_000)
+  assert.equal(plan.recurring[0].expectedAmount, 50_000)
+  assert.equal(plan.recurring[0].amount, 20_000)
+  assert.equal(plan.byCurrency.find(c => c.currency === "CLP")!.recurringExpenses.pending, 20_000)
+})
+
 test("Al pasar Internet de mensual a anual, el presupuesto reserva una sola vez el pendiente del mismo día", async () => {
   const { octubre } = internetAnualConPendienteMensual()
   const presupuesto = await octubre("2099-10-01")

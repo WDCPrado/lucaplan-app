@@ -8,6 +8,7 @@ import { Money, type CurrencyCode } from "../../../domain/finance/money.ts"
 import { BANK_ORIGINS, type Direction } from "../../../domain/finance/finance.domain.ts"
 import {
   canPayPeriod,
+  InvalidRecurringTemplateError,
   isFromBank,
   isPossibleRecurringPayment,
   periodsAround,
@@ -75,9 +76,9 @@ export const recurringTemplateRepository: RecurringTemplateRepository = {
     const row = await prisma.recurringTemplate.findUnique({ where: { id } })
     return row ? toTemplate(row) : null
   },
-  async create(input) {
-    return toTemplate(
-      await prisma.recurringTemplate.create({
+  async create(input, source) {
+    return prisma.$transaction(async (db) => {
+      const template = await db.recurringTemplate.create({
         data: {
           userId: input.userId,
           accountId: input.accountId,
@@ -95,7 +96,22 @@ export const recurringTemplateRepository: RecurringTemplateRepository = {
           url: input.url,
         },
       })
-    )
+      if (source) {
+        const { count } = await db.transaction.updateMany({
+          where: {
+            id: source.id, userId: input.userId,
+            recurringTemplateId: null, installmentItemId: null,
+          },
+          data: {
+            categoryId: template.categoryId, recurringTemplateId: template.id,
+            periodKey: source.periodKey, reviewed: true, status: "confirmed",
+          },
+        })
+        if (!count)
+          throw new InvalidRecurringTemplateError("El movimiento de origen ya no está disponible")
+      }
+      return toTemplate(template)
+    })
   },
   async update(input) {
     return toTemplate(
@@ -274,6 +290,12 @@ export const recurringTemplateRepository: RecurringTemplateRepository = {
             id: committed.id, userId: template.userId, recurringTemplateId: template.id,
             periodKey, updatedAt: committed.updatedAt, recurringMatchConfirmed: false,
           }
+          // La creación de reembolsos bloquea la misma fila. Tras esperar su commit,
+          // el DELETE debe ver los vínculos nuevos antes de intentar borrar en cascada.
+          if (!bankCharge) {
+            await db.$queryRaw`SELECT id FROM "transaction"
+              WHERE id = ${committed.id} AND "userId" = ${template.userId} FOR UPDATE`
+          }
           // Solo el vínculo histórico por monto vuelve al triage. El comprometido o la marca
           // manual se consumen para no contar el gasto dos veces.
           const removed = bankCharge
@@ -281,7 +303,13 @@ export const recurringTemplateRepository: RecurringTemplateRepository = {
                 where,
                 data: { recurringTemplateId: null, periodKey: null, reviewed: false },
               })
-            : await db.transaction.deleteMany({ where })
+            : await db.transaction.deleteMany({
+                where: {
+                  ...where,
+                  reimbursementsPaid: { none: {} },
+                  reimbursementsReceived: { none: {} },
+                },
+              })
           if (!removed.count) return false
         }
         const { count } = await db.transaction.updateMany({
@@ -290,6 +318,7 @@ export const recurringTemplateRepository: RecurringTemplateRepository = {
             id: transactionId,
             userId: template.userId,
             recurringTemplateId: null,
+            installmentItemId: null,
             ...(confirmedMovement && {
               accountId: confirmedMovement.accountId,
               categoryId: confirmedMovement.categoryId,
@@ -302,7 +331,6 @@ export const recurringTemplateRepository: RecurringTemplateRepository = {
               externalId: confirmedMovement.externalId,
               status: confirmedMovement.status,
               isInternal: confirmedMovement.isInternal,
-              installmentItemId: null,
             }),
           },
           data: {

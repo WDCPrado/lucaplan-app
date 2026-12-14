@@ -46,10 +46,24 @@ type DecisionOption = {
   taken?: boolean
 }
 
+// Un abono sin elegir desde el corte se sumaría de nuevo al saldo de la cartola.
+// Solo se puede omitir si otra fila ya lo identificó o si no afecta la proyección.
+function requiresCreditDecision(
+  item: Ambiguous,
+  assigned: ReadonlySet<string>,
+  cutoffDay: string
+) {
+  return (
+    item.reason === "transfer_kind" &&
+    item.candidates.some((c) => c.date >= cutoffDay && !assigned.has(c.id))
+  )
+}
+
 export function decisionOptions(
   item: Ambiguous,
   value: string | undefined,
-  assigned: ReadonlySet<string>
+  assigned: ReadonlySet<string>,
+  cutoffDay: string
 ): DecisionOption[] {
   if (!needsDecision(item)) return []
   const options: DecisionOption[] = item.candidates.map((c) => ({
@@ -104,6 +118,9 @@ export function decisionOptions(
           }
     )
   }
+  const others = new Set(assigned)
+  if (value) others.delete(value)
+  if (requiresCreditDecision(item, others, cutoffDay)) return options
   options.push({
     value: "omitir",
     label: "Omitir fila",
@@ -210,6 +227,16 @@ export function withDecisions(
     if (row.date === cutoffDay && !includedSameDayIds.includes(c.id))
       includedSameDayIds.push(c.id)
   }
+  // Una decisión posterior puede liberar un abono que estaba elegido en otra fila.
+  for (const item of proposal.ambiguous)
+    if (
+      decisions.rows[item.rowIndex] === "omitir" &&
+      requiresCreditDecision(item, picked, cutoffDay)
+    )
+      throw new Error(
+        `Revisa la fila ${item.rowIndex + 1}. Elige el abono registrado o indica que es otro movimiento.`
+      )
+
   // Candidato del día del corte que nadie eligió: el documento no lo incluye (posterior al corte).
   for (const a of proposal.ambiguous)
     for (const c of a.candidates)

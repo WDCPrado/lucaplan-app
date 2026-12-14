@@ -103,7 +103,7 @@ export const RECURRING_MATCH_WINDOW_DAYS = 10
  * (índice de quincena desde `startDate`). Es la clave de idempotencia: un movimiento por
  * (plantilla, período).
  */
-export function periodKeyFor(template: RecurringTemplate, date: Date): string {
+export function periodKeyFor(template: Pick<RecurringTemplate, "periodicity" | "startDate">, date: Date): string {
   switch (template.periodicity) {
     case "monthly":
       return `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}`
@@ -431,7 +431,8 @@ export interface RecurringTemplateRepository {
   /** Todas las plantillas activas de todos los usuarios: lo que recorre el cron. */
   listAllActive(): Promise<RecurringTemplate[]>
   findById(id: string): Promise<RecurringTemplate | null>
-  create(input: NewRecurringTemplate): Promise<RecurringTemplate>
+  /** Si nace de un cargo real, se guardan la plantilla y su primer vínculo juntos. */
+  create(input: NewRecurringTemplate, source?: { id: string; periodKey: string }): Promise<RecurringTemplate>
   update(input: UpdateRecurringTemplate): Promise<RecurringTemplate>
   /** Borra la plantilla; conserva los movimientos confirmados (sin vínculo) y borra el pendiente. */
   delete(id: string): Promise<void>

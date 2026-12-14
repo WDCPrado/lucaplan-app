@@ -337,13 +337,14 @@ test("currentPeriodPaid: true solo cuando el período tiene cargo confirmado", a
 test("crear desde un movimiento lo vincula como ejecución de su período", async () => {
   const { repo, rows } = makeRepo([])
   const created: RecurringTemplate[] = []
-  repo.create = async (input) => {
+  repo.create = async (input, origin) => {
     const t = {
       ...input,
       id: "nueva",
       currency: "CLP" as const,
       isActive: true,
     }
+    if (origin) await repo.attachImportedMovement(origin.id, t, origin.periodKey)
     created.push(t)
     return t
   }

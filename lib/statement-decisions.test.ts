@@ -124,7 +124,7 @@ test("Si la única propuesta es agregar, también puedo omitir la fila sin crear
     { rowIndex: 0, reason: "multiple_candidates", candidates: [], addition },
   ]
   const [item] = p.ambiguous
-  const options = decisionOptions(item, undefined, new Set())
+  const options = decisionOptions(item, undefined, new Set(), date)
   assert.deepEqual(
     options.map((o) => o.value),
     ["otro", "omitir"]
@@ -135,7 +135,7 @@ test("Si la única propuesta es agregar, también puedo omitir la fila sin crear
   assert.deepEqual(omit.additions, [])
   assert.deepEqual(omit.corrections, [])
   assert.deepEqual(
-    decisionOptions({ ...item, addition: null }, undefined, new Set()),
+    decisionOptions({ ...item, addition: null }, undefined, new Set(), date),
     []
   )
 })
@@ -151,7 +151,7 @@ test("Omitir la fila deja libres los candidatos y conserva las exclusiones del d
     },
   ]
   const [item] = p.ambiguous
-  const options = decisionOptions(item, undefined, new Set(["aviso"]))
+  const options = decisionOptions(item, undefined, new Set(["aviso"]), date)
   assert.equal(options[0].taken, true)
   assert.equal(options[1].value, "omitir")
   const input = withDecisions(p, { rows: { 0: "omitir" }, kept: new Map() })
@@ -293,10 +293,10 @@ test("Confirmar un reembolso existente, agregar otro o elegir traspaso generan e
     },
   ]
   assert.ok(needsDecision(p.ambiguous[0]))
-  const options = decisionOptions(p.ambiguous[0], undefined, new Set())
+  const options = decisionOptions(p.ambiguous[0], undefined, new Set(), date)
   assert.deepEqual(
     options.map((o) => o.value),
-    ["sin-fila", "reimbursement", "ownTransfer", "omitir"]
+    ["sin-fila", "reimbursement", "ownTransfer"]
   )
   assert.match(options[0].detail, /Reembolso/)
   const choose = (value: string) =>
@@ -307,7 +307,33 @@ test("Confirmar un reembolso existente, agregar otro o elegir traspaso generan e
   assert.deepEqual(same.additions, [])
   assert.deepEqual(choose("ownTransfer").additions, [ownTransfer])
   assert.deepEqual(choose("reimbursement").additions, [reimbursement])
-  assert.deepEqual(choose("omitir").additions, [])
+  assert.throws(() => choose("omitir"), /abono/)
+  const item = p.ambiguous[0]
+  for (const day of ["2026-11-09", date, "2026-11-11"]) {
+    item.candidates[0].date = day
+    const canSkip = (assigned: string[]) =>
+      decisionOptions(item, undefined, new Set(assigned), date).some(
+        (o) => o.value === "omitir"
+      )
+    assert.equal(canSkip([]), day < date)
+    assert.ok(canSkip(["sin-fila"]))
+  }
+  item.candidates[0].date = date
+  p.ambiguous.push({ ...item, rowIndex: 1 })
+  p.rows.push({ ...p.rows[0], rowIndex: 1 })
+  const other = withDecisions(p, {
+    rows: { 0: "omitir", 1: "sin-fila" },
+    kept: new Map(),
+  })
+  assert.equal(other.excludedSameDayIds, undefined)
+  assert.throws(
+    () =>
+      withDecisions(p, {
+        rows: { 0: "omitir", 1: "ownTransfer" },
+        kept: new Map(),
+      }),
+    /abono/
+  )
 })
 
 test("Una cartola parcial conserva todos los avisos por defecto y solo anula una retención confirmada", () => {

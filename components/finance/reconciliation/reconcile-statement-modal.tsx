@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button"
 import { FinanceField } from "../finance-form-field"
 import { IconTile } from "../blocks"
 import { formatMoney, formatShortDateHeader } from "@/lib/finance-format"
+import { todayKey } from "@/arch/shared/today"
 import { haptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
 import type { CurrencyCode } from "@/arch/v1/domain/finance/money"
@@ -491,6 +492,7 @@ function Review({
               row={proposal.rows.find((r) => r.rowIndex === a.rowIndex)}
               value={decisions.rows[a.rowIndex]}
               assigned={assigned}
+              cutoffDay={todayKey(new Date(proposal.reconcileInput.snapshotAt))}
               disabled={disabled}
               onDecide={(v) => onDecide(a.rowIndex, v)}
             />
@@ -749,6 +751,7 @@ function AmbiguousRow({
   row,
   value,
   assigned,
+  cutoffDay,
   disabled,
   onDecide,
 }: {
@@ -756,11 +759,12 @@ function AmbiguousRow({
   row: Row | undefined
   value: string | undefined
   assigned: ReadonlySet<string>
+  cutoffDay: string
   disabled: boolean
   onDecide: (value: string) => void
 }) {
   if (!row) return null
-  const options = decisionOptions(item, value, assigned)
+  const options = decisionOptions(item, value, assigned, cutoffDay)
   const hint =
     item.reason === "transfer_kind"
       ? "¿A qué corresponde esta transferencia?"

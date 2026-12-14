@@ -1,16 +1,10 @@
-import Image from "next/image"
-import { Lock, Mail, ShieldCheck } from "lucide-react"
-import { buttonVariants } from "@/components/ui/button"
-import { cn } from "@/lib/utils"
-import { GmailIcon, OutlookIcon } from "@/app/login/mail-app-icons"
+import { ArrowUpRight, Plus } from "lucide-react"
+import styles from "./landing.module.css"
 import { newMovementsMessage } from "@/arch/v1/application/notification-use-cases/notification-rules"
 import { BANK_EMAIL_REGISTRY } from "@/arch/v1/application/finance-use-cases/bank-email-registry"
 import { COMING_SOON_BANKS } from "@/lib/coming-soon-banks"
 import { CopyButton } from "./copy-button"
-import { GITHUB_URL, homeMovements } from "./landing-data"
-
-const delay = (ms: number) =>
-  ({ "--reveal-delay": `${ms}ms` }) as React.CSSProperties
+import { GITHUB_URL, purchase } from "./landing-data"
 
 // Los bancos con adaptador salen del registro que usa la importación (componente de servidor: los
 // parsers no viajan al cliente); los que vienen después, de la misma lista que muestra la app.
@@ -24,7 +18,7 @@ const connectedBanks = BANK_EMAIL_REGISTRY.map((b) => ({
 
 // Cómo se conecta cada asistente al servidor MCP de tu instancia (docs/plugin-luca-plan.md).
 const MCP_URL = "https://<tu-dominio>/api/mcp"
-const PLUGIN_DOCS_URL = `${GITHUB_URL}/blob/master/docs/plugin-luca-plan.md`
+const PLUGIN_DOCS_URL = `${GITHUB_URL}/blob/HEAD/docs/plugin-luca-plan.md`
 const MCP_PATHS = [
   {
     name: "Claude (web y Desktop)",
@@ -43,146 +37,110 @@ const MCP_PATHS = [
   },
 ] as const
 
-const privacy = [
-  [Lock, "Permiso de solo lectura (Mail.Read), revocable. No puede enviar, mover ni borrar correos."],
-  [Mail, "Solo se procesan los remitentes oficiales del banco. El resto de tu correo no se lee."],
-  [ShieldCheck, "Nunca conoce tus claves bancarias y no puede mover tu dinero."],
-] as const
-
-// Conexión, avisos y asistentes en una grilla: la celda grande es la conexión por correo (lo que
-// hace distinto al producto); las dos chicas, lo que pasa después: push y el plugin MCP.
 export function ConnectSection() {
   // El texto del aviso sale de la misma regla que arma los push reales.
-  const m = homeMovements[0]
   const push = newMovementsMessage([
-    { description: m.description, amount: m.amount, currency: "CLP", direction: "debit", category: m.categoryName },
+    {
+      description: purchase.description,
+      amount: purchase.amount,
+      currency: "CLP",
+      direction: "debit",
+      category: purchase.categoryName,
+    },
   ])
   return (
-    <section
-      id="conecta"
-      className="mx-auto max-w-6xl scroll-mt-20 px-4 py-16 sm:px-6 lg:px-8 lg:py-28"
-    >
-      <div data-reveal className="max-w-2xl">
-        <h2 className="landing-title font-semibold text-balance">
-          Tu banco ya te avisa. Luca Plan escucha.
-        </h2>
-        <p className="mt-5 text-title font-normal text-pretty text-ink-2">
-          Cada compra genera un correo del banco. Luca Plan lee solo esos
-          avisos y los convierte en movimientos, sin agregadores de por medio.
-        </p>
-      </div>
-
-      <div className="mt-10 grid gap-3 md:gap-4 lg:grid-cols-3">
-        <div data-reveal className="flex flex-col gap-6 rounded-xl bg-card p-(--pad-card) lg:col-span-2">
-          <div>
-            <h3 className="text-title font-semibold text-ink-2">
-              Conectados hoy
-            </h3>
-            <ul className="mt-3 grid gap-2 sm:grid-cols-3">
-              {connectedBanks.map((b) => (
-                <li key={b.name} className="rounded-lg bg-secondary px-3 py-2.5">
-                  <p className="font-semibold">{b.name}</p>
-                  <p className="text-callout text-ink-2">{b.note}</p>
-                </li>
-              ))}
-            </ul>
-            <h3 className="mt-6 text-callout font-semibold text-ink-2">
-              Próximamente
-            </h3>
-            <ul className="mt-3 flex flex-wrap gap-2">
-              {COMING_SOON_BANKS.map((name) => (
-                <li
-                  key={name}
-                  className="rounded-md bg-background px-3 py-1.5 text-callout text-ink-2"
-                >
+    <section id="conecta" className={`${styles.wrap} py-16 lg:py-28`}>
+      <div className={styles.spread}>
+        <div data-story>
+          <h2 className={styles.title}>Conexión de solo lectura</h2>
+          <p className={styles.lead}>
+            Una sola cuenta de Outlook puede recibir avisos de varios bancos.
+            El permiso cubre el buzón completo. Luca Plan filtra por remitente,
+            importa los avisos bancarios y descarta el cuerpo de los correos.
+          </p>
+          <p className="mt-4 max-w-lg leading-relaxed text-pretty text-ink-2">
+            Puedes revocar el permiso cuando quieras. Luca Plan no puede enviar
+            ni borrar correos, ni mover tu plata.
+          </p>
+        </div>
+        <div data-story>
+          <h3 className="text-title font-medium">Bancos disponibles</h3>
+          <ul className="mt-3 grid gap-1">
+            {connectedBanks.map(({ name, note }) => (
+              <li
+                key={name}
+                className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2"
+              >
+                <span className="text-xl font-medium tracking-tight">
                   {name}
-                </li>
-              ))}
-            </ul>
-            <p className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-callout text-ink-2">
-              Vía
-              <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
-                <OutlookIcon aria-hidden /> Outlook
-              </span>
-              hoy. Un mismo correo puede alimentar varios bancos.
-              <span className="inline-flex items-center gap-1.5">
-                <GmailIcon aria-hidden /> Gmail, próximamente.
-              </span>
-            </p>
-          </div>
-          <ul className="flex flex-col gap-2">
-            {privacy.map(([Icon, text]) => (
-              <li key={text} className="flex min-h-11 items-start gap-3 rounded-lg bg-secondary px-3 py-3">
-                <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-ink-2" />
-                <span className="text-callout text-pretty">{text}</span>
+                </span>
+                <span className="text-callout text-ink-2">{note}</span>
               </li>
             ))}
           </ul>
+          <p className="mt-4 text-pretty text-ink-2">
+            Próximamente podrás conectar{" "}
+            {new Intl.ListFormat("es").format(COMING_SOON_BANKS)}. También
+            llegará el soporte para Gmail.
+          </p>
         </div>
+      </div>
 
-        <div data-reveal style={delay(120)} className="flex flex-col gap-4 rounded-xl bg-card p-(--pad-card)">
-          {/* El aviso tal como llega: banner de sistema con el ícono de la app. */}
-          <div aria-hidden className="flex items-start gap-3 rounded-xl bg-popover p-3 shadow-float">
-            <Image
-              src="/icons/icon-192.png"
-              alt=""
-              width={36}
-              height={36}
-              className="size-9 shrink-0 rounded-lg"
-            />
-            <div className="min-w-0 text-callout">
-              <p className="font-semibold">{push?.title}</p>
-              <p className="truncate text-ink-2">{push?.body}</p>
-            </div>
-          </div>
-          <div>
-            <h3 className="text-title font-semibold">
-              Avisos donde estés
-            </h3>
-            <p className="mt-1 text-callout text-pretty text-ink-2">
-              Movimientos nuevos, umbrales de presupuesto que tú defines y pagos
-              por vencer. En Android, Windows e iOS 16.4+ con la app en inicio.
-            </p>
-          </div>
+      <div
+        data-story
+        className={`${styles.spread} mt-14 border-t pt-10 lg:mt-20`}
+      >
+        <div>
+          <h3 className={styles.subtitle}>Avisos en tu dispositivo</h3>
+          <p className="mt-4 leading-relaxed text-pretty text-ink-2">
+            Activa las notificaciones para movimientos, límites de gasto y pagos
+            por vencer en Android, Windows o iOS 16.4+ con la app en inicio.
+          </p>
         </div>
+        <div className="border-l-2 border-primary py-1 pl-5">
+          <p className={styles.caption}>Ejemplo de notificación</p>
+          <p className="mt-2 text-title font-medium">{push?.title}</p>
+          <p className="mt-1 text-ink-2">{push?.body}</p>
+        </div>
+      </div>
 
-        <div data-reveal style={delay(200)} className="grid gap-5 rounded-xl bg-card p-(--pad-card) lg:col-span-3 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)] lg:gap-10">
+      <details className="group mt-12 border-y lg:mt-20">
+        <summary className="flex min-h-16 cursor-pointer list-none items-center justify-between gap-3 py-5 text-title font-medium hover:text-primary [&::-webkit-details-marker]:hidden">
+          Conecta tu asistente con MCP
+          <Plus aria-hidden className="size-5 shrink-0 group-open:rotate-45" />
+        </summary>
+        <div className={`${styles.spread} pt-4 pb-10`}>
           <div>
-            <h3 className="text-title font-semibold">
-              Conecta tu asistente
-            </h3>
-            <p className="mt-1 text-callout text-pretty text-ink-2">
-              El plugin MCP consulta y administra tu plan desde un asistente
-              compatible. Inicias sesión en Luca Plan y apruebas los permisos;
-              lo revocas cuando quieras.
+            <p className="text-pretty text-ink-2">
+              Consulta y administra tu plan desde tu asistente. Usa el dominio
+              de tu instalación, entra en Luca Plan y elige los permisos. Puedes
+              revocarlos cuando quieras.
             </p>
             <a
               href={PLUGIN_DOCS_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className={cn(buttonVariants({ variant: "link" }), "mt-2 -ml-3 px-3 text-callout")}
+              className="mt-2 inline-flex min-h-11 items-center gap-2 font-medium text-primary underline-offset-4 hover:underline"
             >
-              Guía del plugin
+              Guía del plugin <ArrowUpRight aria-hidden className="size-4" />
             </a>
           </div>
-          <ul className="flex min-w-0 flex-col gap-2">
+          <ul className="space-y-6">
             {MCP_PATHS.map((p) => (
-              <li key={p.name} className="flex min-w-0 flex-col gap-2 rounded-lg bg-secondary p-3">
-                <div className="-mr-1 flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="font-semibold">{p.name}</p>
-                    <p className="text-callout text-pretty text-ink-2">{p.step}</p>
-                  </div>
+              <li key={p.name}>
+                <div className="flex flex-wrap items-center justify-between gap-x-3">
+                  <h4 className="font-semibold">{p.name}</h4>
                   <CopyButton text={p.copy} />
                 </div>
-                <code className="block overflow-x-auto rounded-md bg-card px-3 py-2 font-mono text-caption whitespace-nowrap">
+                <p className="text-pretty text-ink-2">{p.step}</p>
+                <code className="mt-2 block font-mono text-callout wrap-anywhere">
                   {p.copy}
                 </code>
               </li>
             ))}
           </ul>
         </div>
-      </div>
+      </details>
     </section>
   )
 }

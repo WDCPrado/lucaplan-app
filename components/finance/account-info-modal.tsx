@@ -108,7 +108,7 @@ export function AccountInfoModal({
         <div className="flex flex-col gap-6">
           <AccountCard account={account} />
 
-          <dl className="sheet-group px-4 py-1">
+          <dl className="tabular-nums">
             <ModalDataRow label="Banco" value={account.bankName} />
             <ModalDataRow label="Nombre" value={account.name} />
             <ModalDataRow
@@ -183,7 +183,7 @@ export function AccountInfoModal({
           </dl>
 
           {canReconcile && (
-            <ModalSection footer="Sube la cartola del banco: agrega lo que falta, corrige lo que difiere y anula las retenciones.">
+            <ModalSection footer="Revisa las diferencias y confirma qué movimientos cambiar.">
               <button
                 type="button"
                 onClick={() => setReconciling(true)}

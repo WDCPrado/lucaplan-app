@@ -163,7 +163,8 @@ por encima de su ingreso). Un presupuesto global lleva una marca, `followsIncome
 igual que el tope: la pone «Volver a seguir tus ingresos» (o `fijar_presupuesto_global` con
 `followIncome: true`) y la quita cualquier tope escrito a mano. Después de cada escritura que puede
 mover ese total, el tope del período **en curso** con la marca, o sin tope definido, queda igual al
-total nuevo (también en 0, si la marca ya estaba). Lo hacen cambiar el tipo de un abono, corregir o
+total nuevo si es positivo. Si da cero, [el seguimiento](../arch/v1/application/finance-use-cases/follow-income.ts)
+conserva el tope y su marca. Lo hacen cambiar el tipo de un abono, corregir o
 eliminar movimientos (también la corrección de fecha), aplicar una conciliación, vincular un
 movimiento a una recurrente o cuota, y la sincronización por correo cuando crea
 movimientos. Un tope sin la marca nunca se toca, ni aunque llegue en medio: la escritura es
@@ -238,8 +239,7 @@ claude mcp add --transport http luca-plan https://<tu-dominio>/api/mcp
 ```
 
 Sirve también con el entorno local (`http://localhost:<puerto>/api/mcp`). Al primer uso, `/mcp`
-abre el login de Luca Plan; en local la cuenta demo `demo@lucaplan.cl` entra con el código
-`000000`.
+abre el login de Luca Plan. En local puedes usar el [acceso demo](development.md#entrar-en-local-y-en-el-entorno-de-pr).
 
 ### Después de conectar
 
@@ -269,20 +269,14 @@ Las capacidades distinguen edición ordinaria y conciliación. `canReconcile` id
 
 ### Plan y liquidez en el medidor
 
-`lucaplan_vincular_reembolso` agrega automáticamente un suplemento al tope de la categoría
-de **gasto**, para el período de la compra en el modo activo. Conserva el gasto bruto, el
-abono y su categoría de ingreso. El asistente **no debe aumentar el tope por separado** ni
-crear otro ingreso. La respuesta incluye `budgetAdjustment` con categoría, período y estado;
-un par gasto/abono ya vinculado no produce otro aumento, incluso con otro `operationId`.
-Los vínculos históricos no se incrementan automáticamente. Su normalización es explícita,
-por usuario, vínculos y modo: [contrato y procedimiento](reimbursement-budgets.md).
+`lucaplan_vincular_reembolso` descuenta lo devuelto del gasto en el período de la compra.
+La parte vinculada del abono deja de contar como ingreso. Los topes de categoría y los
+importes bancarios se conservan. No aumentes el tope ni crees otro ingreso. Al crear el
+vínculo, `netExpenseReduction` indica el descuento y `budgetAdjustment.applied` es `false`.
+Repetir el mismo par e importe devuelve `created: false`. Ver [reembolsos y topes](reimbursement-budgets.md).
 
-`remainingBeforeCommitments` es lo que muestra **Quedan** en Inicio: ingresos planificados
-(también los aún no recibidos) más abonos adicionales, menos gasto realizado y
-`reimbursementAdjustment`. No descuenta compromisos ni representa el saldo bancario.
-La compensación solo corresponde a vínculos históricos que todavía netean gasto en ese modo.
-Los suplementos automáticos y los ajustes manuales normalizados mantienen gasto bruto y
-no agregan esa compensación al medidor.
+`remainingBeforeCommitments` es el ingreso del plan menos el gasto realizado, antes de
+restar compromisos. Ambos importes ya descuentan los reembolsos vinculados.
 
 `lucaplan_medidor_financiero` distingue `planStatus` (ingresos, gastos y compromisos del
 período) de `status` (plan más liquidez). `balance`, `projectedBalance` y porcentajes
@@ -293,10 +287,12 @@ Una posición negativa implica `en_deficit`; cero o línea utilizada impiden `sa
 suponen al menos `al_limite`. `projectedStatus` combina la proyección del plan con esa
 misma liquidez registrada: no predice un saldo bancario futuro. No incluye cupos como
 caja, ni resta toda la deuda de tarjeta a un plan que ya cuenta sus compras/cuotas.
-`spendable` es la cifra grande del Inicio: disponible para gastar = menor entre margen y
-topes que quedan. `margin` es el mismo `balance`; `plannedLeft` resta de los topes todo el gasto y
-los compromisos, incluso sin categoría. Sin topes manda el margen. `limitedBy` dice cuál manda (empate:
-`plan`). Puede ser negativo y no es caja. `balance` se mantiene para los clientes existentes.
+En un período abierto, `spendable.amount` es el disponible para gastar, el menor entre
+el margen y los topes que quedan. `margin` equivale a `balance`. `plannedLeft` resta de los
+topes todos los gastos y compromisos, incluso sin categoría. Si no hay topes positivos manda
+el margen. `limitedBy` indica cuál manda y en caso de empate con topes positivos vale `plan`.
+El disponible puede ser negativo. Al cierre, Inicio muestra el
+[déficit para arrastrar](product.md#capabilities-and-constraints).
 
 Modo débito (`calendar`) organiza por mes; modo crédito (`card_cycle`) por ciclo.
 Ambos incluyen corriente y tarjeta. Cambiar de modo nunca filtra cuentas ni altera saldos.
@@ -453,7 +449,7 @@ movimiento corregido conserva evidencia y su valor anterior, y el correo no lo s
 La cuenta demo incluye **Avance demo por corregir** con estos importes y dos pagos registrados.
 La prueba de persistencia corre con `node scripts/verify-loan-reconciliation.ts` contra una base
 local desechable `loan_correction_test`, indicada en `INSTALLMENT_TEST_DATABASE_URL` y con las
-migraciones aplicadas. CI la ejecuta sobre PostgreSQL 17.
+migraciones aplicadas. La ejecuta el [trabajo de integración](development.md#verificaciones).
 
 ### Corregir el total financiado de una compra con tarjeta
 
@@ -497,5 +493,5 @@ de $100.000), ambas con compra original de $600.000. Sus correcciones esperadas 
 y $665.000, respectivamente. La prueba de persistencia corre con
 `node scripts/verify-card-reconciliation.ts` contra la base local desechable
 `card_correction_test`, indicada en `INSTALLMENT_TEST_DATABASE_URL` y con las migraciones
-aplicadas. CI también ejecuta el seed demo y verifica ambos escenarios con
+aplicadas. El [trabajo de integración](development.md#verificaciones) ejecuta el seed demo y verifica ambos escenarios con
 `VERIFY_CARD_DEMO_SEED=1`.

@@ -1,65 +1,118 @@
-import Link from "next/link"
-import { buttonVariants } from "@/components/ui/button"
-import { cta } from "./landing-data"
+"use client"
 
-export function LogoMark() {
-  return (
-    <span
-      aria-hidden
-      className="grid size-8 place-items-center rounded-md bg-primary text-callout font-semibold text-primary-foreground"
-    >
-      L
-    </span>
-  )
-}
+import Link from "next/link"
+import { useRef, useState } from "react"
+import { Menu, Moon, Sun, X } from "lucide-react"
+import { useAppearance } from "@/components/appearance-provider"
+import { buttonVariants } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
+import { cta } from "./landing-data"
+import styles from "./landing.module.css"
+import { LogoMark } from "@/components/logo-mark"
 
 const links = [
-  ["#empieza", "Cómo empiezas"],
   ["#plan", "El plan"],
+  ["#empieza", "Cómo empiezas"],
   ["#conecta", "Conexión"],
-  ["#open-source", "Open source"],
+  ["#open-source", "Código abierto"],
   ["#preguntas", "Preguntas"],
 ] as const
 
-// Barra superior con fondo propio (`float`, el mismo de las barras de la app): queda fija arriba y
-// el contenido pasa por debajo. Los enlaces de sección solo en escritorio; en móvil, logo y CTA.
 export function LandingNav({ signupOpen }: { signupOpen: boolean }) {
+  const { toggleTheme } = useAppearance()
+  const [open, setOpen] = useState(false)
+  const toggle = useRef<HTMLButtonElement>(null)
+  const navLinks = links.map(([href, label]) => (
+    <a
+      key={href}
+      href={href}
+      onClick={() => setOpen(false)}
+      className="flex min-h-11 items-center text-ink-2 transition-colors hover:text-primary"
+    >
+      {label}
+    </a>
+  ))
+
   return (
     <nav
       aria-label="Principal"
-      className="float sticky top-0 z-40 pt-[env(safe-area-inset-top)]"
+      className="sticky top-0 z-40 border-b bg-background pt-[env(safe-area-inset-top)]"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && open) {
+          setOpen(false)
+          toggle.current?.focus()
+        }
+      }}
     >
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+      <div
+        className={`${styles.wrap} flex min-h-16 items-center justify-between gap-2 lg:min-h-20`}
+      >
         <Link
           href="/"
-          className="press -ml-1 flex min-h-11 items-center gap-2.5 rounded-md px-1 text-title font-semibold"
+          onClick={() => setOpen(false)}
+          className="flex min-h-11 items-center gap-2 text-title font-semibold tracking-tight whitespace-nowrap"
         >
           <LogoMark />
-          <span className="max-[400px]:sr-only">Luca Plan</span>
+          Luca Plan
         </Link>
-        <div className="hidden items-center gap-1 lg:flex">
-          {links.map(([href, label]) => (
-            <a
-              key={href}
-              href={href}
-              className="flex min-h-9 items-center rounded-md px-3 text-callout text-ink-2 transition-colors duration-150 hover:bg-secondary hover:text-foreground"
-            >
-              {label}
-            </a>
-          ))}
+        <div className="hidden gap-5 text-callout lg:flex xl:gap-8">
+          {navLinks}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1 sm:gap-4">
+          <button
+            type="button"
+            aria-label="Cambiar tema"
+            className="grid size-11 place-items-center text-ink-2 hover:text-primary"
+            onClick={(event) => toggleTheme(event.currentTarget)}
+          >
+            <Sun aria-hidden className="hidden size-5 dark:block" />
+            <Moon aria-hidden className="size-5 dark:hidden" />
+          </button>
+          <Link
+            href={cta.enter.href}
+            className="flex min-h-11 items-center font-medium hover:text-primary"
+          >
+            {cta.enter.label}
+          </Link>
           {signupOpen && (
-            <Link href={cta.enter.href} className={buttonVariants({ variant: "ghost" })}>
-              {cta.enter.label}
+            <Link
+              href={cta.create.href}
+              className={cn(buttonVariants(), "hidden min-h-11 sm:inline-flex")}
+            >
+              {cta.create.label}
             </Link>
           )}
-          <Link
-            href={signupOpen ? cta.create.href : cta.enter.href}
-            className={buttonVariants()}
+          <button
+            type="button"
+            ref={toggle}
+            aria-expanded={open}
+            aria-controls="secciones"
+            aria-label={open ? "Cerrar menú" : "Abrir menú"}
+            className="grid size-11 place-items-center lg:hidden"
+            onClick={() => setOpen(!open)}
           >
-            {signupOpen ? cta.create.label : cta.enter.label}
-          </Link>
+            {open ? <X aria-hidden /> : <Menu aria-hidden />}
+          </button>
+        </div>
+      </div>
+      <div
+        id="secciones"
+        hidden={!open}
+        className="absolute inset-x-0 top-full max-h-[70dvh] overflow-y-auto border-y bg-background lg:hidden"
+      >
+        <div className={`${styles.wrap} divide-y py-3`}>
+          {navLinks}
+          {signupOpen && (
+            <Link
+              href={cta.create.href}
+              className="flex min-h-11 items-center font-semibold text-primary sm:hidden"
+            >
+              {cta.create.label}
+            </Link>
+          )}
         </div>
       </div>
     </nav>

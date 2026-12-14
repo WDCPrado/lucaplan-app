@@ -110,3 +110,80 @@ test("El desglose del neto en pesos identifica la corriente manual negativa como
   )
   assert.doesNotMatch(text, /Cuenta en dólares|Ahorro|Tarjeta|Línea USD/)
 })
+
+test("La billetera sin cuentas se oculta y una sola cuenta mantiene los centavos sin paginador", async () => {
+  const { AccountWallet } =
+    await import("../components/finance/account-wallet.tsx")
+  const render = (accounts: AccountDTO[]) =>
+    renderToStaticMarkup(
+      createElement(AccountWallet, { accounts, onOpen() {} })
+    )
+  assert.equal(render([]), "")
+  const html = render([account])
+  assert.match(html, /US\$19,75/)
+  assert.doesNotMatch(html, /Cuenta siguiente|Cuenta anterior/)
+})
+
+test("La billetera separa el cupo de la tarjeta del saldo de la siguiente cuenta", async () => {
+  const { AccountWallet } =
+    await import("../components/finance/account-wallet.tsx")
+  const { accounts } = await import("../components/landing/landing-data.ts")
+  const html = renderToStaticMarkup(
+    createElement(AccountWallet, { accounts, onOpen() {} })
+  )
+  assert.match(html, /aria-label="Billetera"/)
+  assert.match(html, /Cupo disponible/)
+  assert.match(html, /Cuenta siguiente/)
+  assert.match(html, /Cuenta anterior/)
+  assert.ok(html.includes(accounts[1].bankName))
+  assert.ok(html.includes(`1 de ${accounts.length}`))
+  assert.match(html, /8901/)
+  assert.match(html, /US\$2\.194,60/)
+})
+
+test("El disponible de la portada coincide con la curva y la cuarta cuota sigue pendiente", async () => {
+  const { plan, pace, installments } =
+    await import("../components/landing/landing-data.ts")
+  assert.equal(
+    pace.limit - pace.spend.reduce((sum, day) => sum + day, 0),
+    plan.spendable.amount
+  )
+  const item = installments[0]
+  assert.equal(item.outstanding, item.monthly * 9)
+  assert.equal(item.progress, 25)
+})
+
+test("La misma tarjeta conserva su fondo delante y detrás de la billetera", async () => {
+  const { AccountWallet } =
+    await import("../components/finance/account-wallet.tsx")
+  const { accounts } = await import("../components/landing/landing-data.ts")
+  const manual = { ...account, accountType: "savings", color: "#feca44" }
+  const render = (front: AccountDTO, back: AccountDTO) =>
+    renderToStaticMarkup(
+      createElement(AccountWallet, { accounts: [front, back], onOpen() {} })
+    )
+  for (const card of [...accounts, manual]) {
+    const other = card.id === accounts[0].id ? accounts[1] : accounts[0]
+    const front = render(card, other).match(
+      /class="account-card [^"]*"[^>]*style="([^"]+)"/
+    )?.[1]
+    const back = render(other, card).match(
+      /class="wallet-tab"[^>]*style="([^"]+)"/
+    )?.[1]
+    assert.ok(front)
+    assert.equal(back, front, card.name)
+  }
+})
+
+test("Las dos tarjetas de crédito de la portada se distinguen y se respeta el color guardado", async () => {
+  const { accounts } = await import("../components/landing/landing-data.ts")
+  const { accountCardBackground } =
+    await import("../components/finance/account-card.tsx")
+  const [chile, bice] = accounts.filter((a) => a.accountType === "credit_card")
+  assert.notDeepEqual(accountCardBackground(chile), accountCardBackground(bice))
+  for (const a of accounts)
+    assert.equal(
+      accountCardBackground({ ...a, color: "#872365" }).backgroundColor,
+      "#872365"
+    )
+})

@@ -1,0 +1,131 @@
+.page {
+  background: var(--background);
+  color: var(--foreground);
+  overflow-x: clip;
+}
+
+.page :where([id], a, button, summary) {
+  scroll-margin-top: calc(6rem + env(safe-area-inset-top));
+}
+
+.page :is(a, button, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.wrap {
+  width: min(100% - max(2rem, 9vw), 82rem);
+  margin-inline: auto;
+}
+
+.hero {
+  display: grid;
+  align-items: center;
+  padding-block: clamp(3rem, 6vw, 6rem) 2rem;
+  row-gap: 1.5rem;
+}
+
+.headline, .title, .subtitle {
+  font-family: var(--font-bricolage), var(--font-sans);
+  font-optical-sizing: auto;
+}
+
+.headline {
+  font-size: clamp(2.5rem, 15.5vw, 6rem);
+  letter-spacing: -0.04em;
+  font-weight: 645;
+  line-height: 1;
+}
+
+.section {
+  border-top: 1px solid var(--border);
+  padding-block: clamp(4rem, 8vw, 8rem);
+}
+
+.spread {
+  display: grid;
+  gap: 2.5rem;
+  align-items: start;
+}
+
+.spread > * {
+  min-width: 0;
+}
+
+.title {
+  font-size: clamp(2.25rem, 4.5vw, 4.5rem);
+  font-weight: 550;
+  letter-spacing: -0.036em;
+  line-height: 1.04;
+  text-wrap: balance;
+}
+
+.subtitle {
+  font-size: clamp(1.65rem, 2.7vw, 2.5rem);
+  font-weight: 550;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+.lead {
+  max-width: 43ch;
+  margin-top: 1.25rem;
+  color: var(--ink-2);
+  font-size: clamp(1.0625rem, 1.45vw, 1.3125rem);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.caption {
+  font-size: var(--fs-callout);
+  font-weight: 550;
+  color: var(--primary);
+  letter-spacing: 0.035em;
+}
+
+@media (min-width: 54rem) {
+  .hero {
+    grid-template-columns: 48% 52%;
+    padding-block: clamp(3rem, 5vw, 5.5rem);
+  }
+
+  .headline {
+    font-size: min(7.9vw, 7.25rem);
+  }
+}
+
+@media (min-width: 64rem) {
+  .spread {
+    grid-template-columns: 41% 50%;
+    justify-content: space-between;
+  }
+}
+
+/* El corte queda a la vista mientras se leen los movimientos de noviembre. */
+@media (min-width: 64rem) and (min-height: 47rem) and (prefers-reduced-motion: no-preference) {
+  .summary {
+    position: sticky;
+    top: calc(7rem + env(safe-area-inset-top));
+  }
+}
+
+/* La página ya es legible antes de hidratar y cuando no hay IntersectionObserver. */
+@media (prefers-reduced-motion: no-preference) {
+  .page [data-story][data-entered] {
+    animation: enter 480ms var(--ease-out);
+  }
+}
+
+@keyframes enter {
+  from {
+    opacity: 0.35;
+    transform: translateY(1rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page :is(a, button):active {
+    transform: none;
+  }
+}

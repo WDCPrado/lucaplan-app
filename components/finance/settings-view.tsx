@@ -3,7 +3,7 @@
 import { useRef, useState, useSyncExternalStore } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Check, ChevronRight, Minus, Plus } from "lucide-react"
+import { ArrowUpRight, Check, Minus, Plus } from "lucide-react"
 import { toast } from "sonner"
 import type { PaceFrequency } from "@/arch/v1/domain/finance/pace.domain"
 
@@ -15,7 +15,6 @@ import { PushToggle } from "@/components/pwa/push-toggle"
 import { InstallAppItem } from "@/components/pwa/install-app-item"
 import { AppShell, useOpenProfile } from "./app-shell"
 import { Segmented } from "./segmented"
-import { SectionCard } from "./blocks"
 import { IntegrationsGroups } from "./integrations/integrations-groups"
 import { PasskeysSection } from "./passkeys-section"
 import {
@@ -30,21 +29,16 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
-import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
-import { GLASS_DEFAULT, GLASS_MAX, getGlass, setGlass, subscribeGlass } from "@/lib/glass-level"
 import type { BudgetAlert } from "@/arch/v1/domain/notifications/budget-alert.domain"
 
 // Umbrales ofrecidos. Elegir "aviso al 80%" es una decisión discreta, no un continuo. Un umbral
-// guardado fuera de esta lista igual aparece como fila (se puede quitar).
+// guardado fuera de esta lista igual aparece como opción (se puede quitar).
 const PRESETS = [25, 50, 75, 80, 90, 100]
 
-// Fila tocable dentro de una tarjeta: sangra hasta el borde del padding para que el hover en tono
-// llegue al filo, como ListRow. 44 px mínimos.
-const ROW_BLEED =
-  "press -mx-3 flex min-h-11 w-[calc(100%+1.5rem)] items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-secondary disabled:opacity-45"
-// Fila con un control a la derecha (switch, stepper): label → control; el control fija el alto.
-const CONTROL_ROW = "flex min-h-11 items-center gap-3"
+const CONTROL_ROW =
+  "flex min-h-11 items-center gap-3 [&_label]:flex [&_label]:min-h-11 [&_label]:items-center [&_[data-slot=switch]]:after:-inset-y-2.5"
+const SECTION_TITLE = "text-screen-title font-semibold tracking-tight"
 
 // Modo oscuro leído del <html> (next-themes pone la clase antes del primer pintado). En el servidor
 // no hay <html>: parte apagado y al hidratar toma el real, sin mismatch ni useEffect.
@@ -71,7 +65,7 @@ export function SettingsView({
   alerts: BudgetAlert[]
   dueDays: number
   paceFrequency: PaceFrequency
-  // Vacío = sin claves VAPID en el servidor: no hay push posible, la sección ni se ofrece.
+  // Vacío = sin claves VAPID en el servidor: se oculta el interruptor de avisos.
   vapidPublicKey: string
   // Integraciones son de la instalación: solo ADMIN las ve (GET/PUT /api/integrations).
   isAdmin: boolean
@@ -83,118 +77,113 @@ export function SettingsView({
 
   return (
     <AppShell>
-      <div className="page-container">
-        {/* Móvil una columna; escritorio dos columnas parejas (cada fila estira sus tarjetas). */}
-        <div className="grid gap-4 md:gap-6 lg:grid-cols-2">
-          {/* Móvil: la cuenta (en escritorio vive en el pie del sidebar). */}
-          <section
-            aria-label="Cuenta"
-            className="flex flex-col gap-1 rounded-xl bg-card p-(--pad-card) md:hidden"
-          >
-            {/* Abre la hoja del perfil (vive en el AppFrame); no navega. */}
-            <button
-              type="button"
-              aria-haspopup="dialog"
-              onClick={() => openProfile?.()}
-              className={cn(ROW_BLEED, "min-h-16")}
-            >
-              <span
-                aria-hidden
-                className="grid size-11 shrink-0 place-items-center rounded-full bg-primary text-title font-semibold text-primary-foreground"
+      <div className="@container/settings page-container">
+        <div className="grid grid-cols-1 gap-y-7 pt-3 md:pt-5 @min-[50rem]/settings:grid-cols-2 @min-[50rem]/settings:gap-x-[5%] @min-[50rem]/settings:gap-y-10">
+          <div className="flex min-w-0 flex-col gap-7">
+            <section aria-label="Cuenta" className="md:hidden">
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                onClick={() => openProfile?.()}
+                className="press flex min-h-14 w-full items-center gap-3 text-left hover:bg-secondary"
               >
-                {user.initial}
-              </span>
-              <span className="grid min-w-0 flex-1">
-                <span className="truncate font-semibold">
-                  {user.name || user.email}
+                <span
+                  aria-hidden
+                  className="grid size-11 shrink-0 place-items-center rounded-full bg-primary text-title font-semibold text-primary-foreground"
+                >
+                  {user.initial}
                 </span>
-                {user.name && (
-                  <span className="truncate text-callout text-ink-2">
-                    {user.email}
+                <span className="grid min-w-0 flex-1">
+                  <span className="truncate font-semibold">
+                    {user.name || user.email}
                   </span>
-                )}
-              </span>
-              <ChevronRight aria-hidden className="size-4 shrink-0 text-ink-3" />
-            </button>
-            {/* Acción (no navega): texto en acento. Solo aparece si hay vía de instalación. */}
-            <InstallAppItem
-              rowClassName={cn(ROW_BLEED, "font-semibold text-primary")}
-            />
-          </section>
-          <AppearanceSection
-            dark={dark}
-            onToggleDark={() => {
-              haptic("light")
-              toggleTheme()
-            }}
-          />
-          {vapidPublicKey && (
-            <SettingsSection
-              title="Notificaciones"
-              footer={
-                <p id="settings-push-hint">
-                  Movimientos nuevos de tu banco, alertas de presupuesto y pagos
-                  por vencer. En iPhone o iPad abre la app desde la pantalla de
-                  inicio.
-                </p>
-              }
+                  {user.name && (
+                    <span className="truncate text-callout text-ink-2">
+                      {user.email}
+                    </span>
+                  )}
+                </span>
+                <span className="text-callout font-semibold text-primary">
+                  Editar<span className="sr-only"> perfil</span>
+                </span>
+              </button>
+              <InstallAppItem rowClassName="press min-h-11 font-semibold text-primary hover:underline" />
+            </section>
+            <section
+              aria-labelledby="settings-preferences"
+              className="grid grid-cols-1 gap-3"
             >
-              <PushToggle
-                vapidPublicKey={vapidPublicKey}
-                className={CONTROL_ROW}
-                describedBy="settings-push-hint"
-              />
-            </SettingsSection>
-          )}
-          <BudgetAlertsSection initialAlerts={initialAlerts} />
-          <DueReminderSection initialDays={dueDays} />
-          <PaceSection initialFrequency={paceFrequency} />
-          <PasskeysSection />
-          {/* Una fila que lleva a otra pantalla: chevron. */}
-          <SettingsSection
-            title="Plugin"
-            footer="Las apps de IA que conectaste a tu cuenta y lo que pueden hacer."
+              <h2 id="settings-preferences" className={SECTION_TITLE}>
+                Preferencias
+              </h2>
+              <div className={CONTROL_ROW}>
+                <label htmlFor="settings-dark" className="flex-1">
+                  Modo oscuro
+                </label>
+                <Switch
+                  id="settings-dark"
+                  checked={dark}
+                  onCheckedChange={() => {
+                    haptic("light")
+                    toggleTheme(document.getElementById("settings-dark"))
+                  }}
+                />
+              </div>
+              <PaceSection initialFrequency={paceFrequency} />
+              <Link
+                href="/plugin"
+                className="press flex min-h-11 items-center justify-between gap-2 font-semibold text-primary hover:underline"
+              >
+                Conexiones del plugin
+                <ArrowUpRight aria-hidden className="size-4 shrink-0" />
+              </Link>
+            </section>
+            <PasskeysSection />
+          </div>
+          <section
+            aria-labelledby="settings-notifications"
+            className="grid min-w-0 grid-cols-1 content-start gap-3"
           >
-            <Link href="/plugin" className={ROW_BLEED}>
-              <span className="flex-1">Conexiones del plugin</span>
-              <ChevronRight aria-hidden className="size-4 shrink-0 text-ink-3" />
-            </Link>
-          </SettingsSection>
+            <h2 id="settings-notifications" className={SECTION_TITLE}>
+              Notificaciones
+            </h2>
+            {vapidPublicKey && (
+              <div>
+                <PushToggle
+                  vapidPublicKey={vapidPublicKey}
+                  className={CONTROL_ROW}
+                  describedBy="settings-push-hint"
+                />
+                <p
+                  id="settings-push-hint"
+                  className="text-callout text-pretty text-ink-2"
+                >
+                  Recibe avisos de movimientos, pagos y presupuesto. En iPhone o
+                  iPad, abre la app desde la pantalla de inicio.
+                </p>
+              </div>
+            )}
+            <DueReminderSection initialDays={dueDays} />
+            <BudgetAlertsSection initialAlerts={initialAlerts} />
+          </section>
           {isAdmin && (
-            <SettingsSection
-              title="Integraciones"
-              className="lg:col-span-2"
-              footer="Las claves secretas se guardan cifradas y no se vuelven a mostrar completas."
+            <section
+              aria-labelledby="settings-integrations"
+              className="col-span-full min-w-0"
             >
+              <h2
+                id="settings-integrations"
+                className={cn(SECTION_TITLE, "mb-3")}
+              >
+                Integraciones
+              </h2>
               <IntegrationsGroups redirectUri={outlookRedirectUri} />
-            </SettingsSection>
+            </section>
           )}
           <SignOutRow />
         </div>
       </div>
     </AppShell>
-  )
-}
-
-// Grupo de Ajustes: una SectionCard con su título; la explicación va al pie en caption (tinta 3).
-function SettingsSection({
-  title,
-  footer,
-  className,
-  children,
-}: {
-  title: string
-  footer?: React.ReactNode
-  className?: string
-  children: React.ReactNode
-}) {
-  return (
-    <SectionCard title={title} className={className}>
-      <div className="flex flex-1 flex-col gap-1">{children}</div>
-      {footer && (
-        <div className="mt-3 text-caption text-pretty text-ink-3">{footer}</div>
-      )}
-    </SectionCard>
   )
 }
 
@@ -218,14 +207,14 @@ function SignOutRow() {
   }
 
   return (
-    <div className="rounded-xl bg-card p-2 md:hidden">
+    <div className="md:hidden">
       <AlertDialog>
         <AlertDialogTrigger asChild>
           <button
             type="button"
             disabled={pending}
             aria-busy={pending || undefined}
-            className="press flex min-h-11 w-full items-center justify-center rounded-lg px-3 font-semibold text-destructive hover:bg-destructive-soft disabled:opacity-45"
+            className="press min-h-11 font-semibold text-destructive hover:underline disabled:opacity-45"
           >
             Cerrar sesión
           </button>
@@ -234,10 +223,10 @@ function SignOutRow() {
           <AlertDialogHeader>
             <AlertDialogTitle>¿Cerrar sesión?</AlertDialogTitle>
             <AlertDialogDescription>
-              Para volver a entrar te enviaremos un código a tu correo.
+              Puedes volver a entrar con un código por correo.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter>
+          <AlertDialogFooter className="*:px-1">
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
             <AlertDialogAction variant="destructive" onClick={signOut}>
               Cerrar sesión
@@ -246,91 +235,6 @@ function SignOutRow() {
         </AlertDialogContent>
       </AlertDialog>
     </div>
-  )
-}
-
-// Lo que lee el lector de pantalla en cada paso (0 a GLASS_MAX); el 2 es el por defecto.
-const GLASS_NAMES = [
-  "Muy transparente",
-  "Transparente",
-  "Normal",
-  "Casi sólida",
-  "Sólida",
-]
-
-// Tema y transparencia de controles y barras flotantes. El nivel es
-// del usuario (en la base): se ve al arrastrar y se guarda al soltar. Cinco pasos.
-function AppearanceSection({
-  dark,
-  onToggleDark,
-}: {
-  dark: boolean
-  onToggleDark: () => void
-}) {
-  const { saveGlass } = useAppearance()
-  // En el servidor no hay <html> que leer: parte en el nivel por defecto y al hidratar toma el del
-  // <html>, que ya trae el del usuario (script del layout).
-  const level = useSyncExternalStore(subscribeGlass, getGlass, () => GLASS_DEFAULT)
-
-  return (
-    <SettingsSection
-      title="Apariencia"
-      footer={
-        <>
-          <p>
-            Más transparente deja ver el contenido bajo los controles y las barras; sólida da
-            más contraste.
-          </p>
-          {/* Con «Reducir transparencia» del sistema las barras son sólidas, sea cual sea el nivel. */}
-          <p className="mt-1 hidden [@media(prefers-reduced-transparency:reduce)]:block">
-            Tu dispositivo tiene activado «Reducir transparencia»: los controles y las barras
-            se ven sólidos igual.
-          </p>
-        </>
-      }
-    >
-      {/* Booleano → switch. El tema se guarda en la base. */}
-      <div className={CONTROL_ROW}>
-        <label htmlFor="settings-dark" className="flex-1">
-          Modo oscuro
-        </label>
-        <Switch
-          id="settings-dark"
-          checked={dark}
-          onCheckedChange={onToggleDark}
-        />
-      </div>
-      <div className="mt-2 flex flex-col gap-1">
-        <div className="flex items-baseline justify-between gap-3">
-          <span>Transparencia</span>
-          <span aria-hidden className="text-callout text-ink-2">
-            {GLASS_NAMES[level]}
-          </span>
-        </div>
-        <Slider
-          value={[level]}
-          onValueChange={([v]) => {
-            if (v === level) return
-            haptic("light")
-            setGlass(v)
-          }}
-          onValueCommit={([v]) => saveGlass(v)}
-          min={0}
-          max={GLASS_MAX}
-          step={1}
-          aria-label="Transparencia de controles y barras"
-          aria-valuetext={GLASS_NAMES[level]}
-          className="h-11"
-        />
-        <div
-          aria-hidden
-          className="flex justify-between text-caption text-ink-3"
-        >
-          <span>Transparente</span>
-          <span>Sólida</span>
-        </div>
-      </div>
-    </SettingsSection>
   )
 }
 
@@ -373,48 +277,47 @@ function DueReminderSection({ initialDays }: { initialDays: number }) {
   }
 
   return (
-    <SettingsSection
-      title="Pagos por vencer"
-      footer={
-        // El ajuste se confirma con su efecto, no con el número suelto.
-        days === 0
-          ? "Recibirás el aviso el mismo día del cobro."
-          : `Un cobro del día 20 se avisaría el día ${20 - days}.`
-      }
+    <div
+      role="group"
+      aria-labelledby="settings-due"
+      className="flex flex-wrap items-center justify-between gap-2"
     >
-      <div className={cn(CONTROL_ROW, "gap-2")}>
-          <p aria-live="polite" className="flex-1 font-semibold">
-            {days === 0
-              ? "El mismo día"
-              : `${days} día${days === 1 ? "" : "s"} antes`}
-          </p>
-          <Button
-            variant="secondary"
-            size="icon"
-            disabled={pending || days === 0}
-            onClick={() => change(days - 1)}
-            aria-label="Avisar un día menos antes"
-            className="size-11"
-          >
-            <Minus />
-          </Button>
-          <Button
-            variant="secondary"
-            size="icon"
-            disabled={pending || days === DUE_MAX}
-            onClick={() => change(days + 1)}
-            aria-label="Avisar un día más antes"
-            className="size-11"
-          >
-            <Plus />
-          </Button>
+      <div>
+        <h3 id="settings-due" className="font-semibold">
+          Pagos por vencer
+        </h3>
+        <p aria-live="polite" className="text-callout text-ink-2">
+          {days === 0
+            ? "El mismo día"
+            : `${days} día${days === 1 ? "" : "s"} antes`}
+        </p>
       </div>
-    </SettingsSection>
+      <div className="flex gap-2">
+        <Button
+          type="button"
+          variant="secondary"
+          size="icon-lg"
+          disabled={pending || days === 0}
+          onClick={() => change(days - 1)}
+          aria-label="Reducir la anticipación un día"
+        >
+          <Minus aria-hidden />
+        </Button>
+        <Button
+          type="button"
+          variant="secondary"
+          size="icon-lg"
+          disabled={pending || days === DUE_MAX}
+          onClick={() => change(days + 1)}
+          aria-label="Aumentar la anticipación un día"
+        >
+          <Plus aria-hidden />
+        </Button>
+      </div>
+    </div>
   )
 }
 
-// Frecuencia del ritmo de gasto que muestra cada categoría en el inicio: lo gastado del período
-// contra el presupuesto del período. Dos valores excluyentes → control segmentado de iOS.
 const PACE_OPTIONS: { value: PaceFrequency; label: string }[] = [
   { value: "weekly", label: "Semanal" },
   { value: "daily", label: "Diario" },
@@ -450,26 +353,20 @@ function PaceSection({
   }
 
   return (
-    <SettingsSection
-      title="Ritmo de gasto"
-      footer={
-        frequency === "weekly"
-          ? "La semana parte el lunes aunque la mires el jueves."
-          : "Un gasto grande puede reventar el día; la semana lo absorbe mejor."
-      }
-    >
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <span>Ritmo de gasto</span>
       <Segmented
-        label="Frecuencia del ritmo"
+        label="Ritmo de gasto"
         value={frequency}
         options={PACE_OPTIONS}
         onChange={change}
         disabled={pending}
+        className="grow basis-44 sm:max-w-56"
       />
-    </SettingsSection>
+    </div>
   )
 }
 
-// Selección múltiple de umbrales: filas con ✓, como una lista de iOS que admite varias marcas.
 function BudgetAlertsSection({
   initialAlerts,
 }: {
@@ -495,7 +392,8 @@ function BudgetAlertsSection({
         const res = await fetch(`/api/budget-alerts?id=${existing.id}`, {
           method: "DELETE",
         })
-        if (res.ok) setAlerts((prev) => prev.filter((a) => a.id !== existing.id))
+        if (res.ok)
+          setAlerts((prev) => prev.filter((a) => a.id !== existing.id))
         else error = "No se pudo eliminar la alerta."
       } else {
         const res = await fetch("/api/budget-alerts", {
@@ -519,39 +417,41 @@ function BudgetAlertsSection({
   }
 
   return (
-    <SettingsSection
-      title="Alertas de presupuesto"
-      footer="Te avisamos cuando una categoría cruza cada % marcado de su límite."
+    <div
+      role="group"
+      aria-labelledby="settings-budget"
+      aria-describedby="settings-budget-hint"
     >
-      {/* Selección múltiple: una grilla de botones que se marcan (aria-pressed), 3 por fila. */}
+      <h3 id="settings-budget" className="font-semibold">
+        Alertas de presupuesto
+      </h3>
+      <p
+        id="settings-budget-hint"
+        className="mb-3 text-callout text-pretty text-ink-2"
+      >
+        Marca los porcentajes del límite de cada categoría.
+      </p>
       <div className="grid grid-cols-3 gap-2">
         {percents.map((p) => {
-          // La marca cambia al tocar (como iOS); si el guardado falla, vuelve sola.
           const saved = alerts.some((a) => a.percent === p)
           const on = pending === p ? !saved : saved
           return (
-            <button
+            <Button
               key={p}
               type="button"
+              variant={on ? "default" : "secondary"}
               aria-pressed={on}
               aria-busy={pending === p || undefined}
               onClick={() => toggle(p)}
               disabled={pending !== null && pending !== p}
-              className={cn(
-                "press flex min-h-11 items-center justify-center gap-1.5 rounded-md px-2 font-semibold transition-colors disabled:opacity-45",
-                on
-                  ? "bg-primary text-primary-foreground hover:brightness-110"
-                  : "bg-secondary text-ink-2 hover:bg-surface-3 hover:text-foreground"
-              )}
+              className="min-h-11 gap-1 px-1 tabular-nums"
             >
-              {on && (
-                <Check aria-hidden className="size-4 shrink-0" strokeWidth={2.5} />
-              )}
+              {on && <Check aria-hidden />}
               {p}%
-            </button>
+            </Button>
           )
         })}
       </div>
-    </SettingsSection>
+    </div>
   )
 }

@@ -402,7 +402,7 @@ function summary(p: ReconciliationPreview) {
     parts
       .filter(([n]) => n > 0)
       .map(([n, one, many]) => `${n} ${n === 1 ? one : many}`)
-      .join(" · ") || "Sin cambios en los movimientos"
+      .join(", ") || "Sin cambios en los movimientos"
   )
 }
 
@@ -620,7 +620,7 @@ function Review({
                 <MovementLine
                   date={before.date}
                   description={before.description}
-                  tag={kept ? "Se conserva" : "Retención · Se anula"}
+                  tag={kept ? "Se conserva" : "Se anula la retención"}
                   amount={
                     <span
                       className={cn(
@@ -636,7 +636,7 @@ function Review({
                   type="button"
                   variant="link"
                   aria-disabled={disabled || undefined}
-                  aria-label={`${action} · ${before.description} · ${formatShortDateHeader(before.date)} · ${money(before.amount, before.currency)}`}
+                  aria-label={`${action}, ${before.description}, ${formatShortDateHeader(before.date)}, ${money(before.amount, before.currency)}`}
                   onClick={() =>
                     !disabled && onToggleRetention(before.id, before.date)
                   }
@@ -729,7 +729,7 @@ function MovementLine({
         <p className="truncate font-semibold">{description}</p>
         <p className="text-callout wrap-anywhere text-ink-2">
           {formatShortDateHeader(date)}
-          {tag && ` · ${tag}`}
+          {tag && <span className="ml-3">{tag}</span>}
         </p>
       </div>
       <span
@@ -804,7 +804,7 @@ function AmbiguousRow({
                   )}
                 >
                   {o.detail}
-                  {taken && " · Ya elegido en otra fila"}
+                  {taken && <span className="block">Ya elegido en otra fila</span>}
                 </span>
               </span>
               {/* La elegida lleva su marca además del tono. */}

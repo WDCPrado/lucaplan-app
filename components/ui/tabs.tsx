@@ -4,11 +4,10 @@ import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 import { Tabs as TabsPrimitive } from "radix-ui"
 
-import { ControlLens } from "@/components/ui/control-glass"
 
 import { cn } from "@/lib/utils"
 
-const TabsGlassContext = React.createContext<string | null>(null)
+const TabValueContext = React.createContext<string | null>(null)
 
 function Tabs({
   className,
@@ -21,7 +20,7 @@ function Tabs({
 }: React.ComponentProps<typeof TabsPrimitive.Root>) {
   const [own, setOwn] = React.useState(defaultValue ?? "")
   return (
-    <TabsGlassContext.Provider value={value ?? own}>
+    <TabValueContext.Provider value={value ?? own}>
       <TabsPrimitive.Root
         value={value ?? own}
         onValueChange={(next) => {
@@ -38,7 +37,7 @@ function Tabs({
       >
         {children}
       </TabsPrimitive.Root>
-    </TabsGlassContext.Provider>
+    </TabValueContext.Provider>
   )
 }
 
@@ -64,16 +63,13 @@ function TabsList({
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.List> &
   VariantProps<typeof tabsListVariants>) {
-  const value = React.useContext(TabsGlassContext)
   return (
     <TabsPrimitive.List
-      data-glass-host={variant === "default" ? "" : undefined}
       data-slot="tabs-list"
       data-variant={variant}
       className={cn(tabsListVariants({ variant }), className)}
       {...props}
     >
-      {variant === "default" && <ControlLens value={value} />}
       {children}
     </TabsPrimitive.List>
   )
@@ -84,7 +80,7 @@ function TabsTrigger({
   children,
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.Trigger>) {
-  const value = React.useContext(TabsGlassContext)
+  const value = React.useContext(TabValueContext)
   return (
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
@@ -100,8 +96,7 @@ function TabsTrigger({
       {value === props.value && (
         <span
           aria-hidden
-          data-glass-highlight=""
-          className="pointer-events-none absolute inset-0 rounded-sm bg-card shadow-thumb group-data-[variant=line]/tabs-list:hidden [[data-glass-moving]_&]:opacity-0"
+          className="pointer-events-none absolute inset-0 rounded-sm bg-card shadow-thumb group-data-[variant=line]/tabs-list:hidden"
         />
       )}
       <span className="relative inline-flex items-center gap-1.5">

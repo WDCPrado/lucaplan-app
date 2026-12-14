@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils"
 import { linkHost } from "@/lib/schemas/recurring-url"
 import { currentPeriod, formatCLP } from "@/lib/finance-format"
 import { AppShell } from "./app-shell"
-import { Chevron, IconTile, InlineNotice, KeyLine, ListRow, SectionCard } from "./blocks"
+import { Chevron, IconTile, KeyLine, ListRow, SectionCard } from "./blocks"
 import { CategoryIcon } from "./category-icons"
 import { RecurringModal } from "./recurring-modal"
 import { InstallmentsSection } from "./installments-view"
@@ -30,7 +30,11 @@ function nextChargeLabel(iso: string): string {
   const date = new Date(iso)
   // La fecha viene de un @db.Date (medianoche UTC): se lee en UTC. `today` es un instante real:
   // se lee en local, que es el día que el usuario tiene en su calendario.
-  const dueDay = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
+  const dueDay = Date.UTC(
+    date.getUTCFullYear(),
+    date.getUTCMonth(),
+    date.getUTCDate()
+  )
   const t = currentPeriod()
   const todayDay = Date.UTC(t.year, t.month - 1, t.day)
   const days = Math.round((dueDay - todayDay) / 86_400_000)
@@ -94,17 +98,19 @@ export function RecurringView({
 
   return (
     <AppShell>
-      {/* Móvil: una columna. xl: Recurrentes y Cuotas lado a lado, de la misma altura (items-stretch),
-          con los bordes en la línea de la barra superior (page-container). */}
       <div className="page-container">
-        <div className="grid gap-4 md:gap-6 xl:grid-cols-2 xl:items-stretch">
+        <div className="grid items-start gap-7 pt-3 md:pt-5 xl:grid-cols-2 xl:gap-x-[5%]">
           {/* Sin botón "Nuevo": una recurrente solo nace de un movimiento (el use case rechaza el
               alta suelta). */}
           <SectionCard
             title="Recurrentes"
             keyLine={
               templates.length > 0 && (
-                <KeyLine value={<span className="text-committed">{formatCLP(committed)}</span>} note={<span className="text-committed">comprometido al mes</span>} />
+                <KeyLine
+                  className="mb-1 text-screen-title"
+                  value={formatCLP(committed)}
+                  note="comprometido al mes"
+                />
               )
             }
           >
@@ -114,25 +120,38 @@ export function RecurringView({
               <div className="flex flex-col gap-4">
                 {/* Lo accionable: lo que falta cobrar dentro del mes (hay que reservarlo). */}
                 {dueTotal > 0 && (
-                  <InlineNotice
-                    tone="accent"
-                    label="Reserva antes de fin de mes"
-                    value={formatCLP(dueTotal)}
-                  />
+                  <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-callout text-ink-2">
+                    Por cobrar este mes
+                    <span className="font-semibold text-committed">
+                      {formatCLP(dueTotal)}
+                    </span>
+                  </p>
                 )}
 
                 {active.length > 0 && (
-                  <ul className="flex flex-col gap-2">
+                  <ul className="flex flex-col gap-1">
                     {active.map((t) => (
-                      <RecurringRow key={t.id} template={t} onEdit={() => edit(t)} />
+                      <RecurringRow
+                        key={t.id}
+                        template={t}
+                        onEdit={() => edit(t)}
+                      />
                     ))}
                   </ul>
                 )}
 
                 {paused.length > 0 && (
-                  <RecurringGroup title="Pausadas" count={paused.length} defaultOpen>
+                  <RecurringGroup
+                    title="Pausadas"
+                    count={paused.length}
+                    defaultOpen
+                  >
                     {paused.map((t) => (
-                      <RecurringRow key={t.id} template={t} onEdit={() => edit(t)} />
+                      <RecurringRow
+                        key={t.id}
+                        template={t}
+                        onEdit={() => edit(t)}
+                      />
                     ))}
                   </RecurringGroup>
                 )}
@@ -140,7 +159,11 @@ export function RecurringView({
                 {ended.length > 0 && (
                   <RecurringGroup title="Finalizadas" count={ended.length}>
                     {ended.map((t) => (
-                      <RecurringRow key={t.id} template={t} onEdit={() => edit(t)} />
+                      <RecurringRow
+                        key={t.id}
+                        template={t}
+                        onEdit={() => edit(t)}
+                      />
                     ))}
                   </RecurringGroup>
                 )}
@@ -148,7 +171,11 @@ export function RecurringView({
             )}
           </SectionCard>
 
-          <InstallmentsSection plans={plans} accounts={accounts} categories={categories} />
+          <InstallmentsSection
+            plans={plans}
+            accounts={accounts}
+            categories={categories}
+          />
         </div>
       </div>
 
@@ -183,13 +210,13 @@ function RecurringGroup({
 }) {
   return (
     <details open={defaultOpen} className="group">
-      <summary className="press -mx-2 flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md px-2 text-callout font-semibold text-ink-2 hover:bg-secondary [&::-webkit-details-marker]:hidden">
+      <summary className="press -mx-2 flex min-h-11 cursor-pointer list-none items-center gap-2 px-2 text-callout font-semibold text-ink-2 hover:bg-secondary [&::-webkit-details-marker]:hidden">
         <span className="flex-1">
-          {title} <span className="font-normal text-ink-3">· {count}</span>
+          {title} <span className="font-normal text-ink-3">({count})</span>
         </span>
         <Chevron className="group-open:rotate-180" />
       </summary>
-      <ul className="mt-2 flex flex-col gap-2">{children}</ul>
+      <ul className="mt-2 flex flex-col gap-1">{children}</ul>
     </details>
   )
 }
@@ -210,12 +237,19 @@ function RecurringRow({
   const status = t.hasEnded
     ? `Terminó el ${shortDate(t.endDate!)}`
     : t.isActive && !t.currentPeriodPaid
-      ? t.possiblePayment ? "Posible pago" : nextChargeLabel(t.nextExecution)
+      ? t.possiblePayment
+        ? "Posible pago"
+        : nextChargeLabel(t.nextExecution)
       : null
   return (
     <li>
       <ListRow
         onClick={onEdit}
+        className={cn(
+          "gap-2 rounded-none sm:gap-3",
+          // En 320 px el enlace ocupa el espacio del icono decorativo.
+          t.url && "max-[23rem]:[&>span:first-of-type]:hidden"
+        )}
         // Decorativo: atenuarlo marca la fila inactiva sin tocar el contraste del texto.
         icon={
           <span aria-hidden className={cn(inactive && "opacity-50")}>
@@ -226,12 +260,13 @@ function RecurringRow({
         }
         title={t.label}
         meta={
-          <span className="truncate">
-            {t.categoryName}
-            {periodicity && ` · ${periodicity}`}
-            {/* La vigencia se ve sin abrir el modal: es lo que uno olvida haber fijado. */}
-            {t.endDate && !t.hasEnded && ` · hasta ${shortDate(t.endDate)}`}
-          </span>
+          <>
+            <span className="truncate text-caption">{t.categoryName}</span>
+            {periodicity && <span className="text-caption">{periodicity}</span>}
+            {t.endDate && !t.hasEnded && (
+              <span className="text-caption">Hasta {shortDate(t.endDate)}</span>
+            )}
+          </>
         }
         // El portal de pago va dentro de la fila: tocarlo abre el portal sin abrir el modal.
         aside={
@@ -240,20 +275,23 @@ function RecurringRow({
               href={t.url}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label={`Abrir ${linkHost(t.url)}`}
-              className="press flex min-h-11 max-w-32 min-w-0 shrink items-center"
+              aria-label={`Abrir ${linkHost(t.url)} para pagar ${t.label} en otra pestaña`}
+              title={linkHost(t.url)}
+              className="press flex min-h-11 max-w-32 min-w-11 items-center justify-center gap-1 text-caption text-primary hover:underline"
             >
-              <span className="flex h-8 min-w-0 items-center gap-1 rounded-md bg-secondary px-2 text-caption text-primary hover:bg-primary-soft">
-                <span aria-hidden className="truncate max-sm:hidden">
-                  {linkHost(t.url)}
-                </span>
-                <ArrowUpRight aria-hidden className="size-3.5 shrink-0" />
+              <span aria-hidden className="truncate max-sm:hidden">
+                {linkHost(t.url)}
               </span>
+              <ArrowUpRight aria-hidden className="size-4 shrink-0" />
             </a>
           )
         }
         // Pausada o finalizada: el monto en tinta 3 (ya no compromete el mes).
-        value={<span className={cn(inactive && "text-ink-3")}>{formatCLP(t.baseAmount)}</span>}
+        value={
+          <span className={cn(inactive && "text-ink-3")}>
+            {formatCLP(t.baseAmount)}
+          </span>
+        }
         valueNote={
           t.currentPeriodPaid && !t.hasEnded && t.isActive ? (
             <span className="flex items-center gap-1 text-success">
@@ -261,10 +299,13 @@ function RecurringRow({
               Pagado
             </span>
           ) : (
-            status
+            status && (
+              <span className="block max-w-24 text-wrap sm:max-w-none">
+                {status}
+              </span>
+            )
           )
         }
-        chevron
       />
     </li>
   )
@@ -274,12 +315,9 @@ function RecurringRow({
 // camino es desde un movimiento.
 function EmptyState() {
   return (
-    <div className="rounded-lg bg-secondary px-4 py-8 text-center">
-      <h3 className="font-semibold">Anticipa lo que ya sabes que vas a pagar</h3>
-      <p className="mx-auto mt-1 max-w-sm text-callout text-balance text-ink-2">
-        Para crear una, abre el movimiento del cargo y elige{" "}
-        <span className="font-semibold text-foreground">Hacer recurrente</span>.
-      </p>
-    </div>
+    <p className="text-callout text-ink-2">
+      Abre un movimiento y elige{" "}
+      <strong className="font-semibold">Hacer recurrente</strong>.
+    </p>
   )
 }

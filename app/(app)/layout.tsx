@@ -53,7 +53,7 @@ export default async function AppLayout({
   const label = session.user.name || session.user.email || "Usuario"
   return (
     <AppearanceProvider initial={settings} stored={stored}>
-      {/* Tema y vidrio del usuario sobre <html> antes de pintar la app (ver lib/appearance.ts).
+      {/* Tema y preferencias heredadas del usuario sobre <html> antes de pintar la app (ver lib/appearance.ts).
           Corre en la carga del documento; en una navegación del cliente React no ejecuta scripts
           (queda inerte, y en desarrollo React lo avisa en consola) y ahí los aplica
           AppearanceProvider antes de pintar. */}

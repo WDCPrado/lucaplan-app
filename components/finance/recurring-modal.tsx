@@ -3,18 +3,24 @@
 import { cn } from "@/lib/utils"
 import { useId, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
-import { ArrowUpRight, Check, ChevronRight, Loader } from "lucide-react"
+import { ArrowUpRight, Check, Loader } from "lucide-react"
 import { toast } from "sonner"
 
 import {
   ModalDangerRow,
   ModalSection,
   modalActionRow,
-  modalRow,
   ResponsiveModal,
 } from "@/components/ui/responsive-modal"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Slider } from "@/components/ui/slider"
 import {
   AlertDialog,
@@ -28,9 +34,14 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
 import { haptic } from "@/lib/haptics"
-import { groupByCurrency, todayKey } from "@/lib/finance-format"
-import { RECURRING_URL_MAX, linkHost, recurringUrlSchema } from "@/lib/schemas/recurring-url"
+import { formatMoney, todayKey } from "@/lib/finance-format"
+import {
+  RECURRING_URL_MAX,
+  linkHost,
+  recurringUrlSchema,
+} from "@/lib/schemas/recurring-url"
 import { useMoneyInput } from "@/hooks/use-money-input"
+import { FinanceField } from "./finance-form-field"
 import { CategoryIcon } from "./category-icons"
 import { DatePicker } from "./transaction-modal"
 import { Segmented } from "./segmented"
@@ -50,17 +61,6 @@ import type {
   RecurringDTO,
   RecurringCandidateDTO,
 } from "@/arch/v1/application/finance-use-cases/finance-read"
-
-// Fecha de término escrita completa, para revisar el año de un vistazo.
-function readableEnd(iso: string): string | null {
-  const d = new Date(`${iso}T12:00:00`)
-  if (Number.isNaN(d.getTime())) return null
-  return d.toLocaleDateString("es-CL", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  })
-}
 
 const PERIODICITIES = [
   { value: "monthly", label: "Mensual" },
@@ -136,6 +136,7 @@ export function RecurringModal({
   )
   const [withEnd, setWithEnd] = useState(!!template?.endDate)
   // Enlace al portal donde se paga (opcional): se escribe libre y se normaliza al guardar.
+  const urlId = `${formId}-url`
   const [url, setUrl] = useState(template?.url ?? "")
   const [urlError, setUrlError] = useState<string | null>(null)
   const [busy, setBusy] = useState<Busy>(null)
@@ -171,7 +172,8 @@ export function RecurringModal({
     tolerancePct !== template.tolerancePct ||
     periodicity !== template.periodicity ||
     (needsDay && day !== (template.dayOfMonth ?? 1)) ||
-    (endDate || null) !== (template.endDate ? template.endDate.slice(0, 10) : null) ||
+    (endDate || null) !==
+      (template.endDate ? template.endDate.slice(0, 10) : null) ||
     url.trim() !== (template.url ?? "")
   const canSave =
     dirty &&
@@ -210,7 +212,7 @@ export function RecurringModal({
     const nextUrl = parseUrl()
     if (nextUrl === undefined) {
       haptic("error")
-      document.getElementById("recurring-url")?.focus()
+      document.getElementById(urlId)?.focus()
       return
     }
     // El enlace va solo si cambió (al crear, solo si se escribió).
@@ -358,7 +360,10 @@ export function RecurringModal({
   function pickTransaction(tx: RecurringCandidateDTO) {
     patch(
       "pick",
-      { paidWithTransactionId: tx.id, confirmDifferentDescription: tx.requiresConfirmation },
+      {
+        paidWithTransactionId: tx.id,
+        confirmDifferentDescription: tx.requiresConfirmation,
+      },
       "Cobro vinculado al movimiento",
       "No se pudo vincular el movimiento"
     )
@@ -426,74 +431,72 @@ export function RecurringModal({
       }
     >
       {accounts.length === 0 ? (
-        <div className="px-4 py-10 text-center text-callout text-muted-foreground">
-          Necesitas una cuenta para crear un gasto recurrente.
-        </div>
+        <p className="text-callout text-ink-2">
+          Conecta una cuenta para crear una recurrente.
+        </p>
       ) : (
         <div className="flex flex-col gap-6">
-          {/* Estado del cobro del período: va arriba porque es el estado, no un campo. Elegir el
-              movimiento a mano cubre el cargo que llegó con otra fecha y no se enganchó solo. */}
           {template && template.isActive && !template.hasEnded && (
-            <ModalSection>
-              <p className={cn(modalRow, "text-callout")}>
-                {template.currentPeriodPaid
-                  ? "El cobro de este período ya está registrado."
-                  : template.possiblePayment
-                    ? "Hay un posible pago con otra descripción. Revísalo antes de marcar la recurrente como pagada."
-                    : "El cobro de este período todavía no llega."}
+            <div className="flex flex-col gap-2">
+              <p className="flex items-center gap-2 text-callout font-semibold">
+                {template.currentPeriodPaid ? (
+                  <>
+                    <Check aria-hidden className="size-4 text-success" />
+                    Pagado este período
+                  </>
+                ) : template.possiblePayment ? (
+                  "Revisa el pago con otra descripción antes de confirmar."
+                ) : (
+                  "Cobro pendiente este período"
+                )}
               </p>
-              {!template.currentPeriodPaid && (
-                <button
-                  type="button"
-                  onClick={markPaid}
-                  disabled={saving}
-                  aria-busy={busy === "paid" || undefined}
-                  className={cn(modalActionRow, "font-semibold text-primary")}
-                >
-                  <span className="min-w-0 flex-1">Ya lo pagué</span>
-                  {busy === "paid" && <BusySpinner />}
-                </button>
-              )}
-              {(!template.currentPeriodPaid ||
-                template.currentPeriodPaidManually) && (
-                // Abre otra hoja: fila con chevron, como las de Ajustes.
-                <button
-                  type="button"
-                  onClick={openPicker}
-                  disabled={saving}
-                  aria-busy={busy === "pick" || undefined}
-                  className={modalActionRow}
-                >
-                  <span className="min-w-0 flex-1">
-                    {template.possiblePayment ? "Revisar posible pago" : "Elegir movimiento"}
-                  </span>
-                  {busy === "pick" ? (
-                    <BusySpinner />
-                  ) : (
-                    <ChevronRight aria-hidden className="size-4 shrink-0 text-ink-3" />
-                  )}
-                </button>
-              )}
-            </ModalSection>
+              <div className="flex flex-wrap gap-2 empty:hidden">
+                {!template.currentPeriodPaid && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    className="min-h-11"
+                    onClick={markPaid}
+                    disabled={saving}
+                    aria-busy={busy === "paid" || undefined}
+                  >
+                    Ya lo pagué
+                    {busy === "paid" && <BusySpinner />}
+                  </Button>
+                )}
+                {(!template.currentPeriodPaid ||
+                  template.currentPeriodPaidManually) && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="link"
+                    className="min-h-11"
+                    onClick={openPicker}
+                    disabled={saving}
+                    aria-busy={busy === "pick" || undefined}
+                  >
+                    {template.possiblePayment
+                      ? "Revisar posible pago"
+                      : "Elegir movimiento"}
+                    {busy === "pick" && <BusySpinner />}
+                  </Button>
+                )}
+              </div>
+            </div>
           )}
 
-          {/* El enlace guardado, para ir a pagar: fila de acción como un enlace de Contactos. Usa
-              el valor guardado, no el que se está escribiendo abajo. */}
           {template?.url && (
-            <ModalSection>
-              <a
-                href={template.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={cn(modalActionRow, "font-semibold text-primary")}
-              >
-                <span className="min-w-0 flex-1 truncate">
-                  Abrir {linkHost(template.url)}
-                </span>
-                <ArrowUpRight aria-hidden className="size-5 shrink-0" />
-                <span className="sr-only">(se abre en otra pestaña)</span>
-              </a>
-            </ModalSection>
+            <a
+              href={template.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex min-h-11 max-w-full min-w-0 items-center gap-1 self-start text-callout font-semibold text-primary hover:underline"
+            >
+              <span className="truncate">Abrir {linkHost(template.url)}</span>
+              <ArrowUpRight aria-hidden className="size-4 shrink-0" />
+              <span className="sr-only">(se abre en otra pestaña)</span>
+            </a>
           )}
 
           <form
@@ -504,268 +507,228 @@ export function RecurringModal({
               e.preventDefault()
               save()
             }}
-            className="flex flex-col gap-7"
+            className="flex flex-col gap-5"
           >
-            {/* 1 · Qué se cobra ---------------------------------------------- */}
-            {/* La categoría la manda el movimiento, no la plantilla: si se pudiera editar en los
-                dos lados habría dos verdades. Como una recurrente solo nace de un movimiento,
-                la categoría siempre es heredada; se cambia recategorizando el movimiento. */}
-            <ModalSection
-              title="Qué se cobra"
-              footer="El nombre es solo para reconocerla aquí; cambiarlo no afecta la detección del cargo en el correo."
+            <div className="grid gap-4 sm:grid-cols-2">
+              <FinanceField
+                id={`${formId}-name`}
+                label="Nombre"
+                required
+                hint={
+                  <span className="flex items-center gap-1.5">
+                    <CategoryIcon
+                      icon={inheritedCategory?.icon ?? null}
+                      size={16}
+                      color={inheritedCategory?.color ?? undefined}
+                    />
+                    <span className="truncate">
+                      <span className="sr-only">
+                        Categoría del movimiento:{" "}
+                      </span>
+                      {inheritedCategory?.name ?? "Sin categoría"}
+                    </span>
+                  </span>
+                }
+              >
+                <Input
+                  id={`${formId}-name`}
+                  required
+                  placeholder="Ej. Arriendo"
+                  value={label}
+                  onChange={(e) => setLabel(e.target.value)}
+                  aria-describedby={`${formId}-name-hint`}
+                />
+              </FinanceField>
+              <FinanceField
+                id={`${formId}-account`}
+                label="Cuenta del cargo"
+                required
+              >
+                <Select
+                  value={account?.id}
+                  onValueChange={setAccountId}
+                  required
+                >
+                  <SelectTrigger
+                    id={`${formId}-account`}
+                    className="w-full min-w-0 [&_[data-slot=select-value]]:truncate"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent
+                    position="popper"
+                    className="w-(--radix-select-trigger-width)"
+                  >
+                    {accounts.map((a) => (
+                      <SelectItem
+                        key={a.id}
+                        value={a.id}
+                        className="min-h-11 wrap-anywhere"
+                      >
+                        {a.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </FinanceField>
+            </div>
+
+            <FinanceField
+              id={`${formId}-amount`}
+              label={`Monto base (${currency})`}
+              required
             >
               <Input
-                placeholder="Ej. Arriendo depto"
-                value={label}
-                onChange={(e) => setLabel(e.target.value)}
-                aria-label="Nombre"
-                className="h-11 px-4"
+                id={`${formId}-amount`}
+                required
+                inputMode="numeric"
+                placeholder="0"
+                value={money.display}
+                onChange={(e) => money.onChange(e.target.value)}
+                className="h-12 text-screen-title font-semibold"
               />
-              <div className={modalRow}>
-                <CategoryIcon
-                  icon={inheritedCategory?.icon ?? null}
-                  size={18}
-                  color={inheritedCategory?.color ?? undefined}
-                />
-                <span className="min-w-0 flex-1 truncate text-body">
-                  {inheritedCategory?.name ?? "Sin categoría"}
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-callout">
+                <span className="text-ink-2">
+                  Rango de cobro {invalidTolerance ? "" : `±${tolerancePct}%`}
                 </span>
-                <span className="shrink-0 text-callout text-muted-foreground">
-                  Del movimiento
-                </span>
+                {!invalidTolerance && (
+                  <span className="font-semibold">
+                    {formatMoney(min.toMajor(), currency)} –{" "}
+                    {formatMoney(max.toMajor(), currency)}
+                  </span>
+                )}
               </div>
-            </ModalSection>
+              <div className="flex items-center gap-3">
+                <Slider
+                  min={0}
+                  max={50}
+                  step={5}
+                  value={[sliderValue]}
+                  onValueChange={([v]) => {
+                    if (v === tolerancePct && customTolerance === null) return
+                    haptic("light")
+                    setCustomTolerance(null)
+                    setTolerancePct(v)
+                  }}
+                  className="min-w-0 flex-1"
+                  aria-label="Tolerancia rápida del monto (0 a 50%)"
+                  aria-valuetext={`${sliderValue} por ciento`}
+                />
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  className="h-11"
+                  aria-expanded={customTolerance !== null}
+                  aria-controls={customToleranceId}
+                  onClick={() =>
+                    setCustomTolerance(
+                      customTolerance === null ? String(tolerancePct) : null
+                    )
+                  }
+                >
+                  Ajustar %
+                </Button>
+              </div>
+              <div id={customToleranceId} hidden={customTolerance === null}>
+                {customTolerance !== null && (
+                  <FinanceField
+                    id={`${customToleranceId}-input`}
+                    label="Tolerancia personalizada (%)"
+                    error={
+                      invalidTolerance
+                        ? "Usa un entero entre 0 y 100."
+                        : undefined
+                    }
+                  >
+                    <Input
+                      id={`${customToleranceId}-input`}
+                      inputMode="numeric"
+                      value={customTolerance}
+                      onChange={(e) => changeCustomTolerance(e.target.value)}
+                      aria-invalid={invalidTolerance}
+                      aria-describedby={
+                        invalidTolerance
+                          ? `${customToleranceId}-input-error`
+                          : undefined
+                      }
+                      className="max-w-32"
+                    />
+                  </FinanceField>
+                )}
+              </div>
+            </FinanceField>
 
-            {/* 2 · Cuánto ---------------------------------------------------- */}
-            {/* El rango ES el concepto de la recurrente: el cargo real varía mes a mes y aun así
-                debe reconocerse. Por eso va en tamaño de dato, no en letra chica. */}
-            <ModalSection title="Cuánto">
-              <div className="flex items-baseline gap-2 px-4 py-2">
-                <span className="text-title text-ink-3">
-                  $
-                </span>
-                <Input
-                  inputMode="numeric"
-                  placeholder="0"
-                  value={money.display}
-                  onChange={(e) => money.onChange(e.target.value)}
-                  aria-label="Monto base"
-                  // md:text-display: el Input trae su tamaño de escritorio y dejaba el monto chico.
-                  className="tabular h-12 min-w-0 border-0 bg-transparent px-0 text-display font-semibold shadow-none focus-visible:ring-0 md:text-display"
-                />
-              </div>
-              <div className="px-4 py-3">
-                <div className="mb-1 flex items-baseline justify-between gap-2">
-                  <span className="text-callout text-muted-foreground">
-                    Reconoce cargos entre
-                  </span>
-                  <span className="tabular text-callout text-muted-foreground">
-                    {invalidTolerance ? "—" : `±${tolerancePct}%`}
-                  </span>
-                </div>
-                <div className="tabular flex flex-wrap items-baseline gap-x-2 text-body font-semibold">
-                  {invalidTolerance ? (
-                    <span className="text-muted-foreground">—</span>
-                  ) : (
-                    <>
-                      <span>{groupByCurrency(min.toMajor(), currency)}</span>
-                      <span className="text-muted-foreground">—</span>
-                      <span>{groupByCurrency(max.toMajor(), currency)}</span>
-                    </>
-                  )}
-                </div>
-                <div className="mt-2 flex items-center gap-3">
-                  <Slider
-                    min={0}
-                    max={50}
-                    step={5}
-                    value={[sliderValue]}
-                    onValueChange={([v]) => {
-                      if (v === tolerancePct && customTolerance === null) return
-                      haptic("light")
-                      setCustomTolerance(null)
-                      setTolerancePct(v)
-                    }}
-                    className="min-w-0 flex-1"
-                    aria-label="Tolerancia rápida del monto (0 a 50%)"
-                    aria-valuetext={`${sliderValue} por ciento`}
+            <ModalSection plain title="Frecuencia">
+              <Segmented
+                value={periodicity}
+                options={PERIODICITIES}
+                className="[&_[role=radio]]:px-1"
+                onChange={(v) => {
+                  haptic("light")
+                  setPeriodicity(v)
+                }}
+                label="Frecuencia"
+              />
+              {needsDay && (
+                <FinanceField
+                  id={`${formId}-day`}
+                  label="Día de cobro"
+                  required
+                  hint="Si el día no existe, se usa el último del mes."
+                >
+                  <DayOfMonthPicker
+                    id={`${formId}-day`}
+                    value={day}
+                    onChange={setDay}
+                    aria-describedby={`${formId}-day-hint`}
+                  />
+                </FinanceField>
+              )}
+              {withEnd ? (
+                <FinanceField id={`${formId}-end`} label="Fecha de término">
+                  <DatePicker
+                    id={`${formId}-end`}
+                    value={endDate}
+                    onChange={setEndDate}
+                    placeholder="Fecha de término"
+                    fromDate={(
+                      template?.startDate ?? new Date().toISOString()
+                    ).slice(0, 10)}
                   />
                   <Button
                     type="button"
-                    variant="outline"
+                    variant="link"
                     size="sm"
-                    className="h-11"
-                    aria-expanded={customTolerance !== null}
-                    aria-controls={customToleranceId}
-                    onClick={() =>
-                      setCustomTolerance(
-                        customTolerance === null ? String(tolerancePct) : null
-                      )
-                    }
-                  >
-                    Personalizado
-                  </Button>
-                </div>
-                <div id={customToleranceId} hidden={customTolerance === null}>
-                  {customTolerance !== null && (
-                    <div className="mt-2 space-y-1.5">
-                      <label
-                        htmlFor={`${customToleranceId}-input`}
-                        className="text-callout text-muted-foreground"
-                      >
-                        Tolerancia personalizada (%)
-                      </label>
-                      <Input
-                        id={`${customToleranceId}-input`}
-                        inputMode="numeric"
-                        value={customTolerance}
-                        onChange={(e) => changeCustomTolerance(e.target.value)}
-                        aria-invalid={invalidTolerance}
-                        aria-describedby={`${customToleranceId}-hint`}
-                        className="h-11 max-w-32 tabular"
-                      />
-                      <p
-                        id={`${customToleranceId}-hint`}
-                        className={cn(
-                          "text-callout",
-                          invalidTolerance ? "text-destructive" : "text-muted-foreground"
-                        )}
-                      >
-                        Ingresa un número entero entre 0 y 100.
-                      </p>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </ModalSection>
-
-            {/* 3 · Cuándo ---------------------------------------------------- */}
-            <ModalSection
-              title="Cuándo"
-              footer={
-                <>
-                  {needsDay && (
-                    <p>
-                      Si el mes no tiene ese día (ej. 31 en febrero), se usa el
-                      último.
-                    </p>
-                  )}
-                  {/* La fecha en palabras: el input muestra 25/08/2027 y el año se lee de reojo.
-                      Escrito completo, un error de año salta a la vista antes de guardar. */}
-                  {endDate && (
-                    <p>
-                      {readableEnd(endDate)
-                        ? `Se cobra hasta el ${readableEnd(endDate)}; después queda finalizada.`
-                        : "El último cobro es el de esa fecha; después queda finalizada."}
-                    </p>
-                  )}
-                </>
-              }
-            >
-              <div className="px-4 py-2">
-                <Segmented
-                  value={periodicity}
-                  options={PERIODICITIES}
-                  onChange={(v) => {
-                    haptic("light")
-                    setPeriodicity(v)
-                  }}
-                  label="Frecuencia"
-                />
-              </div>
-              {needsDay && (
-                <div className="px-4 py-2">
-                  <DayOfMonthPicker value={day} onChange={setDay} />
-                </div>
-              )}
-              {withEnd ? (
-                <div className="flex items-center gap-1 py-2 pr-1 pl-4">
-                  <span className="min-w-0 flex-1">
-                    <DatePicker
-                      value={endDate}
-                      onChange={setEndDate}
-                      placeholder="Fecha de término"
-                      fromDate={(
-                        template?.startDate ?? new Date().toISOString()
-                      ).slice(0, 10)}
-                    />
-                  </span>
-                  <Button
-                    type="button"
-                    variant="ghost"
+                    className="min-h-11 self-start"
                     onClick={() => {
                       setWithEnd(false)
                       setEndDate("")
                     }}
-                    className="press h-11 shrink-0 px-3 text-body text-primary hover:bg-transparent hover:text-primary"
                   >
                     Sin término
                   </Button>
-                </div>
+                </FinanceField>
               ) : (
-                <button
+                <Button
                   type="button"
-                  // El campo se abre VACÍO a propósito: una fecha propuesta (p. ej. "+1 año") se
-                  // acepta sin mirar el año y termina guardando una vigencia que nadie eligió.
+                  variant="link"
+                  size="sm"
+                  className="min-h-11 self-start"
                   onClick={() => setWithEnd(true)}
-                  className={modalActionRow}
                 >
-                  <span className="min-w-0 flex-1">Hasta cuándo</span>
-                  <span className="shrink-0 text-muted-foreground">
-                    No termina
-                  </span>
-                  <ChevronRight aria-hidden className="size-4 shrink-0 text-ink-3" />
-                </button>
+                  Definir fecha de término
+                </Button>
               )}
             </ModalSection>
 
-            {/* Elección única entre cuentas, como en Ajustes de iOS: filas con ✓ en la elegida. */}
-            <ModalSection title="Cuenta del cargo">
-              {accounts.map((a) => {
-                const selected = a.id === account?.id
-                return (
-                  <button
-                    key={a.id}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => setAccountId(a.id)}
-                    className={modalActionRow}
-                  >
-                    <span className="min-w-0 flex-1 truncate">{a.name}</span>
-                    {selected && (
-                      <Check
-                        aria-hidden
-                        className="size-5 shrink-0 text-primary"
-                        strokeWidth={2.5}
-                      />
-                    )}
-                  </button>
-                )
-              })}
-            </ModalSection>
-
-            {/* Enlace opcional al portal de pago: se abre después desde la recurrente. */}
-            <ModalSection
-              title="Enlace"
-              footer={
-                urlError ? (
-                  <p
-                    id="recurring-url-error"
-                    role="alert"
-                    className="text-destructive"
-                  >
-                    {urlError}
-                  </p>
-                ) : (
-                  <span id="recurring-url-hint">
-                    Opcional. El portal donde pagas esta cuenta, para abrirlo
-                    desde aquí.
-                  </span>
-                )
-              }
+            <FinanceField
+              id={urlId}
+              label="Enlace de pago (opcional)"
+              error={urlError ?? undefined}
             >
               <Input
-                id="recurring-url"
+                id={urlId}
                 type="url"
                 inputMode="url"
                 autoComplete="url"
@@ -785,14 +748,10 @@ export function RecurringModal({
                   const next = parseUrl()
                   if (next) setUrl(next)
                 }}
-                aria-label="Enlace"
                 aria-invalid={!!urlError || undefined}
-                aria-describedby={
-                  urlError ? "recurring-url-error" : "recurring-url-hint"
-                }
-                className="h-11 px-4"
+                aria-describedby={urlError ? `${urlId}-error` : undefined}
               />
-            </ModalSection>
+            </FinanceField>
           </form>
 
           {/* Lo excepcional, como filas de texto bajo el formulario y lejos de Guardar: pausar y
@@ -800,14 +759,17 @@ export function RecurringModal({
           {template &&
             (!template.hasEnded ||
               (template.isActive && template.currentPeriodPaidManually)) && (
-              <ModalSection>
+              <ModalSection plain className="gap-0">
                 {!template.hasEnded && (
                   <button
                     type="button"
                     onClick={toggleActive}
                     disabled={saving}
                     aria-busy={busy === "toggle" || undefined}
-                    className={cn(modalActionRow, "justify-between")}
+                    className={cn(
+                      modalActionRow,
+                      "justify-between px-0 text-callout font-semibold"
+                    )}
                   >
                     {template.isActive
                       ? "Pausar recurrente"
@@ -823,7 +785,10 @@ export function RecurringModal({
                       onClick={undoPaid}
                       disabled={saving}
                       aria-busy={busy === "undo" || undefined}
-                      className={cn(modalActionRow, "justify-between")}
+                      className={cn(
+                        modalActionRow,
+                        "justify-between px-0 text-callout font-semibold"
+                      )}
                     >
                       Deshacer «Ya lo pagué»
                       {busy === "undo" && <BusySpinner />}
@@ -846,8 +811,8 @@ export function RecurringModal({
                 <AlertDialogHeader>
                   <AlertDialogTitle>¿Eliminar la recurrencia?</AlertDialogTitle>
                   <AlertDialogDescription>
-                    Se borra la plantilla y deja de cobrarse. Los movimientos ya
-                    cobrados se conservan.
+                    Se conservan los movimientos. Esto no cancela el cobro con
+                    el proveedor.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
@@ -882,7 +847,6 @@ export function RecurringModal({
     </ResponsiveModal>
   )
 }
-
 
 // Indicador de actividad de una fila mientras escribe; quieto con «reducir movimiento».
 function BusySpinner() {

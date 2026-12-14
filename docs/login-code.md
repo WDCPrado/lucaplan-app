@@ -6,13 +6,14 @@ reenviar y el servidor limita las solicitudes aunque no se use la pantalla. Los 
 guardan hasheados en `verification`; no hay migración de esquema.
 
 El registro lo controla `SIGNUP_OPEN` (desde WDC-181): con `SIGNUP_OPEN=true` exacto, o siempre
-en `NODE_ENV=development`, un correo nuevo recibe su código y la cuenta se crea al verificarlo,
-con el set de categorías precreado. Cerrado (cualquier otro valor), un correo desconocido recibe
-la misma respuesta de envío que una cuenta existente, pero no se envía ni crea una cuenta. El
-código fijo `000000` sigue siendo solo de la cuenta demo en local y en los entornos de PR.
+en local (`NODE_ENV=development` sin `RAILWAY_ENVIRONMENT_NAME`), un correo nuevo recibe su
+código y la cuenta se crea al verificarlo con las categorías iniciales.
+Con el registro cerrado, un correo desconocido recibe
+la misma respuesta de envío que una cuenta existente, pero no se envía ni crea una cuenta.
 Las cuentas bloqueadas siguen sin poder entrar. Los endpoints de contraseña, alta pública,
 recuperación y cambio de contraseña están deshabilitados; `/reset-password` lleva al login.
-`NEXT_PUBLIC_LANDING_ONLY` solo controla el aviso open source; ponerlo en `false` no abre altas.
+`NEXT_PUBLIC_LANDING_ONLY=true` muestra el aviso open source y redirige a la portada a quien
+intenta abrir una página protegida sin sesión. El registro sigue dependiendo de `SIGNUP_OPEN`.
 
 ## Envío con Resend
 
@@ -32,13 +33,9 @@ respuesta de envío correcta no garantiza entrega: si falla Resend, el servidor 
 proveedor. El formulario ofrece reenviar o cambiar el correo y muestra los errores de red,
 los límites de intentos y los códigos inválidos/vencidos.
 
-En el host local de producción estas variables deben estar en
-`C:/Users/welli/selfhost/lucaplan/production.env`, usado por el manifiesto runtime
-`C:/Users/welli/selfhost/lucaplan/compose.json`. Una clave en el `.env` del repositorio no
-configura esos contenedores. Antes de actualizar la imagen, un operador debe comprobar la
-presencia de `RESEND_API_KEY` en ese archivo **sin imprimir su valor**; si falta, no recrear
-app/cron, porque los accesos nuevos necesitan correo. `RESEND_FROM` puede omitirse para usar
-el remitente predeterminado. No copiar secretos a Git, argumentos de build ni al frontend.
+En la instalación con [Docker y Cloudflare Tunnel](self-hosting.md#preparación), comprueba
+la configuración de Resend en el archivo de entorno externo del contenedor antes de actualizar
+la imagen. No imprimas los valores ni los pases al build o al frontend.
 
 ## Biometría
 
@@ -99,14 +96,10 @@ el atajo `DEV_ANY_PASSWORD`. Nunca ejecutar seeds sobre producción.
 reenvío, uso simultáneo, usuario desconocido/bloqueado, sesiones y continuación OAuth firmada.
 El adapter Resend se prueba con transporte HTTP falso, sin destinatarios reales ni claves.
 
-Para una preview local se usa una base desechable separada y `next dev -p 3154 -H 127.0.0.1`.
-La cuenta `demo@lucaplan.cl` entra siempre con `000000` y no se le envía correo (`devLoginCode`)
-en local (`NODE_ENV=development` exacto y sin `RAILWAY_ENVIRONMENT_NAME`), en el entorno de
-desarrollo con `LUCA_DEMO=true` y la identidad sembrada, y en un entorno de PR de
-Railway (`…pr-<n>`, que solo tiene datos sembrados); cualquier otra cuenta recibe su código
-aleatorio por correo. Nunca en producción. Next no protege esto: `next start` solo pone
-`production` si `NODE_ENV` viene vacío. Lo cierran el nombre exacto del entorno y que solo vale
-para la cuenta demo; el `docker-compose.yml` con datos reales fija `NODE_ENV=production`.
+Usa una base local desechable para las pruebas. El [acceso demo](development.md#entrar-en-local-y-en-el-entorno-de-pr)
+solo funciona en los entornos de prueba habilitados y omite el envío de correo.
+En producción fija `NODE_ENV=production` como en [Docker Compose](../docker-compose.yml).
+
 Para probar el correo de verdad en local, un harness externo puede interceptar HTTP de Resend y
 mostrarlo en un buzón local. La prueba
 real de entrega de Resend requiere autorización del destinatario y configuración del operador;

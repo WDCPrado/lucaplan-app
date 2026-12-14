@@ -372,7 +372,7 @@ export function InstallmentModal({
                 Verlas derivadas aquí caza el error antes de crear el plan, no meses después cuando
                 un correo no engancha. */}
             {total > 0 && (
-              <div className="rounded-lg bg-secondary px-4 py-3 text-callout">
+              <div className="sheet-group px-4 py-3 text-callout">
                 <p className="text-muted-foreground">
                   Quedan{" "}
                   <strong className="tabular text-foreground">
@@ -459,12 +459,12 @@ export function InstallmentModal({
                 return (
                   <li
                     key={index}
-                    className="flex items-center gap-3 rounded-lg px-1 py-1.5"
+                    className="grid grid-cols-[auto_1fr_auto] items-center gap-x-2 gap-y-1 py-2 sm:grid-cols-[auto_7rem_minmax(0,1fr)_5.5rem] sm:gap-3"
                   >
                     <span className="tabular w-6 shrink-0 text-caption text-muted-foreground">
                       {index}
                     </span>
-                    <span className="w-24 shrink-0 text-callout text-muted-foreground">
+                    <span className="col-span-2 text-callout text-ink-2 sm:col-span-1">
                       {shortDate(date)}
                     </span>
                     <Input
@@ -477,7 +477,7 @@ export function InstallmentModal({
                         )
                       }
                       aria-label={`Monto de la cuota ${index}`}
-                      className="tabular h-11 min-w-0 flex-1 px-2 text-right text-body md:text-body"
+                      className="tabular col-span-2 h-11 min-w-0 px-3 text-right text-body sm:col-span-1"
                     />
                     {isOverdue ? (
                       <button
@@ -488,7 +488,10 @@ export function InstallmentModal({
                           else next.delete(index)
                           setUnpaid(next)
                         }}
-                        aria-pressed={paid}
+                        aria-label={paid
+                          ? `Pagada. Marcar cuota ${index} como pendiente`
+                          : `Debiendo. Marcar cuota ${index} como pagada`
+                        }
                         className={cn(
                           "press h-11 w-22 shrink-0 rounded-md px-2 text-callout font-semibold transition-colors",
                           paid
@@ -499,7 +502,7 @@ export function InstallmentModal({
                         {paid ? "Pagada" : "Debiendo"}
                       </button>
                     ) : (
-                      <span className="w-22 shrink-0" aria-hidden />
+                      <span className="hidden sm:block" aria-hidden />
                     )}
                   </li>
                 )

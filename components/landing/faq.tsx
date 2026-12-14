@@ -1,6 +1,7 @@
-import { ChevronDown } from "lucide-react"
+import { Plus } from "lucide-react"
 import { COMING_SOON_BANKS } from "@/lib/coming-soon-banks"
 import { LandingCtas } from "./landing-ctas"
+import styles from "./landing.module.css"
 
 const list = (items: readonly string[]) =>
   new Intl.ListFormat("es", { type: "conjunction" }).format(items)
@@ -16,19 +17,19 @@ const faqs = [
   },
   {
     q: "¿Lee todo mi correo?",
-    a: "No. Solo se procesan los mensajes de los remitentes oficiales del banco; el resto no se lee ni se guarda. De cada aviso se conserva únicamente el movimiento: monto, comercio y fecha.",
+    a: "El permiso de lectura abarca tu buzón. Al sincronizar, Outlook puede enviar a Luca Plan el contenido de otros mensajes antes de que se filtre el remitente. Solo se importan avisos de los bancos conectados. No se guarda el cuerpo de los correos.",
   },
   {
     q: "¿Qué pasa con las suscripciones y las compras en cuotas?",
-    a: "Cada una tiene su pantalla. Lo que todavía no se cobra cuenta como comprometido y ya está descontado de lo que puedes gastar. En una compra en cuotas ves la cuota del mes y cuánto falta.",
+    a: "En Recurrentes ves las suscripciones y las cuotas del mes. Los cobros pendientes cuentan como comprometidos y ya están descontados de lo que puedes gastar.",
   },
   {
     q: "¿Los saldos son exactos?",
-    a: "Se proyectan desde el último saldo que confirmaste y cada aviso los mueve. Si algo no generó correo, los cuadras desde tu asistente con el plugin de Luca Plan.",
+    a: "Son estimaciones a partir del último saldo confirmado y de los avisos recibidos. Puedes conciliar la cartola de tu cuenta corriente o tarjeta conectada para revisar diferencias.",
   },
   {
     q: "¿Puedo desconectarme cuando quiera?",
-    a: "Sí. Un clic borra la conexión, los movimientos importados y el token de acceso. Además puedes revocar el permiso desde tu proveedor de correo.",
+    a: "Sí. Al desconectar un banco se borran sus cuentas y movimientos importados. Si usas ese correo para otros bancos, la conexión sigue activa. El acceso se elimina al desconectar el buzón o su último banco. También puedes revocar el permiso en Outlook.",
   },
   {
     q: "¿Puedo instalarlo en mi propio servidor?",
@@ -36,50 +37,39 @@ const faqs = [
   },
 ] as const
 
-// Preguntas en una tarjeta: cada fila se despliega con <details> (teclado y lector de pantalla
-// nativos; la altura se anima desde globals.css). Después, el cierre con los dos caminos: crear la cuenta o entrar.
 export function Faq({ signupOpen }: { signupOpen: boolean }) {
   return (
-    <>
-      <section
-        id="preguntas"
-        className="mx-auto grid max-w-6xl scroll-mt-20 gap-8 px-4 py-16 sm:px-6 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)] lg:gap-16 lg:px-8 lg:py-28"
-      >
-        <h2
-          data-reveal
-          className="landing-title font-semibold text-balance"
-        >
-          Lo que siempre preguntan.
+    <div className={styles.wrap}>
+      <section id="preguntas" className={`${styles.spread} py-16 lg:py-28`}>
+        <h2 data-story className={styles.title}>
+          Preguntas frecuentes
         </h2>
-        <div data-reveal className="flex flex-col gap-1 rounded-xl bg-card p-2">
+        <div className="divide-y border-y">
           {faqs.map(({ q, a }) => (
             <details key={q} className="group">
-              <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 rounded-lg px-3 py-3 font-semibold transition-colors duration-150 hover:bg-secondary [&::-webkit-details-marker]:hidden">
+              <summary className="flex min-h-16 cursor-pointer list-none items-center justify-between gap-5 py-5 text-title font-medium hover:text-primary [&::-webkit-details-marker]:hidden">
                 {q}
-                <ChevronDown
+                <Plus
                   aria-hidden
-                  className="size-4 shrink-0 text-ink-3 transition-transform duration-200 ease-(--ease-out) group-open:rotate-180 motion-reduce:transition-none"
+                  className="size-5 shrink-0 text-primary group-open:rotate-45"
                 />
               </summary>
-              <p className="px-3 pb-4 text-callout text-pretty text-ink-2">
+              <p className="max-w-prose pb-6 leading-relaxed text-pretty text-ink-2">
                 {a}
               </p>
             </details>
           ))}
         </div>
       </section>
-
-      <section className="mx-auto max-w-6xl px-4 pb-16 sm:px-6 lg:px-8 lg:pb-28">
-        <div
-          data-reveal
-          className="flex flex-col items-start gap-6 rounded-2xl bg-primary-soft p-6 sm:p-10 lg:flex-row lg:items-center lg:justify-between"
-        >
-          <h2 className="max-w-xl landing-title font-semibold text-balance">
-            Un plan más claro para el mes que viene.
-          </h2>
-          <LandingCtas signupOpen={signupOpen} />
-        </div>
+      <section
+        data-story
+        className={`${styles.section} flex flex-wrap items-center justify-between gap-8`}
+      >
+        <h2 className={styles.title}>
+          {signupOpen ? "Arma tu primer plan" : "Revisa tu plan"}
+        </h2>
+        <LandingCtas signupOpen={signupOpen} closing />
       </section>
-    </>
+    </div>
   )
 }

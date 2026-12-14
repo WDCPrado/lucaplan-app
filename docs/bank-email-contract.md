@@ -21,9 +21,9 @@ banco que se integre después. Del correo salen exactamente dos efectos:
   ingresos, gastos, presupuesto, categorización y notificaciones push. Son los pagos de tarjeta y
   de línea de crédito, donde la plata no entra ni sale, solo cambia de lugar.
 
-La plata que **entra** no está en ninguno de los dos: el abono se descarta. Que te transfieran, que
-te devuelvan un préstamo o que te llegue un reembolso no crea movimiento — el dinero que entra se
-declara en el módulo de Ingresos.
+Los avisos de abono se descartan. Los ingresos esperados se declaran en **Ingresos** y los
+abonos reales se incorporan al conciliar la cartola. El [plan de ingresos](plugin-luca-plan.md#ingresos-para-el-ajuste-del-plan)
+distingue lo programado, lo recibido y los reembolsos.
 
 El motivo es que el correo no alcanza para decidirlo: un abono de $500.000 puede ser un sueldo, la
 devolución de un préstamo entre amigos o plata que alguien te pidió guardar, y el aviso del banco se
@@ -31,13 +31,9 @@ ve idéntico en los tres casos —mismo remitente, misma plantilla—. Adivinar 
 plata que no es para gastar, y sumarlo al saldo lo duplica cuando el mismo dinero ya se declaró como
 ingreso.
 
-Los ingresos se declaran en el **módulo de Ingresos**, que es independiente del banco y del método de
-conexión. Es la única fuente de verdad de cuánto entra al mes: así funciona igual con un banco
-integrado, con cinco o con ninguno. Un banco nuevo no puede cambiar esta regla ni pedir una excepción.
-
-En el código la regla es **estructural**, no una decisión por banco: `EmailEventKind` no tiene una
-variante de ingreso (`expense | internal_credit | internal_payment`) y `isInternalEvent` marca como
-interno todo lo que no sea gasto, en un único punto que atraviesa importación inicial y sync. Los
+El [contrato del evento](../arch/v1/application/finance-use-cases/bank-email-map.ts)
+solo admite `expense` e `internal_payment`. La importación inicial y la sincronización
+usan `isInternalEvent` para identificar los pagos internos. Los
 abonos se reconocen solo para descartarlos, con el motivo `abono_ignorado`, que los separa de los
 correos que se omiten por estar rotos. En la UI los movimientos internos llevan el badge **"Ajuste
 de saldo"** y no suman en el total del día.
@@ -56,7 +52,7 @@ Remitentes permitidos (catálogo, clave `bancochile`): `enviodigital@bancochile.
 | Comprobante pago crédito consumo | `pago_credito_consumo` | Gasto | Cuenta corriente (origen) | Monto pagado, fecha y N° de cuota. Es gasto real: el consumo financiado nunca entró a la app, así que la cuota es la única vez que ese dinero aparece. |
 | Pago de tarjeta de crédito nacional / internacional | `pago_tarjeta` | Interno (dos patas) | Tarjeta + cuenta de origen | Monto de la deuda (CLP o USD) y monto en caja. Baja el utilizado de la tarjeta y descuenta de la cuenta corriente. Ni gasto ni ingreso. |
 | Pago de línea de crédito | `pago_linea` | Interno | Cuenta corriente | Monto CLP; ajusta el sobregiro. |
-| Aviso de transferencia de fondos / Notificación de abono | — | **Descartado** (`abono_ignorado`) | — | Nada: la plata que entra se declara en Ingresos. Ver la regla universal de arriba. |
+| Aviso de transferencia de fondos / Notificación de abono | — | **Descartado** (`abono_ignorado`) | — | Nada. El abono se registra al conciliar la cartola. Ver la regla universal de arriba. |
 
 **Gasto** entra al presupuesto y se categoriza (con IA si no lo reclama una plantilla recurrente).
 **Interno** solo mueve saldos: fuera del presupuesto, fuera de la categorización.
@@ -91,7 +87,7 @@ el movimiento.
 | Hicimos la transferencia | `transferencia` | Gasto | Cuenta corriente | Monto CLP, cuenta de origen, nombre del destinatario y N° de operación. Del destinatario **solo** el nombre: ni RUT, ni correo, ni su cuenta. |
 | Enviamos tu pago a *(comercio)* | `transferencia_fondos` | Gasto | Cuenta corriente | Igual que la anterior; el comercio sale del **asunto**, que es más estable que el cuerpo. |
 | Confirmación del pago de tarjeta de crédito | `pago_tarjeta` | Interno (dos patas) | Tarjeta + cuenta del medio de pago | Nacional e internacional comparten asunto: los distingue la etiqueta `Cupo`. Nacional cobra en pesos; internacional informa la deuda en dólares (`Monto`) y lo cargado en pesos (`Monto pagado`). Sin `Cupo` se omite por `plantilla_desconocida`. |
-| Recibiste una transferencia / Aviso de transferencia de fondos | — | **Descartado** (`abono_ignorado`) | — | Nada: la plata que entra se declara en Ingresos. |
+| Recibiste una transferencia / Aviso de transferencia de fondos | — | **Descartado** (`abono_ignorado`) | — | Nada. El abono se registra al conciliar la cartola. |
 
 La identidad idempotente es el **N° de operación**, que BICE emite alfanumérico
 (`EXP0067420260790738557`) o numérico (`239167263`). La fecha viene al pie con el mes abreviado
@@ -117,7 +113,7 @@ crédito, cupos, cuotas, pago de tarjeta ni sobregiro: ninguna plantilla los pro
 | Realizaste una transferencia a *(destinatario)* | `transferencia` | Gasto | Cuenta principal | Monto CLP (etiqueta `Monto`), destinatario del **asunto** y `Código de confirmación`. Del destinatario solo el nombre: ni RUT, ni banco, ni su cuenta. |
 | Tu compra con MACHBANK 📲 | `cargo_cuenta` | Gasto | Cuenta corriente (últimos 4 de la Visa Débito) | `Comercio`, `Monto CLP`, últimos 4 e `Identificador Visa`. |
 | Le pagaste a *(destinatario)* | `transferencia` | Gasto | Cuenta principal | Monto CLP de la frase `Le pagaste <monto> a <destinatario>` y el destinatario del asunto. Sin fecha ni ID propios: recepción y `Message-ID`. |
-| Recibiste una transferencia de *(remitente)* | — | **Descartado** (`abono_ignorado`) | — | Nada: la plata que entra se declara en Ingresos. |
+| Recibiste una transferencia de *(remitente)* | — | **Descartado** (`abono_ignorado`) | — | Nada. El abono se registra al conciliar la cartola. |
 
 Dos cosas que esta plantilla obliga a hacer bien:
 

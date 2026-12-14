@@ -45,17 +45,22 @@ function useNewModalScope(kind: ModalScopeInfo["kind"]) {
   }
 }
 
+// Enfocar la superficie evita abrir el teclado o seleccionar el primer campo.
+function focusPanel(event: Event) {
+  event.preventDefault()
+  const panel = event.currentTarget as HTMLElement
+  panel.focus({ preventScroll: true })
+}
+
 function useModalFocus(scope: ModalScopeInfo) {
   const openerRef = React.useRef<HTMLElement | null>(null)
   return {
     onOpenAutoFocus(event: Event) {
-      event.preventDefault()
       openerRef.current =
         document.activeElement instanceof HTMLElement
           ? document.activeElement
           : null
-      // El panel recibe el foco sin seleccionar texto ni levantar el teclado del teléfono.
-      ;(event.currentTarget as HTMLElement).focus({ preventScroll: true })
+      focusPanel(event)
     },
     onCloseAutoFocus(event: Event) {
       event.preventDefault()
@@ -101,7 +106,7 @@ function isolateModalEvent(event: React.SyntheticEvent) {
 /** Acción del modal: con `form` envía ese `<form>` (mismo submit que Enter); sin él, `onClick`. */
 export type ModalAction = {
   label: React.ReactNode
-  /** Acción que no confirma (Editar): botón en tono en vez del verde, que es de Guardar/Listo. */
+  /** Acción que no confirma (Editar): botón en tono en vez del primario, que es de Guardar/Listo. */
   plain?: boolean
   /** Ícono que acompaña al texto de la acción. */
   icon?: React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>
@@ -132,7 +137,7 @@ const busySpinner = (className: string) => (
 
 /**
  * Pie de la hoja o del diálogo, anclado abajo (`sticky`, dentro del cuerpo que hace scroll), en la
- * superficie de la hoja y con un filete en tono arriba. Los botones van a la derecha (la principal la
+ * superficie de la hoja con espacio para el área segura. Los botones van a la derecha (la principal la
  * última); en móvil se reparten el ancho. Va al final del contenido.
  */
 export function ModalFooter({
@@ -148,7 +153,7 @@ export function ModalFooter({
       data-slot="modal-footer"
       data-modal-owner={scope?.id}
       className={cn(
-        "sticky bottom-0 z-10 -mx-(--pad-sheet) mt-6 flex flex-wrap items-center justify-end gap-3 border-t border-secondary bg-card px-(--pad-sheet) pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:pb-(--pad-sheet) max-md:*:flex-1 [&_button]:min-h-11",
+        "sticky bottom-0 z-10 -mx-(--pad-sheet) mt-4 flex flex-wrap items-center justify-end gap-2 bg-card px-(--pad-sheet) pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:pb-5 max-md:*:flex-1 [&_button]:min-h-11 [&_button]:whitespace-normal",
         className
       )}
     >
@@ -159,7 +164,7 @@ export function ModalFooter({
 
 /**
  * Acciones del modal, declaradas donde vive su estado (dentro del formulario si hace falta): el pie
- * con Cancelar en tono y la principal en verde a su derecha.
+ * con Cancelar como acción secundaria y la principal a su derecha.
  */
 export function ModalActions({
   primary,
@@ -173,7 +178,7 @@ export function ModalActions({
   return (
     <ModalFooter className={className}>
       {cancel && (
-        <Button {...actionProps(cancel)} variant="secondary">
+        <Button {...actionProps(cancel)} variant="ghost" className="h-auto py-2">
           {cancel.label}
         </Button>
       )}
@@ -194,10 +199,8 @@ export function ModalActions({
 }
 
 /**
- * Sección de una hoja: la etiqueta (callout semibold, tinta 2), el contenido y una ayuda opcional
- * debajo (caption, tinta 3). Por defecto cada hijo es una fila en tono (`.tone-rows`: surface-2,
- * radio 12, 8 px entre filas, sin líneas); `plain` deja el contenido en columna sin tono (campos,
- * chips). Las filas de adentro usan `modalRow` / `modalActionRow`.
+ * Título, contenido y ayuda opcional. Las filas comparten un fondo.
+ * Usa `plain` para campos y listas sin fondo.
  */
 export function ModalSection({
   title,
@@ -220,7 +223,7 @@ export function ModalSection({
       {(title || action) && (
         <div className="flex min-h-8 items-center justify-between gap-3">
           {title && (
-            <h3 className="min-w-0 flex-1 text-callout font-semibold text-ink-2">{title}</h3>
+            <h3 className="min-w-0 flex-1 text-body font-semibold">{title}</h3>
           )}
           {action && <div className="-mr-2 flex shrink-0 items-center">{action}</div>}
         </div>
@@ -235,7 +238,7 @@ export function ModalSection({
 
 /**
  * Dato label → valor dentro de un `<dl className="sheet-group px-4 py-1">` (un bloque en tono): la
- * etiqueta en tinta 2 y el valor en semibold a la derecha, 44 px, sin líneas.
+ * etiqueta en tinta 2 y el valor en semibold a la derecha. Los valores largos pasan a otra línea.
  */
 export function ModalDataRow({
   label,
@@ -245,9 +248,9 @@ export function ModalDataRow({
   value: React.ReactNode
 }) {
   return (
-    <div className="flex min-h-11 items-center justify-between gap-4 py-2">
-      <dt className="shrink-0 text-callout text-ink-2">{label}</dt>
-      <dd className="min-w-0 text-right font-semibold break-words">{value}</dd>
+    <div className="flex min-h-10 flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2">
+      <dt className="text-callout text-ink-2">{label}</dt>
+      <dd className="ml-auto min-w-0 text-right text-callout font-semibold wrap-anywhere tabular-nums">{value}</dd>
     </div>
   )
 }
@@ -272,7 +275,7 @@ export function ModalDangerRow({
       type="button"
       variant="ghost"
       className={cn(
-        "h-auto min-h-11 w-full justify-start gap-3 rounded-lg bg-secondary px-4 py-2.5 text-left text-body font-semibold whitespace-normal text-destructive [&_svg:not([class*='size-'])]:size-5 hover:bg-destructive-soft hover:text-destructive aria-expanded:bg-destructive-soft aria-expanded:text-destructive",
+        "h-auto min-h-11 w-full justify-start gap-3 rounded-md px-2 py-2.5 text-left text-callout font-semibold whitespace-normal text-destructive [&_svg:not([class*='size-'])]:size-5 hover:bg-destructive-soft hover:text-destructive aria-expanded:bg-destructive-soft aria-expanded:text-destructive",
         className
       )}
       {...props}
@@ -290,7 +293,7 @@ function SheetHeader({
 }) {
   return (
     <DrawerHeader className="flex shrink-0 flex-row items-center gap-2 py-2 pr-2 pl-(--pad-sheet) text-left group-data-[vaul-drawer-direction=bottom]/drawer-content:text-left md:text-left">
-      <DrawerTitle className="min-w-0 flex-1 text-title font-semibold text-balance break-words">
+      <DrawerTitle className="min-w-0 flex-1 text-screen-title font-semibold tracking-tight wrap-anywhere">
         {title}
       </DrawerTitle>
       {onClose && (
@@ -307,7 +310,7 @@ function SheetHeader({
   )
 }
 
-// La hoja desde abajo (vaul): radio 24 arriba, asa, encabezado fijo y cuerpo con scroll propio; no
+// La hoja desde abajo (vaul): radio 16 arriba, asa, encabezado fijo y cuerpo con scroll propio; no
 // llega al notch. Con «reducir movimiento» aparece y se va sin deslizarse; el dedo la sigue igual.
 // No ocultar el `::after` de vaul: además de rellenar bajo la hoja al tirarla hacia arriba, es lo
 // que hace que `shouldDrag` reconozca la hoja (role=dialog con overflow).
@@ -315,9 +318,9 @@ const sheetContentClass =
   "h-auto rounded-t-(--radius-sheet) bg-card p-0 text-body shadow-sheet outline-none before:hidden data-[vaul-drawer-direction=bottom]:mt-0 data-[vaul-drawer-direction=bottom]:max-h-[calc(96dvh-env(safe-area-inset-top))] motion-reduce:transition-none! motion-reduce:[animation-duration:1ms]"
 // Cuerpo de la hoja: margen --pad-sheet y, sin pie, aire más el espacio seguro del home indicator.
 const sheetBodyClass =
-  "flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain px-(--pad-sheet) pt-2 pb-[calc(1.5rem+env(safe-area-inset-bottom))] has-[[data-slot=modal-footer]]:pb-0 [&>*]:min-w-0 [&>*]:shrink-0"
+  "flex min-h-0 min-w-0 flex-1 scroll-pb-24 flex-col overflow-x-hidden overflow-y-auto overscroll-contain px-(--pad-sheet) pt-2 pb-[calc(1.5rem+env(safe-area-inset-bottom))] has-[[data-slot=modal-footer]]:pb-0 [&>*]:min-w-0 [&>*]:shrink-0"
 
-// Superficie contextual adaptativa: diálogo centrado en escritorio (radio 24), hoja desde abajo
+// Superficie contextual adaptativa: diálogo centrado en escritorio (radio 16), hoja desde abajo
 // en móvil (vaul: altura según el contenido y arrastrable). Mismo contenido y comportamiento;
 // solo cambia el envoltorio (useIsMobile, 768px). El cuerpo lleva el margen de la hoja
 // (--pad-sheet: 16 móvil, 24 escritorio): el contenido no pone el suyo.
@@ -386,6 +389,7 @@ export function ResponsiveModal({
           <DrawerContent
             tabIndex={-1}
             {...focusHandlers}
+            aria-describedby={undefined}
             data-product=""
             data-modal-id={scope.id}
             data-modal-parent={scope.parentId}
@@ -415,6 +419,7 @@ export function ResponsiveModal({
       <ModalScopeContext.Provider value={scope}>
         <DialogContent
           {...focusHandlers}
+          aria-describedby={undefined}
           data-product=""
           data-modal-id={scope.id}
           data-modal-parent={scope.parentId}
@@ -427,12 +432,12 @@ export function ResponsiveModal({
             dismissible ? undefined : (e) => e.preventDefault()
           }
           className={cn(
-            "max-h-[90dvh] gap-0 overflow-x-hidden overflow-y-auto rounded-(--radius-sheet) bg-card p-0 text-body sm:max-w-2xl [&>*]:min-w-0",
+            "flex max-h-[90dvh] scroll-py-24 flex-col gap-0 overflow-x-hidden overflow-y-auto overscroll-contain rounded-(--radius-sheet) bg-card p-0 text-body sm:max-w-xl [&>*]:min-w-0 [&>*]:shrink-0",
             className
           )}
         >
-          <DialogHeader className={cn("px-(--pad-sheet) pt-6 pb-4", headerClassName)}>
-            <DialogTitle className="pr-12 text-title font-semibold">
+          <DialogHeader className={cn("sticky top-0 z-10 flex-row items-center justify-between gap-3 bg-card pt-4 pr-4 pb-3 pl-(--pad-sheet)", headerClassName)}>
+            <DialogTitle className="min-w-0 text-screen-title font-semibold tracking-tight wrap-anywhere">
               {title}
             </DialogTitle>
             {dismissible && (
@@ -444,7 +449,7 @@ export function ResponsiveModal({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="absolute top-5 right-5 size-(--ctl) text-ink-2 hover:text-foreground"
+                  className="size-11 text-ink-2 hover:text-foreground"
                   aria-label={`Cerrar ${title}`}
                 >
                   <X aria-hidden="true" className="size-5" />
@@ -472,6 +477,7 @@ export function ResponsivePopover({
   onOpenChange,
   title,
   trigger,
+  onCloseAutoFocus,
   children,
   align = "start",
   className,
@@ -481,6 +487,7 @@ export function ResponsivePopover({
   /** Título de la hoja en móvil (en escritorio no se dibuja). */
   title: React.ReactNode
   trigger: React.ReactElement
+  onCloseAutoFocus?: () => void
   children: React.ReactNode
   align?: "start" | "center" | "end"
   /** Clases del popover de escritorio. */
@@ -496,6 +503,10 @@ export function ResponsivePopover({
       <Root open={open} onOpenChange={onOpenChange} repositionInputs={false}>
         <DrawerPrimitive.Trigger asChild>{trigger}</DrawerPrimitive.Trigger>
         <DrawerContent
+          tabIndex={-1}
+          onOpenAutoFocus={focusPanel}
+          onCloseAutoFocus={onCloseAutoFocus}
+          aria-describedby={undefined}
           data-product=""
           data-modal-id={scope.id}
           data-modal-parent={scope.parentId}
@@ -515,7 +526,7 @@ export function ResponsivePopover({
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent align={align} className={className}>
+      <PopoverContent align={align} className={className} onCloseAutoFocus={onCloseAutoFocus}>
         {children}
       </PopoverContent>
     </Popover>

@@ -33,9 +33,9 @@ import {
 
 // Cada proveedor es un grupo en tono dentro de la tarjeta de Ajustes (sin tarjeta dentro de
 // tarjeta). Sus filas sangran hasta el borde del grupo y se marcan en un tono más al pasar.
-const GROUP = "flex min-w-0 flex-col gap-1 rounded-lg bg-secondary p-3"
+const GROUP = "flex min-w-0 flex-col gap-1"
 const ROW =
-  "press -mx-2 flex min-h-11 w-[calc(100%+1rem)] items-center gap-3 rounded-md px-2 py-2 text-left"
+  "press -mx-2 flex min-h-11 w-[calc(100%+1rem)] items-center gap-3 px-2 py-2 text-left"
 
 const README_OUTLOOK =
   "https://github.com/WDCPrado/lucaplan-app#-conectar-outlook-banco-de-chile-paso-a-paso"
@@ -224,7 +224,7 @@ export function IntegrationsList({
   return (
     <div className="@container">
       {/* Tres proveedores lado a lado solo si el contenedor da (Ajustes ancho); si no, uno bajo otro. */}
-      <div className="grid items-start gap-3 @3xl:grid-cols-3">
+      <div className="grid items-start gap-6 @3xl:grid-cols-3">
       {GROUPS.filter((g) => !groups || groups.includes(g.id)).map((group) => (
         <div key={group.id} className={GROUP}>
           <div className="mb-1 flex items-center gap-3">

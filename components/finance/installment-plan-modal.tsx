@@ -228,9 +228,9 @@ export function InstallmentPlanModal({
     >
       <div className="flex flex-col">
         {/* Dato hero: lo que falta (deuda). El avance va debajo, como contexto. */}
-        <section className="flex flex-col gap-3 pt-2 pb-5">
+        <section className="@container flex flex-col gap-3 pb-5">
           <p>
-            <span className="block text-display font-semibold whitespace-nowrap">
+            <span className="block text-display leading-tight font-semibold whitespace-nowrap" style={{ fontSize: "min(10cqi, 2.5rem)" }}>
               {formatCLP(plan.outstanding)}
             </span>
             <span className="block text-callout text-ink-2">
@@ -251,7 +251,7 @@ export function InstallmentPlanModal({
               </span>
             </div>
           )}
-          <dl className="rounded-lg bg-secondary px-4 py-1">
+          <dl className="tabular-nums">
             <div className="flex items-baseline justify-between gap-4 py-2.5">
               <dt className="text-caption text-ink-3">Pagado</dt>
               <dd className="text-right font-semibold whitespace-nowrap">
@@ -267,7 +267,7 @@ export function InstallmentPlanModal({
 
         <section className="pb-5">
           <h3 className="pb-2 text-callout font-semibold text-ink-2">Cronograma</h3>
-          <ul className="tone-rows">
+          <ul className="flex flex-col">
             {plan.items.map((item) => {
               const settled =
                 item.status === "paid" || item.status === "outside_app"
@@ -310,7 +310,7 @@ export function InstallmentPlanModal({
                 // Fila limpia (n.º, fecha, monto) con el menú «…» a la derecha. «Generar cuota»
                 // aparece solo en la que ya se puede generar (vencida o del día): en las futuras
                 // sería un botón muerto.
-                <li key={item.id} className="flex flex-col py-1 pr-1 pl-4">
+                <li key={item.id} className="flex flex-col py-1">
                   <div className="grid min-h-11 grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-3">
                     <span
                       className={cn(

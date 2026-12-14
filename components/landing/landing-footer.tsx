@@ -6,30 +6,35 @@ import { ResponsiveModal } from "@/components/ui/responsive-modal"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { LEGAL, type LegalKey } from "./legal-content"
 import { GitHubIcon, LinkedInIcon } from "./brand-icons"
-import { LogoMark } from "./landing-nav"
+import { LogoMark } from "@/components/logo-mark"
+import styles from "./landing.module.css"
 import { cta, GITHUB_URL, LINKEDIN_URL } from "./landing-data"
 
 const product = [
-  ["#empieza", "Cómo empiezas"],
   ["#plan", "El plan del mes"],
-  ["#tarjetas", "Cuentas y tarjetas"],
   ["#ia", "Categorización con IA"],
+  ["#conciliacion", "Conciliar cartola"],
+  ["#compromisos", "Recurrentes y cuotas"],
+  ["#tarjetas", "Cuentas y tarjetas"],
+  ["#empieza", "Cómo empiezas"],
   ["#conecta", "Conexión por correo"],
-  ["#open-source", "Open source"],
+  ["#open-source", "Código abierto"],
   ["#preguntas", "Preguntas frecuentes"],
 ] as const
 
 const linkClass =
-  "inline-flex min-h-11 items-center text-left transition-colors duration-150 hover:text-foreground"
+  "inline-flex min-h-11 items-center text-left transition-colors duration-150 hover:text-primary"
 
 export function LandingFooter() {
   const [legal, setLegal] = useState<LegalKey | null>(null)
   return (
     <footer className="bg-secondary">
-      <div className="mx-auto max-w-6xl px-4 pt-14 pb-[max(2rem,env(safe-area-inset-bottom))] sm:px-6 lg:px-8">
-        <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
+      <div
+        className={`${styles.wrap} pt-14 pb-[max(2rem,env(safe-area-inset-bottom))]`}
+      >
+        <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_1fr]">
           <div className="max-w-xs">
-            <p className="flex items-center gap-2.5 text-title font-semibold">
+            <p className="flex items-center gap-2.5 text-3xl font-semibold tracking-tight">
               <LogoMark />
               Luca Plan
             </p>
@@ -84,28 +89,27 @@ export function LandingFooter() {
           <div className="text-callout">
             <p className="font-semibold">Seguridad</p>
             <p className="mt-3 max-w-xs text-ink-2">
-              Luca Plan nunca conoce tus claves bancarias: lee solo los avisos
-              de tu correo con permiso de solo lectura, revocable, y no puede
-              mover tu dinero.
+              El acceso al correo es de solo lectura y puedes revocarlo.
+              Luca Plan nunca recibe tus claves bancarias ni puede mover tu dinero.
             </p>
           </div>
         </div>
 
-        <p className="mt-12 max-w-2xl text-caption text-ink-3">
+        <p className="mt-12 max-w-3xl text-caption text-ink-2">
           Luca Plan es un servicio independiente. No está afiliado, patrocinado
           ni respaldado por las instituciones financieras ni los proveedores de
           correo mencionados; todas las marcas pertenecen a sus respectivos
           titulares.
         </p>
 
-        <div className="mt-6 flex flex-col gap-3 pt-6 text-caption text-ink-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-6 flex flex-col gap-3 border-t pt-6 text-caption text-ink-2 sm:flex-row sm:items-center sm:justify-between">
           <p>
             © 2026 Luca Plan. Open source, hecho por{" "}
             <a
               href={LINKEDIN_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="underline underline-offset-2 transition-colors hover:text-foreground"
+              className="underline underline-offset-2 transition-colors hover:text-primary"
             >
               Welliton da Costa Prado
             </a>
@@ -113,8 +117,8 @@ export function LandingFooter() {
           </p>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
             <p>
-              Privacidad conforme a la Ley 19.628 y preparada para la Ley
-              21.719 (Chile).
+              Privacidad conforme a la Ley 19.628 y preparada para la Ley 21.719
+              (Chile).
             </p>
             <div className="-ml-3 flex items-center sm:ml-0">
               <a
@@ -122,7 +126,7 @@ export function LandingFooter() {
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="Luca Plan en GitHub"
-                className="grid size-11 place-items-center rounded-md transition-colors hover:bg-surface-3 hover:text-foreground"
+                className="grid size-11 place-items-center transition-colors hover:text-primary"
               >
                 <GitHubIcon />
               </a>
@@ -131,7 +135,7 @@ export function LandingFooter() {
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="Welliton da Costa Prado en LinkedIn"
-                className="grid size-11 place-items-center rounded-md transition-colors hover:bg-surface-3 hover:text-foreground"
+                className="grid size-11 place-items-center transition-colors hover:text-primary"
               >
                 <LinkedInIcon />
               </a>

@@ -1,11 +1,11 @@
-import { buttonVariants } from "@/components/ui/button"
-import { cn } from "@/lib/utils"
+import { ArrowUpRight } from "lucide-react"
 import { GitHubIcon } from "./brand-icons"
 import { CopyButton } from "./copy-button"
 import { GITHUB_URL } from "./landing-data"
+import styles from "./landing.module.css"
 
 const COMMANDS = [
-  "git clone https://github.com/WDCPrado/lucaplan-app.git",
+  `git clone ${GITHUB_URL}.git`,
   "cd lucaplan-app",
   "pnpm install",
   "cp .env.example .env",
@@ -13,66 +13,50 @@ const COMMANDS = [
   "pnpm dev",
 ]
 
-// Open source: el repo y cómo correrlo en local, en un bloque que se copia entero. Los pasos son
-// los del README (Puesta en marcha); `setup:db` siembra la cuenta demo del entorno local.
 export function OpenSource() {
   return (
     <section
       id="open-source"
-      className="scroll-mt-20 bg-secondary"
+      className="bg-secondary text-foreground"
     >
-      <div className="mx-auto grid max-w-6xl gap-10 px-4 py-16 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,32rem)] lg:items-center lg:gap-16 lg:px-8 lg:py-28">
-        <div data-reveal className="max-w-lg">
-          <h2 className="landing-title font-semibold text-balance">
-            Código abierto. Revisa cada línea.
-          </h2>
-          <p className="mt-5 text-title font-normal text-pretty text-ink-2">
-            Licencia MIT. Lee cómo se procesan tus correos o instálalo en tu
-            propio servidor.
+      <div className={`${styles.wrap} ${styles.spread} py-16 lg:py-28`}>
+        <div data-story>
+          <h2 className={styles.title}>Código abierto</h2>
+          <p className="mt-5 max-w-md text-title leading-relaxed text-pretty text-ink-2">
+            Puedes revisar el código e instalar Luca Plan en tu servidor con licencia MIT.
           </p>
-          <div className="mt-8 flex flex-wrap gap-3">
+          <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2 font-medium text-primary">
             <a
               href={GITHUB_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className={cn(buttonVariants(), "h-12 px-6")}
+              className="inline-flex min-h-11 items-center gap-2 underline underline-offset-4 hover:no-underline"
             >
-              <GitHubIcon />
-              Ver en GitHub
+              <GitHubIcon /> Ver en GitHub
             </a>
             <a
-              href={`${GITHUB_URL}/blob/master/docs/self-hosting.md`}
+              href={`${GITHUB_URL}/blob/HEAD/docs/self-hosting.md`}
               target="_blank"
               rel="noopener noreferrer"
-              className={cn(buttonVariants({ variant: "outline" }), "h-12 px-6")}
+              className="inline-flex min-h-11 items-center gap-2 underline underline-offset-4 hover:no-underline"
             >
-              Guía de self-hosting
+              Guía de instalación{" "}
+              <ArrowUpRight aria-hidden className="size-4" />
             </a>
           </div>
         </div>
-
-        <div data-reveal style={{ "--reveal-delay": "120ms" } as React.CSSProperties} className="min-w-0">
-          <div className="rounded-xl bg-card p-(--pad-card)">
-            <div className="-mr-2 mb-3 flex items-center justify-between gap-3">
-              <h3 className="text-title font-semibold text-ink-2">Correrlo en local</h3>
-              <CopyButton text={COMMANDS.join("\n")} />
-            </div>
-            <pre className="overflow-x-auto rounded-lg bg-secondary p-4 font-mono text-caption leading-6">
-              <code>
-                {COMMANDS.map((c) => (
-                  <span key={c} className="block">
-                    <span aria-hidden className="text-ink-3 select-none">$ </span>
-                    {c}
-                  </span>
-                ))}
-              </code>
-            </pre>
+        <div data-story>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="text-title font-medium">Prueba local</h3>
+            <CopyButton text={COMMANDS.join("\n")} />
           </div>
-          <p className="mt-3 text-callout text-pretty text-ink-2">
-            Necesitas Node 20.9+, pnpm y Docker. <code className="font-mono">setup:db</code>{" "}
-            levanta PostgreSQL y borra esa base local. Abre localhost:3005 y entra
-            con <span className="font-mono">demo@lucaplan.cl</span> y el código{" "}
-            <span className="font-mono">000000</span>.
+          <pre className="mt-2 font-mono text-callout leading-7 wrap-anywhere whitespace-pre-wrap">
+            <code>{COMMANDS.join("\n")}</code>
+          </pre>
+          <p className="mt-5 text-callout leading-relaxed text-pretty text-ink-2">
+            Necesitas Node 24, pnpm y Docker.{" "}
+            <strong className="text-foreground">El comando setup:db borra y recrea la base local.</strong>{" "}
+            Abre localhost:3005 y entra con demo@lucaplan.cl y el código 000000.
           </p>
         </div>
       </div>

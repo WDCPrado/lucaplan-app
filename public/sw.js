@@ -3,7 +3,7 @@
 // POLÍTICA DE SEGURIDAD: la app maneja datos financieros autenticados; Cache Storage NUNCA
 // guarda respuestas de navegación, HTML autenticado ni nada de /api. El único contenido
 // cacheado es el fallback offline PÚBLICO precacheado en install (allowlist de un elemento).
-const CACHE = "lucaplan-offline-v1";
+const CACHE = "lucaplan-offline-v2";
 const OFFLINE_URL = "/offline.html";
 
 self.addEventListener("install", (event) => {
@@ -42,11 +42,11 @@ self.addEventListener("push", (event) => {
       body: data.body || "Tienes un aviso nuevo. Ábrelo para ver el detalle.",
       lang: "es-CL",
       // Ícono a color: el que se ve junto al texto (Android, Windows). iOS usa el de la app.
-      icon: "/icons/icon-192.png",
+      icon: "/icons/icon-192.png?v=2",
       // Badge de la barra de estado de Android: el sistema usa SOLO su canal alfa y lo pinta de
-      // blanco. Con el ícono a color (opaco entero) se veía un cuadrado blanco; este es la "L"
-      // sola sobre transparente.
-      badge: "/icons/badge-96.png",
+      // blanco. Con el ícono a color (opaco entero) se veía un cuadrado blanco; este lleva las tres
+      // barras sobre transparente.
+      badge: "/icons/badge-96.png?v=2",
       // tag colapsa avisos del mismo tipo (no se apilan 8 "nuevo gasto" en la pantalla).
       tag: data.tag || "lucaplan",
       // ...pero reemplazar en silencio parece "no me avisó": renotify vuelve a sonar/vibrar.

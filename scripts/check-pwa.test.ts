@@ -6,6 +6,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { LOGO_PATH } from "../lib/logo.ts"
 import manifest from "../app/manifest.ts"
 
 const ROOT = join(import.meta.dirname, "..")
@@ -42,7 +43,9 @@ test("manifest: iconos 192, 512 y maskable declarados y con dimensiones reales c
     "falta el icono maskable 512"
   )
   for (const icon of icons) {
-    const { width, height } = pngSize(join(PUBLIC, icon.src as string))
+    const { width, height } = pngSize(
+      join(PUBLIC, new URL(icon.src, "https://lucaplan.cl").pathname)
+    )
     assert.equal(
       `${width}x${height}`,
       icon.sizes,
@@ -87,4 +90,19 @@ test("service worker: solo precachea el fallback offline público y nunca guarda
   assert.ok(
     readFileSync(join(PUBLIC, "offline.html"), "utf8").includes("Sin conexión")
   )
+})
+
+test("El icono de pestaña, la marca sin conexión y las notificaciones usan los recursos de la app", () => {
+  const ico = readFileSync(join(ROOT, "app/favicon.ico"))
+  assert.equal(ico.readUInt32LE(0), 0x10000)
+  assert.deepEqual(pngSize(join(PUBLIC, "icons/badge-96.png")), {
+    width: 96,
+    height: 96,
+  })
+  assert.ok(
+    readFileSync(join(PUBLIC, "offline.html"), "utf8").includes(LOGO_PATH)
+  )
+  const sw = readFileSync(join(PUBLIC, "sw.js"), "utf8")
+  const icon = manifest().icons?.find((i) => i.sizes === "192x192")
+  assert.ok(icon && sw.includes(icon.src))
 })

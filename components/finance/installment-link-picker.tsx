@@ -187,7 +187,7 @@ export function InstallmentLinkPicker({
                       {c.description}
                     </span>
                     <span className="block truncate text-caption text-muted-foreground">
-                      {shortDate(c.date)} · {c.accountName}
+                      {shortDate(c.date)} <span className="ml-3">{c.accountName}</span>
                     </span>
                   </span>
                   <span className="tabular shrink-0 text-callout font-semibold">
@@ -207,7 +207,7 @@ export function InstallmentLinkPicker({
             onClick={onCreate}
             className="mt-4 min-h-11 w-full rounded-lg py-2.5 text-callout text-primary"
           >
-            El pago no está en mis movimientos · crear uno
+            Crear un movimiento para este pago
           </button>
         )}
       </div>

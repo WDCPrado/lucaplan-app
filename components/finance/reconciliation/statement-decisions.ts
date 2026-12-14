@@ -64,25 +64,26 @@ export function decisionOptions(
       formatMoney(c.amount, c.currency as CurrencyCode),
     ]
       .filter(Boolean)
-      .join(" · "),
+      .join(", "),
   }))
   if (item.transferOptions) {
-    const prefix = item.candidates.length ? "Otro abono · " : ""
+    const newCredit = (kind: string) =>
+      item.candidates.length ? `Otro abono como ${kind.toLowerCase()}` : kind
     options.push({
       value: "reimbursement",
-      label: prefix + "Reembolso",
+      label: newCredit("Reembolso"),
       detail: "Devolución de un tercero",
     })
     if (item.transferOptions.ownTransfer)
       options.push({
         value: "ownTransfer",
-        label: prefix + "Traspaso propio",
+        label: newCredit("Traspaso propio"),
         detail: "Entre mis cuentas",
       })
     if (item.transferOptions.income)
       options.push({
         value: "income",
-        label: prefix + "Ingreso",
+        label: newCredit("Ingreso"),
         detail: item.transferOptions.income.incomeSourceId
           ? "Se vincula a un ingreso programado"
           : "Suma al ingreso del plan",
@@ -127,8 +128,8 @@ export function additionDetail(a: ReconciliationPreview["additions"][number]) {
   if (a.reversalOfId) {
     const charge = a.reversedCharge
     return charge
-      ? `Reverso · Se anula el cargo de ${charge.description} del ${formatLongDate(charge.date)} por ${formatMoney(charge.amount, charge.currency as CurrencyCode)}`
-      : "Reverso · Se anula el cargo vinculado"
+      ? `Reverso. Se anula el cargo de ${charge.description} del ${formatLongDate(charge.date)} por ${formatMoney(charge.amount, charge.currency as CurrencyCode)}`
+      : "Reverso. Se anula el cargo vinculado"
   }
   if (a.recurringTemplateId) return RECURRING_LABEL
   return KIND_LABEL[a.creditKind ?? a.internalKind ?? ""] ?? "Cargo"
@@ -144,7 +145,7 @@ export function correctionDetail({
       `Fecha ${formatShortDateHeader(before.date)} → ${formatShortDateHeader(after.date)}`
     )
   if (after.recurringTemplateId) details.push(RECURRING_LABEL)
-  return details.join(" · ")
+  return details.join(". ")
 }
 
 // La entrada propuesta (sin accountId, que va en la URL) más lo decidido en «Por decidir».

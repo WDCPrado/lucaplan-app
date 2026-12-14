@@ -30,7 +30,7 @@ import { CategoryModal } from "./category-modal"
 import { BudgetLimitModal } from "./budget-limit-modal"
 import { CategoryDetailSheet } from "./category-detail-sheet"
 import { AccountInfoModal } from "./account-info-modal"
-import { LiquidityDetailModal } from "./liquidity-detail-modal"
+import { LiquidityDetailModal, NetBalanceButton } from "./liquidity-detail-modal"
 import { SyncBancoChileButton } from "./sync-bancochile-button"
 import { TransactionModal } from "./transaction-modal"
 import { OnboardingFlow } from "./onboarding/onboarding-flow"
@@ -55,7 +55,7 @@ import type {
   AccountDTO,
   BudgetViewDTO,
   CategoryDTO,
-  MonthlySummaryDTO,
+  LiquidityDTO,
   TransactionDTO,
 } from "@/arch/v1/application/finance-use-cases/finance-read"
 
@@ -75,7 +75,7 @@ type Props = {
   period: { year: number; month: number; mode: "calendar" | "card_cycle" }
   // Modo del período y rango del mes en pantalla: calendario (1 → fin de mes) o ciclo de la tarjeta.
   cycle: CycleProps
-  summary: MonthlySummaryDTO
+  summary: LiquidityDTO
   accounts: AccountDTO[]
   budget: BudgetViewDTO
   transactions: TransactionDTO[]
@@ -410,7 +410,7 @@ export function Dashboard({
           {hasBand && (
             <div className="grid min-w-0 gap-3 min-[75rem]:col-span-2">
               {summary.netPosition < 0 && (
-                <InlineNotice wrap tone="alert" label="Cuentas en negativo" value={formatCLP(summary.netPosition)}
+                <InlineNotice wrap tone="alert" label="Saldo neto hoy" value={formatCLP(summary.netPosition)}
                   onClick={() => setLiquidityOpen(true)} />
               )}
               <OverspendBanner
@@ -629,7 +629,7 @@ export function Dashboard({
             )}
           </SectionCard>
 
-            {/* Cuentas: consulta, no decisión diaria. Arriba, lo disponible en cuentas. Móvil: carrusel que sale al borde de la tarjeta, con la
+            {/* Cuentas: consulta, no decisión diaria. Arriba, el saldo neto registrado. Móvil: carrusel que sale al borde de la tarjeta, con la
                 siguiente asomando. Escritorio: grilla. */}
             <SectionCard
               title="Cuentas"
@@ -646,31 +646,10 @@ export function Dashboard({
             >
               {/* Caja menos sobregiro usado (no solo la caja); abre el detalle de liquidez. */}
               {accounts.length > 0 && (
-                <button
-                  type="button"
+                <NetBalanceButton
+                  summary={summary}
                   onClick={() => setLiquidityOpen(true)}
-                  className="press -mx-2 mb-3 flex min-h-(--ctl) items-center gap-2 self-start rounded-md px-2 text-left hover:bg-secondary"
-                >
-                  <span className="flex flex-col">
-                    <span
-                      className={cn(
-                        "text-caption",
-                        summary.netPosition < 0 ? "text-destructive" : "text-ink-3"
-                      )}
-                    >
-                      {summary.netPosition < 0 ? "Cuentas en negativo" : "Disponible en cuentas"}
-                    </span>
-                    <span
-                      className={cn(
-                        "text-title font-semibold whitespace-nowrap",
-                        summary.netPosition < 0 && "text-destructive"
-                      )}
-                    >
-                      {formatCLP(summary.netPosition)}
-                    </span>
-                  </span>
-                  <ChevronRight aria-hidden className="size-4 text-ink-3" />
-                </button>
+                />
               )}
               <div
                 ref={cardsRef}
@@ -715,9 +694,7 @@ export function Dashboard({
       <LiquidityDetailModal
         open={liquidityOpen}
         onOpenChange={setLiquidityOpen}
-        accounts={accounts}
-        cash={summary.activeCash}
-        overdraftDebt={summary.overdraftDebt}
+        summary={summary}
       />
       <AccountInfoModal
         account={infoAccount}

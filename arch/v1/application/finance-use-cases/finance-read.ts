@@ -4,6 +4,7 @@ import { isDuplicateInstallmentPayment } from "./duplicate-installment-payment.t
 import type {
   Account,
   AccountRepository,
+  BalanceBucket,
   BalanceBucketRepository,
   BankRepository,
   Category,
@@ -351,6 +352,37 @@ async function categoriesWithLimit(
   }))
 }
 
+function liquidityInPesos(accounts: Account[], buckets: BalanceBucket[]) {
+  const position = currencyPositions(accounts, buckets).find(p => p.currency === CLP)!
+  return {
+    activeCash: position.cash,
+    netPosition: position.cash - position.overdraftUsed,
+    overdraftDebt: position.overdraftUsed,
+  }
+}
+
+/** Últimos saldos registrados, independientes del período que se está mirando. */
+export async function getCurrentLiquidity(
+  deps: Pick<ReadDeps, "accounts" | "balanceBuckets">,
+  userId: string
+) {
+  const [accounts, buckets] = await Promise.all([
+    deps.accounts.listByUser(userId),
+    deps.balanceBuckets?.listByUser(userId) ?? [],
+  ])
+  const byAccount = Map.groupBy(buckets, b => b.accountId)
+  return {
+    ...liquidityInPesos(accounts, buckets),
+    rows: accounts.flatMap(account => {
+      const { activeCash, overdraftDebt } = liquidityInPesos([account], byAccount.get(account.id) ?? [])
+      if (!activeCash && !overdraftDebt) return []
+      return [{ id: account.id, name: account.name, activeCash, overdraftDebt }]
+    }),
+  }
+}
+
+export type LiquidityDTO = Awaited<ReturnType<typeof getCurrentLiquidity>>
+
 export async function getMonthlySummary(
   deps: ReadDeps,
   userId: string,
@@ -381,12 +413,8 @@ export async function getMonthlySummary(
     .reduce((s, t) => s.add(t.amount), Money.zero(CLP))
 
   const buckets = await deps.balanceBuckets?.listByUser(userId) ?? []
-  const position = currencyPositions(accounts, buckets).find(p => p.currency === CLP)!
-
   return {
-    activeCash: position.cash,
-    netPosition: position.cash - position.overdraftUsed,
-    overdraftDebt: position.overdraftUsed,
+    ...liquidityInPesos(accounts, buckets),
     creditCardDebts: accounts.filter(a => a.accountType === "credit_card").map(a => ({
       accountId: a.id,
       name: a.name,

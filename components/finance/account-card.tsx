@@ -123,7 +123,7 @@ export function AccountCard({
         </span>
         {isCredit && primary ? (
           <span className="flex flex-col">
-            <span className="text-caption text-ink-3">Disponible</span>
+            <span className="text-caption text-ink-3">Cupo disponible</span>
             <span className="text-title font-semibold whitespace-nowrap">
               {formatMoney(primary.available, primary.currency as CurrencyCode)}
             </span>
@@ -240,7 +240,7 @@ export function AccountCard({
         // Crédito: UN héroe (el cupo disponible principal) + el otro cupo como chip, y el uso como
         // barra + frase. Misma gramática que la rama corriente: etiqueta → número grande → contexto.
         <div className="relative">
-          <div className="text-caption text-white/85">Disponible</div>
+          <div className="text-caption text-white/85">Cupo disponible</div>
           <div className="text-title font-semibold [text-shadow:0_1px_3px_rgb(0_0_0/0.45)]">
             {formatMoney(primary.available, primary.currency as CurrencyCode)}
           </div>

@@ -3,7 +3,7 @@ import { bankReconciliationStore } from "../database/prisma/bank-reconciliation.
 import { reconcileBankAccount } from "../../application/finance-use-cases/bank-reconciliation.ts"
 import { proponerConciliacion } from "../../application/finance-use-cases/propose-reconciliation.ts"
 import { changeCreditKind } from "../../application/finance-use-cases/credit-kind-use-cases.ts"
-import { isFromBank } from "../../domain/finance/recurring.domain.ts"
+import { canCorrectMetadata } from "../../domain/finance/bank-reconciliation.domain.ts"
 import type {
   PluginActor,
   PluginJsonValue,
@@ -267,7 +267,7 @@ const handlers: Handlers = {
   lucaplan_corregir_metadatos_movimiento: async (userId, input) => {
     const tx = await deps.transactions.findById(input.transactionId)
     if (!tx || tx.userId !== userId) throw new PluginReferenceError("transactionId")
-    if (isFromBank(tx) || tx.externalId || tx.installmentItemId || tx.recurringTemplateId)
+    if (!canCorrectMetadata(tx))
       throw new PluginRejection("No se pueden alterar los datos originales del banco (correo o cartola) ni movimientos ligados a cuotas o recurrentes")
     const changedDate = new Date(input.date + "T00:00:00.000Z")
     if (!Number.isFinite(changedDate.getTime()) ||
@@ -370,7 +370,7 @@ const handlers: Handlers = {
       currency: "CLP",
       ...calculateFinancialOverview({ cash: summary.activeCash, overdraftDebt: summary.overdraftDebt, income: budget.income, spent: budget.spent, committed: budget.committed, reimbursementAdjustment: budget.reimbursementAdjustment }),
       spendable: budget.spendable,
-      notice: "Los ingresos incluyen lo pendiente por programado hasta el cierre. Después solo cuentan los abonos de ingreso confirmados del período; los gastos son todo gasto CLP confirmado no interno, con o sin categoría o tope, y los compromisos todo pendiente y cuota por cobrar. Un movimiento USD sin dólar observado queda fuera (exchangeRateUnavailable en el presupuesto). Gasto e ingreso del plan son netos de importes vinculados como reembolso, incluso entre ciclos; los saldos bancarios permanecen intactos. remainingBeforeCommitments es ingresos menos gasto realizado, antes de reservas. balance es margen del plan después de compromisos, no caja. spendable.amount es el disponible para gastar = menor entre margen (balance) y topes que quedan (spendable.plannedLeft: Σ topes − todo lo gastado − todo lo comprometido, incluso sin categoría); spendable.limitedBy dice cuál manda; sin ningún tope definido manda el margen. Puede ser negativo y no es caja. Esta herramienta solo lee y no materializa las recurrentes del período: las que aún no existen como pendientes (el Inicio las crea al abrirse) no entran en committed. planStatus describe el presupuesto; status combina plan y liquidez. liquidity usa los últimos saldos registrados, no un saldo histórico ni proyectado del período. Ambos modos comparten movimientos de corriente y tarjeta; cada uno conserva su plan y su rango temporal.",
+      notice: "El plan descuenta reembolsos vinculados y reserva compromisos sin registrar pagos. Los gastos USD sin dólar observado quedan fuera. spendable.amount es margen para gastar, no efectivo. liquidity refleja los últimos saldos registrados, no una proyección.",
     }
   },
   lucaplan_ver_presupuesto: async (userId, input) => ({

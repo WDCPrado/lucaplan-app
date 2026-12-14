@@ -22,6 +22,22 @@ import {
 // trae externalId, así que externalId null ya no basta).
 const NOT_FROM_BANK = { origin: { notIn: [...BANK_ORIGINS] } }
 
+const periodSelect = {
+  id: true, status: true, origin: true, transactionDate: true, description: true,
+  recurringMatchConfirmed: true,
+} as const
+
+function toPeriodTransaction(row: Prisma.TransactionGetPayload<{ select: typeof periodSelect }>) {
+  return {
+    id: row.id,
+    status: row.status,
+    isManual: !isFromBank(row),
+    date: row.transactionDate,
+    description: row.description,
+    recurringMatchConfirmed: row.recurringMatchConfirmed,
+  }
+}
+
 function toTemplate(row: TemplateRow): RecurringTemplate {
   const currency = row.currency as CurrencyCode
   return {
@@ -100,11 +116,14 @@ export const recurringTemplateRepository: RecurringTemplateRepository = {
         const { count } = await db.transaction.updateMany({
           where: {
             id: source.id, userId: input.userId,
+            accountId: input.accountId, currency: input.baseAmount.currency,
+            direction: input.direction, status: "confirmed", isInternal: false,
+            description: input.description,
             recurringTemplateId: null, installmentItemId: null,
           },
           data: {
             categoryId: template.categoryId, recurringTemplateId: template.id,
-            periodKey: source.periodKey, reviewed: true, status: "confirmed",
+            periodKey: source.periodKey, reviewed: true,
           },
         })
         if (!count)
@@ -215,23 +234,23 @@ export const recurringTemplateRepository: RecurringTemplateRepository = {
   async findPeriodTransaction(templateId, periodKey) {
     const row = await prisma.transaction.findFirst({
       where: { recurringTemplateId: templateId, periodKey },
-      select: {
-        id: true, status: true, origin: true, transactionDate: true, description: true,
-        recurringMatchConfirmed: true,
-      },
+      select: periodSelect,
     })
-    // No vino del banco (ni correo ni cartola): es la marca manual del usuario (o el movimiento de
-    // origen de la plantilla, que es la misma afirmación suya).
-    return row
-      ? {
-          id: row.id,
-          status: row.status,
-          isManual: !isFromBank(row),
-          date: row.transactionDate,
-          description: row.description,
-          recurringMatchConfirmed: row.recurringMatchConfirmed,
-        }
-      : null
+    return row ? toPeriodTransaction(row) : null
+  },
+  async findPeriodTransactions(userId, periods) {
+    const rows = await prisma.transaction.findMany({
+      where: { userId, OR: periods },
+      select: { ...periodSelect, recurringTemplateId: true, periodKey: true, amount: true, currency: true },
+    })
+    const byPeriod = new Map(rows.map(row => [
+      `${row.recurringTemplateId}:${row.periodKey}`,
+      {
+        ...toPeriodTransaction(row),
+        amount: Money.of(row.amount.toString(), row.currency as CurrencyCode),
+      },
+    ]))
+    return periods.map(p => byPeriod.get(`${p.recurringTemplateId}:${p.periodKey}`) ?? null)
   },
   async listOpenPeriods(templateId) {
     const rows = await prisma.transaction.findMany({

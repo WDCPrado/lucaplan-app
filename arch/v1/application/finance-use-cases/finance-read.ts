@@ -65,6 +65,7 @@ import {
   computeSpendable,
   computeGlobalPaceDaily,
 } from "./budget-formulas.ts"
+import { recurringPeriods } from "./recurring-periods.ts"
 import { netBudgetTransactions } from "./net-budget-transactions.ts"
 import { calculateFinancialHealth } from "../../../../lib/financial-health.ts"
 import type { PaceFrequency } from "../../domain/finance/pace.domain.ts"
@@ -85,7 +86,7 @@ type ReadDeps = {
   // Opcional: los ingresos programados (WDC-185) entran al ingreso del plan. Sin él, solo abonos.
   incomeSources?: IncomeSourceRepository
   reimbursements?: Pick<ReimbursementReadRepository, "listForTransactions">
-  // Opcional: solo las vistas que muestran movimientos marcan su estado de recurrencia.
+  // Permite marcar movimientos y anticipar gastos recurrentes aún sin movimiento.
   recurring?: RecurringTemplateRepository
   // Opcional: el presupuesto suma las cuotas del mes al comprometido de su categoría.
   installments?: InstallmentPlanRepository
@@ -207,7 +208,7 @@ export type BudgetViewDTO = {
   income: number // fuentes activas efectivas + abonos CLP no cubiertos por esas fuentes
   spent: number // todo gasto CLP confirmado no interno del período, con o sin categoría o tope
   reimbursementAdjustment?: number // compensación ya incluida en los ingresos del medidor
-  committed: number // todo gasto pendiente y toda cuota por cobrar del período, con o sin tope
+  committed: number // pendientes, recurrentes aún sin movimiento y cuotas por cobrar, con o sin tope
   // Hay movimientos en USD sin dólar observado: quedaron fuera de los totales (no se inventa tasa).
   exchangeRateUnavailable: boolean
   globalLimit: number | null // límite global efectivo del mes (carry); null = no definido
@@ -279,10 +280,10 @@ function txToDTO(
 // CLP para las FÓRMULAS y, alineado a `txs`, el CLP estimado por tx para el DTO (null si ya venía en
 // CLP o si no hay tasa). Sin dólar observado el movimiento queda FUERA de `clpTxs` (no se inventa una
 // tasa) y `rateUnavailable` lo avisa. Los rates se cachean por año en el adapter.
-async function clpView(
+async function clpView<T extends Pick<Transaction, "amount" | "date" | "direction">>(
   provider: ExchangeRateProvider,
-  txs: Transaction[]
-): Promise<{ clpTxs: Transaction[]; clpAmounts: (number | null)[]; rateUnavailable: boolean }> {
+  txs: T[]
+): Promise<{ clpTxs: T[]; clpAmounts: (number | null)[]; rateUnavailable: boolean }> {
   const rates = await Promise.all(
     txs.map((t) =>
       t.amount.currency === "CLP"
@@ -299,7 +300,7 @@ async function clpView(
     // Solo los gastos convertidos entran al plan CLP. En los abonos USD el equivalente
     // es informativo (clpAmounts): el ingreso y lo recibido se miden por moneda.
     clpTxs: converted.filter(
-      (t, i): t is Transaction => t !== null && (t.direction === "debit" || txs[i].amount.currency === CLP)
+      (t, i): t is T => t !== null && (t.direction === "debit" || txs[i].amount.currency === CLP)
     ),
     clpAmounts: txs.map((t, i) =>
       t.amount.currency === "CLP" ? null : converted[i]?.amount.toMajor() ?? null
@@ -799,47 +800,62 @@ export async function getAmountBounds(
   return b ?? { min: 0, max: 0 }
 }
 
-/**
- * Lo que el presupuesto mide de los movimientos del período, compartido por la vista del mes y el
- * detalle de una categoría para que sus cifras cuadren: los movimientos en CLP con el neteo de
- * reembolso legado y el comprometido de cuotas por categoría (la cuota que vence en el rango y aún
- * no se paga se anticipa como comprometida, igual que una recurrente; derivado, no filas: al pagarse
- * pasa a `used` y desaparece de aquí, sin doble conteo).
- */
-async function budgetInputs(
+/** Planificar y su presupuesto usan la misma lectura de movimientos, reembolsos y vencimientos. */
+export async function readPeriodFlows(
   deps: ReadDeps,
   userId: string,
-  clpTxs: Transaction[],
-  plans: InstallmentPlan[],
-  range: PeriodRange
+  range: PeriodRange,
+  includeRecurring: boolean
 ) {
-  const netBudgetTxs = await netBudgetTransactions(deps, userId, clpTxs)
-  const installmentCommitted = new Map<string, Money>()
-  for (const plan of plans) {
-    const amount = committedForMonth(plan, range)
-    if (amount.isZero) continue
-    const prev = installmentCommitted.get(plan.categoryId)
-    installmentCommitted.set(plan.categoryId, prev ? prev.add(amount) : amount)
-  }
-  return { netBudgetTxs, installmentCommitted }
+  const [txs, plans, sources, periods] = await Promise.all([
+    deps.transactions.listByUserPeriod(userId, range),
+    deps.installments?.listByUser(userId) ?? [],
+    deps.incomeSources?.listByUser(userId) ?? [],
+    includeRecurring ? recurringPeriods(deps.recurring, userId, range) : [],
+  ])
+  const netTxs = await netBudgetTransactions(deps, userId, txs)
+  return { txs, netTxs, plans, sources, periods }
 }
 
-// Comprometido de una categoría: recurrentes por cobrar + cuotas de sus planes. Las cuotas solo si
-// coinciden la moneda de la categoría y la del plan (el comprometido es por moneda).
-function categoryCommitted(
-  categoryId: string,
-  currency: CurrencyCode,
-  netBudgetTxs: Transaction[],
-  installmentCommitted: Map<string, Money>,
-  range: PeriodRange,
-  direction: "debit" | "credit"
-): Money {
-  const fromInstallments = installmentCommitted.get(categoryId)
-  return computeCategoryCommitted(categoryId, currency, netBudgetTxs, range, direction).add(
-    fromInstallments && fromInstallments.currency === currency
-      ? fromInstallments
-      : Money.zero(currency)
-  )
+type PeriodFlows = Awaited<ReturnType<typeof readPeriodFlows>>
+
+// El pendiente puede materializarse entre las dos lecturas. Solo se descuenta de la
+// proyección si ya está entre los movimientos. Un pago cuenta incluso fuera del rango.
+async function projectedCommitments(
+  provider: ExchangeRateProvider,
+  txs: Transaction[],
+  plans: InstallmentPlan[],
+  periods: PeriodFlows["periods"],
+  range: PeriodRange
+) {
+  const ids = new Set(txs.map(t => t.id))
+  const expenses = periods.flatMap(({ template, executes, periodTx }) => {
+    if (template.direction !== "debit") return []
+    if (periodTx && (periodTx.status !== "pending" || ids.has(periodTx.id))) return []
+    return [{
+      categoryId: template.categoryId,
+      amount: periodTx?.amount ?? template.baseAmount,
+      date: executes,
+      direction: template.direction,
+    }]
+  })
+  const { clpTxs, rateUnavailable } = await clpView(provider, expenses)
+  const byCategory = new Map<string, Money>()
+  let total = Money.zero(CLP)
+  function add(categoryId: string, amount: Money) {
+    if (amount.isZero) return
+    if (amount.currency === CLP) total = total.add(amount)
+    const key = `${categoryId}:${amount.currency}`
+    byCategory.set(key, (byCategory.get(key) ?? Money.zero(amount.currency)).add(amount))
+  }
+  for (const plan of plans) add(plan.categoryId, committedForMonth(plan, range))
+  for (const expense of clpTxs) add(expense.categoryId, expense.amount)
+  return {
+    total,
+    rateUnavailable,
+    forCategory: (id: string, currency: CurrencyCode) =>
+      byCategory.get(`${id}:${currency}`) ?? Money.zero(currency),
+  }
 }
 
 export async function getBudgetView(
@@ -849,28 +865,28 @@ export async function getBudgetView(
   month: number,
   // Ritmo del período (dashboard): frecuencia configurada + "hoy" ("YYYY-MM-DD") del calendario
   // del usuario. Sin esto (u otras vistas/meses pasados) las categorías no llevan `pace`.
-  pace?: { frequency?: PaceFrequency; today: string }
+  pace?: { frequency?: PaceFrequency; today: string },
+  preloaded?: Promise<PeriodFlows>
 ): Promise<BudgetViewDTO> {
   deps = await scopeBudgetPeriod(deps)
   const range = await rangeOf(deps, year, month)
-  const cycleAligned = (await getBudgetPeriod(deps)).mode === "card_cycle"
-  const [withLimit, txs, budgets, plans, sources] =
-    await Promise.all([
-      categoriesWithLimit(deps, userId, year, month),
-      deps.transactions.listByUserPeriod(userId, range),
-      deps.monthlyBudgets.listByUser(userId, (await getBudgetPeriod(deps)).mode),
-      deps.installments?.listByUser(userId) ?? Promise.resolve([]),
-      deps.incomeSources?.listByUser(userId) ?? Promise.resolve([]),
-    ])
-  // USD → CLP por fecha para que el uso por categoría cuente esos movimientos.
-  const { clpTxs, rateUnavailable } = await clpView(deps.exchangeRates, txs)
-  const { netBudgetTxs, installmentCommitted } = await budgetInputs(
-    deps, userId, clpTxs, plans, range
-  )
+  const today = pace?.today ?? todayKey()
+  const open = range.end >= today
+  const { mode } = await getBudgetPeriod(deps)
+  const cycleAligned = mode === "card_cycle"
+  const [withLimit, budgets, { txs, netTxs, plans, periods, sources }] = await Promise.all([
+    categoriesWithLimit(deps, userId, year, month),
+    deps.monthlyBudgets.listByUser(userId, mode),
+    preloaded ?? readPeriodFlows(deps, userId, range, open),
+  ])
+  const [{ clpTxs: netBudgetTxs, rateUnavailable }, projected] = await Promise.all([
+    clpView(deps.exchangeRates, netTxs),
+    projectedCommitments(deps.exchangeRates, txs, plans, open ? periods : [], range),
+  ])
   // Ingreso del plan CLP del período (programados + abonos sueltos), calculado al leer (el USD nunca
   // se suma al CLP). La meta de cada categoría de ingreso es lo que el plan le cuenta: el aporte de
   // sus programados más sus abonos sueltos.
-  const plan = planIncome(netBudgetTxs, range, CLP, sources, pace?.today ?? todayKey())
+  const plan = planIncome(netBudgetTxs, range, CLP, sources, today)
   const income = plan.total
   const incomeGoal = new Map<string, Money>()
   const addGoal = (categoryId: string | null, amount: Money) => {
@@ -893,9 +909,9 @@ export async function getBudgetView(
       range,
       direction
     )
-    const committed = categoryCommitted(
-      category.id, limit.currency, netBudgetTxs, installmentCommitted, range, direction
-    )
+    const committed = computeCategoryCommitted(
+      category.id, limit.currency, netBudgetTxs, range, direction
+    ).add(projected.forCategory(category.id, limit.currency))
     // Ritmo del período: solo gasto con tope y solo si la vista mira el mes de "hoy". El DTO
     // se recalcula en cada lectura (router.refresh tras registrar un gasto lo actualiza solo).
     const paceDTO =
@@ -997,14 +1013,9 @@ export async function getBudgetView(
   const spent = netBudgetTxs
     .filter((t) => isPlanDebit(t) && t.status === "confirmed")
     .reduce((s, t) => s.add(t.amount), Money.zero(CLP))
-  const committed = plans
-    .filter((plan) => plan.currency === CLP)
-    .reduce(
-      (s, plan) => s.add(committedForMonth(plan, range)),
-      netBudgetTxs
-        .filter((t) => isPlanDebit(t) && t.status === "pending")
-        .reduce((s, t) => s.add(t.amount), Money.zero(CLP))
-    )
+  const committed = netBudgetTxs
+    .filter((t) => isPlanDebit(t) && t.status === "pending")
+    .reduce((s, t) => s.add(t.amount), projected.total)
   // Los abonos vinculados ya se netean en la proyección, también entre ciclos.
   const reimbursementAdjustment = 0
   const spendable = computeSpendable({
@@ -1043,7 +1054,7 @@ export async function getBudgetView(
       CLP
     ).toMajor(),
     monthOverspend: computeMonthOverspend(spent, globalLimit).toMajor(),
-    exchangeRateUnavailable: rateUnavailable,
+    exchangeRateUnavailable: rateUnavailable || projected.rateUnavailable,
   }
 }
 
@@ -1307,24 +1318,26 @@ export async function getCategoryDetail(
     (c) => c.type === "expense" && effectiveLimit(limits, c.id, year, month).isPositive
   )
   const range = await rangeOf(deps, year, month)
-  const txs = await deps.transactions.listByCategoryPeriod(categoryId, range)
-  const accounts = await deps.accounts.listByUser(userId)
-  const { clpTxs, clpAmounts } = await clpView(deps.exchangeRates, txs)
+  const [txs, accounts, plans, periods] = await Promise.all([
+    deps.transactions.listByCategoryPeriod(categoryId, range),
+    deps.accounts.listByUser(userId),
+    deps.installments?.listByUser(userId) ?? [],
+    range.end >= todayKey() ? recurringPeriods(deps.recurring, userId, range, categoryId) : [],
+  ])
+  const netTxs = await netBudgetTransactions(deps, userId, txs)
+  const [{ clpTxs: netBudgetTxs, clpAmounts }, projected] = await Promise.all([
+    clpView(deps.exchangeRates, netTxs),
+    projectedCommitments(deps.exchangeRates, txs, plans.filter(p => p.categoryId === categoryId), periods, range),
+  ])
   const manual = new Set(
     accounts.filter((a) => a.provider === "manual").map((a) => a.id)
   )
   const direction = category.type === "income" ? "credit" : "debit"
-  // Mismas cifras que la vista del mes (`getBudgetView`): neteo de reembolso legado y cuotas por
-  // cobrar de los planes de la categoría.
-  const plans = (await deps.installments?.listByUser(userId)) ?? []
-  const { netBudgetTxs, installmentCommitted } = await budgetInputs(
-    deps, userId, clpTxs, plans.filter((p) => p.categoryId === categoryId), range
-  )
   const { used, available } = computeCategoryUsage(categoryId, limit, netBudgetTxs, range, direction)
   const remaining = historicalRemaining(netBudgetTxs, () => limit)
-  const committed = categoryCommitted(
-    categoryId, limit.currency, netBudgetTxs, installmentCommitted, range, direction
-  )
+  const committed = computeCategoryCommitted(
+    categoryId, limit.currency, netBudgetTxs, range, direction
+  ).add(projected.forCategory(categoryId, limit.currency))
   return {
     id: category.id,
     name: category.name,

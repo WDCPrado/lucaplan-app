@@ -7,8 +7,7 @@ import { budgetPeriodRepository } from "../database/prisma/budget-period.infrast
 import { exchangeRateProvider } from "../http/exchange/usd-clp.ts"
 import type { Prisma } from "../database/prisma/generated/client.ts"
 import { reconciliationLinks } from "../database/prisma/bank-reconciliation.infrastructure.ts"
-import { canReconcileCorrection } from "../../domain/finance/bank-reconciliation.domain.ts"
-import { isFromBank } from "../../domain/finance/recurring.domain.ts"
+import { canCorrectMetadata, canReconcileCorrection } from "../../domain/finance/bank-reconciliation.domain.ts"
 import { prisma } from "../database/prisma/client.ts"
 import {
   amountDigits,
@@ -91,7 +90,6 @@ function movementView(
   context: ReturnType<typeof movementFinancialContext>,
   duplicateInstallment = false
 ) {
-  const fromBank = isFromBank(row)
   const source: keyof typeof SOURCE_LABEL = row.origin === "email"
     ? "bank_email"
     : row.origin === "statement"
@@ -162,10 +160,7 @@ function movementView(
         : null,
     },
     capabilities: {
-      canCorrectMetadata:
-        !fromBank &&
-        !row.installmentItemId &&
-        !row.recurringTemplateId,
+      canCorrectMetadata: canCorrectMetadata(row),
       canReconcile: ["checking", "credit_card"].includes(
         row.account.accountType
       ),

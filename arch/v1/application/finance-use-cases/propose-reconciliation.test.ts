@@ -109,8 +109,10 @@ test("B2/B3: retención no toca internos; sí legacy sin fila en ambos sentidos;
     mov("legacy-sueldo", "2026-11-06", "SUELDO A MANO", 1_500_000, { origin: "legacy", direction: "credit", categoryId: "sueldo", creditKind: "income" }),
   ])
   const { p, plan } = propose(state, checkingDoc([row("2026-11-01", "COPEC", 20_000)]))
-  assert.deepEqual((p.reconcileInput.retentions ?? []).map((r) => r.transactionId).sort(), ["legacy-cargo", "legacy-sueldo"])
-  assert.equal(plan.retentions.length, 2)
+  const retentions = p.retentionNotices!.map(({before, evidence}) => ({transactionId: before.id, evidence}))
+  assert.deepEqual(retentions.map(r => r.transactionId).sort(), ["legacy-cargo", "legacy-sueldo"])
+  assert.deepEqual(plan.retentions, [])
+  assert.equal(planBankReconciliation(state, { ...p.reconcileInput, retentions }, NOW).retentions.length, 2)
   // El plan rechaza anular un interno aunque venga del correo.
   assert.throws(
     () => planBankReconciliation(state, { ...p.reconcileInput, retentions: [{ transactionId: "pago-tc", evidence: "x" }] }, NOW),
@@ -209,7 +211,7 @@ test("B19: la evidencia nunca pasa de 2000 caracteres", () => {
   const all = [
     ...p.reconcileInput.additions.map((a) => a.evidence),
     ...p.reconcileInput.corrections.map((c) => c.evidence),
-    ...(p.reconcileInput.retentions ?? []).map((r) => r.evidence),
+    ...(p.retentionNotices ?? []).map((r) => r.evidence),
   ]
   assert.ok(all.length > 0 && all.every((e) => e.length <= 2000))
 })
@@ -493,4 +495,127 @@ test("Dos reversos del corte pueden usar el único abono una vez y agregar el se
     assert.equal(plan.additions[0].reversalOfId, undefined)
     assert.deepEqual(plan.replayedIds, [])
   }
+})
+
+const atCut = "2026-11-10"
+const refundAtCut = () => mov("reembolso", atCut, "Transferencia demo recibida", 20_000, {
+  categoryId: null, direction: "credit", creditKind: "reimbursement", reimbursementAmount: 20_000,
+  bucketId: null,
+})
+
+test("Una transferencia recibida no se declara propia por la glosa y permite conservar el reembolso de la cena", () => {
+  const state = checking([
+    refundAtCut(), mov("cena", atCut, "Cena compartida", 60_000, { reimbursementAmount: 20_000 }),
+  ])
+  for (const kind of ["own_transfer", "income"] as const) {
+    const p = proposeReconciliation(state, "cuenta", checkingDoc([
+      row(atCut, "Transferencia recibida", 20_000, { kind, direction: "credit" }),
+      row(atCut, "Cena compartida", 60_000),
+    ]))
+    const parsed = reconciliationProposalSchema.parse(p)
+    const [choice] = parsed.ambiguous
+    assert.equal(choice.reason, "transfer_kind")
+    assert.equal(choice.candidates[0].creditKind, "reimbursement")
+    assert.equal(choice.candidates[0].id, "reembolso")
+    assert.ok(choice.transferOptions)
+    assert.deepEqual(p.reconcileInput.additions, [])
+    const plan = planBankReconciliation(state, {
+      ...p.reconcileInput, includedSameDayIds: ["cena", "reembolso"], excludedSameDayIds: [],
+    }, NOW)
+    assert.deepEqual([plan.additions, plan.corrections, plan.replayedIds, plan.retentions], [[], [], [], []])
+  }
+})
+
+test("Un abono sin contraparte permite confirmar un reembolso o un traspaso antes de aplicarlo", () => {
+  const state = checking([])
+  const { p, plan } = propose(state, checkingDoc([
+    row(atCut, "Transferencia recibida", 20_000, { direction: "credit", kind: "own_transfer" }),
+  ]))
+  assert.deepEqual(plan.additions, [])
+  const options = p.ambiguous[0].transferOptions!
+  assert.equal(options.reimbursement.creditKind, "reimbursement")
+  assert.equal(options.ownTransfer?.internalKind, "own_transfer")
+  for (const addition of Object.values(options)) {
+    const next = planBankReconciliation(state, { ...p.reconcileInput, additions: [addition] }, NOW)
+    assert.equal(next.additions.length, 1)
+  }
+})
+
+test("Un abono antiguo del corte sin caja se proyecta una sola vez si la cartola no lo incluye", () => {
+  const refund = refundAtCut()
+  const { plan, p } = propose(checking([refund]), checkingDoc([]))
+  assert.deepEqual(plan.replayedIds, [refund.id])
+  assert.equal(plan.projectedBuckets[0].available, 420_000)
+  assert.equal(plan.inferredCash?.[0].description, refund.description)
+  assert.equal(refund.bucketId, null)
+  const included = planBankReconciliation(checking([refund]), {
+    ...p.reconcileInput, includedSameDayIds: [refund.id], excludedSameDayIds: [],
+  }, NOW)
+  assert.deepEqual(included.replayedIds, [])
+  assert.equal(included.projectedBuckets[0].available, 400_000)
+})
+
+test("Sin caja para un pago interno se identifica el movimiento y se pide una cartola más reciente", () => {
+  const unknown = mov("id-privado", atCut, "Pago de la línea", 42_000, { isInternal: true, bucketId: null })
+  assert.throws(() => propose(checking([unknown]), checkingDoc([])), (e: Error) =>
+    e.message.includes("Pago de la línea") && e.message.includes(atCut) &&
+    e.message.includes("cartola") && !e.message.includes(unknown.id))
+})
+
+test("El aviso con otra fecha dentro de cinco días también se puede elegir sin duplicar el saldo", () => {
+  const state = checking([{
+    ...refundAtCut(), date: "2026-11-10", bucketId: "cash", categoryId: "gasto",
+  }])
+  const { p } = propose(state, checkingDoc([
+    row("2026-11-05", "Transferencia recibida", 20_000, { kind: "transfer", direction: "credit" }),
+  ]))
+  assert.equal(p.ambiguous[0].candidates[0]?.id, "reembolso")
+  const plan = planBankReconciliation(state, {
+    ...p.reconcileInput, excludedSameDayIds: [],
+    corrections: [{
+      transactionId: "reembolso", date: "2026-11-05", amount: 20_000, currency: "CLP",
+      description: "Transferencia demo recibida", categoryId: "gasto", evidence: "Fecha del banco",
+    }],
+  }, NOW)
+  assert.equal(plan.projectedBuckets[0].available, 400_000)
+  assert.deepEqual(plan.replayedIds, [])
+})
+
+test("Confirmar una transferencia como ingreso respeta el vínculo con el único sueldo programado", () => {
+  const state = checking([])
+  state.incomeSources = [{
+    id: "mensual", categoryId: "sueldo", name: "Sueldo", dayOfMonth: 10,
+    startsOn: "2026-11-01", endsOn: null, amounts: [], amount: 20_000, currency: "CLP",
+  }]
+  const { p } = propose(state, checkingDoc([
+    row(atCut, "Transferencia recibida", 20_000, { kind: "transfer", direction: "credit" }),
+  ]))
+  assert.equal(p.ambiguous[0].transferOptions?.income?.incomeSourceId, "mensual")
+  assert.equal(p.ambiguous[0].transferOptions?.reimbursement.incomeSourceId, undefined)
+})
+
+test("Una transferencia genérica a una tarjeta pide revisión sin inventar un pago interno", () => {
+  const { p } = propose(card([]), cardDoc([
+    row(atCut, "Transferencia recibida", 20_000, { kind: "transfer", direction: "credit" }),
+  ]))
+  assert.equal(p.ambiguous[0].reason, "transfer_kind")
+  assert.ok(p.ambiguous[0].transferOptions?.reimbursement)
+  assert.equal(p.ambiguous[0].transferOptions?.ownTransfer, undefined)
+})
+
+test("El pago de tarjeta ya registrado es candidato al abono y el corte lo cuenta una sola vez", () => {
+  const state = card([mov("pago", atCut, "Pago tarjeta", 20_000, {
+    isInternal: true, internalKind: "card_payment", direction: "credit", categoryId: null,
+  })])
+  const doc = cardDoc([row(atCut, "Transferencia recibida", 20_000, { direction: "credit", kind: "transfer" })])
+  doc.buckets[0].used = 400_000
+  doc.buckets[0].available = 600_000
+  const { p } = propose(state, doc)
+  const [existing] = p.ambiguous[0].candidates
+  assert.equal(existing?.internalKind, "card_payment")
+  const plan = planBankReconciliation(state, {
+    ...p.reconcileInput, includedSameDayIds: [existing.id], excludedSameDayIds: [],
+  }, NOW)
+  assert.equal(plan.projectedBuckets[0].available, 600_000)
+  assert.deepEqual(plan.additions, [])
 })

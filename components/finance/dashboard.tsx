@@ -18,7 +18,7 @@ import { haptic } from "@/lib/haptics"
 import { useCardCarousel } from "@/hooks/use-card-carousel"
 import { AppShell } from "./app-shell"
 import { MonthNav } from "./month-nav"
-import { MonthStatus } from "./month-status"
+import { MonthStatus, PeriodSummary } from "./month-status"
 import { OverspendBanner } from "./overspend-banner"
 import { PlanSheet } from "./plan-sheet"
 import { AccountCard } from "./account-card"
@@ -45,6 +45,7 @@ import {
   todayKey,
 } from "@/lib/finance-format"
 import { dateOf, daysLeftIn } from "@/lib/day-spend"
+import { periodStatus } from "@/lib/period-status"
 import {
   daysOf,
   type PeriodMode,
@@ -145,8 +146,9 @@ export function Dashboard({
   // "Mes en curso" según el modo (en modo tarjeta, el 28/09 ya es octubre) y el calendario del
   // usuario, no el de UTC (ver APP_TZ). Lo resuelve el servidor en `cycle.current`.
   const today = todayKey()
-  const isCurrentMonth =
-    period.year === cycle.current.year && period.month === cycle.current.month
+  const status = periodStatus(period, cycle.current)
+  const isCurrentMonth = status === "current"
+  const closed = status === "closed"
   // Días que faltan del rango (hoy incluido): el divisor del ritmo diario por categoría. Se
   // anuncia una sola vez en la cabecera del grupo — es un dato del mes, no de cada categoría.
   const daysLeft = isCurrentMonth ? daysLeftIn(cycle.range, today) : 0
@@ -209,8 +211,8 @@ export function Dashboard({
     const paceLeft = c.pace && c.pace.budget > 0 ? c.pace.budget - c.pace.spent : null
     // Con ritmo pero sin presupuesto del período, ya no queda nada que repartir.
     const noMargin = !!c.pace && c.pace.budget <= 0
-    // El disponible descuenta lo comprometido (tope − usado − comprometido); «sobre el tope» sale de `available`.
-    const free = Math.max(0, c.free)
+    // La reserva de pagos pendientes solo afecta la proyección.
+    const free = Math.max(0, closed ? c.available : c.free)
     const weekly = c.pace?.frequency === "weekly"
     const [figure, figureLabel] = noMargin
       ? ["Sin margen", ""]
@@ -230,7 +232,7 @@ export function Dashboard({
         ? "alert"
         : (paceLeft !== null && c.pace?.status === "alerta") ||
             // Sin pasarse del tope, pero lo comprometido ya se come lo que queda: «quedan $0».
-            (paceLeft === null && capped && c.free < 0)
+            (!closed && paceLeft === null && capped && c.free < 0)
           ? "warn"
           : "default"
     const meta = capped ? `Tope ${formatCLP(c.limit)}` : "Sin tope"
@@ -275,7 +277,7 @@ export function Dashboard({
           <ProgressBar
             spending
             value={c.used}
-            committed={c.committed}
+            committed={closed ? 0 : c.committed}
             max={c.limit}
             tone={statusTone(c.status)}
             decorative
@@ -295,9 +297,6 @@ export function Dashboard({
   // Al crear/editar/eliminar un ingreso la suma puede dejar de calzar con el presupuesto global:
   // se ofrece actualizarlo (acción explícita, nunca automática — mismo criterio que antes).
   const activeIncomeTotal = budget.income
-
-  // El servidor resuelve ambos totales con el mismo alcance que el resumen y los excedentes.
-  const { spent: totalUsed, committed: totalCommitted } = budget
 
   const transactionEditor = (
     <TransactionModal
@@ -357,14 +356,16 @@ export function Dashboard({
       {detail && transactionEditor}
     </CategoryDetailSheet>
   )
-  // Resumen del plan: el titular llega resuelto del servidor; la liquidez es la CLP registrada.
-  const planProps = {
-    income: activeIncomeTotal,
-    spent: totalUsed,
-    committed: totalCommitted,
-    exchangeRateUnavailable: budget.exchangeRateUnavailable,
-    spendable: budget.spendable,
-  }
+  const planSummary = (
+    <PeriodSummary
+      period={period}
+      current={cycle.current}
+      status={status}
+      daysLeft={daysLeft}
+      globalLimit={budget.globalLimit}
+      plan={budget}
+    />
+  )
 
   const hasConnected = accounts.some((a) => a.provider !== "manual")
   const newExpenseCategory = () => {
@@ -396,16 +397,13 @@ export function Dashboard({
           {/* Estado del mes: la respuesta a "¿cuánto puedo gastar?" antes que cualquier detalle. */}
           <MonthStatus
             period={period}
-            cycle={cycle}
-            isCurrentMonth={isCurrentMonth}
-            daysLeft={daysLeft}
             globalLimit={budget.globalLimit}
-            spent={totalUsed}
-            plan={planProps}
             onOpenPlan={() => setPlanOpen(true)}
             remainingToAllocate={budget.remainingToAllocate}
             className={cn(!hasPace && "min-[75rem]:col-span-2")}
-          />
+          >
+            {planSummary}
+          </MonthStatus>
 
           {/* Cuánto te pasaste, junto: el excedente del mes (contra el presupuesto global) y el de
               los topes por categoría, que no son la misma cifra. Con ambos en $0 no se renderiza. */}
@@ -730,6 +728,7 @@ export function Dashboard({
       {!planOpen && budgetEditor}
       <PlanSheet
         open={planOpen}
+        closingSummary={closed ? planSummary : null}
         onOpenChange={setPlanOpen}
         period={period}
         cycleRange={cycle.mode === "card_cycle" ? cycle.range : undefined}
@@ -766,7 +765,7 @@ export function Dashboard({
         <OnboardingFlow
           status={onboardingStatus}
           globalLimit={budget.globalLimit}
-          totalSpent={totalUsed}
+          totalSpent={budget.spent}
           transactions={transactions}
           outlookResult={outlookResult}
           outlookReason={outlookReason}

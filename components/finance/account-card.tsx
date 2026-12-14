@@ -67,6 +67,8 @@ export function AccountCard({
   const connected = account.provider !== "manual"
   const buckets = account.buckets ?? []
   const cash = buckets.find((b) => b.kind === "cash")
+  const balance = cash?.available ?? account.balance
+  const currency = (cash?.currency ?? account.currency) as CurrencyCode
   const overdraft = buckets.find((b) => b.kind === "overdraft")
   const nat = buckets.find((b) => b.kind === "credit_national")
   const intl = buckets.find((b) => b.kind === "credit_international")
@@ -107,7 +109,6 @@ export function AccountCard({
   ) : null
 
   if (variant === "tone") {
-    const balance = cash ? cash.available : account.balance
     return (
       <div
         {...interactive}
@@ -141,7 +142,7 @@ export function AccountCard({
                 balance < 0 && "text-destructive"
               )}
             >
-              {formatCLP(balance)}
+              {formatMoney(balance, currency)}
             </span>
           </span>
         )}
@@ -274,10 +275,10 @@ export function AccountCard({
           <div
             className={cn(
               "text-title font-semibold [text-shadow:0_1px_3px_rgb(0_0_0/0.45)]",
-              (cash ? cash.available : account.balance) < 0 && "text-card-art-danger"
+              balance < 0 && "text-card-art-danger"
             )}
           >
-            {formatCLP(cash ? cash.available : account.balance)}
+            {formatMoney(balance, currency)}
           </div>
           {/* Solo si la cuenta TIENE línea de sobregiro (limit > 0): mismo lenguaje que el cupo. */}
           {overdraft && overdraft.limit > 0 && (

@@ -312,8 +312,8 @@ Conciliar por cuenta y moneda, importe y ventana razonable de fechas; usar la de
 La cartola manda; el correo es provisorio y sirve de contraste. El agente lee la cartola (con la
 suscripción del usuario) y llama a `lucaplan_proponer_conciliacion` con el documento leído:
 `snapshotAt` con zona, los saldos de cada bucket y cada fila con su `kind` (`purchase`, `fee`,
-`income`, `reimbursement`, `reversal`, `overdraft_draw`, `overdraft_payment`, `own_transfer`,
-`card_payment`, `installment`). En la app, `POST /api/accounts/:id/statement` (multipart `file`:
+`income`, `reimbursement`, `reversal`, `overdraft_draw`, `overdraft_payment`, `own_transfer`, `transfer`,
+`card_payment`, `installment`). En la app, `POST /api/accounts/:id/statement` (cabecera `X-Luca-Statement: 2`, multipart `file`:
 PDF, XLS, XLSX o CSV hasta 10 MB) hace la lectura con OpenAI y devuelve la misma propuesta; el
 archivo no se guarda. La propuesta es determinística, sin IA:
 
@@ -329,9 +329,15 @@ archivo no se guarda. La propuesta es determinística, sin IA:
    mismo comercio e importe hasta 30 días antes). Las cuotas y los pagos de tarjeta no se dan de
    alta: quedan en `ambiguous`, igual que un reverso sin cargo o varios candidatos (con el alta
    lista por si la persona dice «es otro movimiento»).
-5. Revisa los avisos sin fila en `retentions` con la persona. Solo se anulan los que se envíen al
-   aplicar. Para conservar uno, quítalo de la lista y, si es del día del corte, incluye su ID en
-   `excludedSameDayIds` para reproyectarlo.
+5. Los avisos de `retentionNotices` se conservan por defecto. Solo si la persona confirma que el banco
+   no cobró uno, agrega su `before.id` como `transactionId` y su `evidence` a `retentions` y quita
+   el ID de `excludedSameDayIds`. Una transferencia recibida de origen incierto se lee como `transfer`.
+   En `transfer_kind`, confirma el abono existente o agrega la opción elegida de `transferOptions`.
+   Si las fechas difieren, corrige la fecha del abono a la de la fila. Conserva importe, moneda,
+   glosa y categoría. Quita su ID de `excludedSameDayIds` y agrégalo a `includedSameDayIds`
+   solo si la fecha final es la del corte.
+   Revisa `inferredCash` antes de aplicar. Identifica movimientos antiguos del corte sin caja
+   asignada que se proyectan una sola vez en la cuenta corriente.
 6. Los del día del corte con par van en `includedSameDayIds`.
 
 Envía `reconcileInput` con las decisiones a `previsualizar_conciliacion`. Un giro de línea puede tener

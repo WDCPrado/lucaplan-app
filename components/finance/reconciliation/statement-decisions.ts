@@ -19,8 +19,22 @@ export type Decisions = {
   kept: ReadonlyMap<string, string>
 }
 
+export function firstDecisions(proposal: ReconciliationProposal): Decisions {
+  if (proposal.reconcileInput.retentions?.length)
+    throw new Error(
+      "Actualiza la página y vuelve a leer la cartola para revisar los avisos sin anularlos."
+    )
+  return {
+    rows: {},
+    kept: new Map(
+      proposal.retentionNotices?.map(({ before }) => [before.id, before.date])
+    ),
+  }
+}
+
 // Una cuota o un pago de tarjeta van por su propio flujo: no se deciden aquí ni bloquean Aplicar.
 export const needsDecision = (a: Ambiguous) =>
+  a.reason === "transfer_kind" ||
   a.reason === "reversal_without_charge" ||
   (a.reason === "multiple_candidates" &&
     (a.candidates.length > 0 || a.addition !== null))
@@ -42,8 +56,38 @@ export function decisionOptions(
     value: c.id,
     label: c.description,
     taken: value !== c.id && assigned.has(c.id),
-    detail: `${formatShortDateHeader(c.date)} · ${formatMoney(c.amount, c.currency as CurrencyCode)}`,
+    detail: [
+      item.transferOptions &&
+        (KIND_LABEL[c.creditKind ?? c.internalKind ?? ""] ??
+          "Abono registrado"),
+      formatShortDateHeader(c.date),
+      formatMoney(c.amount, c.currency as CurrencyCode),
+    ]
+      .filter(Boolean)
+      .join(" · "),
   }))
+  if (item.transferOptions) {
+    const prefix = item.candidates.length ? "Otro abono · " : ""
+    options.push({
+      value: "reimbursement",
+      label: prefix + "Reembolso",
+      detail: "Devolución de un tercero",
+    })
+    if (item.transferOptions.ownTransfer)
+      options.push({
+        value: "ownTransfer",
+        label: prefix + "Traspaso propio",
+        detail: "Entre mis cuentas",
+      })
+    if (item.transferOptions.income)
+      options.push({
+        value: "income",
+        label: prefix + "Ingreso",
+        detail: item.transferOptions.income.incomeSourceId
+          ? "Se vincula a un ingreso programado"
+          : "Suma al ingreso del plan",
+      })
+  }
   if (item.addition) {
     options.push(
       item.reason === "reversal_without_charge"
@@ -121,6 +165,14 @@ export function withDecisions(
     const row = proposal.rows.find((r) => r.rowIndex === a.rowIndex)
     if (!row || pick === undefined || pick === "omitir") continue
     // «Es otro movimiento» / «Agregar como reverso»: el alta viene lista del servidor.
+    if (
+      a.transferOptions &&
+      (pick === "reimbursement" || pick === "ownTransfer" || pick === "income")
+    ) {
+      const addition = a.transferOptions[pick]
+      if (addition) additions.push(addition)
+      continue
+    }
     if (pick === "otro" || pick === "agregar") {
       if (a.addition) additions.push(a.addition)
       continue
@@ -168,7 +220,12 @@ export function withDecisions(
         excluded.add(c.id)
   // Solo un aviso conservado del día del corte se reproyecta. Al volver a marcarlo,
   // reconstruimos la entrada original con su evidencia, sin arrastrar la exclusión.
-  const retentions = input.retentions?.filter(({ transactionId }) => {
+  const notices =
+    proposal.retentionNotices?.map(({ before, evidence }) => ({
+      transactionId: before.id,
+      evidence,
+    })) ?? input.retentions
+  const retentions = notices?.filter(({ transactionId }) => {
     if (!decisions.kept.has(transactionId)) return true
     if (decisions.kept.get(transactionId) === cutoffDay)
       excluded.add(transactionId)

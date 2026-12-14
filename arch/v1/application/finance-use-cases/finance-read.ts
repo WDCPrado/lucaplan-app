@@ -66,7 +66,7 @@ import {
 import { netBudgetTransactions } from "./net-budget-transactions.ts"
 import { calculateFinancialHealth } from "../../../../lib/financial-health.ts"
 import type { PaceFrequency } from "../../domain/finance/pace.domain.ts"
-import type { BudgetPeriodRepository } from "../../domain/finance/budget-period.domain.ts"
+import { closingDeficit, type BudgetPeriodRepository } from "../../domain/finance/budget-period.domain.ts"
 import type { PeriodRange } from "../../../shared/billing-cycle.ts"
 import { rangeOf, getBudgetPeriod, scopeBudgetPeriod, type BudgetPeriodDeps } from "./budget-period-use-cases.ts"
 import { todayKey } from "../../../shared/today.ts"
@@ -1027,7 +1027,7 @@ export async function getPreviousMonthDebt(
   const prevYear = month === 1 ? year - 1 : year
   const prevMonth = month === 1 ? 12 : month - 1
   const previous = await getBudgetView(deps, userId, prevYear, prevMonth)
-  return Math.max(0, previous.spent + (previous.reimbursementAdjustment ?? 0) - previous.income)
+  return closingDeficit(previous)
 }
 
 export type IncomeCreditDTO = {

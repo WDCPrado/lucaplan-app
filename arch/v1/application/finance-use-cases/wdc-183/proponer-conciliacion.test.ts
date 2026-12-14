@@ -111,7 +111,7 @@ const checkingDoc = (rows: Row[]): StatementDocument => ({
 })
 
 const retentionIds = (p: ReturnType<typeof proposeReconciliation>) =>
-  (p.reconcileInput.retentions ?? []).map((r) => r.transactionId).sort()
+  (p.retentionNotices ?? []).map((r) => r.before.id).sort()
 
 test("par exacto: un cargo del correo y su fila de la cartola (mismo monto, ±5 días) quedan emparejados sin alta ni retención; cada fila toma el más cercano, 1 a 1", () => {
   // En el límite: 5 días después.
@@ -230,7 +230,8 @@ test("retención: un cargo del correo confirmado, entre la primera fila y el cor
     cardDoc([row("2026-11-01", "COPEC", 20_000)])
   )
   assert.deepEqual(retentionIds(p), ["dia-corte", "pedidosya"])
-  assert.ok((p.reconcileInput.retentions ?? []).every((r) => r.evidence.trim().length > 0))
+  assert.deepEqual(p.reconcileInput.retentions, [])
+  assert.ok(p.retentionNotices!.every((r) => r.evidence.trim().length > 0))
 })
 
 test("reverso: el abono de reverso apunta al cargo que anula (mismo comercio y monto, hasta 30 días antes); sin cargo queda para decidir", () => {

@@ -28,7 +28,8 @@ const SYSTEM =
   "currency de la fila, direction debit (cargo) o credit (abono) y kind: purchase (compra), fee " +
   "(comisión, impuesto, interés), income (sueldo u otro ingreso), reimbursement (devolución de un " +
   "tercero), reversal (reverso o anulación de un cargo), overdraft_draw (traspaso desde la línea a la " +
-  "cuenta), overdraft_payment (pago de la línea), own_transfer (traspaso entre cuentas propias), " +
+  "cuenta), overdraft_payment (pago de la línea), own_transfer (solo si consta que ambas cuentas son propias), " +
+  "transfer (transferencia recibida sin origen claro, incluso si dice solo transferencia recibida), " +
   "card_payment (pago de tarjeta) o installment (cuota de una compra en cuotas, con installment n de " +
   "of). originalAmount: monto y moneda de origen de una compra internacional; null si no aplica. " +
   "installment null si no es cuota. No incluyas totales, saldos ni encabezados como filas."

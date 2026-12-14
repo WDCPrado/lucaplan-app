@@ -45,7 +45,10 @@ export async function readStatement(
   const body = new FormData()
   body.append("file", file)
   return reconciliationProposalSchema.parse(
-    await post(`/api/accounts/${accountId}/statement`, { body })
+    await post(`/api/accounts/${accountId}/statement`, {
+      body,
+      headers: { "X-Luca-Statement": "2" },
+    })
   )
 }
 

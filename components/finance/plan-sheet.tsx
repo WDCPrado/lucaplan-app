@@ -47,6 +47,7 @@ import { listIncomeSources, type IncomeSourceDTO } from "./income-sources/http"
  */
 export function PlanSheet({
   children,
+  closingSummary,
   open,
   onOpenChange,
   period,
@@ -66,6 +67,7 @@ export function PlanSheet({
   onNewIncomeCategory,
 }: {
   children?: ReactNode
+  closingSummary: ReactNode
   open: boolean
   onOpenChange: (o: boolean) => void
   period: { year: number; month: number; mode: PeriodMode }
@@ -191,6 +193,7 @@ export function PlanSheet({
             </div>
           )}
         </section>
+        {closingSummary && <section className="px-4">{closingSummary}</section>}
         {/* Presupuesto del mes. De dónde sale el descuento va en el pie y FUERA de la
             sugerencia a propósito: aplicarla apaga `suggest`, y si el porqué viviera ahí adentro
             desaparecería justo cuando el presupuesto queda más chico —sin rastro de por qué—.

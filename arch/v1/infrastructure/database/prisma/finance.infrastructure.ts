@@ -97,6 +97,7 @@ function toTransaction(row: any): Transaction {
     direction: row.direction as Direction,
     status: (row.status ?? "confirmed") as MovementStatus,
     recurringTemplateId: row.recurringTemplateId ?? null,
+    periodKey: row.periodKey ?? null,
     installmentItemId: row.installmentItemId ?? null,
     isInternal: row.isInternal ?? false,
     externalId: row.externalId ?? null,

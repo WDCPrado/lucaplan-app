@@ -9,6 +9,7 @@ import {
   accountAllowsKind,
   committedForMonth,
   isComplete,
+  isInstallmentPayable,
   itemForPayment,
   itemStatus,
   nextDueItem,
@@ -74,6 +75,23 @@ function makePlan(over: Partial<InstallmentPlan> = {}): InstallmentPlan {
 }
 
 // --- Cronograma ---
+
+test("el día 14, con pago el 5, solo el préstamo se premarca pagado si la tarjeta cierra el 22", () => {
+  const calendar = {
+    overrides: { "2026-12": "2026-12-22" },
+    holidays: ["2027-01-29"],
+  }
+  const today = "2026-12-14"
+  const firstMonth = day(2026, 12, 1)
+  const card = schedule(firstMonth, 5, 2, 1, { kind: "card", ...calendar })
+  const loan = schedule(firstMonth, 5, 2, 1, { kind: "loan", ...calendar })
+
+  assert.equal(isInstallmentPayable(card[0], today), false)
+  assert.equal(isInstallmentPayable(loan[0], today), true)
+  assert.equal(isInstallmentPayable(card[0], "2026-12-22"), true)
+  assert.deepEqual(card, [day(2026, 12, 22), day(2027, 1, 20)])
+  assert.deepEqual(loan, [day(2026, 12, 5), day(2027, 1, 5)])
+})
 
 test("el cronograma reparte una cuota por mes desde el día de pago", () => {
   const dates = schedule(day(2026, 8, 5), 5, 3)

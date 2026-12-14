@@ -603,6 +603,36 @@ try {
   console.log(
     "Pago con otra glosa: confirmación, identidad, gasto único y lectura posterior OK"
   )
+
+  // Al pasar el seguro a anual, noviembre sigue siendo el mismo vencimiento.
+  const insurance = await prisma.category.create({
+    data: { userId, name: "Seguros", type: "expense" },
+  })
+  const due = new Date("2027-11-02")
+  const initial = await recurring.materializePeriod(policy, "2027-11", due)
+  const checking = await prisma.financialAccount.create({
+    data: { userId, bankId: bank.id, name: "Cuenta del seguro", accountType: "checking", currency: "CLP", balance: 0 },
+  })
+  const annual = await recurring.update({
+    ...policy, periodicity: "yearly", categoryId: insurance.id,
+    accountId: checking.id, baseAmount: Money.of(120000, "CLP"),
+  })
+  const november = () => getBudgetView(paymentDeps, userId, 2027, 11, { today: "2027-11-01" })
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const view = await november()
+    assert.equal(view.categories.find(c => c.id === insurance.id)?.committed, 120000)
+    assert.deepEqual(await recurring.materializePeriod(annual, "2027", due), {
+      transactionId: initial.transactionId, created: false,
+    })
+  }
+  await recurring.setPeriodPaid(template.id, "2027", true)
+  const annualPayment = await prisma.transaction.findUniqueOrThrow({ where: { id: initial.transactionId } })
+  assert.equal(annualPayment.accountId, checking.id)
+  assert.equal(annualPayment.amount.toNumber(), 120000)
+  assert.equal(annualPayment.status, "confirmed")
+  assert.equal((await recurring.findPeriodTransaction(template.id, "2027-01"))?.categoryId, category.id)
+  assert.equal(await recurring.findPeriodTransaction(template.id, "2027-11"), null)
+  console.log("Cambio de frecuencia y categoría conserva el pendiente y el pago anterior OK")
 } finally {
   await prisma.bankReconciliation.deleteMany({ where: { userId } })
   await prisma.bank.deleteMany({ where: { userId } })

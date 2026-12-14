@@ -16,13 +16,7 @@ import type {
   MonthlyBudgetRepository,
   TransactionRepository,
 } from "../../domain/finance/finance.domain.ts"
-import {
-  executionDateFor,
-  periodIsWithinValidity,
-  periodKeyFor,
-  periodTransactionPaying,
-  type RecurringTemplateRepository,
-} from "../../domain/finance/recurring.domain.ts"
+import type { RecurringTemplateRepository } from "../../domain/finance/recurring.domain.ts"
 import {
   isSettled,
   type InstallmentPlanRepository,
@@ -30,13 +24,11 @@ import {
 import type { ExchangeRateProvider } from "../../domain/finance/exchange.domain.ts"
 import type { BudgetPeriodRepository } from "../../domain/finance/budget-period.domain.ts"
 import { Money, type CurrencyCode } from "../../domain/finance/money.ts"
-import { daysOf } from "../../../shared/billing-cycle.ts"
 import { todayKey } from "../../../shared/today.ts"
 import { rangeOf, scopeBudgetPeriod } from "./budget-period-use-cases.ts"
 import { inRange, isPlanIncome, planIncome } from "./budget-formulas.ts"
 import { expectedAt, type IncomeSourceRepository } from "../../domain/finance/income-source.domain.ts"
-import { netBudgetTransactions } from "./net-budget-transactions.ts"
-import { getBudgetView } from "./finance-read.ts"
+import { getBudgetView, readPeriodFlows } from "./finance-read.ts"
 
 const CURRENCIES: CurrencyCode[] = ["CLP", "USD"]
 
@@ -71,9 +63,6 @@ const flowDTO = (f: Flow) => ({
   pending: f.pending.toMajor(),
 })
 
-// Día civil "YYYY-MM-DD" a medianoche UTC: periodKeyFor/executionDateFor leen getters UTC.
-const localDay = (day: string) => new Date(`${day}T00:00:00.000Z`)
-
 export async function getPeriodPlan(
   deps: PlanDeps,
   userId: string,
@@ -83,24 +72,13 @@ export async function getPeriodPlan(
 ) {
   deps = await scopeBudgetPeriod(deps)
   const range = await rangeOf(deps, year, month)
-  const [
-    accounts,
-    buckets,
-    templates,
-    plans,
-    txs,
-    budget,
-    sources,
-  ] = await Promise.all([
+  const flows = readPeriodFlows(deps, userId, range, true)
+  const [accounts, buckets, budget, { plans, txs, netTxs, periods, sources }] = await Promise.all([
     deps.accounts.listByUser(userId),
     deps.balanceBuckets.listByUser(userId),
-    deps.recurring.listActiveByUser(userId),
-    deps.installments.listByUser(userId),
-    deps.transactions.listByUserPeriod(userId, range),
-    getBudgetView(deps, userId, year, month, { today }),
-    deps.incomeSources?.listByUser(userId) ?? Promise.resolve([]),
+    getBudgetView(deps, userId, year, month, { today }, flows),
+    flows,
   ])
-  const netTxs = await netBudgetTransactions(deps, userId, txs)
   const byCurrency = new Map(
     CURRENCIES.map((c) => [
       c,
@@ -170,45 +148,30 @@ export async function getPeriodPlan(
 
   // Recurrentes: cada período cuya fecha de ejecución cae en el rango, con su estado real.
   const recurringRows = []
-  for (const template of templates) {
-    const keys = new Set(
-      daysOf(range).map((d) => periodKeyFor(template, localDay(d)))
-    )
-    for (const key of keys) {
-      const executes = executionDateFor(template, key)
-      if (
-        !inRange(executes, range) ||
-        !periodIsWithinValidity(template, executes)
-      )
-        continue
-      const periodTx = periodTransactionPaying(
-        template,
-        key,
-        await deps.recurring.findPeriodTransaction(template.id, key)
-      )
-      const paid = periodTx?.status === "confirmed"
-      const paidTx = paid ? txs.find((t) => t.id === periodTx!.id) : undefined
-      const amount = paidTx?.amount ?? template.baseAmount
-      const t =
-        template.direction === "debit"
-          ? totals(template.currency).recurringDebit
-          : totals(template.currency).recurringCredit
-      t.expected = t.expected.add(template.baseAmount)
-      if (paid) t.done = t.done.add(amount)
-      else t.pending = t.pending.add(template.baseAmount)
-      recurringRows.push({
-        id: template.id,
-        label: template.label,
-        direction: template.direction,
-        periodKey: key,
-        date: executes.toISOString().slice(0, 10),
-        expectedAmount: template.baseAmount.toMajor(),
-        amount: amount.toMajor(),
-        currency: template.currency,
-        status: paid ? "pagado" : periodTx ? "por_cobrar" : "esperado",
-        transactionId: periodTx?.id ?? null,
-      })
-    }
+  for (const { template, key, executes, periodTx } of periods) {
+    if (!periodTx && range.end < today) continue
+    const paid = periodTx?.status === "confirmed"
+    const amount = periodTx?.amount ??
+      (periodTx && txs.find(t => t.id === periodTx.id)?.amount) ?? template.baseAmount
+    const side = template.direction === "debit" ? "recurringDebit" : "recurringCredit"
+    const planned = totals(template.currency)[side]
+    planned.expected = planned.expected.add(template.baseAmount)
+    const actual = totals(amount.currency)[side]
+    if (paid) actual.done = actual.done.add(amount)
+    else actual.pending = actual.pending.add(amount)
+    recurringRows.push({
+      id: template.id,
+      label: template.label,
+      direction: template.direction,
+      periodKey: key,
+      date: executes.toISOString().slice(0, 10),
+      expectedAmount: template.baseAmount.toMajor(),
+      expectedCurrency: template.currency,
+      amount: amount.toMajor(),
+      currency: amount.currency,
+      status: paid ? "pagado" : periodTx ? "por_cobrar" : "esperado",
+      transactionId: periodTx?.id ?? null,
+    })
   }
 
   // Cuotas que vencen en el rango.
@@ -239,12 +202,20 @@ export async function getPeriodPlan(
     }
   }
 
-  // Movimientos ya registrados que no son de ninguna recurrente, cuota ni ingreso (esos ya están
-  // arriba): los confirmados con fecha futura y los que el banco aún no confirma.
+  // Un pendiente generado antes de cambiar el vencimiento conserva su fecha original.
+  const represented = new Set(recurringRows.map(row => row.transactionId))
   for (const t of txs) {
     // Ya agregado a income arriba: no repetir como crédito futuro.
-    if (isPlanIncome(t) || t.isInternal || t.recurringTemplateId || t.installmentItemId) continue
+    if (isPlanIncome(t) || t.isInternal || t.installmentItemId) continue
     const c = totals(t.amount.currency)
+    if (t.recurringTemplateId) {
+      if (t.status === "pending" && !represented.has(t.id)) {
+        const flow = t.direction === "debit" ? c.recurringDebit : c.recurringCredit
+        flow.expected = flow.expected.add(t.amount)
+        flow.pending = flow.pending.add(t.amount)
+      }
+      continue
+    }
     if (t.status === "confirmed" && t.date.toISOString().slice(0, 10) > today) {
       if (t.direction === "debit") c.futureDebit = c.futureDebit.add(t.amount)
       else c.futureCredit = c.futureCredit.add(t.amount)

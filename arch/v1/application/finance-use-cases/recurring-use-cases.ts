@@ -9,10 +9,12 @@ import {
   AccountNotFoundError,
   CategoryNotFoundError,
   NotOwnerError,
+  categoryTypeForDirection,
 } from "../../domain/finance/finance.domain.ts"
 import {
   type MovementForMatch,
   type Periodicity,
+  PERIODICITIES,
   type RecurringTemplate,
   type RecurringTemplateRepository,
   InvalidRecurringTemplateError,
@@ -20,6 +22,8 @@ import {
   RecurringPeriodNotManualError,
   RecurringTemplateEndedError,
   RecurringTemplateNotFoundError,
+  assertRecurringDirection,
+  assertRecurringSource,
   canPayPeriod,
   executionDateFor,
   hasEnded,
@@ -67,8 +71,12 @@ export type RecurringInput = {
 async function validateInput(
   deps: RecurringDeps,
   userId: string,
-  input: RecurringInput
+  input: RecurringInput,
+  existing?: RecurringTemplate
 ): Promise<{ account: Account; category: Category; money: Money }> {
+  assertRecurringDirection(input.direction, existing?.direction)
+  if (!PERIODICITIES.includes(input.periodicity))
+    throw new InvalidRecurringTemplateError("Elige una frecuencia mensual, quincenal o anual")
   const account = await deps.accounts.findById(input.accountId)
   if (!account) throw new AccountNotFoundError(input.accountId)
   if (account.userId !== userId) throw new NotOwnerError()
@@ -77,8 +85,7 @@ async function validateInput(
   if (!category) throw new CategoryNotFoundError(input.categoryId)
   if (category.userId !== userId) throw new NotOwnerError()
   // Misma regla de lado que la categorización: gasto ↔ expense, ingreso ↔ income.
-  const expectedType = input.direction === "debit" ? "expense" : "income"
-  if (category.type !== expectedType)
+  if (category.type !== categoryTypeForDirection(input.direction))
     throw new InvalidRecurringTemplateError(
       "La categoría debe ser del mismo lado que el movimiento"
     )
@@ -140,13 +147,7 @@ export async function createRecurringTemplate(
     throw new InvalidRecurringTemplateError(
       "El movimiento de origen no existe o no es tuyo"
     )
-  if (source.recurringTemplateId)
-    throw new InvalidRecurringTemplateError(
-      "El movimiento ya es el cobro de una recurrente"
-    )
-
-  if (source.installmentItemId)
-    throw new InvalidRecurringTemplateError("El movimiento ya paga una cuota")
+  assertRecurringSource(source, input.accountId, money.currency)
 
   return deps.recurring.create({
     userId,
@@ -203,7 +204,7 @@ export async function updateRecurringTemplate(
   const existing = await deps.recurring.findById(input.id)
   if (!existing) throw new RecurringTemplateNotFoundError(input.id)
   if (existing.userId !== userId) throw new NotOwnerError()
-  const { money } = await validateInput(deps, userId, input)
+  const { money } = await validateInput(deps, userId, input, existing)
   // La clave de match (`description`) no se toca: el update ni la recibe.
   const updated = await deps.recurring.update({
     id: input.id,

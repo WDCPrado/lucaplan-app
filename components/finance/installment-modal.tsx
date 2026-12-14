@@ -13,7 +13,8 @@ import { CategoryIcon } from "./category-icons"
 import { MonthPicker } from "./month-picker"
 import { Chip, savedFirst } from "./transaction-modal"
 import { DayOfMonthPicker } from "./day-of-month-picker"
-import { schedule } from "@/arch/v1/domain/finance/installment.domain"
+import { useCardCalendar } from "./card-calendar"
+import { isInstallmentPayable, schedule } from "@/arch/v1/domain/finance/installment.domain"
 import type {
   AccountDTO,
   CategoryDTO,
@@ -73,10 +74,9 @@ export function InstallmentModal({
   preset?: InstallmentPreset | null
 }) {
   const router = useRouter()
+  const calendar = useCardCalendar()
   const today = new Date()
-  // Hoy como día civil de Chile, en la misma forma que las fechas de `schedule` (medianoche UTC):
-  // con `new Date()` desde las 21:00 la cuota de mañana ya contaba como vencida y pagada.
-  const civilToday = new Date(`${todayKey()}T00:00:00Z`)
+  const civilToday = todayKey(today)
 
   // `card` se dispara con el pago de UNA TARJETA: sobre otra cuenta el plan no se ejecutaría nunca.
   // `loan` se carga a la cuenta que uno elija.
@@ -120,7 +120,7 @@ export function InstallmentModal({
 
   const account = eligible.find((a) => a.id === accountId) ?? eligible[0]
   const startDate = startOfMonth(startMonth)
-  const dates = schedule(startDate, day, count, startIndex)
+  const dates = schedule(startDate, day, count, startIndex, { kind, ...calendar })
   // El total cubre solo las cuotas que este plan va a seguir; las anteriores ya se pagaron.
   const pendingCount = Math.max(1, count - startIndex + 1)
   const values = amounts ?? defaultAmounts(total, pendingCount)
@@ -132,10 +132,12 @@ export function InstallmentModal({
 
   // Cuotas cuyo vencimiento ya pasó: se ofrecen premarcadas como pagadas, y el usuario desmarca
   // las que quedó debiendo. Las anteriores al desfase no entran: ya se dan por pagadas.
-  const overdue = dates
-    .map((d, i) => ({ index: i + 1, date: d }))
-    .filter(({ index, date }) => index >= startIndex && date <= civilToday)
-  const paidIndexes = overdue.map((o) => o.index).filter((i) => !unpaid.has(i))
+  const overdue = new Set(
+    dates.flatMap((date, i) =>
+      i + 1 >= startIndex && isInstallmentPayable(date, civilToday) ? [i + 1] : []
+    )
+  )
+  const paidIndexes = [...overdue].filter((i) => !unpaid.has(i))
 
   const canSave =
     !!description.trim() &&
@@ -433,17 +435,17 @@ export function InstallmentModal({
                 className="h-(--ctl) rounded-md bg-secondary px-3 text-body font-normal hover:bg-surface-3"
               />
             </label>
-            <DayOfMonthPicker value={day} onChange={setDay} />
+            {kind === "loan" && <DayOfMonthPicker value={day} onChange={setDay} />}
             <span className="block text-caption text-muted-foreground">
               {kind === "loan"
                 ? `La cuota ${startIndex} vence el ${shortDate(dates[startIndex - 1])} y la última el ${shortDate(dates[dates.length - 1])}.`
-                : `Termina el ${shortDate(dates[dates.length - 1])}.`}
+                : `Cada cuota se factura al cierre de la tarjeta. La primera se factura el ${shortDate(dates[0])}.`}
             </span>
           </ModalSection>
 
           {/* 4 · Cronograma --------------------------------------------------- */}
           <ModalSection plain title="Cronograma">
-            {overdue.length > 0 && (
+            {overdue.size > 0 && (
               <p className="text-caption text-muted-foreground">
                 Las cuotas que ya vencieron vienen marcadas como pagadas.
                 Desmarca las que quedaste debiendo.
@@ -454,7 +456,7 @@ export function InstallmentModal({
                   pagadas y listarlas sería ruido. El número mostrado es el DEL BANCO. */}
               {dates.slice(startIndex - 1).map((date, pos) => {
                 const index = pos + startIndex
-                const isOverdue = date <= civilToday
+                const isOverdue = overdue.has(index)
                 const paid = isOverdue && !unpaid.has(index)
                 return (
                   <li

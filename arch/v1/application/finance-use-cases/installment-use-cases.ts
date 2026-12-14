@@ -32,6 +32,8 @@ import {
   InvalidInstallmentPlanError,
   accountAllowsKind,
   amountDistance,
+  assertInstallmentPayable,
+  assertLoanPaymentMove,
   isComplete,
   isSettled,
   isValidTolerance,
@@ -42,9 +44,10 @@ import {
   splitAmount,
   splitMatchesTotal,
   toleranceRange,
+  validatedPaidIndexes,
 } from "../../domain/finance/installment.domain.ts"
 import { Money } from "../../domain/finance/money.ts"
-import { closingOf, type ClosingOverrides } from "../../../shared/billing-cycle.ts"
+import type { ClosingOverrides } from "../../../shared/billing-cycle.ts"
 import { todayKey } from "../../../shared/today.ts"
 
 type InstallmentDeps = {
@@ -150,19 +153,18 @@ export async function createInstallmentPlan(
       "La cuota inicial debe estar dentro del plan"
     )
 
-  const monthlyDates = schedule(
+  const calendar = deps.cardClosingOverrides === undefined
+    ? undefined
+    : { kind: input.kind, overrides: deps.cardClosingOverrides, holidays: deps.cardHolidays }
+  const dates = schedule(
     input.startDate,
     input.dayOfMonth,
     input.installmentsCount,
-    startIndex
+    startIndex,
+    calendar
   )
-  // El mes de la primera cuota es el ancla; cada cuota usa su propio cierre.
-  const overrides = deps.cardClosingOverrides
-  const dates = input.kind === "card" && overrides !== undefined
-    ? monthlyDates.map((date) => new Date(closingOf(
-        date.getUTCFullYear(), date.getUTCMonth() + 1, overrides, deps.cardHolidays
-      ).date))
-    : monthlyDates
+  const firstClosing = calendar?.kind === "card" ? dates[startIndex - 1] : undefined
+  const paid = validatedPaidIndexes(input.paidIndexes ?? [], dates, startIndex, todayKey())
   // El total es el SALDO: cubre solo las cuotas que este plan va a seguir. Las anteriores ya se
   // pagaron fuera de la app y no participan del reparto ni del saldo pendiente.
   const pendingCount = input.installmentsCount - startIndex + 1
@@ -188,8 +190,8 @@ export async function createInstallmentPlan(
       description: input.description.trim(),
       totalAmount: total,
       installmentsCount: input.installmentsCount,
-      startDate: input.kind === "card" && overrides !== undefined ? dates[startIndex - 1] : input.startDate,
-      dayOfMonth: input.kind === "card" && overrides !== undefined ? dates[startIndex - 1].getUTCDate() : input.dayOfMonth,
+      startDate: firstClosing ?? input.startDate,
+      dayOfMonth: firstClosing?.getUTCDate() ?? input.dayOfMonth,
       tolerancePct: input.tolerancePct,
     },
     dates.map((dueDate, i) => ({ index: i + 1, dueDate, amount: amounts[i] }))
@@ -208,7 +210,6 @@ export async function createInstallmentPlan(
   const before = plan.items.filter((i) => i.index < startIndex).map((i) => i.id)
   if (before.length > 0) await deps.installments.markPaidOutsideApp(before)
 
-  const paid = new Set(input.paidIndexes ?? [])
   if (paid.size > 0) {
     const marked = plan.items.filter((i) => paid.has(i.index))
     if (input.kind === "card") {
@@ -272,10 +273,10 @@ async function adoptOrMarkOutside(
     if (options.length === 1) {
       const [match] = options
       used.add(match.transactionId)
-      await deps.installments.adoptTransaction(plan, item.id, match.transactionId)
-    } else {
-      outside.push(item.id)
+      if (await deps.installments.adoptTransaction(plan, item.id, match.transactionId)) continue
     }
+    // Si otro plan tomó el cargo, la persona ya confirmó el pago pero no hay un cargo libre.
+    outside.push(item.id)
   }
   if (outside.length > 0) await deps.installments.markPaidOutsideApp(outside)
 }
@@ -420,10 +421,7 @@ export async function moveInstallmentPayment(
   if (plan.userId !== userId) throw new NotOwnerError()
   const item = plan.items.find((i) => i.id === input.itemId)
   if (!item) throw new InstallmentPlanNotFoundError(input.itemId)
-  if (plan.kind === "card")
-    throw new InvalidInstallmentPlanError(
-      "El pago de una cuota de tarjeta lo genera la app: no se mueve ni se suelta"
-    )
+  assertLoanPaymentMove(plan.kind)
   if (!item.transactionId)
     throw new InvalidInstallmentPlanError("Esa cuota no tiene un movimiento que mover")
   if (Boolean(input.toPlanId) !== Boolean(input.toItemId))
@@ -436,6 +434,7 @@ export async function moveInstallmentPayment(
     const toPlan = await deps.installments.findById(input.toPlanId)
     if (!toPlan) throw new InstallmentPlanNotFoundError(input.toPlanId)
     if (toPlan.userId !== userId) throw new NotOwnerError()
+    assertLoanPaymentMove(toPlan.kind)
     const toItem = toPlan.items.find((i) => i.id === input.toItemId)
     if (!toItem) throw new InstallmentPlanNotFoundError(input.toItemId)
     if (isSettled(toItem)) throw new InstallmentItemAlreadySettledError()
@@ -516,12 +515,7 @@ export async function payInstallmentManually(
   const item = plan.items.find((i) => i.id === input.itemId)
   if (!item) throw new InstallmentPlanNotFoundError(input.itemId)
   if (isSettled(item)) throw new InstallmentItemAlreadySettledError()
-  // Una cuota futura es un compromiso, nunca un pago manual confirmado.
-  // Comparar días civiles en Chile evita falsos positivos cerca de medianoche UTC.
-  if (item.dueDate.toISOString().slice(0, 10) > todayKey())
-    throw new InvalidInstallmentPlanError("No puedes generar una cuota que todavía no vence")
-  if (input.date.toISOString().slice(0, 10) > todayKey())
-    throw new InvalidInstallmentPlanError("No puedes registrar un pago con fecha futura")
+  assertInstallmentPayable(item.dueDate, todayKey(), input.date)
 
   await deps.installments.registerItemTransaction(
     plan,

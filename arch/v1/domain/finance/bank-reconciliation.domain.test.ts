@@ -4,11 +4,21 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import {
+  canCorrectMetadata,
   canReconcileCorrection,
   isSameBankMovement,
   normalizeMerchant,
   type BankMovementKey,
 } from "./bank-reconciliation.domain.ts"
+
+test("La fecha y la glosa solo se corrigen directamente sin origen bancario, ID externo ni vínculos a cuota o recurrente", () => {
+  const manual = { origin: "system", externalId: null }
+  assert.ok(canCorrectMetadata(manual))
+  for (const cambio of [
+    { origin: "email" }, { origin: "statement" }, { externalId: "banco-1" },
+    { installmentItemId: "cuota" }, { recurringTemplateId: "pago" },
+  ]) assert.equal(canCorrectMetadata({ ...manual, ...cambio }), false)
+})
 
 const gasto = {
   status: "confirmed",

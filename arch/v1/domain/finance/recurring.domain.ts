@@ -116,6 +116,12 @@ export function periodKeyFor(template: Pick<RecurringTemplate, "periodicity" | "
   }
 }
 
+/** Dos quincenas con distinta clave siguen siendo obligaciones distintas aunque se mueva el inicio. */
+export function sameFrequency(key: string, frequency: Periodicity): boolean {
+  const original = key.includes("-Q") ? "biweekly" : key.includes("-") ? "monthly" : "yearly"
+  return original === frequency
+}
+
 /**
  * Fecha de ejecución del período: el `dayOfMonth` de la plantilla, recortado al último día cuando
  * el mes es más corto (31 en un mes de 30 → 30). En quincenal, `startDate + 14·índice`. Siempre
@@ -300,6 +306,26 @@ export function pickTemplateFor(
 
 // --- Validación ---
 
+// Las altas solo admiten gastos. Las recurrentes antiguas conservan su dirección al editarse.
+export function assertRecurringDirection(direction: Direction, existing?: Direction): void {
+  if (direction === (existing ?? "debit")) return
+  if (direction === "credit")
+    throw new InvalidRecurringTemplateError("Para registrar un ingreso, crea un ingreso programado")
+  throw new InvalidRecurringTemplateError("No puedes convertir un ingreso recurrente en gasto")
+}
+
+export function assertRecurringSource(source: Transaction, accountId: string, currency: CurrencyCode): void {
+  if (source.recurringTemplateId)
+    throw new InvalidRecurringTemplateError("El movimiento ya es el cobro de una recurrente")
+  if (source.installmentItemId)
+    throw new InvalidRecurringTemplateError("El movimiento ya paga una cuota")
+  assertRecurringDirection(source.direction)
+  if (source.status !== "confirmed" || source.isInternal)
+    throw new InvalidRecurringTemplateError("Elige un gasto confirmado que no sea un movimiento interno")
+  if (source.accountId !== accountId || source.amount.currency !== currency)
+    throw new InvalidRecurringTemplateError("El gasto debe corresponder a la misma cuenta y moneda de la recurrente")
+}
+
 export function isValidTolerance(pct: number): boolean {
   return Number.isInteger(pct) && pct >= 0 && pct <= 100
 }
@@ -391,8 +417,10 @@ export function canPayPeriod(
 
 type PeriodTransaction = {
   status: string
+  categoryId?: string | null
   isManual: boolean
   date: Date
+  amount?: Money
   description: string
   recurringMatchConfirmed?: boolean
 }
@@ -468,6 +496,11 @@ export interface RecurringTemplateRepository {
     templateId: string,
     periodKey: string
   ): Promise<(PeriodTransaction & { id: string }) | null>
+  /** Misma lectura en lote, en el orden solicitado, sin limitar la fecha del pago. */
+  findPeriodTransactions?(
+    userId: string,
+    periods: { recurringTemplateId: string; periodKey: string }[]
+  ): Promise<((PeriodTransaction & { id: string }) | null)[]>
   /**
    * Períodos de la plantilla que el banco todavía no cobró: los comprometidos (`pending`) y los
    * confirmados a mano (sin `externalId`, `isManual`). En cualquier orden.

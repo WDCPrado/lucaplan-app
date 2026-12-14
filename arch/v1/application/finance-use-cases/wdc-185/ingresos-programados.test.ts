@@ -213,6 +213,57 @@ function fixture(txs: Transaction[] = [], sources: IncomeSource[] = []) {
 
 const TODAY = { today: "2026-11-15" }
 
+const sueldoProgramado = () => source("sueldo", { amount: Money.of(100_000, "CLP") })
+const anticipo = () => credit("anticipo", "2026-11-05", 20_000, { incomeSourceId: "sueldo" })
+
+test("WDC-200: al recibir 20.000 de 100.000, el sueldo figura parcial con 80.000 pendientes", async () => {
+  const { deps } = fixture([anticipo()], [sueldoProgramado()])
+  const [{ period }] = await listIncomeSources(deps, "u1", {}, TODAY)
+  assert.partialDeepStrictEqual(period, { expected: 100_000, received: 20_000, pending: 80_000, status: "partial" })
+})
+
+test("WDC-200: hasta el último día se conserva el sueldo esperado, se suma el exceso de otra fuente y se cuenta el abono suelto", () => {
+  const sources = [sueldoProgramado(), source("bono", { amount: Money.of(50_000, "CLP") })]
+  const txs = [
+    anticipo(),
+    credit("extra", "2026-11-08", 60_000, { incomeSourceId: "bono" }),
+    credit("venta", "2026-11-09", 5_000),
+  ]
+  const plan = planIncome(txs, nov, "CLP", sources, nov.end)
+  assert.equal(major(plan.total), 165_000)
+  assert.equal(major(planIncome(txs, nov, "CLP", sources, "2026-12-01").total), 85_000)
+})
+
+for (const [abono, recibido, pendiente, estado, total] of [
+  [30_000, 50_000, 50_000, "partial", 100_000],
+  [80_000, 100_000, 0, "received", 100_000],
+  [90_000, 110_000, 0, "received", 110_000],
+] as const) {
+  test(`WDC-200: tras el anticipo, un segundo abono de ${abono} deja ${pendiente} pendientes y aporta ${total} al plan`, async () => {
+    const segundo = credit("segundo", "2026-11-10", abono, { incomeSourceId: "sueldo" })
+    const { deps, txs, sources } = fixture([anticipo(), segundo], [sueldoProgramado()])
+    const [{ period }] = await listIncomeSources(deps, "u1", {}, TODAY)
+    assert.partialDeepStrictEqual(period, { received: recibido, pending: pendiente, status: estado })
+    assert.equal(major(planIncome(txs, nov, "CLP", sources, TODAY.today).total), total)
+  })
+}
+
+test("WDC-200: sin depósito el sueldo cuenta completo hasta el cierre y al día siguiente deja de aportar al plan", () => {
+  const sources = [sueldoProgramado()]
+  assert.equal(major(planIncome([], nov, "CLP", sources, nov.end).total), 100_000)
+  assert.equal(major(planIncome([], nov, "CLP", sources, "2026-12-01").total), 0)
+})
+
+test("WDC-200: en dólares el abono parcial conserva los centavos pendientes sin alterar el plan en pesos", async () => {
+  const usd = source("freelance", { currency: "USD", amount: Money.of(100.50, "USD") })
+  const pago = credit("pago", "2026-11-07", 20.25, { amount: Money.of(20.25, "USD"), incomeSourceId: usd.id })
+  const { deps, txs, sources } = fixture([pago], [usd, sueldoProgramado()])
+  assert.equal(major(planIncome(txs, nov, "CLP", sources, TODAY.today).total), 100_000)
+  assert.equal(major(planIncome(txs, nov, "USD", sources, TODAY.today).total), 100.50)
+  const list = await listIncomeSources(deps, "u1", {}, TODAY)
+  assert.partialDeepStrictEqual(list.find((s) => s.id === usd.id)?.period, { status: "partial", pending: 80.25 })
+})
+
 test("eliminar un programado sin abonos vinculados lo borra; con vínculos termina su vigencia hoy y conserva los abonos", async () => {
   const f = fixture(
     [credit("abono", "2026-10-05", 1_500_000, { incomeSourceId: "con" })],

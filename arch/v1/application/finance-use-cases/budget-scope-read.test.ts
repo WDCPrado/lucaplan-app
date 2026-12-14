@@ -128,6 +128,37 @@ function fixture(mode: PeriodMode) {
   return { txs, limits, categories, deps, read }
 }
 
+function planConCompra(mode: PeriodMode) {
+  const { txs, limits, deps } = fixture(mode)
+  const compra = txs.find((t) => t.id === "sin-categoria")!
+  const ingreso = txs.find((t) => t.id === "ingreso")!
+  ingreso.amount = Money.of(200_000, "CLP")
+  txs.splice(0, txs.length, ingreso, compra)
+  return { compra, limits, deps }
+}
+
+for (const mode of ["calendar", "card_cycle"] as const) {
+  test(`WDC-201: ${mode}, una compra de 30.000 deja 70.000 disponibles con tope, sin tope o sin categoría`, async () => {
+    const { compra, deps } = planConCompra(mode)
+    for (const categoryId of ["plan", "sin-tope", null]) {
+      compra.categoryId = categoryId
+      const view = await getBudgetView(deps, "u1", 2026, 10)
+      assert.deepEqual(view.spendable, {
+        amount: 70_000, margin: 170_000, plannedLeft: 70_000, limitedBy: "plan",
+      }, `categoría: ${categoryId}`)
+    }
+  })
+
+  test(`WDC-201: ${mode}, sin topes de categorías la compra sin categoría deja disponible todo el margen de 170.000`, async () => {
+    const { limits, deps } = planConCompra(mode)
+    limits.length = 0
+    const { spendable } = await getBudgetView(deps, "u1", 2026, 10)
+    assert.equal(spendable.margin, 170_000)
+    assert.equal(spendable.amount, 170_000)
+    assert.equal(spendable.limitedBy, "margin")
+  })
+}
+
 for (const mode of ["calendar", "card_cycle"] as const) {
   // WDC-171 (invierte WDC-165): el gastado es todo gasto real, con o sin categoría y con o sin tope.
   test(`${mode}: resumen y presupuesto suman todo gasto real, las barras solo el de categorías con ritmo activo`, async () => {

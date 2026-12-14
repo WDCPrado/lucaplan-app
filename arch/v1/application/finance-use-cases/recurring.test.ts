@@ -496,6 +496,54 @@ test("Al intentar planificar un sueldo como recurrente sin un abono, se indica q
   assert.deepEqual(await deps.recurring.listByUser("u1"), [])
 })
 
+const arriendoSemanal = {
+  accountId: arriendo.accountId,
+  categoryId: arriendo.categoryId,
+  label: arriendo.label,
+  direction: "debit" as const,
+  baseAmount: arriendo.baseAmount.toMajor(),
+  tolerancePct: arriendo.tolerancePct,
+  periodicity: "weekly" as RecurringTemplate["periodicity"],
+  dayOfMonth: 5,
+  startDate: new Date("2099-10-05"),
+  endDate: null,
+}
+
+test("No se puede planificar un arriendo con frecuencia semanal", async () => {
+  const deps = prepararIngreso(undefined, "expense")
+  await assert.rejects(
+    createPlannedRecurringTemplate(deps, "u1", arriendoSemanal),
+    { name: "InvalidRecurringTemplateError" }
+  )
+  assert.deepEqual(await deps.recurring.listByUser("u1"), [])
+})
+
+test("No se puede crear una recurrente semanal desde un gasto confirmado", async () => {
+  const deps = prepararIngreso(undefined, "expense")
+  const origen = movimiento({ date: arriendoSemanal.startDate })
+  await assert.rejects(
+    createRecurringTemplate({ ...deps, transactions: txRepo([origen]) }, "u1", {
+      ...arriendoSemanal,
+      sourceTransactionId: origen.id,
+    }),
+    { name: "InvalidRecurringTemplateError" }
+  )
+  assert.deepEqual(await deps.recurring.listByUser("u1"), [])
+})
+
+test("Al editar el arriendo, se rechaza la frecuencia semanal y se conserva la mensual", async () => {
+  const deps = prepararIngreso(arriendo, "expense")
+  await assert.rejects(
+    updateRecurringTemplate(deps, "u1", {
+      ...arriendoSemanal,
+      id: arriendo.id,
+      isActive: true,
+    }),
+    { name: "InvalidRecurringTemplateError" }
+  )
+  assert.deepEqual(await deps.recurring.findById(arriendo.id), arriendo)
+})
+
 test("Un gasto recurrente no se puede convertir en ingreso aunque se elija una categoría de ingreso", async () => {
   const deps = prepararIngreso(arriendo)
   await assert.rejects(

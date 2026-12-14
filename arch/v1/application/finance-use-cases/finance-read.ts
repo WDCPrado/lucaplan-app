@@ -65,7 +65,7 @@ import {
   computeSpendable,
   computeGlobalPaceDaily,
 } from "./budget-formulas.ts"
-import { recurringPeriods } from "./recurring-periods.ts"
+import { recurringPeriods, withRecordedPending } from "./recurring-periods.ts"
 import { netBudgetTransactions } from "./net-budget-transactions.ts"
 import { calculateFinancialHealth } from "../../../../lib/financial-health.ts"
 import type { PaceFrequency } from "../../domain/finance/pace.domain.ts"
@@ -814,7 +814,7 @@ export async function readPeriodFlows(
     includeRecurring ? recurringPeriods(deps.recurring, userId, range) : [],
   ])
   const netTxs = await netBudgetTransactions(deps, userId, txs)
-  return { txs, netTxs, plans, sources, periods }
+  return { txs, netTxs, plans, sources, periods: withRecordedPending(periods, txs) }
 }
 
 type PeriodFlows = Awaited<ReturnType<typeof readPeriodFlows>>
@@ -833,7 +833,7 @@ async function projectedCommitments(
     if (template.direction !== "debit") return []
     if (periodTx && (periodTx.status !== "pending" || ids.has(periodTx.id))) return []
     return [{
-      categoryId: template.categoryId,
+      categoryId: periodTx?.categoryId ?? template.categoryId,
       amount: periodTx?.amount ?? template.baseAmount,
       date: executes,
       direction: template.direction,
@@ -1327,7 +1327,7 @@ export async function getCategoryDetail(
   const netTxs = await netBudgetTransactions(deps, userId, txs)
   const [{ clpTxs: netBudgetTxs, clpAmounts }, projected] = await Promise.all([
     clpView(deps.exchangeRates, netTxs),
-    projectedCommitments(deps.exchangeRates, txs, plans.filter(p => p.categoryId === categoryId), periods, range),
+    projectedCommitments(deps.exchangeRates, txs, plans.filter(p => p.categoryId === categoryId), withRecordedPending(periods, txs), range),
   ])
   const manual = new Set(
     accounts.filter((a) => a.provider === "manual").map((a) => a.id)

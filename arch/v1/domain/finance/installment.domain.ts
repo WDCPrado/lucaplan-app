@@ -12,7 +12,7 @@
 
 import type { AccountType } from "./finance.domain.ts"
 import { type CurrencyCode, Money } from "./money.ts"
-import type { PeriodRange } from "../../../shared/billing-cycle.ts"
+import { closingOf, type ClosingOverrides, type PeriodRange } from "../../../shared/billing-cycle.ts"
 
 // --- Entidad ---
 
@@ -98,8 +98,12 @@ function isAfterDay(a: Date, b: Date): boolean {
 }
 
 /** Tanto al crear el plan como al registrar un pago, hoy es el día civil en Chile (YYYY-MM-DD). */
+export function isInstallmentPayable(dueDate: Date, today: string): boolean {
+  return dueDate.toISOString().slice(0, 10) <= today
+}
+
 export function assertInstallmentPayable(dueDate: Date, today: string, paymentDate?: Date): void {
-  if (dueDate.toISOString().slice(0, 10) > today)
+  if (!isInstallmentPayable(dueDate, today))
     throw new InvalidInstallmentPlanError("No puedes generar una cuota que todavía no vence")
   if (paymentDate && paymentDate.toISOString().slice(0, 10) > today)
     throw new InvalidInstallmentPlanError("No puedes registrar un pago con fecha futura")
@@ -135,6 +139,7 @@ export function assertLoanPaymentMove(kind: InstallmentKind): void {
 /**
  * Vencimientos de las N cuotas: el `dayOfMonth` de cada mes a partir del mes de `startDate`,
  * recortado al último día cuando el mes es más corto (31 en un mes de 30 → 30).
+ * Con calendario de tarjeta cada mes vence en su propio cierre, incluso en modo débito.
  *
  * `startIndex` es el número que el BANCO le da a la cuota que vence en `startDate`. En un crédito
  * dado de alta a mitad de camino ("vas en la 5 de 49") las anteriores se fechan hacia atrás, para
@@ -145,7 +150,8 @@ export function schedule(
   startDate: Date,
   dayOfMonth: number,
   count: number,
-  startIndex = 1
+  startIndex = 1,
+  calendar?: { kind: InstallmentKind; overrides: ClosingOverrides; holidays?: readonly string[] }
 ): Date[] {
   // Días civiles (`@db.Date`, medianoche UTC) con getters UTC: con los locales, en Chile la
   // medianoche UTC del 1 cae el día anterior y la cuota se corría de mes según la TZ del proceso.
@@ -156,7 +162,11 @@ export function schedule(
     const d = new Date(Date.UTC(year, month, 1))
     const y = d.getUTCFullYear()
     const m = d.getUTCMonth() + 1
-    dates.push(new Date(Date.UTC(y, m - 1, Math.min(dayOfMonth, lastDayOfMonth(y, m)))))
+    dates.push(
+      calendar?.kind === "card"
+        ? new Date(closingOf(y, m, calendar.overrides, calendar.holidays).date)
+        : new Date(Date.UTC(y, m - 1, Math.min(dayOfMonth, lastDayOfMonth(y, m))))
+    )
   }
   return dates
 }

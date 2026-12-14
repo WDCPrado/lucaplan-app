@@ -47,7 +47,7 @@ import {
   validatedPaidIndexes,
 } from "../../domain/finance/installment.domain.ts"
 import { Money } from "../../domain/finance/money.ts"
-import { closingOf, type ClosingOverrides } from "../../../shared/billing-cycle.ts"
+import type { ClosingOverrides } from "../../../shared/billing-cycle.ts"
 import { todayKey } from "../../../shared/today.ts"
 
 type InstallmentDeps = {
@@ -153,19 +153,17 @@ export async function createInstallmentPlan(
       "La cuota inicial debe estar dentro del plan"
     )
 
-  const monthlyDates = schedule(
+  const calendar = deps.cardClosingOverrides === undefined
+    ? undefined
+    : { kind: input.kind, overrides: deps.cardClosingOverrides, holidays: deps.cardHolidays }
+  const dates = schedule(
     input.startDate,
     input.dayOfMonth,
     input.installmentsCount,
-    startIndex
+    startIndex,
+    calendar
   )
-  // El mes de la primera cuota es el ancla; cada cuota usa su propio cierre.
-  const overrides = deps.cardClosingOverrides
-  const dates = input.kind === "card" && overrides !== undefined
-    ? monthlyDates.map((date) => new Date(closingOf(
-        date.getUTCFullYear(), date.getUTCMonth() + 1, overrides, deps.cardHolidays
-      ).date))
-    : monthlyDates
+  const firstClosing = calendar?.kind === "card" ? dates[startIndex - 1] : undefined
   const paid = validatedPaidIndexes(input.paidIndexes ?? [], dates, startIndex, todayKey())
   // El total es el SALDO: cubre solo las cuotas que este plan va a seguir. Las anteriores ya se
   // pagaron fuera de la app y no participan del reparto ni del saldo pendiente.
@@ -192,8 +190,8 @@ export async function createInstallmentPlan(
       description: input.description.trim(),
       totalAmount: total,
       installmentsCount: input.installmentsCount,
-      startDate: input.kind === "card" && overrides !== undefined ? dates[startIndex - 1] : input.startDate,
-      dayOfMonth: input.kind === "card" && overrides !== undefined ? dates[startIndex - 1].getUTCDate() : input.dayOfMonth,
+      startDate: firstClosing ?? input.startDate,
+      dayOfMonth: firstClosing?.getUTCDate() ?? input.dayOfMonth,
       tolerancePct: input.tolerancePct,
     },
     dates.map((dueDate, i) => ({ index: i + 1, dueDate, amount: amounts[i] }))

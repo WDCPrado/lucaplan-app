@@ -9,10 +9,12 @@ import { BANK_ORIGINS, type Direction } from "../../../domain/finance/finance.do
 import {
   canPayPeriod,
   InvalidRecurringTemplateError,
+  PERIODICITIES,
   isFromBank,
   isPossibleRecurringPayment,
   periodsAround,
   recognizesLinkedCharge,
+  sameFrequency,
   type Periodicity,
   type RecurringTemplate,
   type RecurringTemplateRepository,
@@ -24,12 +26,13 @@ const NOT_FROM_BANK = { origin: { notIn: [...BANK_ORIGINS] } }
 
 const periodSelect = {
   id: true, status: true, origin: true, transactionDate: true, description: true,
-  recurringMatchConfirmed: true,
+  recurringMatchConfirmed: true, categoryId: true,
 } as const
 
 function toPeriodTransaction(row: Prisma.TransactionGetPayload<{ select: typeof periodSelect }>) {
   return {
     id: row.id,
+    categoryId: row.categoryId,
     status: row.status,
     isManual: !isFromBank(row),
     date: row.transactionDate,
@@ -63,11 +66,21 @@ function toTemplate(row: TemplateRow): RecurringTemplate {
 // Aborta el $transaction de `attachImportedMovement` para revertirlo; afuera se vuelve `false`.
 class NotAttached extends Error {}
 
+function pendingValues(template: RecurringTemplate) {
+  return {
+    accountId: template.accountId,
+    categoryId: template.categoryId,
+    amount: template.baseAmount.toDecimalString(),
+    currency: template.baseAmount.currency,
+    description: template.label,
+  }
+}
+
 export const recurringTemplateRepository: RecurringTemplateRepository = {
   async listByUser(userId) {
     return (
       await prisma.recurringTemplate.findMany({
-        where: { userId },
+        where: { userId, periodicity: { in: [...PERIODICITIES] } },
         orderBy: { createdAt: "asc" },
       })
     ).map(toTemplate)
@@ -75,7 +88,7 @@ export const recurringTemplateRepository: RecurringTemplateRepository = {
   async listActiveByUser(userId) {
     return (
       await prisma.recurringTemplate.findMany({
-        where: { userId, isActive: true },
+        where: { userId, isActive: true, periodicity: { in: [...PERIODICITIES] } },
         orderBy: { createdAt: "asc" },
       })
     ).map(toTemplate)
@@ -83,7 +96,7 @@ export const recurringTemplateRepository: RecurringTemplateRepository = {
   async listAllActive() {
     return (
       await prisma.recurringTemplate.findMany({
-        where: { isActive: true },
+        where: { isActive: true, periodicity: { in: [...PERIODICITIES] } },
         orderBy: { createdAt: "asc" },
       })
     ).map(toTemplate)
@@ -133,8 +146,8 @@ export const recurringTemplateRepository: RecurringTemplateRepository = {
     })
   },
   async update(input) {
-    return toTemplate(
-      await prisma.recurringTemplate.update({
+    return prisma.$transaction(async (db) => {
+      const template = await db.recurringTemplate.update({
         where: { id: input.id },
         data: {
           accountId: input.accountId,
@@ -153,7 +166,14 @@ export const recurringTemplateRepository: RecurringTemplateRepository = {
           url: input.url,
         },
       })
-    )
+      const updated = toTemplate(template)
+      // Las reservas generadas siguen a la plantilla. Un pago real o manual conserva sus datos.
+      await db.transaction.updateMany({
+        where: { recurringTemplateId: input.id, status: "pending", origin: "system" },
+        data: pendingValues(updated),
+      })
+      return updated
+    })
   },
   async dropCommittedOutsideValidity(template) {
     // Solo lo comprometido: un movimiento confirmado es un cobro real, aunque hoy caiga fuera.
@@ -204,17 +224,28 @@ export const recurringTemplateRepository: RecurringTemplateRepository = {
     })
     if (existing) return { transactionId: existing.id, created: false }
     try {
+      // Al cambiar la frecuencia, el pendiente de la misma fecha conserva su identidad.
+      const pending = await prisma.transaction.findFirst({
+        where: {
+          userId: template.userId, recurringTemplateId: template.id, transactionDate: date,
+          status: "pending", origin: "system", periodKey: { not: periodKey },
+        },
+        select: { id: true, periodKey: true },
+      })
+      if (pending?.periodKey && !sameFrequency(pending.periodKey, template.periodicity)) {
+        const { count } = await prisma.transaction.updateMany({
+          where: { ...pending, recurringTemplateId: template.id, status: "pending", origin: "system" },
+          data: { periodKey, ...pendingValues(template) },
+        })
+        if (count) return { transactionId: pending.id, created: false }
+      }
       const row = await prisma.transaction.create({
         data: {
           userId: template.userId,
-          accountId: template.accountId,
-          categoryId: template.categoryId,
+          ...pendingValues(template),
           recurringTemplateId: template.id,
           periodKey,
           transactionDate: date,
-          description: template.label, // el comprometido muestra el nombre visible, no la clave
-          amount: template.baseAmount.toDecimalString(),
-          currency: template.baseAmount.currency,
           direction: template.direction,
           status: "pending", // comprometido: no cuenta como gasto ni mueve el saldo
           reviewed: true, // ya tiene la categoría de la plantilla: fuera del triage y de la IA

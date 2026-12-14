@@ -37,7 +37,7 @@ export function PlanSummary({
     ? "Déficit para arrastrar"
     : remaining < 0
       ? "Exceso del plan"
-      : "Disponible para gastar"
+      : "Disponible del plan"
 
   return (
     <div
@@ -74,8 +74,18 @@ export function PlanSummary({
         <span className="sr-only">
           {closed
             ? "Solo los gastos confirmados que superaron los ingresos."
-            : "El menor entre el margen de tus ingresos y lo disponible en tus categorías."}
+            : spendable.limitedBy === "margin"
+              ? "Según el margen de tus ingresos después de gastos y compromisos."
+              : "Según lo que queda de los topes de tus categorías."}
         </span>
+        {!closed && spendable.limitedBy === "plan" && spendable.margin > remaining && (
+          <p className="mt-1 text-caption text-ink-2">
+            Margen del período {formatCLP(spendable.margin)} ·{" "}
+            {remaining < 0
+              ? "El gasto y los compromisos superan los topes de tus categorías."
+              : "Los topes de tus categorías limitan el disponible."}
+          </p>
+        )}
         {exchangeRateUnavailable && (
           <p className="mt-1 text-caption text-ink-2">
             USD excluidos por falta de tipo de cambio.

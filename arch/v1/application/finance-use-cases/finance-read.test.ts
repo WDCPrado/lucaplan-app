@@ -16,6 +16,7 @@ import type {
 } from "../../domain/finance/finance.domain.ts"
 import {
   getBudgetView,
+  getCurrentLiquidity,
   getCategoryDetail,
   getPreviousMonthDebt,
   listUncategorized,
@@ -965,6 +966,39 @@ test("resumen y plan usan los mismos buckets aunque el saldo legado esté desact
   assert.equal(result.overdraftDebt, 200000)
   assert.equal(result.netPosition, -120000)
   assert.deepEqual(result.creditCardDebts, [{ accountId: "card", name: "card", debt: 300000 }])
+})
+
+test("Un traspaso propio mantiene el saldo neto y el disponible del plan", async () => {
+  const { getMonthlySummary } = await import("./finance-read.ts")
+  const deps = budgetDeps([])
+  deps.categories.listLimitsByUser = async () => [
+    { id: "limit", categoryId: "c-super", year: 2026, month: 8, limit: Money.of(450_000, "CLP") },
+  ]
+  for (const transfer of [0, 30_000]) {
+    deps.accounts = makeDeps([], [
+      { ...account("a1", "manual"), balance: Money.of(80_000 - transfer, "CLP") },
+      { ...account("a2", "manual"), balance: Money.of(-200_000 + transfer, "CLP") },
+    ]).deps.accounts
+    deps.transactions.listByUserPeriod = async () => [
+      budgetTx({ id: "sueldo", direction: "credit", amount: Money.of(1_000_000, "CLP") }),
+      budgetTx({ id: "compra", categoryId: "c-super", amount: Money.of(9_500, "CLP") }),
+      ...(transfer ? (["debit", "credit"] as const).map((direction, i) =>
+        budgetTx({ id: direction, accountId: i ? "a2" : "a1", direction,
+          isInternal: true, internalKind: "own_transfer", amount: Money.of(transfer, "CLP") })
+      ) : []),
+    ]
+    const summary = await getMonthlySummary(deps, "u1", 2026, 8)
+    const plan = await getBudgetView(deps, "u1", 2026, 8)
+    assert.equal(summary.activeCash, 80_000 - transfer)
+    assert.equal(summary.overdraftDebt, 200_000 - transfer)
+    assert.equal(summary.netPosition, -120_000)
+    const today = await getCurrentLiquidity(deps, "u1")
+    assert.equal(today.netPosition, summary.netPosition)
+    assert.equal(today.overdraftDebt, summary.overdraftDebt)
+    assert.equal(today.activeCash, summary.activeCash)
+    assert.equal(plan.spendable.margin, 990_500)
+    assert.equal(plan.spendable.amount, 440_500)
+  }
 })
 
 // --- WDC-171 · presupuesto, ritmo y titular del Inicio ---

@@ -14,7 +14,7 @@ import {
   financePageDeps,
 } from "@/arch/v1/presentation/finance/finance-http"
 import {
-  getMonthlySummary,
+  getCurrentLiquidity,
   listAccounts,
   getBudgetView,
   getPreviousMonthDebt,
@@ -86,7 +86,7 @@ export default async function DashboardPage({
     previousMonthDebt,
     onboardingStatus,
   ] = await Promise.all([
-    getMonthlySummary(financePageDeps, userId, year, month),
+    getCurrentLiquidity(financePageDeps, userId),
     listAccounts(financePageDeps, userId),
     getBudgetView(financePageDeps, userId, year, month, {
       frequency: paceFrequency,

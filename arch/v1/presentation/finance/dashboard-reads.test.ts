@@ -27,7 +27,7 @@ import {
 } from "./request-memo.ts"
 import {
   getBudgetView,
-  getMonthlySummary,
+  getCurrentLiquidity,
   getPreviousMonthDebt,
   listAccounts,
   listTransactions,
@@ -195,7 +195,7 @@ async function loadDashboard(deps: unknown) {
     amountBounds,
     previousMonthDebt,
   ] = await Promise.all([
-    getMonthlySummary(d, USER, YEAR, MONTH),
+    getCurrentLiquidity(d, USER),
     listAccounts(d as unknown as Parameters<typeof listAccounts>[0], USER),
     getBudgetView(d, USER, YEAR, MONTH),
     listTransactions(d, USER, YEAR, MONTH),

@@ -248,8 +248,6 @@ export type BankReconciliationPlan = {
   projectedBuckets: ReconciliationProjectedBucket[]
   replayedIds: string[]
   inferredCash?: Pick<ReconciliationMovement, "id" | "description" | "amount" | "currency" | "date" | "direction">[]
-  // Monto de un mes de un programado que queda fijado a lo recibido (abonos income vinculados).
-  incomeSourceAmounts?: { sourceId: string; month: string; amount: number }[]
   snapshotAt: string
   source: string
 }

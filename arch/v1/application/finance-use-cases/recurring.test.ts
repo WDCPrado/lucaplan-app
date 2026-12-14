@@ -5,6 +5,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { Money } from "../../domain/finance/money.ts"
 import {
+  periodTransactionPaying,
   type RecurringTemplate,
   type RecurringTemplateRepository,
 } from "../../domain/finance/recurring.domain.ts"
@@ -27,6 +28,7 @@ import type {
 } from "../../domain/finance/finance.domain.ts"
 
 type Row = {
+  recurringMatchConfirmed?: boolean
   id: string
   templateId: string
   periodKey: string
@@ -109,6 +111,7 @@ function makeRepo(templates: RecurringTemplate[]) {
             isManual: row.externalId === null,
             date: row.date,
             description: row.description,
+            recurringMatchConfirmed: row.recurringMatchConfirmed,
           }
         : null
     },
@@ -123,7 +126,8 @@ function makeRepo(templates: RecurringTemplate[]) {
       row.status = paid ? "confirmed" : "pending"
       return true
     },
-    attachImportedMovement: async (transactionId, template, periodKey) => {
+    attachImportedMovement: async (transactionId, template, periodKey, confirmation) => {
+      const confirmedMovement = confirmation?.movement
       const committed = rows.find(
         (r) => r.templateId === template.id && r.periodKey === periodKey
       )
@@ -139,13 +143,14 @@ function makeRepo(templates: RecurringTemplate[]) {
         id: transactionId,
         templateId: template.id,
         periodKey,
-        amount: Money.of(0, "CLP"), // el monto real lo trae el movimiento importado
-        date: new Date(),
+        amount: confirmedMovement?.amount ?? Money.of(0, "CLP"),
+        date: confirmedMovement?.date ?? new Date(),
         status: "confirmed",
         categoryId: template.categoryId,
         reviewed: true,
         externalId: `ext-${transactionId}`,
-        description: template.description, // el vínculo exige su texto (o lo fija, si es planificada)
+        description: confirmedMovement?.description ?? template.description,
+        recurringMatchConfirmed: !!confirmedMovement,
       })
       return true
     },
@@ -850,6 +855,101 @@ const pagarCon = (repo: RecurringTemplateRepository, tx: Transaction) =>
     { id: "arriendo", transactionId: tx.id },
     HOY
   )
+
+const otroTexto = (over: Partial<Transaction> = {}) =>
+  movimiento({ description: "Transferencia a inmobiliaria", categoryId: "vivienda", ...over })
+
+const confirmarOtroTexto = (repo: RecurringTemplateRepository, tx: Transaction) =>
+  payRecurringPeriodWith(
+    { recurring: repo, transactions: txRepo([tx]) },
+    "u1",
+    { id: arriendo.id, transactionId: tx.id, confirmDifferentDescription: true },
+    HOY
+  )
+
+test("solo la confirmación expresa permite pagar el arriendo con otra glosa y conserva su patrón", async () => {
+  const { repo, rows } = makeRepo([arriendo])
+  const tx = otroTexto()
+  await assert.rejects(pagarCon(repo, tx), { name: "InvalidRecurringTemplateError" })
+  assert.equal(await confirmFromMovement({ recurring: repo }, [arriendo], tx), null)
+  assert.equal(rows.length, 0)
+  await confirmarOtroTexto(repo, tx)
+  const pago = await repo.findPeriodTransaction(arriendo.id, "2026-08")
+  assert.equal(pago?.recurringMatchConfirmed, true)
+  assert.equal(periodTransactionPaying(arriendo, "2026-08", pago)?.id, tx.id)
+  assert.equal(pago?.description, tx.description)
+  assert.equal(arriendo.description, "ARRIENDO DEPTO")
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].amount.toMajor(), 355_000)
+  assert.equal(await confirmFromMovement({ recurring: repo }, [arriendo], {
+    ...tx, id: "otro-mes", date: new Date("2026-09-05"),
+  }), null)
+})
+
+test("confirmar otra glosa vuelve a validar el movimiento antes de abrir el período", async () => {
+  const { repo, rows } = makeRepo([arriendo])
+  for (const cambio of [
+    { categoryId: null }, { accountId: "otra" }, { amount: Money.of(385_001, "CLP") },
+    { date: new Date("2026-08-16") }, { installmentItemId: "cuota" }, { isInternal: true },
+    { recurringTemplateId: "otra" }, { status: "pending" }, { origin: "legacy" },
+  ] satisfies Partial<Transaction>[])
+    await assert.rejects(confirmarOtroTexto(repo, otroTexto(cambio)), { name: "InvalidRecurringTemplateError" })
+  await assert.rejects(confirmarOtroTexto(repo, otroTexto({ userId: "u2" })), { name: "NotOwnerError" })
+  assert.equal(rows.length, 0)
+})
+
+test("una glosa distinta confirmada cierra agosto y el correo posterior puede pagar julio pendiente", async () => {
+  const { repo, rows, confirm } = makeRepo([arriendo])
+  await materializePeriod({ recurring: repo }, arriendo, HOY)
+  confirm(rows[0].id, arriendo.baseAmount, new Date("2026-08-05"))
+  rows[0].description = otroTexto().description
+  const leer = async () => periodTransactionPaying(arriendo, "2026-08", await repo.findPeriodTransaction(arriendo.id, "2026-08"))
+  assert.equal(await leer(), null, "el vínculo histórico por monto sigue sin pagar agosto")
+  rows[0].recurringMatchConfirmed = true
+  assert.equal((await leer())?.id, rows[0].id)
+  repo.attachImportedMovement = async (_id, _template, key) => {
+    assert.equal(key, "2026-07")
+    return true
+  }
+  await assert.rejects(pagarCon(repo, movimiento()), { name: "RecurringPeriodBankPaidError" })
+  await materializePeriod({ recurring: repo }, arriendo, new Date("2026-07-01"))
+  const claimed = await confirmFromMovement({ recurring: repo }, [arriendo], correo("nuevo", "2026-08-05"))
+  assert.equal(claimed?.id, arriendo.id)
+})
+
+test("si el cargo con otra glosa cambia de categoría durante el vínculo, se rechaza sin dejar una reserva", async () => {
+  const { repo, rows } = makeRepo([arriendo])
+  const tx = otroTexto()
+  repo.attachImportedMovement = async () => {
+    tx.categoryId = "otra"
+    return false
+  }
+  await assert.rejects(confirmarOtroTexto(repo, tx), { name: "InvalidRecurringTemplateError" })
+  assert.equal(tx.categoryId, "otra")
+  assert.deepEqual(rows, [])
+})
+
+test("un cargo de mañana con otra glosa no paga hoy aunque esté dentro de la ventana", async () => {
+  const { repo, rows } = makeRepo([arriendo])
+  const tx = otroTexto({ date: new Date("2026-08-13") })
+  await assert.rejects(confirmarOtroTexto(repo, tx), { name: "InvalidRecurringTemplateError" })
+  assert.deepEqual(rows, [])
+})
+
+test("la confirmación con otra glosa exige un vencimiento vigente aunque no haya reserva", async () => {
+  const { repo, rows } = makeRepo([{ ...arriendo, startDate: new Date("2026-08-06") }])
+  await assert.rejects(confirmarOtroTexto(repo, otroTexto()), { name: "InvalidRecurringTemplateError" })
+  assert.deepEqual(rows, [])
+})
+
+test("si la recurrente cambia de cuenta durante la confirmación, se revalida con su nueva cuenta", async () => {
+  const { repo } = makeRepo([arriendo])
+  repo.attachImportedMovement = async () => {
+    repo.findById = async () => ({ ...arriendo, accountId: "otra" })
+    return false
+  }
+  await assert.rejects(confirmarOtroTexto(repo, otroTexto()), { name: "InvalidRecurringTemplateError" })
+})
 
 test("un movimiento de otro mes reemplaza el comprometido del período en curso", async () => {
   const { repo, rows } = makeRepo([arriendo])

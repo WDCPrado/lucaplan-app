@@ -34,7 +34,7 @@ import type {
   TransactionSearchFilters,
   UpdateTransaction,
 } from "../../../domain/finance/finance.domain.ts"
-import { cashDelta, InvalidMonthlyBudgetError } from "../../../domain/finance/finance.domain.ts"
+import { BANK_ORIGINS, cashDelta, InvalidMonthlyBudgetError } from "../../../domain/finance/finance.domain.ts"
 import { reimbursementTransaction } from "./reimbursement.infrastructure.ts"
 
 const BUDGET_CURRENCY: CurrencyCode = "CLP"
@@ -587,7 +587,7 @@ function searchWhere(userId: string, f: TransactionSearchFilters) {
     where.isInternal = false
     where.recurringTemplateId = null
     where.installmentItemId = null
-    where.externalId = { not: null } // solo lo que vino del banco
+    where.origin = { in: [...BANK_ORIGINS] } // una fila de cartola puede venir sin externalId
   }
   return where
 }

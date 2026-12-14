@@ -560,3 +560,18 @@ test("Dado un cambio rechazado por una regla antes de escribir, cuando el chat l
     "el error de argumentos dice qué campo falló"
   )
 })
+
+test("MCP conserva la confirmación explícita de otra glosa y no acepta un texto como autorización", async () => {
+  const { deps, calls } = setup({ ok: true })
+  const input = {
+    id: "arriendo", transactionId: "abono", operationId: "confirmar-arriendo",
+    confirmDifferentDescription: true,
+  }
+  const tool = "lucaplan_vincular_pago_recurrente"
+  await assert.rejects(run(deps, actor, tool, { ...input, confirmDifferentDescription: "true" }))
+  assert.equal(calls.length, 0)
+  await run(deps, actor, tool, input)
+  await run(deps, actor, tool, input)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].args.confirmDifferentDescription, true)
+})

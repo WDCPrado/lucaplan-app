@@ -344,8 +344,8 @@ export type TransactionSearchFilters = {
   // se pueda buscar en la cartola. Va al where del repo por la misma razón que `uncategorized`.
   settledOnly?: boolean
   currency?: string // ISO 4217 del movimiento
-  // Movimientos que pueden usarse como el cobro de una recurrente: confirmados, del banco (con
-  // externalId), no internos, sin plantilla ni cuota. Mismo criterio que `paymentCandidateRejection` (recurring.domain).
+  // Movimientos que pueden usarse como el cobro de una recurrente: confirmados, de correo
+  // o cartola, no internos, sin plantilla ni cuota. Mismo criterio que `paymentCandidateRejection` (recurring.domain).
   recurringCandidates?: boolean
 }
 

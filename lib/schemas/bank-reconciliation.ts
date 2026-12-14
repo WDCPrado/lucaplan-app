@@ -139,7 +139,7 @@ export const bankReconciliationSchema = z.strictObject({
           .nullable()
           .optional()
           .describe(
-            "Solo en un abono de ingreso (creditKind income): el ingreso programado al que corresponde, en su misma moneda; null lo desvincula. Ausente conserva el vínculo actual. Al aplicar, el monto de ese mes del programado queda fijado a lo recibido."
+            "Solo en un abono de ingreso (creditKind income): el ingreso programado al que corresponde, en su misma moneda; null lo desvincula. Ausente conserva el vínculo actual. El abono cubre el monto programado sin modificarlo."
           ),
       })
     )
@@ -180,7 +180,7 @@ export const bankReconciliationSchema = z.strictObject({
             .nullable()
             .optional()
             .describe(
-              "Opcional y solo con creditKind income: el ingreso programado al que corresponde este abono, en su misma moneda. Al aplicar, el monto de ese mes del programado queda fijado a lo recibido."
+              "Opcional y solo con creditKind income: el ingreso programado al que corresponde este abono, en su misma moneda. El abono cubre el monto programado sin modificarlo."
             ),
           reversalOfId: id
             .optional()

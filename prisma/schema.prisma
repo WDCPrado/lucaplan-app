@@ -527,6 +527,7 @@ model Transaction {
   reimbursementsReceived  ExpenseReimbursement[] @relation("ReimbursementCredit")
   // plantilla recurrente que materializó este movimiento; borrar la plantilla conserva lo confirmado
   recurringTemplateId     String?
+  recurringMatchConfirmed Boolean            @default(false) // el usuario confirmó este vínculo pese a la glosa distinta
   recurringTemplate       RecurringTemplate? @relation(fields: [recurringTemplateId], references: [id], onDelete: SetNull)
   periodKey               String? // período de la plantilla (YYYY-MM | YYYY | YYYY-Qnn): impone idempotencia por BD
   // Cuota de un plan que este movimiento salda. Único: es LA garantía de idempotencia del sistema

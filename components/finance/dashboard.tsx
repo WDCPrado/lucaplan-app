@@ -335,6 +335,8 @@ export function Dashboard({
       current={budget.globalLimit}
       followsIncome={budget.globalLimitFollowsIncome}
       income={budget.income}
+      incomeProgress={budget.incomeProgress}
+      closed={closed}
       previousMonthDebt={previousMonthDebt}
     />
   )
@@ -705,7 +707,8 @@ export function Dashboard({
       {!planOpen && budgetEditor}
       <PlanSheet
         open={planOpen}
-        closingSummary={closed ? planSummary : null}
+        closed={closed}
+        planSummary={planSummary}
         onOpenChange={setPlanOpen}
         period={period}
         cycleRange={cycle.mode === "card_cycle" ? cycle.range : undefined}
@@ -719,6 +722,7 @@ export function Dashboard({
         )}
         incomeCategories={incomeCategories}
         activeIncomeTotal={activeIncomeTotal}
+        incomeProgress={budget.incomeProgress}
         transactions={transactions}
         previousMonthDebt={previousMonthDebt}
         onEditBudget={() => {

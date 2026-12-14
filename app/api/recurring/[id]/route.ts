@@ -33,15 +33,19 @@ export async function PATCH(
     return withUser(req, (userId) =>
       setRecurringPeriodPaid(financeDeps, userId, { id, paid: body.periodPaid })
     )
-  // Solo `paidWithTransactionId` = usar un movimiento existente como el cobro del período en curso.
+  // Un aviso con otra glosa exige una confirmación expresa.
   if (
-    Object.keys(body).length === 1 &&
-    typeof body.paidWithTransactionId === "string"
+    typeof body.paidWithTransactionId === "string" &&
+    Object.keys(body).every(k => k === "paidWithTransactionId" || k === "confirmDifferentDescription") &&
+    (body.confirmDifferentDescription === undefined || typeof body.confirmDifferentDescription === "boolean")
   )
     // Un abono que pasa a ser el cobro de una recurrente deja de ser ingreso adicional.
     return withUser(req, async (userId) =>
       (await followIncome(financeDeps, userId, () =>
-        payRecurringPeriodWith(financeDeps, userId, { id, transactionId: body.paidWithTransactionId }),
+        payRecurringPeriodWith(financeDeps, userId, {
+          id, transactionId: body.paidWithTransactionId,
+          confirmDifferentDescription: body.confirmDifferentDescription,
+        }),
         { allModes: true }
       )).result
     )

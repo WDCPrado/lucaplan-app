@@ -32,8 +32,8 @@ async function followMode(
   if (!current && !isViewMode) return null // no se le crea un tope a un modo que nadie usa
   if (current && !current.followsIncome) return { seeded: false, total: limit }
   const [view, debt] = await Promise.all([
-    getBudgetView(deps, userId, year, month),
-    getPreviousMonthDebt(deps, userId, year, month),
+    getBudgetView(deps, userId, year, month, { today }),
+    getPreviousMonthDebt(deps, userId, year, month, today),
   ])
   const total = planTotal(view.income, debt)
   // Un total en 0 no se escribe (dejar el tope en cero es decisión del usuario, ver

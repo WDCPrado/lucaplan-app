@@ -91,7 +91,7 @@ export function IncomeSourceLink({
               {error}
             </span>
           ) : (
-            "Si este abono es tu sueldo u otro ingreso programado, vincúlalo: el plan deja de esperarlo."
+            "Vincula este abono a tu sueldo u otro ingreso programado para descontarlo de lo pendiente."
           )
         }
       >

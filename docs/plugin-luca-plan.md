@@ -318,7 +318,8 @@ PDF, XLS, XLSX o CSV hasta 10 MB) hace la lectura con OpenAI y devuelve la misma
 archivo no se guarda. La propuesta es determinística, sin IA:
 
 1. Descarta las filas anteriores al día de `reconciledUntil` de la cuenta (ya conciliadas).
-2. Par exacto: misma dirección, moneda e importe a ±5 días, el más cercano, 1 a 1.
+2. La propuesta empareja por dirección, moneda, importe y glosa equivalente a ±5 días. Para internos
+   compara el tipo. Elige el par más cercano en ambos sentidos y deja los empates para revisión.
 3. Par por comercio (moneda o importe distinto, ±5 días): `corrections` con lo de la fila.
 4. Sin par: `additions` con su `creditKind`/`internalKind` (un ingreso con la categoría aprendida
    por texto o la de ingreso más usada). Un ingreso lleva `incomeSourceId` si hay UN programado de
@@ -328,11 +329,18 @@ archivo no se guarda. La propuesta es determinística, sin IA:
    mismo comercio e importe hasta 30 días antes). Las cuotas y los pagos de tarjeta no se dan de
    alta: quedan en `ambiguous`, igual que un reverso sin cargo o varios candidatos (con el alta
    lista por si la persona dice «es otro movimiento»).
-5. Cargos del correo confirmados entre la primera fila y el día del corte sin fila → `retentions`:
-   se anulan (`reversed`), no se borran.
+5. Revisa los avisos sin fila en `retentions` con la persona. Solo se anulan los que se envíen al
+   aplicar. Para conservar uno, quítalo de la lista y, si es del día del corte, incluye su ID en
+   `excludedSameDayIds` para reproyectarlo.
 6. Los del día del corte con par van en `includedSameDayIds`.
 
-`reconcileInput` va tal cual a `previsualizar_conciliacion`. Al aplicar, las altas quedan con
+Envía `reconcileInput` con las decisiones a `previsualizar_conciliacion`. Un giro de línea puede tener
+la misma glosa que otro de distinto importe. Un cargo nuevo de la cartola que corresponde de forma
+inequívoca a una recurrente en fecha, glosa y tolerancia muestra su `recurringTemplateId` en la vista
+previa. Al confirmar, sustituye el pendiente de ese período con el importe real del banco.
+Una cuota ya vinculada con cambio de importe se revisa desde su plan.
+
+Al aplicar, las altas quedan con
 `origin = statement`, las retenciones y los cargos de un reverso quedan `reversed` con su
 evidencia, y la cuenta guarda `reconciledUntil = snapshotAt`: un corte anterior se rechaza. Un
 cargo con un reembolso vinculado no se retiene ni se revierte (hay que desvincularlo antes). En

@@ -39,6 +39,9 @@ try {
       where: { email: process.env.SEED_PR_EMAIL ?? "demo@lucaplan.cl" },
     })
     assert.ok(demo, "el seed debe crear la cuenta demo antes de verificarla")
+    assert.equal(await prisma.transaction.count({
+      where: { userId: demo.id, account: { accountType: "checking" }, origin: "email", bucketId: null },
+    }), 0, "los avisos de la corriente demo deben poder reproyectarse si se conservan")
     const seededPlans = await prisma.installmentPlan.findMany({
       where: {
         userId: demo.id,

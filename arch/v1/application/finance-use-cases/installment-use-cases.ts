@@ -246,9 +246,10 @@ async function adoptOrMarkOutside(
   const outside: string[] = []
   for (const item of items) {
     const { min, max } = toleranceRange(item.amount, plan.tolerancePct)
-    const match = payments.find((p) => {
+    const candidates = payments.filter((p) => {
       if (
         used.has(p.transactionId) ||
+        (p.installmentNumber !== null && p.installmentNumber !== item.index) ||
         p.date.getUTCFullYear() !== item.dueDate.getUTCFullYear() ||
         p.date.getUTCMonth() !== item.dueDate.getUTCMonth() ||
         p.amount.currency !== plan.currency ||
@@ -266,7 +267,10 @@ async function adoptOrMarkOutside(
         )
       })
     })
-    if (match) {
+    const numbered = candidates.filter((p) => p.installmentNumber === item.index)
+    const options = numbered.length ? numbered : candidates
+    if (options.length === 1) {
+      const [match] = options
       used.add(match.transactionId)
       await deps.installments.adoptTransaction(plan, item.id, match.transactionId)
     } else {

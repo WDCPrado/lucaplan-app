@@ -2,7 +2,9 @@
 // persiste y las reglas únicas que comparten la conciliación, el aviso por correo y la búsqueda.
 // Sin IO ni Prisma: los adapters implementan `BankReconciliationStore`.
 
+import { equivalentBankText } from "./bank-text.ts"
 import type { CreditKind, InternalKind } from "./finance.domain.ts"
+import type { RecurringTemplate } from "./recurring.domain.ts"
 
 export type ReconciliationMovement = {
   id: string
@@ -41,6 +43,7 @@ export type ReconciliationState = {
   // Ingresos programados del usuario: la propuesta vincula un alta de ingreso al que le corresponde
   // y la aplicación fija el monto de ese mes al recibido (WDC-185).
   incomeSources?: ReconciliationIncomeSource[]
+  recurringTemplates?: ReconciliationRecurringTemplate[]
   buckets: {
     id: string
     kind: string
@@ -51,6 +54,16 @@ export type ReconciliationState = {
   categories: { id: string; type: string }[]
   loanPlans?: ReconciliationLoanPlan[]
   cardPlans?: ReconciliationCardPlan[]
+}
+
+/** Datos planos para el token, incluidos los períodos ocupados antes de cambiar de cuenta. */
+export type ReconciliationRecurringTemplate = Omit<
+  RecurringTemplate, "baseAmount" | "startDate" | "endDate"
+> & {
+  baseAmount: string
+  startDate: string
+  endDate: string | null
+  transactions: { id: string; periodKey: string | null }[]
 }
 
 /** Ingreso programado en montos planos (el estado entra al hash del token como JSON). */
@@ -128,6 +141,8 @@ type SettledFields = {
   currency: string
   categoryId: string | null
   evidence: string
+  recurringTemplateId?: string
+  periodKey?: string
 }
 export type ReconciliationCorrection = {
   before: ReconciliationMovement
@@ -144,6 +159,7 @@ export type ReconciliationAddition = SettledFields & {
   bucketId: string
   creditKind?: CreditKind | null // obligatorio en credit no interno
   internalKind?: InternalKind | null // obligatorio con isInternal
+  reversedCharge?: Pick<SettledFields, "date" | "description" | "amount" | "currency">
   reversalOfId?: string | null // cargo que anula un abono `reversal`; queda `reversed`
   incomeSourceId?: string | null // ingreso programado de un abono income
   distinctFrom?: { transactionId: string; evidence: string }[]
@@ -332,11 +348,34 @@ export function isSameBankMovement(
     return false
   const amount = a.currency === b.currency && a.amount === b.amount
   if (opts.match === "amount") return amount
-  const merchant =
-    normalizeMerchant(a.description) === normalizeMerchant(b.description)
+  const merchant = equivalentBankText(a.description, b.description)
   return opts.match === "amountOrDescription"
     ? amount || merchant
     : amount && merchant
+}
+
+export const STATEMENT_PAIR_DAYS = 5
+
+type DuplicateCandidate = BankMovementKey &
+  Partial<Pick<ReconciliationMovement, "status" | "origin" | "recurringOnly" | "internalKind" | "isInternal">>
+
+/** Solo el compromiso generado se puede convertir en el cargo real de la cartola. */
+export function isPendingRecurring(
+  movement: Partial<Pick<ReconciliationMovement, "status" | "origin" | "recurringOnly">>
+): boolean {
+  return movement.status === "pending" && movement.origin === "system" && !!movement.recurringOnly
+}
+
+/** Tanto al proponer como al aplicar: un compromiso generado todavía no es un movimiento bancario. */
+export function isReconciliationDuplicate(a: DuplicateCandidate, b: DuplicateCandidate): boolean {
+  if (isPendingRecurring(b)) return false
+  // El banco repite la misma glosa genérica en todos los giros de la línea.
+  if (
+    a.isInternal && b.isInternal &&
+    a.internalKind === "overdraft_draw" && b.internalKind === "overdraft_draw" &&
+    a.currency === b.currency && a.amount !== b.amount
+  ) return false
+  return isSameBankMovement(a, b, { days: STATEMENT_PAIR_DAYS, match: "amountOrDescription" })
 }
 
 /** Qué hacer con un aviso por correo: ver `decideEmailNotice`. */

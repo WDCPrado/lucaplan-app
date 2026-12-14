@@ -16,6 +16,7 @@ import type {
 } from "../../domain/finance/recurring.domain.ts"
 import {
   getBudgetView,
+  getCategoryDetail,
   getMonthlySummary,
   getPreviousMonthDebt,
 } from "./finance-read.ts"
@@ -86,6 +87,9 @@ function fixture(mode: PeriodMode) {
       },
     },
     categories: {
+      async findById(id: string) {
+        return categories.find((c) => c.id === id) ?? null
+      },
       async listByUser() {
         return categories
       },
@@ -94,6 +98,12 @@ function fixture(mode: PeriodMode) {
       },
     },
     transactions: {
+      async listByCategoryPeriod(
+        categoryId: string,
+        range: { start: string; end: string }
+      ) {
+        return txs.filter((t) => t.categoryId === categoryId && inRange(t.date, range))
+      },
       async listByUserPeriod(
         _userId: string,
         range: { start: string; end: string }
@@ -142,7 +152,7 @@ function planConCompra(mode: PeriodMode) {
   return { compra, limits, deps }
 }
 
-function planConRecurrente(mode: PeriodMode = "calendar") {
+function planConRecurrente(mode: PeriodMode = "calendar", year = 2026) {
   const { txs, deps } = fixture(mode)
   const ingreso = txs.find((t) => t.id === "ingreso")!
   const cobro = txs.find((t) => t.id === "incluido")!
@@ -163,7 +173,7 @@ function planConRecurrente(mode: PeriodMode = "calendar") {
     listByUser: async () => templates,
     findPeriodTransaction: async (id, key) => {
       const tx = txs.find((t) => t.recurringTemplateId === id)
-      return tx && key === "2026-10" ? { ...tx, isManual: tx.externalId === null } : null
+      return tx && key === `${year}-10` ? { ...tx, isManual: tx.externalId === null } : null
     },
     materializePeriod: async () => assert.fail("Leer el presupuesto no debe crear movimientos"),
   }
@@ -175,14 +185,66 @@ function planConRecurrente(mode: PeriodMode = "calendar") {
       externalId: status === "confirmed" ? "banco" : null,
     })
   }
-  const octubre = (today: string) => getBudgetView(deps, "u1", 2026, 10, { today })
+  const octubre = (today: string) => getBudgetView(deps, "u1", year, 10, { today })
   const planificar = (today: string, month = 10) => getPeriodPlan({
     ...deps,
     balanceBuckets: { listByUser: async () => [] },
     installments: { listByUser: async () => [] },
-  } as unknown as Parameters<typeof getPeriodPlan>[0], "u1", 2026, month, today)
+  } as unknown as Parameters<typeof getPeriodPlan>[0], "u1", year, month, today)
   return { internet, templates, registrar, octubre, planificar, deps }
 }
+
+test("Una recurrente guardada con frecuencia semanal no impide ver el plan de Internet", async () => {
+  const { internet, templates, planificar } = planConRecurrente("calendar", 2099)
+  templates.push({
+    ...internet,
+    id: "antigua",
+    periodicity: "weekly" as RecurringTemplate["periodicity"],
+  })
+  const plan = await planificar("2099-10-01")
+  assert.deepEqual(plan.recurring.map((r) => r.id), [internet.id])
+  assert.equal(plan.budgetCLP.committed, 20_000)
+})
+
+test("Al cambiar Internet de categoría, el detalle de la nueva no vuelve a reservar el pendiente de la anterior", async () => {
+  const { internet, registrar, deps } = planConRecurrente("calendar", 2099)
+  registrar("pending", "2099-10-05")
+  internet.categoryId = "sin-tope"
+  const repo = deps.recurring!
+  repo.findPeriodTransactions = async (_userId, periods) =>
+    Promise.all(periods.map(({ recurringTemplateId, periodKey }) =>
+      repo.findPeriodTransaction(recurringTemplateId, periodKey)
+    ))
+
+  const anterior = await getCategoryDetail(deps, "u1", "plan", 2099, 10)
+  const nueva = await getCategoryDetail(deps, "u1", "sin-tope", 2099, 10)
+  assert.equal(anterior.committed, 20_000)
+  assert.equal(nueva.committed, 0)
+})
+
+function internetAnualConPendienteMensual() {
+  const caso = planConRecurrente("calendar", 2099)
+  caso.internet.startDate = new Date("2098-10-05")
+  caso.registrar("pending", "2099-10-05")
+  // El pendiente conserva la clave 2099-10 aunque ahora se consulte 2099.
+  caso.internet.periodicity = "yearly"
+  return caso
+}
+
+test("Al pasar Internet de mensual a anual, el presupuesto reserva una sola vez el pendiente del mismo día", async () => {
+  const { octubre } = internetAnualConPendienteMensual()
+  const presupuesto = await octubre("2099-10-01")
+  assert.equal(presupuesto.committed, 20_000)
+  assert.equal(presupuesto.categories.find((c) => c.id === "plan")!.committed, 20_000)
+})
+
+test("Al pasar Internet de mensual a anual, el plan cuenta una sola vez el pendiente del mismo día", async () => {
+  const { planificar } = internetAnualConPendienteMensual()
+  const plan = await planificar("2099-10-01")
+  const pesos = plan.byCurrency.find((c) => c.currency === "CLP")!
+  assert.deepEqual(pesos.recurringExpenses, { expected: 20_000, done: 0, pending: 20_000 })
+  assert.equal(plan.budgetCLP.committed, 20_000)
+})
 
 test("Una suscripción prevista en pesos y liquidada en dólares muestra ambas monedas sin inventar otro gasto", async () => {
   const { registrar, planificar } = planConRecurrente()

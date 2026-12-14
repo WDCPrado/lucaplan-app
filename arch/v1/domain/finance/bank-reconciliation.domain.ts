@@ -4,7 +4,7 @@
 
 import { equivalentBankText } from "./bank-text.ts"
 import type { CreditKind, InternalKind } from "./finance.domain.ts"
-import type { RecurringTemplate } from "./recurring.domain.ts"
+import { isFromBank, type RecurringTemplate } from "./recurring.domain.ts"
 
 export type ReconciliationMovement = {
   id: string
@@ -298,6 +298,16 @@ export interface BankReconciliationStore {
     userId: string,
     fn: (tx: BankReconciliationTx) => Promise<T>
   ): Promise<T>
+}
+
+/** La búsqueda anuncia la misma corrección de fecha y glosa que acepta el MCP. */
+export function canCorrectMetadata(tx: {
+  origin?: string | null
+  externalId: string | null
+  installmentItemId?: string | null
+  recurringTemplateId?: string | null
+}): boolean {
+  return !isFromBank(tx) && tx.externalId === null && !tx.installmentItemId && !tx.recurringTemplateId
 }
 
 /**

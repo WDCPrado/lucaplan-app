@@ -24,7 +24,7 @@ const id = z.string().trim().min(1).max(200)
 const ref = (what: string) => id.describe(what)
 const operation = {
   operationId: id.describe(
-    "Clave idempotente que eliges tú (p. ej. un UUID), nueva para cada pedido del usuario. Repetir la misma clave con los mismos datos devuelve el resultado guardado sin repetir el cambio. Tras un resultado incierto o pendiente no la cambies: consulta lucaplan_ver_operacion."
+    "Clave nueva por pedido. Reutilízala al reintentar los mismos datos. Ante duda consulta lucaplan_ver_operacion."
   ),
 }
 const name = z.string().trim().min(1).max(200)
@@ -84,6 +84,7 @@ const page = {
     .describe("Resultados por página, 1 a 100"),
 }
 
+const recurringExpense = z.literal("debit").describe("Solo gastos. Para ingresos usa lucaplan_crear_ingreso_programado.")
 const recurring = {
   accountId: ref("Cuenta donde se cobra o abona"),
   categoryId: ref(
@@ -163,7 +164,7 @@ export const pluginTools = {
   // --- Cuentas y saldos ---
   lucaplan_listar_cuentas: read(
     "Listar cuentas y saldos",
-    "Úsala para conocer las cuentas del usuario, sus ids y saldos antes de conciliar o crear recurrentes y cuotas. Cada cuenta trae moneda, tipo, si es manual o conectada por correo (provider/connectionMethod) y, en las conectadas, sus buckets: cash = caja, overdraft = sobregiro (used es deuda), credit_national (CLP) y credit_international (USD) = cupos de tarjeta. El cupo y la línea no son caja. Para la posición consolidada por moneda usa lucaplan_planificar_periodo.",
+    "Identifica la cuenta por banco, tipo y últimos dígitos. Comprueba reconciledUntil (último corte conciliado), distinto de lastSyncedAt (sincronización). Revisa buckets y asOf para conocer los saldos registrados y su fecha. Separa caja, línea y cupos nacional e internacional. Si hay varias cuentas posibles, pregunta cuál corresponde.",
     empty
   ),
   lucaplan_crear_cuenta: write(
@@ -334,7 +335,7 @@ export const pluginTools = {
   // --- Movimientos ---
   lucaplan_buscar_movimientos: read(
     "Buscar movimientos",
-    "Úsala para encontrar movimientos y sus ids: combina filtros (todos con AND) y pagina con offset/limit. Orden estable: fecha desc y luego id. La respuesta trae total, hasMore y nextOffset para recorrer todo y conciliar. Cada movimiento trae su procedencia (banco por correo, cartola, recurrente, cuota), sus relaciones y qué se puede hacer con él (canEdit, canDelete y el motivo si no). Los movimientos source=bank_email son el registro persistido de los avisos bancarios recibidos por correo: consúltalos como fuente de lo que llegó al buzón, sin volver a leer Outlook. Revisa también los que siguen almacenados tras una eliminación lógica: por defecto (settledOnly) excluye reversed y duplicated; utiliza status y settledOnly=false cuando corresponda. La cartola/no facturados confirma el importe, moneda y fecha definitivos, que pueden diferir del aviso. No crees un gasto nuevo solo porque no aparece en la búsqueda predeterminada. financialContext distingue importe guardado, impacto registrado en cupo, evidencia bancaria no verificada y equivalente CLP referencial. affectsCash solo corresponde a cuenta corriente; countsInBudget indica gasto confirmado dentro de categoría con tope en budgetPeriod, no ingreso ni gasto neto. Para el detalle completo de uno usa lucaplan_ver_movimiento.",
+    "Para comparar un documento sin guardar cambios, filtra por cuenta y fechas, contempla desfases de contabilización y recorre todas las páginas con nextOffset. Usa settledOnly=false para revisar también pendientes, anulados y duplicados antes de proponer altas. source=bank_email identifica avisos procesados, no liquidaciones definitivas. Revisa glosa, importe, dirección, moneda y vínculos. Para confirmar evidencia y acciones permitidas consulta lucaplan_ver_movimiento.",
     z.strictObject({
       query: z
         .string()
@@ -402,7 +403,7 @@ export const pluginTools = {
   ),
   lucaplan_proponer_conciliacion: read(
     "Proponer conciliación desde la cartola",
-    "Paso 1 de la conciliación. Recibe la cartola que TÚ ya leíste (document: corte con zona, saldos de cada bucket y cada fila con su tipo) y la empareja con lo que tiene la cuenta, sin IA y sin escribir: pares exactos (dirección, moneda, importe y glosa compatible o tipo interno, ±5 días, sin empates), correcciones por comercio (moneda o importe distinto), altas de lo que falta con su creditKind/internalKind, reversos con el cargo que anulan y posibles retenciones (avisos sin fila). Conserva por defecto los avisos en retentionNotices. Solo con confirmación agrega a retentions {transactionId: before.id, evidence} y quita ese ID de excludedSameDayIds. Para transferencias recibidas sin origen claro usa kind transfer. En transfer_kind confirma un abono existente o agrega solo la opción de transferOptions elegida por la persona. Si el abono elegido tiene otra fecha, agrega una corrección con la fecha de la fila, conservando importe, moneda, glosa y categoría. Quita su ID de excludedSameDayIds e inclúyelo en includedSameDayIds solo si la fecha final es la del corte. Descarta las filas anteriores al día del último corte conciliado. Devuelve reconcileInput para lucaplan_previsualizar_conciliacion y ambiguous con lo que debe decidir el usuario (cuotas que se saldan con lucaplan_pagar_cuota, reversos sin cargo, varios candidatos). En un reverso, los candidatos con direction=credit son abonos existentes. Elegir uno no anula ningún cargo. Si es del día del corte, mueve su ID de excludedSameDayIds a includedSameDayIds. Lee la cartola tal cual: no inventes filas ni conviertas monedas.",
+    "Paso 1, solo lectura. Identifica la cuenta en lucaplan_listar_cuentas. Usa la cartola al corte o el estado de cuenta al cierre facturado, no el vencimiento de pago. Los no facturados posteriores al cierre se revisan aparte con su propio corte. Si el documento es parcial o faltan saldos, compara con lucaplan_buscar_movimientos y pide lo que falta antes de conciliar. Devuelve matched, ambiguous, retentionNotices, skipped y reconcileInput. El cruce admite ±5 días con glosa compatible o tipo interno. Informa skippedBeforeCutoff y skipped. No decidas empates por tu cuenta. En transfer_kind confirma el abono existente o usa solo la opción elegida de transferOptions. Si cambia de fecha, corrígela conservando importe, moneda, glosa y categoría. En reversos, elegir un abono existente no anula un cargo. Para un movimiento elegido, quita su ID de excludedSameDayIds e inclúyelo en includedSameDayIds solo si su fecha final es la del corte. Conserva los avisos sin par salvo confirmación de retención.",
     z.strictObject({
       accountId: ref("Cuenta corriente o tarjeta de la cartola"),
       document: statementDocumentSchema,
@@ -410,17 +411,17 @@ export const pluginTools = {
   ),
   lucaplan_previsualizar_conciliacion: read(
     "Previsualizar conciliación bancaria completa",
-    "Simula correcciones explícitas por ID (moneda, importe, fecha, categoría), altas sin contraparte, retenciones y saldos de UNA cuenta. Parte normalmente de reconcileInput de lucaplan_proponer_conciliacion. La cartola es la verdad: todo movimiento real entra por aquí (no hay altas manuales). Cada alta lleva creditKind si es abono no interno (income con categoría de ingreso; reimbursement o reversal sin categoría o de gasto) e internalKind si es interna (en cuenta corriente solo overdraft_draw, overdraft_payment y own_transfer; el pago de tarjeta va por su flujo). Un reverso puede llevar reversalOfId: el cargo que anula queda anulado (reversed). retentions anula (reversed, no borra) cargos del correo sin fila en la cartola, con evidencia; se rechaza si el cargo tiene un reembolso vinculado. Rechaza un corte anterior al último conciliado de la cuenta (reconciledUntil). Conserva vínculos, rechaza ambigüedad y reejecuta solo movimientos posteriores al corte. Incluye todos los buckets de esa cuenta e IDs del día del corte que el documento ya incluye. Devuelve previewToken y diferencias; no escribe. No adivinar categorías ni convertir CLP a USD por tipo de cambio estimado: usar moneda e importe de cartola. Si un alta tiene candidatos, devuelve sus IDs para revisarlos con distinctFrom y evidencia por operación distinta. Revisa los vínculos recurrentes propuestos en additions (recurringTemplateId). Para liquidar un cobro recurrente conservando su plan usa settleRecurringCharge=true. Para corregir el total y las cuotas de un préstamo o avance loan, incluso pagadas, usa loanCorrections con el cronograma completo y evidencia; conserva fechas y moneda. Para corregir el total financiado y las cuotas pendientes de una compra card usa cardCorrections con todas las cuotas y evidencia; conserva compra origen, importes registrados, fechas y moneda. La diferencia financiada no vuelve a consumir cupo. En una tarjeta devuelve cuotasPendientes con los importes de la propuesta: cuotas de planes card sin saldar que vencen hasta el día del corte. Las líneas de cuota de la factura NO van como additions: sáldalas después con lucaplan_pagar_cuota (o lucaplan_vincular_pago_cuota si su cargo ya está en la app), con la fecha de facturación (día del corte) y el monto de la línea, no la fecha de vencimiento del pago.",
+    "Paso 2, solo lectura. Envía reconcileInput con las decisiones confirmadas. Muestra diferencias por moneda, movimientos posteriores reproyectados, inferredCash y vínculos a recurrentes e ingresos. Usa loanCorrections o cardCorrections solo con el cronograma completo y evidencia del total. Contrasta los saldos al corte antes de sumar movimientos posteriores. Si hay posibles duplicados, revisa cada ID con evidencia en distinctFrom. Corrige por ID en vez de duplicar. En tarjeta revisa cuotasPendientes contra las líneas facturadas. No las agregues como compras. Tras conciliar, vincula su cargo existente o usa lucaplan_pagar_cuota con fecha de facturación y monto de la línea. Devuelve previewToken para aplicar exactamente lo revisado.",
     bankReconciliationSchema
   ),
   lucaplan_aplicar_conciliacion: write(
     {title:"Aplicar conciliación bancaria",destructive:true},
-    "Aplica atómicamente la propuesta verificada por lucaplan_previsualizar_conciliacion, con los mismos datos y previewToken. Conserva identidad y vínculos; guarda auditoría y protege las correcciones del reproceso del correo. No duplica movimientos anteriores al corte. Si cambiaron datos, vuelve a previsualizar. Los cobros recurrentes permiten settleRecurringCharge=true para corregir el importe y moneda liquidados sin cambiar categoría ni plan futuro. loanCorrections corrige atómicamente el total y todas las cuotas de un préstamo loan, incluidos sus pagos existentes, sin cambiar fechas, moneda ni vínculos. No repitas esos pagos en corrections. cardCorrections actualiza el total financiado y los importes pendientes de compras card; conserva la compra origen, las cuotas registradas y sus movimientos, fechas y moneda, sin agregar cargos por la diferencia. No repitas su compra ni sus cuotas registradas en corrections. Las retenciones y los reversos con reversalOfId dejan el cargo anulado (reversed), sin borrarlo. Fija reconciledUntil de la cuenta en snapshotAt. Las altas distintas de candidatos cercanos exigen distinctFrom con sus IDs y evidencia individual.",
+    "Paso 3. Solo tras la confirmación explícita de la persona sobre los cambios previsualizados. Envía los mismos datos de lucaplan_previsualizar_conciliacion con su previewToken y un operationId. Guarda el corte, movimientos, vínculos y auditoría en una transacción y devuelve el recibo. Retenciones y cargos anulados por reverso quedan como reversed. Si cambia la propuesta, los datos o vence el token, vuelve a previsualizar y confirmar.",
     bankReconciliationSchema.extend({previewToken:z.string().length(64),...operation})
   ),
   lucaplan_corregir_metadatos_movimiento: write(
     { title: "Corregir fecha y descripción de movimiento", destructive: true },
-    "Corrige la fecha o descripción de un movimiento propio importado o creado por el agente, incluso en cuenta conectada. No permite alterar importe, moneda, dirección, categoría ni movimientos con ID externo bancario. No modifica saldo. No aplica a lo que vino del banco (correo o cartola): eso se corrige en la conciliación.",
+    "Ajusta solo fecha y descripción de un movimiento propio sin origen bancario, ID externo ni vínculo a cuota o recurrente. Revisa canCorrectMetadata. Cambiar la fecha quita la conciliación. Para avisos de correo o filas de cartola usa la conciliación bancaria.",
     z.strictObject({
       transactionId: ref("Movimiento a corregir"),
       date: date.describe("Fecha real del movimiento YYYY-MM-DD"),
@@ -468,7 +469,7 @@ export const pluginTools = {
   ),
   lucaplan_medidor_financiero: read(
     "Medidor de salud financiera",
-    "Consulta planStatus (presupuesto) y status (plan más liquidez registrada). Una posición neta negativa impide sano, y caja neta cero o línea utilizada implica al menos al_limite. Compara el ingreso del plan (incluye lo pendiente mientras el período esté abierto) contra todo gasto confirmado no interno del período (con o sin categoría o tope), más una proyección separada de compromisos pendientes sin doble conteo. Crédito y débito usan el mismo cálculo; cambia solo el rango del período. balance y porcentaje corresponden solo al plan; spendable.amount es el menor entre margen y topes menos todos los gastos y compromisos, incluso sin categoría (sin topes manda el margen), no caja; liquidity separa caja, línea utilizada y posición neta CLP con los últimos saldos registrados, no saldos históricos del período. Ambos modos incluyen corriente y tarjeta; nunca sumar cupos a caja.",
+    "Para saber cuánto se puede gastar, consulta spendable.amount en CLP. Considera gastos y compromisos, incluidas recurrentes aún sin cobro. Sin topes manda el margen. Con topes manda el menor entre margen y plan restante. Puede ser negativo. planStatus describe el presupuesto y status incluye liquidez. liquidity muestra la última caja y línea utilizada, no un saldo histórico ni el cupo de la tarjeta.",
     z.strictObject(period)
   ),
   lucaplan_ver_presupuesto: read(
@@ -567,21 +568,22 @@ export const pluginTools = {
   ),
   lucaplan_crear_recurrente: write(
     { title: "Crear recurrente desde movimiento" },
-    "Úsala cuando un cobro que ya existe (p. ej. Netflix de este mes) se repetirá: el movimiento de origen queda como el cobro de su período y su texto real se usa para reconocer los siguientes. Si todavía no hay ningún cobro real, usa lucaplan_planificar_recurrente.",
+    "Convierte un gasto existente de la misma cuenta en recurrente. Su glosa reconoce los cobros siguientes. Sin cargo previo usa lucaplan_planificar_recurrente. Para ingresos usa lucaplan_crear_ingreso_programado y vincula el abono si ya existe.",
     z.strictObject({
       ...recurring,
-      sourceTransactionId: ref("Movimiento real de origen, de la misma cuenta"),
+      direction: recurringExpense,
+      sourceTransactionId: ref("Gasto confirmado de la misma cuenta y moneda, no interno ni vinculado a cuotas u otra recurrente"),
       ...operation,
     })
   ),
   lucaplan_planificar_recurrente: write(
     { title: "Planificar recurrente sin cobro previo" },
-    "Úsala para un compromiso que se repetirá y todavía no tiene un cobro real (un arriendo que empieza el próximo mes). No crea movimientos ni cambia la caja: cada período aparece como por cobrar. Como no hay texto bancario real no se reconoce sola: cuando llegue el cargo vincúlalo con lucaplan_vincular_pago_recurrente (eso le fija el texto para los siguientes) o márcalo con lucaplan_marcar_pago_recurrente.",
-    z.strictObject({ ...recurring, ...operation })
+    "Reserva un gasto periódico sin cobro previo, por ejemplo un arriendo futuro. No crea un pago ni mueve la caja. Vincula el primer cargo con lucaplan_vincular_pago_recurrente para reconocer los siguientes. Para ingresos usa lucaplan_crear_ingreso_programado.",
+    z.strictObject({ ...recurring, direction: recurringExpense, ...operation })
   ),
   lucaplan_editar_recurrente: write(
     { title: "Editar recurrente", destructive: true },
-    "Cambia cuenta, categoría, nombre, monto, tolerancia, periodicidad, vigencia o enlace de pago de una recurrente; no cambia el texto bancario que la reconoce. Reemplaza todos los campos salvo url, que omitida se conserva. Acortar la vigencia retira los por cobrar que quedan fuera.",
+    "Modifica una recurrente conservando su dirección y glosa bancaria. Mantén credit solo para ingresos recurrentes antiguos. Envía todos los campos salvo url, que omitida se conserva. Acortar la vigencia retira los pendientes que quedan fuera.",
     z.strictObject({
       id: ref("Recurrente"),
       ...recurring,
@@ -692,7 +694,7 @@ export const pluginTools = {
           .max(MAX_INSTALLMENTS)
           .optional()
           .describe(
-            "Primera cuota que sigue el plan; las anteriores quedan pagadas fuera de la app"
+            "Primera cuota seguida según el banco. Las anteriores deben haber vencido y quedan pagadas fuera de la app."
           ),
         amounts: z
           .array(positive)
@@ -705,7 +707,7 @@ export const pluginTools = {
           .array(z.number().int().positive().max(MAX_INSTALLMENTS))
           .max(MAX_INSTALLMENTS)
           .optional()
-          .describe("Números de cuota ya pagados al crear"),
+          .describe("Solo cuotas ya pagadas que vencieron a más tardar hoy en Chile. En tarjeta usa el cierre efectivo, no la fecha límite de pago."),
         sourceTransactionId: ref("Compra origen (solo card)")
           .nullable()
           .optional(),
@@ -795,7 +797,7 @@ export const pluginTools = {
       .strictObject({
         planId: ref("Plan origen"),
         itemId: ref("Cuota origen, con el pago a mover"),
-        toPlanId: ref("Plan destino").optional(),
+        toPlanId: ref("Préstamo de destino (loan)").optional(),
         toItemId: ref("Cuota destino pendiente").optional(),
         ...operation,
       })
@@ -808,7 +810,7 @@ export const pluginTools = {
   // --- Planificación ---
   lucaplan_planificar_periodo: read(
     "Planificar período",
-    "Úsala para planificar un mes actual o futuro: posición de hoy por moneda (caja, sobregiro usado y disponible, deuda y cupo de tarjetas), ingresos del período (programados y abonos de ingreso), recurrentes esperadas vs pagadas, cuotas que vencen, movimientos confirmados con fecha futura y el presupuesto como tope. El ingreso del plan = por cada programado el mayor entre esperado y recibido, más abonos sueltos. Al cerrar solo cuenta lo recibido. incomeProgress muestra esperado, recibido y pendiente. Separado por moneda y sin doble conteo. Solo lectura: no crea movimientos ni pagos y no cambia saldos. En modo card_cycle devuelve creditCycleCoverage con los abonos de ingreso del ciclo anterior, que sirven para pagar su factura después del cierre. No atribuyas automáticamente al ciclo actual el sueldo recibido después del cierre anterior; evita duplicar ingresos entre facturaciones.",
+    "Úsala para planificar un mes actual o futuro: posición de hoy por moneda (caja, sobregiro usado y disponible, deuda y cupo de tarjetas), ingresos del período (programados y abonos de ingreso), recurrentes esperadas vs pagadas, cuotas que vencen, movimientos confirmados con fecha futura y el presupuesto como tope. El ingreso del plan = por cada programado el mayor entre esperado y recibido, más abonos sueltos. Al cerrar solo cuenta lo recibido. incomeProgress muestra esperado, recibido y pendiente. En recurrentes compara expectedAmount y expectedCurrency con amount y currency del pago. La moneda de liquidación puede diferir. Solo lectura. En modo card_cycle devuelve creditCycleCoverage con los abonos de ingreso del ciclo anterior, que sirven para pagar su factura después del cierre. No atribuyas automáticamente al ciclo actual el sueldo recibido después del cierre anterior; evita duplicar ingresos entre facturaciones.",
     z.strictObject(period)
   ),
 

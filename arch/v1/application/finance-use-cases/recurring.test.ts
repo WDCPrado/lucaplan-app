@@ -422,7 +422,7 @@ const ingreso = {
   endDate: null,
 }
 
-function prepararIngreso(existente?: RecurringTemplate) {
+function prepararIngreso(existente?: RecurringTemplate, tipo = "income") {
   const templates = existente ? [existente] : []
   const { repo } = makeRepo(templates)
   repo.create = async (input) => {
@@ -437,7 +437,7 @@ function prepararIngreso(existente?: RecurringTemplate) {
   return {
     recurring: repo,
     accounts: { findById: async () => ({ id: "acc1", userId: "u1", currency: "CLP" }) },
-    categories: { findById: async () => ({ id: "sueldo", userId: "u1", type: "income" }) },
+    categories: { findById: async () => ({ id: "sueldo", userId: "u1", type: tipo }) },
   } as unknown as Parameters<typeof updateRecurringTemplate>[0]
 }
 
@@ -464,6 +464,28 @@ test("Al intentar crear una recurrente desde un abono, se indica que hay que cre
   )
   assert.deepEqual(await deps.recurring.listByUser("u1"), [])
 })
+
+for (const [caso, cambio] of [
+  ["un abono declarado como débito", { direction: "credit" }],
+  ["un cargo anulado", { status: "reversed" }],
+  ["un cargo duplicado", { status: "duplicated" }],
+  ["un pendiente", { status: "pending" }],
+  ["un traspaso interno", { isInternal: true }],
+  ["un cargo de otra cuenta", { accountId: "otra" }],
+  ["un cargo en otra moneda", { amount: Money.of(25, "USD") }],
+] as const) {
+  test(`No se puede crear un gasto recurrente desde ${caso}`, async () => {
+    const deps = prepararIngreso(undefined, "expense")
+    const origen = movimiento(cambio)
+    await assert.rejects(
+      createRecurringTemplate({ ...deps, transactions: txRepo([origen]) }, "u1", {
+        ...ingreso, direction: "debit", sourceTransactionId: origen.id,
+      }),
+      { name: "InvalidRecurringTemplateError" }
+    )
+    assert.deepEqual(await deps.recurring.listByUser("u1"), [])
+  })
+}
 
 test("Al intentar planificar un sueldo como recurrente sin un abono, se indica que hay que crear un ingreso programado", async () => {
   const deps = prepararIngreso()

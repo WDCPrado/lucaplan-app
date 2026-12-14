@@ -377,6 +377,22 @@ test("Si el cierre de la tarjeta se movió a mañana, marcar esa cuota y una ven
   assert.deepEqual(registered, [])
 })
 
+test("Empezar en la tercera cuota no puede dar por pagada fuera de la app una segunda cuota futura", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-08-04T15:00:00Z") })
+  const { repo } = makeRepo()
+  const create = t.mock.method(repo, "create")
+  await assert.rejects(
+    createInstallmentPlan({ installments: repo, accounts: makeAccounts("checking"), categories }, "u1", {
+      ...baseInput,
+      kind: "loan",
+      startIndex: 3,
+      startDate: new Date("2026-09-05"),
+    }),
+    InvalidInstallmentPlanError
+  )
+  assert.equal(create.mock.callCount(), 0)
+})
+
 test("Si una cuota del préstamo vence mañana, marcarla junto a una vencida rechaza el plan sin vincular el pago anterior", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-08-04T15:00:00Z") })
   const { repo, setUnclaimed, adopted } = makeRepo()
@@ -447,6 +463,21 @@ test("en loan, las cuotas ya pagadas adoptan el movimiento importado de su mes",
     ["tx-mayo"]
   )
   assert.equal(registered.length, 0, "loan nunca crea movimientos")
+})
+
+test("Si otro plan toma el único cargo mientras se crea el préstamo, la cuota declarada pagada sigue saldada sin inventar un gasto", async () => {
+  const { repo, setUnclaimed, registered } = makeRepo()
+  setUnclaimed([{
+    transactionId: "pago-mayo", accountId: "acc1", amount: clp(100_000),
+    date: day(2026, 5, 7), installmentNumber: 1,
+  }])
+  repo.adoptTransaction = async () => false
+  const plan = await createInstallmentPlan(
+    { installments: repo, accounts: makeAccounts("checking"), categories },
+    "u1", { ...baseInput, kind: "loan", startDate: day(2026, 5, 5), paidIndexes: [1] }
+  )
+  assert.equal(plan.items[0].paidOutsideApp, true)
+  assert.deepEqual(registered, [])
 })
 
 test("las cuotas previas a la conexión quedan pagadas fuera de la app, sin gasto", async () => {

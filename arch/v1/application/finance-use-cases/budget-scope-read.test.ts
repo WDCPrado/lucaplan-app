@@ -20,6 +20,7 @@ import {
   getPreviousMonthDebt,
 } from "./finance-read.ts"
 import { inRange } from "./budget-formulas.ts"
+import { getPeriodPlan } from "./plan-period-use-case.ts"
 
 function fixture(mode: PeriodMode) {
   const categories = [
@@ -167,15 +168,109 @@ function planConRecurrente(mode: PeriodMode = "calendar") {
     materializePeriod: async () => assert.fail("Leer el presupuesto no debe crear movimientos"),
   }
   deps.recurring = recurring as RecurringTemplateRepository
-  function registrar(status: "pending" | "confirmed", date: string) {
+  function registrar(status: "pending" | "confirmed", date: string, amount = internet.baseAmount) {
     txs.push({
-      ...cobro, status, date: new Date(date), amount: internet.baseAmount,
+      ...cobro, status, date: new Date(date), amount,
       description: internet.description, recurringTemplateId: internet.id,
       externalId: status === "confirmed" ? "banco" : null,
     })
   }
   const octubre = (today: string) => getBudgetView(deps, "u1", 2026, 10, { today })
-  return { internet, templates, registrar, octubre }
+  const planificar = (today: string, month = 10) => getPeriodPlan({
+    ...deps,
+    balanceBuckets: { listByUser: async () => [] },
+    installments: { listByUser: async () => [] },
+  } as unknown as Parameters<typeof getPeriodPlan>[0], "u1", 2026, month, today)
+  return { internet, templates, registrar, octubre, planificar, deps }
+}
+
+test("Una suscripción prevista en pesos y liquidada en dólares muestra ambas monedas sin inventar otro gasto", async () => {
+  const { registrar, planificar } = planConRecurrente()
+  registrar("confirmed", "2026-10-05", Money.of(19.5, "USD"))
+  const plan = await planificar("2026-10-06")
+  const [cobro] = plan.recurring
+  assert.deepEqual([cobro.expectedAmount, cobro.expectedCurrency], [20_000, "CLP"])
+  assert.deepEqual([cobro.amount, cobro.currency], [19.5, "USD"])
+  assert.deepEqual(plan.byCurrency.find(c => c.currency === "CLP")!.recurringExpenses,
+    { expected: 20_000, done: 0, pending: 0 })
+  assert.deepEqual(plan.byCurrency.find(c => c.currency === "USD")!.recurringExpenses,
+    { expected: 0, done: 19.5, pending: 0 })
+  assert.equal(plan.budgetCLP.committed, 0)
+})
+
+test("Al planificar octubre cerrado, Internet sin movimiento no deja gastos pendientes ni reduce el cambio esperado", async () => {
+  const { planificar } = planConRecurrente()
+  const plan = await planificar("2026-11-01")
+  const pesos = plan.byCurrency.find(c => c.currency === "CLP")!
+  assert.equal(pesos.recurringExpenses.pending, 0)
+  assert.equal(pesos.expectedNetChange, 0)
+  assert.equal(plan.budgetCLP.committed, 0)
+  assert.deepEqual(plan.recurring, [])
+})
+
+test("Un ingreso recurrente antiguo sin abono no proyecta dinero en un mes cerrado", async () => {
+  const { internet, planificar } = planConRecurrente()
+  internet.direction = "credit"
+  const plan = await planificar("2026-11-01")
+  const pesos = plan.byCurrency.find(c => c.currency === "CLP")!
+  assert.equal(pesos.recurringIncome.pending, 0)
+  assert.equal(pesos.expectedNetChange, 0)
+})
+
+test("Cambiar el vencimiento no reserva de nuevo en octubre un pendiente registrado en el ciclo siguiente", async () => {
+  const { registrar, planificar } = planConRecurrente("card_cycle")
+  registrar("pending", "2026-10-28")
+  const octubre = await planificar("2026-10-01")
+  assert.equal(octubre.budgetCLP.committed, 0)
+  assert.equal(octubre.byCurrency.find(c => c.currency === "CLP")!.recurringExpenses.pending, 0)
+  const noviembre = await planificar("2026-10-01", 11)
+  // El pendiente de octubre y la siguiente reserva del 5 de noviembre.
+  assert.equal(noviembre.budgetCLP.committed, 40_000)
+  assert.equal(noviembre.byCurrency.find(c => c.currency === "CLP")!.recurringExpenses.pending, 40_000)
+})
+
+test("Si Internet se genera después de leer los movimientos, compromete $20.000 una sola vez en ambas lecturas", async () => {
+  const { deps, registrar, octubre } = planConRecurrente()
+  const leer = deps.transactions.listByUserPeriod
+  let generado = false
+  deps.transactions.listByUserPeriod = async (userId, range) => {
+    const movimientos = await leer(userId, range)
+    if (!generado) registrar("pending", "2026-10-05")
+    generado = true
+    return movimientos
+  }
+  for (let i = 0; i < 2; i++) {
+    const view = await octubre("2026-10-01")
+    assert.equal(view.committed, 20_000)
+    assert.equal(view.categories.find(c => c.id === "plan")!.committed, 20_000)
+    assert.equal(view.spendable.amount, 70_000)
+  }
+})
+
+for (const [currency, expected, paid] of [["CLP", 20_000, 19_500], ["USD", 20, 19.50]] as const) {
+  test(`Al planificar octubre figura el importe real en ${currency} de Internet pagado en septiembre`, async () => {
+    const { internet, registrar, planificar, deps } = planConRecurrente()
+    internet.currency = currency
+    internet.baseAmount = Money.of(expected, currency)
+    registrar("confirmed", "2026-09-30", Money.of(paid, currency))
+    let lecturas = 0
+    const repo = deps.recurring!
+    repo.findPeriodTransactions = async (userId, periods) => {
+      lecturas++
+      assert.equal(userId, "u1")
+      assert.deepEqual(periods, [{ recurringTemplateId: internet.id, periodKey: "2026-10" }])
+      return [await repo.findPeriodTransaction(internet.id, "2026-10")]
+    }
+    const plan = await planificar("2026-10-01")
+    assert.equal(lecturas, 1)
+    assert.deepEqual(plan.byCurrency.find(c => c.currency === currency)!.recurringExpenses,
+      { expected, done: paid, pending: 0 })
+    assert.equal(plan.byCurrency.find(c => c.currency !== currency)!.recurringExpenses.done, 0)
+    assert.equal(plan.recurring[0].amount, paid)
+    assert.equal(plan.recurring[0].currency, currency)
+    assert.equal(plan.budgetCLP.spent, 0)
+    assert.equal(plan.budgetCLP.committed, 0)
+  })
 }
 
 for (const [periodo, hoy] of [["futuro", "2026-09-15"], ["actual", "2026-10-01"]]) {

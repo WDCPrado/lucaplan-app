@@ -17,9 +17,11 @@ const bucket = z.strictObject({
     "credit_international",
   ]),
   currency,
-  limit: money,
-  used: money,
-  available: z.number().finite(),
+  limit: money.describe("Cupo total de la línea o tarjeta. En cash usa 0."),
+  used: money.describe("Cupo utilizado, distinto del monto facturado o pago mínimo. En cash usa 0."),
+  available: z.number().finite().describe(
+    "En cash, saldo de la cuenta sin línea. Para crédito, cupo disponible al corte (limit menos used)."
+  ),
 })
 const settled = z.strictObject({
   date: z.iso.date(),
@@ -37,8 +39,12 @@ const settled = z.strictObject({
 })
 export const bankReconciliationSchema = z.strictObject({
   accountId: id,
-  snapshotAt: z.iso.datetime({ offset: true }),
-  source: z.string().trim().min(1).max(2000),
+  snapshotAt: z.iso.datetime({ offset: true }).describe(
+    "Corte de los saldos del documento en ISO 8601 con zona. No uses la hora actual ni la fecha límite de pago."
+  ),
+  source: z.string().trim().min(1).max(2000).describe(
+    "Tipo de documento, banco, últimos dígitos de la cuenta y período. Omite datos personales innecesarios."
+  ),
   cardCorrections: z
     .array(
       z.strictObject({
@@ -111,7 +117,9 @@ export const bankReconciliationSchema = z.strictObject({
     .describe(
       "Corrección completa de préstamos/avances loan contra cartola. Conserva moneda, fechas, cuenta, categoría e IDs. No usar para planes card ni repetir sus movimientos en corrections."
     ),
-  buckets: z.array(bucket).min(1).max(4),
+  buckets: z.array(bucket).min(1).max(4).describe(
+    "Una medición por cada saldo de la cuenta al mismo corte. Corriente: cash y overdraft si existe. Tarjeta: credit_national (CLP) y credit_international (USD) si existe. No completes datos ausentes con ceros."
+  ),
   includedSameDayIds: z
     .array(id)
     .max(500)
@@ -156,7 +164,7 @@ export const bankReconciliationSchema = z.strictObject({
     .max(200)
     .optional()
     .describe(
-      "Cargos del correo (confirmados, hasta el día del corte) sin par en la cartola: quedan anulados (reversed), no se borran. Se rechaza si el cargo tiene un reembolso vinculado (no se desvincula solo)"
+      "Solo si la persona confirma que no se cobró el aviso sin par. Usa before.id y evidence de retentionNotices y quita el ID de excludedSameDayIds. Queda reversed. No aplica con reembolso vinculado."
     ),
   additions: z
     .array(
@@ -263,12 +271,14 @@ const ROW_DIRECTION: Partial<
 }
 
 const statementRow = z.strictObject({
-  date: z.iso.date(),
-  description: z.string().trim().min(1).max(2000),
-  amount: money.positive(),
-  currency,
-  direction: z.enum(["debit", "credit"]),
-  kind: z.enum(STATEMENT_ROW_KINDS),
+  date: z.iso.date().describe("Fecha de la fila bancaria, aunque difiera del aviso de correo."),
+  description: z.string().trim().min(1).max(2000).describe("Glosa literal de la fila."),
+  amount: money.positive().describe("Importe positivo liquidado en la fila. CLP entero o USD con hasta dos decimales."),
+  currency: currency.describe("Moneda de liquidación. Un aviso en pesos puede terminar en el cupo USD."),
+  direction: z.enum(["debit", "credit"]).describe("Cargo o abono desde esta cuenta. Pagar la tarjeta es cargo en corriente y abono en tarjeta."),
+  kind: z.enum(STATEMENT_ROW_KINDS).describe(
+    "Distingue ingreso, devolución de un tercero (reimbursement) y anulación (reversal). Transferencia recibida de origen incierto: transfer. Usa own_transfer solo con evidencia de cuentas propias. Separa comisión o interés (fee), pago de tarjeta (card_payment) y cuota facturada (installment)."
+  ),
   // ponytail: nullish para aceptar el null del json_schema strict de OpenAI y la omisión del MCP.
   installment: z
     .strictObject({
@@ -276,21 +286,19 @@ const statementRow = z.strictObject({
       of: z.int().positive(),
     })
     .refine((i) => i.n <= i.of, "La cuota no puede pasar del total")
-    .nullish(),
+    .nullish()
+    .describe("Número de cuota y total según la factura. No deduzcas el total financiado de una sola línea."),
   originalAmount: z
     .strictObject({ amount: money.positive(), currency })
-    .nullish(),
+    .nullish()
+    .describe("Importe y moneda de origen solo si figuran en el documento. No lo registres como otra compra."),
 })
 
 /** La cartola tal como la lee la extracción (OpenAI o el agente del usuario). El archivo no se guarda. */
 export const statementDocumentSchema = z.strictObject({
-  snapshotAt: bankReconciliationSchema.shape.snapshotAt.describe(
-    "Fecha y hora del corte de la cartola, con zona"
-  ),
-  source: bankReconciliationSchema.shape.source.describe(
-    "Documento leído: banco, cuenta y período"
-  ),
-  buckets: z.array(bucket).min(1).max(4),
+  snapshotAt: bankReconciliationSchema.shape.snapshotAt,
+  source: bankReconciliationSchema.shape.source,
+  buckets: bankReconciliationSchema.shape.buckets,
   rows: z
     .array(
       statementRow.refine(
@@ -301,7 +309,8 @@ export const statementDocumentSchema = z.strictObject({
         }
       )
     )
-    .max(2000),
+    .max(2000)
+    .describe("Una fila por movimiento de esta cuenta. Excluye encabezados, subtotales, saldos y resúmenes de pago."),
 })
 export type StatementDocument = z.infer<typeof statementDocumentSchema>
 

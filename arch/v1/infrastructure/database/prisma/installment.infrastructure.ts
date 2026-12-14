@@ -294,7 +294,7 @@ export const installmentPlanRepository: InstallmentPlanRepository = {
   },
   async markPaidOutsideApp(itemIds) {
     await prisma.installmentItem.updateMany({
-      where: { id: { in: itemIds } },
+      where: { id: { in: itemIds }, transaction: null },
       data: { paidOutsideApp: true },
     })
   },

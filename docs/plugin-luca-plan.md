@@ -73,7 +73,7 @@ argumento con `.describe()`. Agrupadas así:
 | Conciliación | `proponer_conciliacion`, `previsualizar_conciliacion` | `aplicar_conciliacion` |
 | Categorías | `listar_categorias` | `crear_categoria`, `editar_categoria`, `eliminar_categoria`, `asignar_categoria`, `aprender_categoria` |
 | Movimientos | `buscar_movimientos`, `ver_movimiento` | `corregir_movimiento`, `corregir_metadatos_movimiento`, `eliminar_movimiento`, `vincular_reembolso`, `desvincular_reembolso` |
-| Presupuesto | `resumen_mes`, `ver_presupuesto` | `fijar_presupuesto_global`, `fijar_presupuesto_categoria` |
+| Presupuesto | `resumen_mes`, `ver_presupuesto`, `medidor_financiero` | `fijar_presupuesto_global`, `fijar_presupuesto_categoria` |
 | Ingresos | `listar_ingresos` (programados con su estado + abonos sueltos del período) | `crear_ingreso_programado`, `editar_ingreso_programado`, `eliminar_ingreso_programado`, `vincular_abono_ingreso`, `cambiar_tipo_abono` (ingreso ↔ reembolso) |
 | Recurrentes | `listar_recurrentes`, `candidatos_pago_recurrente` | `crear_recurrente` (desde un movimiento), `planificar_recurrente` (sin cobro previo), `editar_recurrente`, `activar_recurrente`, `eliminar_recurrente`, `marcar_pago_recurrente`, `vincular_pago_recurrente`; `crear_recurrente`, `planificar_recurrente` y `editar_recurrente` aceptan `url` opcional (enlace de pago) |
 | Cuotas | `listar_planes_cuotas`, `ver_plan_cuotas`, `candidatos_pago_cuota` | `crear_plan_cuotas`, `editar_cuota`, `categorizar_plan_cuotas`, `eliminar_plan_cuotas`, `pagar_cuota`, `vincular_pago_cuota`, `desvincular_pago_cuota`, `mover_pago_cuota` |
@@ -98,6 +98,9 @@ Todas llevan el prefijo `lucaplan_`. Cómo se navega: **buscar o listar → ver 
   `BETTER_AUTH_SECRET` sobre el hash del estado, válido 15 minutos. `eliminar_cuenta` lo exige,
   vuelve a leer el estado dentro de una transacción serializable y no borra nada si cambió. Nunca
   borra bancos ni cuentas conectadas; el banco manual se borra si queda vacío.
+- Para un ingreso nuevo usa `crear_ingreso_programado`. Si ya se recibió, vincula el abono con
+  `vincular_abono_ingreso`. Las recurrentes nuevas son gastos. Al editar una antigua se conserva
+  su dirección, incluso si era un ingreso.
 - `planificar_recurrente` crea un compromiso sin cobro real previo: sin movimientos y sin texto
   bancario inventado, así que no reclama cargos por texto. El primer cargo del banco vinculado con
   `vincular_pago_recurrente` le fija su texto para reconocer los siguientes.
@@ -109,6 +112,9 @@ Todas llevan el prefijo `lucaplan_`. Cómo se navega: **buscar o listar → ver 
   (`lib/schemas/recurring-url.ts`: sin esquema se asume `https`, solo `http`/`https`); `null` la
   quita y, en `editar_recurrente`, omitirla la conserva. La app dice «Pagado» (no «Cobrado») cuando
   la recurrente o la cuota del período está al día.
+- Al crear un plan, las cuotas marcadas como pagadas y las anteriores a `startIndex` deben haber
+  vencido en Chile. En tarjeta cuenta el cierre efectivo de cada ciclo. El alta completa se
+  rechaza antes de guardar si alguna es futura. `mover_pago_cuota` solo opera entre préstamos.
 - `pagar_cuota` es lo mismo que «Generar cuota» en la app: crea el movimiento y lo marca como
   generado (`generatedFromInstallment`). En un `loan`, si después llega por correo el pago real
   (a lo más `REPLACE_WINDOW_DAYS` = 10 días del vencimiento, o 31 si trae el N° de cuota), el
@@ -194,6 +200,10 @@ marca quedan como fijados a mano hasta que se vuelva a igualar.
 - Nada de conexiones bancarias, buzones, lectura de correos ni IA desde el plugin.
 
 ## Cambiar los metadatos de las herramientas
+
+La descripción general de la conexión puede limitarse a «Consulta, planifica y concilia tus
+finanzas en Luca Plan». El servidor publica las reglas comunes en `instructions` y las decisiones
+específicas junto a cada herramienta y sus parámetros. Evita copiar esas reglas en la conexión.
 
 ChatGPT guarda la lista de herramientas al conectar. Después de cambiar nombres, descripciones,
 esquemas o `instructions`: desplegar, y en ChatGPT abrir el plugin → **Refresh** (o reconectar) para
@@ -300,6 +310,12 @@ El presupuesto global y los topes se guardan por modo; su herencia solo usa regi
 modo. El ingreso del plan (programados y abonos de ingreso) sale del rango de cada modo, así que no se duplica.
 Los saldos desactualizados requieren conciliación: el medidor no verifica el banco.
 
+Antes de abrir Inicio, el presupuesto, el medidor y la planificación ya reservan los gastos
+recurrentes del período abierto o futuro aunque falte crear su pendiente. La lectura no genera
+movimientos. Un pago del mismo período en otro mes evita que se vuelva a reservar el gasto.
+En `planificar_periodo`, cada recurrente muestra `expectedAmount` y `expectedCurrency` del plan.
+Cuando ya se pagó, `amount` y `currency` muestran la liquidación real, incluso en otra moneda.
+
 ### Movimientos importados como registro del correo
 
 Para conciliar, **los movimientos `source=bank_email` guardados en Luca Plan son el registro persistido de los avisos bancarios que recibió la integración**. Consultar esos registros equivale a consultar qué avisos procesó la app: no hace falta volver a buscar los correos en Outlook para reconstruirlos. Esto no convierte el aviso en prueba de liquidación bancaria definitiva: **la cartola o los no facturados mandan** sobre moneda, importe y fecha de contabilización.
@@ -309,6 +325,13 @@ Antes de importar un movimiento que parece faltar, buscar en la misma cuenta y c
 Conciliar por cuenta y moneda, importe y ventana razonable de fechas; usar la descripción del comercio para desempatar, sin exigir coincidencia literal. Para avisos provisionales en CLP que se liquidan en USD, corregir el movimiento por ID con el valor de la cartola, conservando identidad y vínculos. Si hay varios candidatos, no asignarlos arbitrariamente: revisar uno a uno. **Este cambio documenta el contrato de uso; no altera el motor de conciliación ni el comportamiento de eliminación lógica.**
 
 ### La cartola es la verdad
+
+Si la persona pide revisar, compara sin escribir. Identifica cuenta, período y moneda. Distingue
+el cierre facturado, el vencimiento de pago y los movimientos posteriores aún no facturados.
+Un estado de cuenta con el total a pagar no basta para deducir el cupo disponible. Si faltan
+saldos del mismo corte, informa qué filas pudiste contrastar y pide solo lo que falta. Antes
+de aplicar, muestra la vista previa y pide confirmación. El token valida el estado revisado,
+la conversación recoge la decisión de la persona.
 
 La cartola manda; el correo es provisorio y sirve de contraste. El agente lee la cartola (con la
 suscripción del usuario) y llama a `lucaplan_proponer_conciliacion` con el documento leído:

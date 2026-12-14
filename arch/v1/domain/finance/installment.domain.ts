@@ -97,6 +97,41 @@ function isAfterDay(a: Date, b: Date): boolean {
   )
 }
 
+/** Tanto al crear el plan como al registrar un pago, hoy es el día civil en Chile (YYYY-MM-DD). */
+export function assertInstallmentPayable(dueDate: Date, today: string, paymentDate?: Date): void {
+  if (dueDate.toISOString().slice(0, 10) > today)
+    throw new InvalidInstallmentPlanError("No puedes generar una cuota que todavía no vence")
+  if (paymentDate && paymentDate.toISOString().slice(0, 10) > today)
+    throw new InvalidInstallmentPlanError("No puedes registrar un pago con fecha futura")
+}
+
+export function validatedPaidIndexes(
+  indexes: readonly number[],
+  dates: readonly Date[],
+  startIndex: number,
+  today: string
+): Set<number> {
+  // Las anteriores se marcan pagadas fuera de la app. La última también debe haber vencido.
+  if (startIndex > 1) assertInstallmentPayable(dates[startIndex - 2], today)
+  const paid = new Set(indexes)
+  for (const index of paid) {
+    // Las anteriores a startIndex ya se saldan fuera de la app.
+    if (!Number.isInteger(index) || index < startIndex || index > dates.length)
+      throw new InvalidInstallmentPlanError(
+        `Marca solo cuotas entre la ${startIndex} y la ${dates.length}`
+      )
+    assertInstallmentPayable(dates[index - 1], today)
+  }
+  return paid
+}
+
+export function assertLoanPaymentMove(kind: InstallmentKind): void {
+  if (kind !== "loan")
+    throw new InvalidInstallmentPlanError(
+      "Solo puedes soltar pagos de préstamos o moverlos entre cuotas de préstamos"
+    )
+}
+
 /**
  * Vencimientos de las N cuotas: el `dayOfMonth` de cada mes a partir del mes de `startDate`,
  * recortado al último día cuando el mes es más corto (31 en un mes de 30 → 30).

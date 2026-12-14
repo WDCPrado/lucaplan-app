@@ -296,11 +296,11 @@ export function Dashboard({
           {figure}
         </span>
         <span className="col-span-2 col-start-2 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-caption">
-          <span className="text-ink-2">
+          <span className="flex flex-wrap gap-x-3 text-ink-2">
             <span className="whitespace-nowrap">{meta}</span>
             {weekly && c.pace && (
               <span className="whitespace-nowrap text-ink-3">
-                {" · "}Reinicia el {resetDayFormat.format(new Date(`${c.pace.nextResetDate}T00:00:00Z`))}
+                Reinicia el {resetDayFormat.format(new Date(`${c.pace.nextResetDate}T00:00:00Z`))}
               </span>
             )}
           </span>
@@ -427,7 +427,6 @@ export function Dashboard({
             period={period}
             globalLimit={budget.globalLimit}
             onOpenPlan={() => setPlanOpen(true)}
-            remainingToAllocate={budget.remainingToAllocate}
           >
             {planSummary}
           </MonthStatus>
@@ -461,17 +460,13 @@ export function Dashboard({
               }
             >
               {accounts.length > 0 ? (
-                <>
-                  <div className="mx-auto w-full max-w-md">
-                    <AccountWallet accounts={accounts} onOpen={setInfoAccountId} />
-                  </div>
-                  <div className="mt-2">
-                    <NetBalanceButton
-                      summary={summary}
-                      onClick={() => setLiquidityOpen(true)}
-                    />
-                  </div>
-                </>
+                <div className="mx-auto w-full max-w-md">
+                  <NetBalanceButton
+                    summary={summary}
+                    onClick={() => setLiquidityOpen(true)}
+                  />
+                  <AccountWallet accounts={accounts} onOpen={setInfoAccountId} />
+                </div>
               ) : (
                 <p className="max-w-sm text-callout text-ink-2">
                   Conecta el correo de tu banco para ver aquí tus cuentas y movimientos.

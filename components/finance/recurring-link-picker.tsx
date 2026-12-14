@@ -208,7 +208,7 @@ export function RecurringLinkPicker({
                   <span className="min-w-0 flex-1">
                     {tx.requiresConfirmation && (
                       <span className="block text-caption font-semibold text-primary">
-                        Posible pago · Otra descripción
+                        Posible pago con otra descripción
                       </span>
                     )}
                     <span className="block truncate text-callout font-semibold">
@@ -216,7 +216,7 @@ export function RecurringLinkPicker({
                     </span>
                     <span className="block truncate text-caption text-muted-foreground">
                       {formatDateHeader(tx.date)}
-                      {tx.categoryName ? ` · ${tx.categoryName}` : ""}
+                      {tx.categoryName && <span className="ml-3">{tx.categoryName}</span>}
                     </span>
                   </span>
                   <span className="tabular shrink-0 text-callout font-semibold">

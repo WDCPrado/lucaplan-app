@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import { ChevronDown } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { ProgressBar } from "./blocks"
 import { formatCLP } from "@/lib/finance-format"
@@ -80,7 +81,7 @@ export function PlanSummary({
         </span>
         {!closed && spendable.limitedBy === "plan" && spendable.margin > remaining && (
           <p className="mt-2 text-caption text-ink-2">
-            Margen del período {formatCLP(spendable.margin)} · Limitado por los topes de categoría.
+            Margen del período {formatCLP(spendable.margin)}
           </p>
         )}
         {exchangeRateUnavailable && (
@@ -142,25 +143,26 @@ export function PlanSummary({
           )}
         </dl>
       </div>
-      <div className="flex flex-wrap items-start gap-x-8 gap-y-2">
-        <p className={cn(
-          "flex flex-wrap items-baseline justify-between gap-x-2 text-caption text-ink-2",
-          !sameIncome && "@max-lg:w-full @lg:flex-col"
-        )}>
-          {incomeProgress ? "Ingresos del plan" : "Ingresos"}{" "}
-          <span className="text-callout font-semibold whitespace-nowrap text-foreground">
-            {formatCLP(income)}
-          </span>
-          {sameIncome && income > 0 && (
-            <span aria-hidden className="text-success">Recibido en su totalidad</span>
+      {incomeProgress && !sameIncome ? (
+        <details className="group -my-1 min-w-0">
+          <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-2 text-callout [&::-webkit-details-marker]:hidden">
+            <span className="text-ink-2">Ingresos del plan</span>
+            <span className="ml-auto font-semibold whitespace-nowrap">{formatCLP(income)}</span>
+            <ChevronDown aria-hidden className="size-4 text-ink-3 group-open:rotate-180" />
+          </summary>
+          <IncomeProgress progress={incomeProgress} closed={closed} />
+        </details>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-x-3 text-callout">
+          <span className="text-ink-2">{incomeProgress ? "Ingresos del plan" : "Ingresos"}</span>
+          <span className="font-semibold whitespace-nowrap">{formatCLP(income)}</span>
+          {incomeProgress && (
+            <div className="sr-only">
+              <IncomeProgress progress={incomeProgress} closed={closed} />
+            </div>
           )}
-        </p>
-        {incomeProgress && (
-          <div className={sameIncome ? "sr-only" : "min-w-0 flex-1 @max-lg:basis-full"}>
-            <IncomeProgress progress={incomeProgress} closed={closed} />
-          </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   )
 }

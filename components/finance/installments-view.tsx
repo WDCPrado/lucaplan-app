@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { Check, ChevronRight, Plus } from "lucide-react"
+import { Check, Plus } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { currentPeriod, formatCLP } from "@/lib/finance-format"
@@ -10,6 +10,7 @@ import {
   Chevron,
   IconTile,
   KeyLine,
+  ListRow,
   ProgressBar,
   SectionAction,
   SectionCard,
@@ -96,12 +97,18 @@ export function InstallmentsSection({
       action={
         plans.length > 0 && (
           <SectionAction onClick={() => setCreating(true)}>
-            <Plus /> Nueva compra
+            <Plus aria-hidden /> Nuevo crédito
           </SectionAction>
         )
       }
       keyLine={
-        plans.length > 0 && <KeyLine value={formatCLP(monthTotal)} note="en cuotas este mes" />
+        plans.length > 0 && (
+          <KeyLine
+            className="mb-1 text-screen-title"
+            value={formatCLP(monthTotal)}
+            note="este mes"
+          />
+        )
       }
     >
       {plans.length === 0 ? (
@@ -109,9 +116,11 @@ export function InstallmentsSection({
       ) : (
         <div className="flex flex-col gap-4">
           {/* Lo que falta pagar en total: deuda, no caja. */}
-          <p className="-mt-1 flex items-baseline justify-between gap-3 text-callout">
-            <span className="text-ink-2">Deuda total restante</span>
-            <span className="font-semibold whitespace-nowrap">{formatCLP(debt)}</span>
+          <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-callout">
+            <span className="text-ink-2">Deuda pendiente</span>
+            <span className="font-semibold whitespace-nowrap">
+              {formatCLP(debt)}
+            </span>
           </p>
 
           {active.length > 0 && (
@@ -123,15 +132,22 @@ export function InstallmentsSection({
           )}
           {done.length > 0 && (
             <details className="group">
-              <summary className="press -mx-2 flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md px-2 text-callout font-semibold text-ink-2 hover:bg-secondary [&::-webkit-details-marker]:hidden">
+              <summary className="press -mx-2 flex min-h-11 cursor-pointer list-none items-center gap-2 px-2 text-callout font-semibold text-ink-2 hover:bg-secondary [&::-webkit-details-marker]:hidden">
                 <span className="flex-1">
-                  Pagadas <span className="font-normal text-ink-3">· {done.length}</span>
+                  Pagadas{" "}
+                  <span className="font-normal text-ink-3">
+                    ({done.length})
+                  </span>
                 </span>
                 <Chevron className="group-open:rotate-180" />
               </summary>
               <ul className="mt-1 flex flex-col gap-1">
                 {done.map((p) => (
-                  <PlanRow key={p.id} plan={p} onOpen={() => setDetailId(p.id)} />
+                  <PlanRow
+                    key={p.id}
+                    plan={p}
+                    onOpen={() => setDetailId(p.id)}
+                  />
                 ))}
               </ul>
             </details>
@@ -170,87 +186,79 @@ function PlanRow({
   const completed = p.completedAt !== null
   const item = currentItem(p)
   const monthPaid = !completed && thisMonthSettled(p)
-  const overdue = completed ? 0 : p.items.filter((i) => i.status === "overdue").length
+  const overdue = completed
+    ? 0
+    : p.items.filter((i) => i.status === "overdue").length
 
   // Nombre y avance (4/12 con su barra) a la izquierda; la cuota del mes y su estado a la derecha.
   return (
     <li>
-      <button
-        type="button"
+      <ListRow
         onClick={onOpen}
-        className="press -mx-3 flex min-h-16 w-[calc(100%+1.5rem)] items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-secondary"
-      >
-        <span aria-hidden className={cn(completed && "opacity-50")}>
-          <IconTile color={p.categoryColor ?? undefined}>
+        className="gap-2 rounded-none sm:gap-3"
+        icon={
+          <IconTile
+            color={p.categoryColor ?? undefined}
+            className={cn(completed && "opacity-50")}
+          >
             <CategoryIcon icon={p.categoryIcon} size={18} />
           </IconTile>
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="truncate font-semibold">{p.description}</span>
-          {completed ? (
-            <span className="text-callout text-ink-2">
-              {p.installmentsCount} de {p.installmentsCount} cuotas
+        }
+        title={p.description}
+        meta={
+          completed ? (
+            <span className="text-caption">{p.installmentsCount} cuotas</span>
+          ) : (
+            <span className="flex w-full min-w-0 items-center gap-2 text-caption">
+              <span className="shrink-0">
+                {p.settledCount}/{p.installmentsCount}
+                <span className="sr-only"> cuotas pagadas</span>
+              </span>
+              {p.installmentsCount > 0 && (
+                <ProgressBar
+                  className="max-w-28 flex-1"
+                  value={p.settledCount}
+                  max={p.installmentsCount}
+                  decorative
+                  label={`Cuotas pagadas de ${p.description}`}
+                />
+              )}
+            </span>
+          )
+        }
+        value={
+          <span className={cn(completed && "text-ink-3")}>
+            {formatCLP(
+              completed ? p.totalAmount : item ? item.amount : p.outstanding
+            )}
+          </span>
+        }
+        valueNote={
+          !completed &&
+          (overdue > 0 ? (
+            <span className="font-semibold text-destructive">
+              {overdue === 1 ? "Atrasada" : `${overdue} atrasadas`}
+            </span>
+          ) : monthPaid ? (
+            <span className="flex items-center gap-1 text-success">
+              <Check aria-hidden className="size-3.5" />
+              Pagada
             </span>
           ) : (
-            <span className="flex items-center gap-2">
-              {/* El texto 4/12 ya lo dice para lectores de pantalla; la barra es apoyo visual. */}
-              {p.installmentsCount > 0 && (
-                <span className="block w-full max-w-28 flex-1">
-                  <ProgressBar
-                    value={p.settledCount}
-                    max={p.installmentsCount}
-                    decorative
-                    label={`Cuotas pagadas de ${p.description}`}
-                  />
-                </span>
-              )}
-              <span className="shrink-0 text-callout text-ink-2">
-                <span className="sr-only">cuota </span>
-                {p.settledCount}/{p.installmentsCount}
-              </span>
-            </span>
-          )}
-        </span>
-        <span className="flex shrink-0 flex-col items-end text-right whitespace-nowrap">
-          {/* La cuota del mes manda: el total del plan se paga en meses que no son este. Pagada,
-              el total del plan. */}
-          <span className={cn("font-semibold", completed && "text-ink-3")}>
-            {formatCLP(completed ? p.totalAmount : item ? item.amount : p.outstanding)}
-          </span>
-          {/* Atrasada manda sobre pagada: es lo que hay que resolver. */}
-          {!completed &&
-            (overdue > 0 ? (
-              <span className="text-caption font-semibold text-destructive">
-                {overdue === 1 ? "Atrasada" : `${overdue} atrasadas`}
-              </span>
-            ) : monthPaid ? (
-              <span className="flex items-center gap-1 text-caption text-success">
-                <Check className="size-3.5" />
-                Pagada
-              </span>
-            ) : (
-              p.nextDueDate && (
-                <span className="text-caption text-ink-3">vence {shortDate(p.nextDueDate)}</span>
-              )
-            ))}
-        </span>
-        <ChevronRight aria-hidden className="size-4 shrink-0 text-ink-3" />
-      </button>
+            p.nextDueDate && `Vence ${shortDate(p.nextDueDate)}`
+          ))
+        }
+      />
     </li>
   )
 }
 
-// Empty state: qué resuelve y el CTA.
 function EmptyState({ onCreate }: { onCreate: () => void }) {
   return (
-    <div className="rounded-lg bg-secondary px-4 py-8 text-center">
-      <h3 className="font-semibold">Reparte una deuda en los meses que dura</h3>
-      <p className="mx-auto mt-1 max-w-sm text-callout text-balance text-ink-2">
-        Una compra en cuotas convertida en plan hace que cada mes cargue solo su cuota, y te dice
-        cuánto falta de verdad.
-      </p>
-      <Button onClick={onCreate} className="mt-4">
-        <Plus className="size-4" />
+    <div className="flex flex-col items-start gap-3">
+      <p className="text-callout text-ink-2">Aún no tienes cuotas.</p>
+      <Button type="button" onClick={onCreate} className="min-h-11">
+        <Plus aria-hidden className="size-4" />
         Registrar un crédito
       </Button>
     </div>

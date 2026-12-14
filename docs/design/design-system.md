@@ -13,9 +13,23 @@ Mantén los tres conceptos separados aun cuando los montos coincidan.
   con el gasto total. Al cerrar, los pendientes siguen identificados como «Por conciliar».
 - En una lista, alinea los montos a la derecha y usa el espacio entre filas para agrupar.
   Conserva las acciones en su sección. Un aviso de categoría lleva a esa categoría.
+- En Inicio el total de ingresos abre el desglose cuando hay diferencias. El reparto de los
+  topes se consulta y edita en Ajustar plan. El saldo neto está encima de la billetera y
+  abre el detalle de cuentas.
 - La tarjeta activa abre su detalle. Con más cuentas, se puede tocar la tarjeta posterior,
   usar las flechas o deslizar horizontalmente. El color se conserva entre posiciones.
   Con una cuenta se omite el paginador. Sin cuentas, se ofrece conectar un banco.
+
+## Vistas y diálogos
+
+Movimientos, Recurrentes, Cuotas y Ajustes usan secciones abiertas. Los encabezados reúnen
+el título y la acción. En las listas, reserva el fondo para los controles y la interacción.
+En Ajustar plan, cada categoría mantiene el monto a la derecha y sus acciones aparecen
+al editar. En el cronograma de cuotas, la fecha pasa encima del monto en teléfonos angostos.
+
+En un diálogo, usa una lista de definición para etiquetas e importes. Agrupa las acciones
+relacionadas en una sola superficie con `ModalSection`. Para una lista de campos usa
+`plain` y deja el fondo en cada control. Las confirmaciones admiten texto de varias líneas.
 
 ## Color
 

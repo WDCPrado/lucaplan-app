@@ -46,7 +46,6 @@ import {
 } from "@/components/ui/alert-dialog"
 import { DatePicker } from "./date-picker"
 import { Input } from "@/components/ui/input"
-import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import { haptic } from "@/lib/haptics"
 import { CorrectionLearnStep } from "./correction-learn-step"
@@ -71,12 +70,10 @@ import type {
   CategoryDTO,
 } from "@/arch/v1/application/finance-use-cases/finance-read"
 
-// Descripción de la cuenta de un movimiento: "Banco · •••• 1234" (o el nombre si no hay tarjeta).
-function accountLabel(account: AccountDTO | undefined): string | null {
-  if (!account) return null
+function accountLabel(account: AccountDTO) {
   const bank = account.bankName || account.name
-  const card = account.cardLast4 ? `•••• ${account.cardLast4}` : account.name
-  return account.cardLast4 ? `${bank} · ${card}` : bank
+  if (account.cardLast4) return `${bank} •••• ${account.cardLast4}`
+  return bank === account.name ? bank : `${bank} (${account.name})`
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -93,8 +90,8 @@ const STATUS_LABEL: Record<string, string> = {
 const deleteCopy = (income: boolean) => ({
   title: income ? "¿Eliminar este ingreso?" : "¿Eliminar este gasto?",
   description: income
-    ? "Se borra el movimiento y su monto se descuenta del saldo de la cuenta."
-    : "Se borra el movimiento y su monto vuelve a la cuenta: el saldo se recalcula hacia arriba.",
+    ? "El monto se descontará del saldo de la cuenta."
+    : "El saldo de la cuenta aumentará por el monto del gasto.",
 })
 
 const fullDate = (iso: string) =>
@@ -132,13 +129,13 @@ function CategoryBudgetLine({
   const tone = statusTone(category.status)
   return (
     <div className="flex w-full flex-col gap-2">
-      <div className="flex items-baseline justify-between gap-3 text-callout">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-callout">
         <span className="min-w-0 truncate text-ink-2">
           {category.name} este mes
         </span>
         <span
           className={cn(
-            "shrink-0 font-semibold whitespace-nowrap",
+            "tabular ml-auto text-right font-semibold",
             line.color &&
               (tone === "warn"
                 ? "text-warning"
@@ -374,9 +371,9 @@ function EditForm({
         </p>
       )}
 
-      <ModalSection plain title="Datos">
-        {accountLabel(account) && (
-          <dl className="sheet-group px-4 py-1">
+      <ModalSection plain>
+        {account && (
+          <dl>
             <ModalDataRow label="Cuenta" value={accountLabel(account)} />
           </dl>
         )}
@@ -384,24 +381,27 @@ function EditForm({
           <FinanceField
             id={`transaction-description-${tx.id}-${instanceId}`}
             label="Descripción"
+            required
             error={form.formState.errors.description?.message}
           >
             <Input
               id={`transaction-description-${tx.id}-${instanceId}`}
               {...form.register("description")}
               inputMode="text"
+              required
+              aria-invalid={!!form.formState.errors.description}
+              aria-describedby={
+                form.formState.errors.description
+                  ? `transaction-description-${tx.id}-${instanceId}-error`
+                  : undefined
+              }
             />
           </FinanceField>
-          <div className="flex flex-col gap-2">
-            <span className="text-callout font-semibold text-ink-2">
-              Tipo de movimiento
-            </span>
-            <DirectionToggle
-              value={direction}
-              onChange={changeDirection}
-              disabled={isInstallment || busy !== null}
-            />
-          </div>
+          <DirectionToggle
+            value={direction}
+            onChange={changeDirection}
+            disabled={isInstallment || busy !== null}
+          />
           {/* Monto y fecha lado a lado cuando caben; apilados en el teléfono angosto. */}
           <div className="grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-4">
             <Controller
@@ -411,10 +411,11 @@ function EditForm({
                 <FinanceField
                   id={`transaction-amount-${tx.id}-${instanceId}`}
                   label={`Monto (${tx.currency})`}
+                  required={!isInstallment}
                   error={fieldState.error?.message}
                   hint={
                     isInstallment
-                      ? "El monto de una cuota se edita en su plan de cuotas."
+                      ? "Edita el monto en el plan de cuotas."
                       : undefined
                   }
                 >
@@ -424,6 +425,8 @@ function EditForm({
                     onValueChange={field.onChange}
                     currency={tx.currency as CurrencyCode}
                     readOnly={isInstallment}
+                    required={!isInstallment}
+                    className="tabular text-right font-semibold"
                     aria-invalid={!!fieldState.error}
                     aria-describedby={
                       fieldState.error
@@ -443,6 +446,7 @@ function EditForm({
                 <FinanceField
                   id={`transaction-date-${tx.id}-${instanceId}`}
                   label="Fecha"
+                  required
                   error={fieldState.error?.message}
                 >
                   <DatePicker
@@ -511,14 +515,13 @@ function EditForm({
             </div>
             {tx.recurringTemplateId && (
               <p className="text-caption text-ink-3">
-                Cambiarla también recategoriza la recurrencia. Para dejarlo sin
-                categoría, elimina antes la recurrencia.
+                El cambio se aplica a la recurrencia. Para quitar la categoría,
+                elimina primero la recurrencia.
               </p>
             )}
             {isInstallment && (
               <p className="text-caption text-ink-3">
-                Cambiarla recategoriza el plan de cuotas completo: todas sus
-                cuotas y la compra original.
+                El cambio se aplica a todas las cuotas y a la compra original.
               </p>
             )}
           </>
@@ -535,7 +538,7 @@ function EditForm({
           showConversions &&
           form.formState.isDirty && (
             <span id={conversionsNoteId}>
-              Guarda los cambios antes de hacer recurrente o pasar a cuotas.
+              Guarda los cambios para continuar.
             </span>
           )
         }
@@ -910,7 +913,7 @@ function ConnectedDetail({
       <div className="flex flex-col gap-1">
         <p
           className={cn(
-            "text-title font-semibold whitespace-nowrap",
+            "tabular text-screen-title font-semibold wrap-anywhere",
             income && "text-success"
           )}
         >
@@ -920,85 +923,77 @@ function ConnectedDetail({
             : formatMoney(Math.abs(tx.amount), tx.currency as CurrencyCode)}
         </p>
         {tx.amountClp != null && (
-          <p className="text-callout text-ink-2">
-            ≈ {formatCLP(Math.abs(tx.amountClp))} con el dólar del día
+          <p className="tabular text-callout text-ink-2">
+            ≈ {formatCLP(Math.abs(tx.amountClp))} al dólar del día
           </p>
         )}
-        <p className="text-body break-words">{tx.description}</p>
-        <div className="mt-2 flex flex-wrap gap-2 empty:hidden">
-          {tx.status === "pending" && (
-            <Badge variant="warning" className={statusKey === "committed" ? "bg-committed-soft text-committed" : undefined}>{STATUS_LABEL[statusKey]}</Badge>
-          )}
-          {tx.recurringTemplateId && (
-            <Badge variant="secondary">
-              {recurringActive ? "Recurrente" : "Recurrente · pausada"}
-            </Badge>
-          )}
-          {tx.isInternal && <Badge variant="secondary">Ajuste de saldo</Badge>}
-        </div>
+        <p className="text-body wrap-anywhere">{tx.description}</p>
+        <p className="flex flex-wrap gap-x-3 text-callout text-ink-2">
+          <span>{income ? "Ingreso" : "Gasto"}</span>
+          <span
+            className={cn(
+              statusKey === "committed" && "text-committed",
+              statusKey === "pending" && "text-warning"
+            )}
+          >
+            {STATUS_LABEL[statusKey] ?? tx.status}
+          </span>
+          {tx.isInternal && <span>Ajuste de saldo</span>}
+        </p>
       </div>
 
-      <ModalSection plain title="Datos">
-        <dl className="sheet-group px-4 py-1">
-          {account && (
-            <ModalDataRow label="Banco" value={account.bankName || account.name} />
-          )}
-          {account && (
-            <ModalDataRow
-              label="Tarjeta"
-              value={
-                account.cardLast4 ? `•••• ${account.cardLast4}` : account.name
-              }
-            />
-          )}
-          <ModalDataRow label="Fecha" value={fullDate(tx.date)} />
-          <ModalDataRow label="Tipo" value={income ? "Ingreso" : "Gasto"} />
-          <ModalDataRow label="Estado" value={STATUS_LABEL[statusKey] ?? tx.status} />
-          {tx.recurringTemplateId && (
-            <ModalDataRow
-              label="Recurrencia"
-              value={recurringActive ? "Activa" : "Pausada"}
-            />
-          )}
-          {/* Hasta cuándo sigue cobrándose: se decide una vez y después se olvida, así que se
-              muestra donde el movimiento se consulta. */}
-          {tx.recurringTemplateId && (
-            <ModalDataRow
-              label="Vigencia"
-              value={
-                tx.recurringEndDate
-                  ? `Hasta el ${fullDate(tx.recurringEndDate)}`
-                  : "Sin fecha de término"
-              }
-            />
-          )}
-          {/* ponytail: solo el hecho de que está asignado, sin el nombre del plan ni el número de
-              cuota — traerlos obligaría a unir plan e ítem en todas las consultas de movimientos.
-              El detalle y el "soltar" viven en la vista del plan, a un toque. */}
-          {tx.installmentItemId && (
-            <ModalDataRow
-              label="Cuotas"
-              value={
-                <Link href="/recurring#cuotas" className={DATA_LINK}>
-                  Es la cuota de un plan
-                </Link>
-              }
-            />
-          )}
-          {/* Esta compra se repartió en cuotas: por eso ya no cuenta como gasto (cada cuota lo hace en
-              su mes). Sin el sello se vería como un movimiento interno sin explicación. */}
-          {tx.installmentSourceCount && (
-            <ModalDataRow
-              label="Cuotas"
-              value={
-                <Link href="/recurring#cuotas" className={DATA_LINK}>
-                  Compra en {tx.installmentSourceCount} cuotas
-                </Link>
-              }
-            />
-          )}
-        </dl>
-      </ModalSection>
+      <dl>
+        {account && (
+          <ModalDataRow
+            label={account.cardLast4 ? "Tarjeta" : "Cuenta"}
+            value={accountLabel(account)}
+          />
+        )}
+        <ModalDataRow label="Fecha" value={fullDate(tx.date)} />
+        {tx.recurringTemplateId && (
+          <ModalDataRow
+            label="Recurrencia"
+            value={recurringActive ? "Activa" : "Pausada"}
+          />
+        )}
+        {/* Hasta cuándo sigue cobrándose: se decide una vez y después se olvida, así que se
+            muestra donde el movimiento se consulta. */}
+        {tx.recurringTemplateId && (
+          <ModalDataRow
+            label="Vigencia"
+            value={
+              tx.recurringEndDate
+                ? `Hasta el ${fullDate(tx.recurringEndDate)}`
+                : "Sin fecha de término"
+            }
+          />
+        )}
+        {/* ponytail: solo el hecho de que está asignado, sin el nombre del plan ni el número de
+            cuota — traerlos obligaría a unir plan e ítem en todas las consultas de movimientos.
+            El detalle y el "soltar" viven en la vista del plan, a un toque. */}
+        {tx.installmentItemId && (
+          <ModalDataRow
+            label="Cuotas"
+            value={
+              <Link href="/recurring#cuotas" className={DATA_LINK}>
+                Ver plan de cuotas
+              </Link>
+            }
+          />
+        )}
+        {/* Esta compra se repartió en cuotas: por eso ya no cuenta como gasto (cada cuota lo hace en
+            su mes). Sin el sello se vería como un movimiento interno sin explicación. */}
+        {tx.installmentSourceCount && (
+          <ModalDataRow
+            label="Cuotas"
+            value={
+              <Link href="/recurring#cuotas" className={DATA_LINK}>
+                Compra en {tx.installmentSourceCount} cuotas
+              </Link>
+            }
+          />
+        )}
+      </dl>
 
       <ModalSection plain title="Categoría">
         <CategoryBudgetLine
@@ -1006,8 +1001,7 @@ function ConnectedDetail({
         />
         {visibleCategories.length === 0 ? (
           <p className="text-callout text-ink-2">
-            Sin categorías de {income ? "ingreso" : "gasto"}. Crea una para
-            clasificar este movimiento.
+            Sin categorías de {income ? "ingreso" : "gasto"}.
           </p>
         ) : (
           <>
@@ -1049,14 +1043,13 @@ function ConnectedDetail({
             </div>
             {tx.recurringTemplateId && (
               <p className="text-caption text-ink-3">
-                Cambiarla también recategoriza la recurrencia. Para dejarlo sin
-                categoría, elimina antes la recurrencia.
+                El cambio se aplica a la recurrencia. Para quitar la categoría,
+                elimina primero la recurrencia.
               </p>
             )}
             {inInstallmentPlan && (
               <p className="text-caption text-ink-3">
-                Cambiarla recategoriza el plan de cuotas completo: todas sus
-                cuotas y la compra original.
+                El cambio se aplica a todas las cuotas y a la compra original.
               </p>
             )}
           </>
@@ -1293,7 +1286,7 @@ function ConnectedDetail({
 
 // Enlace dentro de un dato (lleva al plan de cuotas).
 const DATA_LINK =
-  "font-semibold text-primary underline-offset-2 hover:underline"
+  "inline-flex min-h-11 items-center font-semibold text-primary underline-offset-2 hover:underline"
 
 // Toggle − / + del lado del movimiento (exportado: lo reutiliza el alta desde el FAB).
 export function DirectionToggle({
@@ -1305,7 +1298,6 @@ export function DirectionToggle({
   onChange: (d: Direction) => void
   disabled?: boolean
 }) {
-  // El segmentado de iOS, como el resto de la app: la selección no cambia de color según el lado.
   return (
     <Segmented
       label="Tipo de movimiento"
@@ -1347,10 +1339,10 @@ export function Chip({
       disabled={disabled}
       aria-pressed={active}
       className={cn(
-        "press flex min-h-(--ctl) max-w-full shrink-0 items-center gap-2 rounded-md px-3 py-1.5 text-left text-callout transition-colors disabled:opacity-45 pointer-coarse:min-h-11",
+        "press flex min-h-(--ctl) max-w-full shrink-0 items-center gap-2 rounded-sm px-2 py-1.5 text-left text-callout wrap-anywhere transition-colors disabled:opacity-45 pointer-coarse:min-h-11 [&_svg]:shrink-0",
         active
-          ? "bg-primary-soft font-semibold text-primary ring-2 ring-primary ring-inset"
-          : "bg-secondary text-ink-2 hover:bg-surface-3 hover:text-foreground"
+          ? "bg-primary-soft font-semibold text-primary ring-1 ring-primary ring-inset"
+          : "text-ink-2 hover:bg-secondary hover:text-foreground"
       )}
     >
       {children}

@@ -105,7 +105,7 @@ export function CategoryDetailSheet({
           </section>
           {category.type !== "income" && (
             <section className="flex flex-col gap-2">
-              <dl className="rounded-lg bg-secondary px-4 py-1">
+              <dl className="tabular-nums">
                 {[
                   ["Presupuesto", category.limit],
                   [closed ? "Por conciliar" : "Comprometido", category.committed],

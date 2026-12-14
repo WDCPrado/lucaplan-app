@@ -43,12 +43,12 @@ export function Steps({ signupOpen }: { signupOpen: boolean }) {
         <h2 data-story className={styles.title}>
           Tu primer mes en Luca Plan
         </h2>
-        <ol className="mt-10 divide-y border-y lg:mt-16">
+        <ol className="mt-10 grid gap-8 lg:mt-16 lg:gap-12">
           {steps.map(({ title, body }, index) => (
             <li
               key={title}
               data-story
-              className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 py-6 md:grid-cols-[8%_37%_1fr] md:items-baseline md:py-9"
+              className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 md:grid-cols-[8%_37%_1fr] md:items-baseline"
             >
               <span
                 aria-hidden

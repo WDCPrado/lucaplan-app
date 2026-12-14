@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
 import { ResponsivePopover } from "@/components/ui/responsive-modal"
 import { haptic } from "@/lib/haptics"
-import { formatCLP, monthName, usagePct } from "@/lib/finance-format"
+import { monthName, usagePct } from "@/lib/finance-format"
 import { closedPeriodLine } from "@/lib/period-status"
 import { estimateClosing, type PeriodMode } from "@/arch/shared/billing-cycle"
 import { PlanSummary, type PlanInput } from "./financial-health-meter"
@@ -20,13 +20,11 @@ export function MonthStatus({
   globalLimit,
   children,
   onOpenPlan,
-  remainingToAllocate,
 }: {
   period: { year: number; month: number }
   globalLimit: number | null
   children: ReactNode
   onOpenPlan: () => void
-  remainingToAllocate: number | null
 }) {
   return (
     <section aria-labelledby="plan-title" className="min-w-0">
@@ -34,10 +32,10 @@ export function MonthStatus({
         <h2 id="plan-title" className="text-screen-title font-semibold tracking-tight">
           Mi plan
         </h2>
-        <div className="flex flex-wrap items-center gap-x-4 text-callout font-semibold text-primary">
+        <div className="flex items-center gap-3 text-callout font-semibold text-primary">
           <a
             href="#cuentas"
-            className="inline-flex min-h-(--ctl) items-center gap-1 hover:underline @min-[50rem]/home:hidden"
+            className="inline-flex min-h-11 items-center gap-1 hover:underline @min-[50rem]/home:hidden"
           >
             Cuentas <ArrowDown aria-hidden className="size-4" />
           </a>
@@ -45,16 +43,10 @@ export function MonthStatus({
             <Button
               variant="link"
               onClick={onOpenPlan}
-              className="h-auto min-h-(--ctl) flex-col-reverse items-end gap-0 px-0 text-callout hover:bg-transparent @min-[50rem]/home:flex-row @min-[50rem]/home:items-center @min-[50rem]/home:gap-3"
+              aria-haspopup="dialog"
+              className="min-h-11 gap-1 px-0 text-callout hover:bg-transparent hover:underline"
             >
-              {remainingToAllocate !== null && remainingToAllocate !== 0 && (
-                <span className="text-caption font-normal text-ink-2">
-                  {remainingToAllocate < 0 ? "Asignado de más" : "Sin asignar"} {formatCLP(Math.abs(remainingToAllocate))}
-                </span>
-              )}
-              <span className="inline-flex items-center gap-1 group-hover/button:underline">
-                Ajustar plan <ArrowUpRight aria-hidden />
-              </span>
+              Ajustar plan <ArrowUpRight aria-hidden />
             </Button>
           )}
         </div>
@@ -94,7 +86,7 @@ export function PeriodSummary({
       {globalLimit !== null && status !== "current" && (
         <p className="mb-4 text-body font-semibold text-pretty">
           {closedPeriodLine({ period, current, globalLimit, spent: plan.spent })}
-          {closed && usedPct !== null && <span className="text-callout font-normal text-ink-2"> · {Math.round(usedPct)}% del tope usado</span>}
+          {closed && usedPct !== null && <span className="ml-2 inline-block text-callout font-normal text-ink-2">{Math.round(usedPct)}% del tope usado</span>}
         </p>
       )}
       <PlanSummary {...plan} closed={closed} limit={globalLimit} subtitle={status === "current" ? closing : undefined} />
@@ -156,8 +148,8 @@ export function PeriodModeControl({ mode: savedMode }: { mode: PeriodMode }) {
           { value: "card_cycle", label: "Ciclo de tarjeta" },
         ]}
       />
-      <p className="px-4 text-caption text-ink-3">
-        Cada modo conserva su tope de gasto, topes por categoría e ingresos planificados. Ambos incluyen cuenta corriente y tarjeta.
+      <p className="text-caption text-ink-3">
+        Cada modo guarda sus propios topes e ingresos.
       </p>
     </div>
   )
@@ -262,7 +254,7 @@ export function ClosingPicker({
           </button>
         )}
       </div>
-      <p className="px-4 text-caption text-ink-3">
+      <p className="text-caption text-ink-3">
         El ciclo va del día después del cierre anterior hasta este día.
       </p>
     </div>

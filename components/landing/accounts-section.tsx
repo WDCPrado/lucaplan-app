@@ -42,7 +42,7 @@ export function AccountsSection() {
           title={`${account.name} de ejemplo`}
           className="sm:max-w-md"
         >
-          <dl className="sheet-group px-4 py-1">
+          <dl className="tabular-nums">
             <ModalDataRow label="Banco" value={account.bankName} />
             <ModalDataRow label="Tarjeta" value={`•••• ${account.cardLast4}`} />
             {account.buckets?.map(({ kind, currency, available, limit }) => {

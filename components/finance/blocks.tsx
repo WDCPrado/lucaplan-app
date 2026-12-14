@@ -9,8 +9,7 @@ import { spendingColors } from "@/lib/spending-colors"
 // no calculan dominio ni mutan. Guía de uso en docs/design/design-system.md.
 
 /**
- * Sección con encabezado independiente de la superficie: título y acción quedan afuera de la
- * tarjeta, mientras la línea clave y el contenido conservan el fondo, radio y padding actuales.
+ * Sección de página con título, acción y una cifra destacada opcional.
  */
 export function SectionCard({
   title,
@@ -34,11 +33,11 @@ export function SectionCard({
       {...props}
     >
       {(title || action) && (
-        <div className="mb-3 flex min-h-8 items-center justify-between gap-3">
+        <div className="mb-2 flex min-h-11 flex-wrap items-center justify-between gap-x-3">
           {title && (
             <h2
               id={titleId}
-              className="min-w-0 flex-1 truncate text-title font-semibold text-ink-2"
+              className="min-w-0 text-screen-title font-semibold tracking-tight"
             >
               {title}
             </h2>
@@ -46,7 +45,7 @@ export function SectionCard({
           {action && <div className="-mr-2 flex shrink-0 items-center">{action}</div>}
         </div>
       )}
-      <div className="flex min-w-0 flex-1 flex-col rounded-xl bg-card p-(--pad-card) text-card-foreground">
+      <div className="flex min-w-0 flex-1 flex-col">
         {keyLine}
         {children}
       </div>
@@ -65,10 +64,10 @@ export function SectionAction({
   ...props
 }: React.ComponentProps<"button"> & { asChild?: boolean }) {
   return (
-    <Button asChild={asChild} variant="outline" size="sm"
+    <Button asChild={asChild} variant="link" size="sm"
       {...(asChild ? {} : { type: "button" as const })}
       className={cn(
-        "min-h-11 gap-1 px-3 text-callout text-primary pointer-fine:min-h-8 [&_svg]:size-4",
+        "min-h-11 gap-1 px-2 text-callout text-primary hover:bg-transparent hover:underline [&_svg]:size-4",
         className
       )}
       {...props}
@@ -142,7 +141,7 @@ export function ListRow({
       {icon && <span className="grid size-9 shrink-0 place-items-center">{icon}</span>}
       {/* Con aside, la fila ya se nombra con aria-labelledby: el texto visible no se lee dos veces. */}
       <span aria-hidden={aside ? true : undefined} className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span id={`${id}-t`} className="truncate font-semibold">{title}</span>
+        <span id={`${id}-t`} className={cn("font-semibold", href || onClick ? "truncate" : "wrap-anywhere")}>{title}</span>
         {meta && (
           <span className="flex flex-wrap items-center gap-x-2 text-callout text-ink-2">
             {meta}
@@ -167,8 +166,8 @@ export function ListRow({
     </>
   )
   const rowClass = cn(
-    "-mx-3 flex min-h-14 w-[calc(100%+1.5rem)] items-center gap-3 rounded-lg px-3 py-2 text-left",
-    (href || onClick) && "press hover:bg-secondary",
+    "flex min-h-14 min-w-0 items-center gap-3 py-2 text-left",
+    (href || onClick) && "press -mx-3 w-[calc(100%+1.5rem)] px-3 hover:bg-secondary",
     aside && "relative",
     className
   )

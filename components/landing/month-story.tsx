@@ -19,11 +19,9 @@ export function RecurringExample() {
       <p className={styles.caption}>5 de noviembre</p>
       <h3 className={`${styles.subtitle} mt-3`}>¿Ese cargo es el arriendo?</h3>
       <p className={styles.lead}>
-        Reservaste {formatCLP(rent.amount)} para el arriendo. El cargo llegó con
-        otra glosa. Coinciden la cuenta, la categoría y el monto, pero tú
-        decides si es el mismo pago.
+        La descripción cambió. ¿Reconoces la transferencia?
       </p>
-      <div className="mt-6 divide-y border-y">
+      <div className="mt-5 grid gap-2">
         <ListRow
           title={rent.label}
           meta="Recurrente mensual"
@@ -58,11 +56,11 @@ export function RecurringExample() {
           </Button>
         )}
       </div>
-      <p role="status" className="mt-4 text-pretty text-ink-2">
+      <p role="status" className="mt-4 text-pretty text-ink-2 empty:hidden">
         {decision === "confirmed" &&
-          "Arriendo pagado. El cargo reemplaza la reserva solo en noviembre y se cuenta una vez."}
+          "Arriendo pagado. El cargo reemplazó la reserva de noviembre."}
         {decision === "discarded" &&
-          "El cargo y la reserva se mantienen por separado. El arriendo sigue pendiente."}
+          "El cargo queda aparte y el arriendo sigue pendiente."}
       </p>
     </section>
   )
@@ -91,11 +89,9 @@ export function StatementExample() {
       <p className={styles.caption}>18 de noviembre</p>
       <h3 className={`${styles.subtitle} mt-3`}>Una carga Bip! sin aviso</h3>
       <p className={styles.lead}>
-        El supermercado llegó por correo. La carga de la Bip! aparece solo en la
-        cartola. Al conciliar tu cuenta, revisas los cambios antes de
-        aplicarlos.
+        Compara la cartola con los avisos del banco antes de aplicar los cambios.
       </p>
-      <div className="mt-6 divide-y border-y">
+      <div className="mt-5 grid gap-2">
         <ListRow
           title={purchase.description}
           meta="Ya está en el plan"
@@ -130,11 +126,11 @@ export function StatementExample() {
           </Button>
         )}
       </div>
-      <p role="status" className="mt-4 text-pretty text-ink-2">
+      <p role="status" className="mt-4 text-pretty text-ink-2 empty:hidden">
         {stage === "preview" &&
           `Se agregará un cargo de ${formatCLP(topUp.amount)}. La compra del supermercado ya está registrada.`}
         {stage === "applied" &&
-          "Cuenta conciliada hasta el 18 de noviembre. La carga quedó registrada y la compra sigue una sola vez."}
+          "Cuenta conciliada al 18 de noviembre. Solo se agregó la carga."}
       </p>
     </section>
   )

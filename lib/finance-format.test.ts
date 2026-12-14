@@ -71,7 +71,7 @@ test("la línea de uso del modal: sin tope solo el monto, sin alerta", () => {
       limit: 0,
       status: "excedido", // con tope 0, categoryStatus marca excedido; la línea igual no alerta
     }),
-    { text: "sin tope · $45.000", color: null }
+    { text: "$45.000 sin tope", color: null }
   )
   // En el plan, sin tope es tope $0: se ve excedida como en la fila del dashboard.
   assert.deepEqual(

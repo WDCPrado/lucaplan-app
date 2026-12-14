@@ -387,6 +387,7 @@ function Chrome({
   desktopSlotRef?: (el: HTMLElement | null) => void
   mobileSlotRef?: (el: HTMLElement | null) => void
 }) {
+  const desktopBar = "h-16 shrink-0 border-b border-border"
   const pathname = usePathname()
   const title =
     titleProp ?? NAV.find((n) => n.key === navKeyOf(pathname))?.label
@@ -400,7 +401,7 @@ function Chrome({
         } as React.CSSProperties}
       >
         <Sidebar collapsible="icon">
-          <SidebarHeader className="h-16 justify-center border-b border-sidebar-border px-6 group-data-[collapsible=icon]:px-2">
+          <SidebarHeader className={cn(desktopBar, "justify-center px-6 group-data-[collapsible=icon]:px-2")}>
             <Link
               href="/dashboard"
               aria-label="Luca Plan, Inicio"
@@ -429,9 +430,9 @@ function Chrome({
         <SidebarInset className="min-w-0 bg-background">
           <div
             style={{ viewTransitionName: "app-topbar" }}
-            className="sticky top-0 z-10 hidden border-b border-border bg-background md:block"
+            className={cn(desktopBar, "sticky top-0 z-10 hidden bg-background md:block")}
           >
-            <header className="flex h-16 items-center gap-3 px-[max(2rem,calc((100%-var(--page-max))/2+2rem))]">
+            <header className="flex h-full items-center gap-3 px-[max(2rem,calc((100%-var(--page-max))/2+2rem))]">
               <SidebarTrigger className="-ml-2 size-(--ctl) shrink-0 text-ink-2 hover:text-primary" />
               {title && (
                 <h1 className="mr-3 text-title font-semibold tracking-tight max-lg:sr-only">{title}</h1>
@@ -659,6 +660,12 @@ function UserMenu({
   const pendingProfile = React.useRef(false)
   const [sheetOpen, setSheetOpen] = React.useState(false)
 
+  function openPendingProfile() {
+    if (!pendingProfile.current) return
+    pendingProfile.current = false
+    onProfile?.()
+  }
+
   // Móvil: el avatar abre la hoja «Tu cuenta» desde abajo, con filas de 48 px.
   if (compact) {
     const row = cn(modalActionRow, "min-h-12")
@@ -666,6 +673,7 @@ function UserMenu({
       <ResponsivePopover
         open={sheetOpen}
         onOpenChange={setSheetOpen}
+        onCloseAutoFocus={openPendingProfile}
         title="Tu cuenta"
         trigger={
           <button
@@ -696,8 +704,8 @@ function UserMenu({
               type="button"
               className={row}
               onClick={() => {
+                pendingProfile.current = true
                 setSheetOpen(false)
-                onProfile()
               }}
             >
               <UserRound aria-hidden className="text-ink-2" />
@@ -739,9 +747,7 @@ function UserMenu({
 
   return (
     <DropdownMenu onOpenChangeComplete={(open) => {
-      if (open || !pendingProfile.current) return
-      pendingProfile.current = false
-      onProfile?.()
+      if (!open) openPendingProfile()
     }}>
       <DropdownMenuTrigger asChild>
         <SidebarMenuButton

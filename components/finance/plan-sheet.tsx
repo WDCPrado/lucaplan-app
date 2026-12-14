@@ -78,7 +78,7 @@ export function PlanSheet({
   period: { year: number; month: number; mode: PeriodMode }
   cycleRange?: { start: string; end: string }
   mode: PeriodMode // modo guardado del período: mes calendario o ciclo de la tarjeta
-  closing?: { date: string; estimated: boolean; estimate?: string } // cierre del mes en pantalla; en modo calendario se muestra deshabilitado
+  closing?: { date: string; estimated: boolean; estimate?: string }
   globalLimit: number | null
   globalLimitFollowsIncome: boolean // el tope sigue solo al ingreso del plan (no fijado a mano)
   allocated: number
@@ -176,30 +176,28 @@ export function PlanSheet({
         if (!next) setDrafts({})
         onOpenChange(next)
       }}
-      title="Plan"
+      title="Ajustar plan"
     >
       <div className="flex min-w-0 flex-col gap-6">
         {/* Período del plan: decide el rango de todo lo de abajo, por eso va primero. */}
         <section>
-          <div className="mb-2 flex items-baseline justify-between gap-3 px-4">
-            <h3 className="text-callout font-semibold text-ink-2">Período</h3>
+          <div className="mb-2 flex items-baseline justify-between gap-3">
+            <h3 className="text-body font-semibold">Período</h3>
             <span className="text-callout whitespace-nowrap text-ink-2">
               {rangeLabel}
             </span>
           </div>
           <PeriodModeControl mode={mode} />
-          {/* También en modo calendario, deshabilitado: así la hoja no salta al cambiar de modo. */}
-          {closing && (
+          {closing && mode === "card_cycle" && (
             <div className="mt-6">
               <ClosingPicker
                 period={period}
                 closing={closing}
-                disabled={mode !== "card_cycle"}
               />
             </div>
           )}
         </section>
-        {closed && <section className="px-4">{planSummary}</section>}
+        {closed && <section>{planSummary}</section>}
         {/* Presupuesto del mes. De dónde sale el descuento va en el pie y FUERA de la
             sugerencia a propósito: aplicarla apaga `suggest`, y si el porqué viviera ahí adentro
             desaparecería justo cuando el presupuesto queda más chico —sin rastro de por qué—.
@@ -215,7 +213,7 @@ export function PlanSheet({
                 </span>.{" "}
                 {toAllocate > 0 ? (
                   <>
-                    Al cubrir esa diferencia, quedan{" "}
+                    Quedan{" "}
                     <span className="tabular font-semibold text-foreground">
                       {formatMoney(toAllocate, "CLP")}
                     </span>{" "}
@@ -223,8 +221,7 @@ export function PlanSheet({
                   </>
                 ) : (
                   <>
-                    Esa diferencia ocupa todo el ingreso de este {periodNoun},
-                    así que no queda nada por repartir.
+                    No queda ingreso por repartir este {periodNoun}.
                   </>
                 )}
               </p>
@@ -259,9 +256,7 @@ export function PlanSheet({
                   {formatCLP(globalLimit)}
                 </span>
                 <span className="mt-0.5 block text-caption text-ink-3">
-                  Asignado{" "}
-                  <span className="tabular">{formatCLP(allocated)}</span> de{" "}
-                  <span className="tabular">{formatCLP(globalLimit)}</span>
+                  Asignado a categorías {formatCLP(allocated)}
                 </span>
               </span>
               <ChevronRight
@@ -282,6 +277,40 @@ export function PlanSheet({
             </button>
           )}
         </ModalSection>
+
+        {/* El saldo cambia con los borradores. Cada tope se guarda por separado. */}
+        {expenseCategories.length > 0 && (
+          <section className="pb-2">
+            <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="text-body font-semibold">Topes por categoría</h3>
+              {left !== null && (
+                <span
+                  className={cn(
+                    "text-callout font-semibold whitespace-nowrap",
+                    left < 0 ? "text-destructive" : left > 0 ? "text-warning" : "text-ink-2"
+                  )}
+                >
+                  {left === 0
+                    ? "Todo repartido"
+                    : left > 0
+                      ? `Por repartir ${formatCLP(left)}`
+                      : `Asignado de más ${formatCLP(-left)}`}
+                </span>
+              )}
+            </div>
+            <div className="flex min-w-0 flex-col">
+              {expenseCategories.map((c) => (
+                <LimitRow
+                  // El tope guardado cambia con el refresh: la fila se rehace con el valor nuevo.
+                  key={`${c.id}-${c.limit}`}
+                  category={c}
+                  period={period}
+                  onDraft={(v) => setDrafts((d) => ({ ...d, [c.id]: v }))}
+                />
+              ))}
+            </div>
+          </section>
+        )}
 
         <ModalSection
           title="Ingresos programados"
@@ -312,10 +341,10 @@ export function PlanSheet({
             >
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-semibold">{s.name}</span>
-                <span className="block text-caption text-ink-3">
-                  Día {s.dayOfMonth}
-                  {s.period.status === "none" && ` · base ${formatMoney(s.amount, s.currency)}`}
-                  {s.endsOn && ` · hasta ${shortDay(s.endsOn.slice(0, 10))}`}
+                <span className="flex flex-wrap gap-x-3 text-caption text-ink-3">
+                  <span>Día {s.dayOfMonth}</span>
+                  {s.period.status === "none" && <span>Base {formatMoney(s.amount, s.currency)}</span>}
+                  {s.endsOn && <span>Hasta {shortDay(s.endsOn.slice(0, 10))}</span>}
                 </span>
                 <SourceStatus period={s.period} currency={s.currency} closed={closed} />
               </span>
@@ -339,7 +368,7 @@ export function PlanSheet({
           title="Otros ingresos"
           footer={
             incomeCategories.length > 0
-              ? "Toca una categoría para ver sus abonos. Desde el abono se marca si es reembolso o de qué ingreso programado es."
+              ? "Abre un abono para marcar un reembolso o asociarlo a un ingreso."
               : undefined
           }
         >
@@ -353,7 +382,7 @@ export function PlanSheet({
               <IconTile color={c.color ?? undefined}>
                 <CategoryIcon icon={c.icon} size={18} />
               </IconTile>
-              <span className="min-w-0 flex-1 truncate font-semibold">
+              <span className="min-w-0 flex-1 text-callout font-semibold wrap-anywhere">
                 {c.name}
               </span>
               <span className="shrink-0 font-semibold whitespace-nowrap">
@@ -378,14 +407,14 @@ export function PlanSheet({
         </ModalSection>
 
         {/* El ingreso del plan: programados (esperado o recibido) más los otros ingresos, en CLP. */}
-        <ModalSection
+        <ModalSection plain
           footer={
             income.sources.some((s) => s.currency === "USD")
               ? "Los ingresos en dólares se planifican aparte y no suman a este total."
               : undefined
           }
         >
-          <div className="space-y-2 px-4 py-3">
+          <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-x-3 font-semibold">
               <span>Ingresos del plan</span>
               <span className="whitespace-nowrap">{formatCLP(activeIncomeTotal)}</span>
@@ -393,47 +422,12 @@ export function PlanSheet({
             {!closed && incomeProgress && <IncomeProgress progress={incomeProgress} closed={closed} />}
           </div>
         </ModalSection>
-
-        {/* Topes por categoría: el aviso «Te falta repartir…» abre este plan, así que acá se
-            reparte. El saldo se recalcula al escribir; cada tope tiene un guardado explícito. */}
-        {expenseCategories.length > 0 && (
-          <section className="pb-2">
-            <div className="mb-2 flex flex-wrap items-baseline justify-between gap-3 px-4">
-              <h3 className="text-callout font-semibold text-ink-2">Topes por categoría</h3>
-              {left !== null && (
-                <span
-                  className={cn(
-                    "text-callout font-semibold whitespace-nowrap",
-                    left < 0 ? "text-destructive" : left > 0 ? "text-warning" : "text-ink-2"
-                  )}
-                >
-                  {left === 0
-                    ? "Todo repartido"
-                    : left > 0
-                      ? `Por repartir ${formatCLP(left)}`
-                      : `Sobre-asignado ${formatCLP(-left)}`}
-                </span>
-              )}
-            </div>
-            <div className="tone-rows [&>*]:px-4">
-              {expenseCategories.map((c) => (
-                <LimitRow
-                  // El tope guardado cambia con el refresh: la fila se rehace con el valor nuevo.
-                  key={`${c.id}-${c.limit}`}
-                  category={c}
-                  period={period}
-                  onDraft={(v) => setDrafts((d) => ({ ...d, [c.id]: v }))}
-                />
-              ))}
-            </div>
-          </section>
-        )}
       </div>
       <ModalFooter>
         <Button
           type="button"
           variant="secondary"
-          className="h-12 flex-1 text-body"
+          className="min-h-11 md:px-6"
           onClick={() => {
             setDrafts({})
             onOpenChange(false)
@@ -535,7 +529,7 @@ function LimitRow({
     <form
       id={formId}
       onSubmit={form.handleSubmit(save)}
-      className="space-y-3 py-3"
+      className="space-y-3 py-2"
     >
       <div className="flex items-center gap-3">
         <IconTile color={category.color ?? undefined}>
@@ -543,7 +537,7 @@ function LimitRow({
         </IconTile>
         <label
           htmlFor={fieldId}
-          className="min-w-0 flex-1 truncate font-semibold"
+          className="min-w-0 flex-1 text-callout font-semibold wrap-anywhere"
         >
           {category.name}
         </label>
@@ -566,7 +560,7 @@ function LimitRow({
               aria-invalid={!!errors.limit}
               aria-describedby={errors.limit ? `${fieldId}-error` : undefined}
               placeholder="0"
-              className="w-32 text-right"
+              className="w-28 text-right tabular-nums sm:w-36"
             />
           )}
         />

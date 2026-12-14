@@ -45,7 +45,7 @@ export function IncomeProgress({ progress, closed }: { progress: Progress; close
         <p className="text-caption text-ink-3">
           {closed
             ? "Al cierre solo cuenta lo recibido."
-            : "El plan incluye lo pendiente de cada ingreso programado."}
+            : "Incluye los depósitos pendientes."}
         </p>
       )}
     </div>

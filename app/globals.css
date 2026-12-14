@@ -144,7 +144,7 @@
     --nav-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 
     --radius: 0.75rem;
-    --radius-sheet: 1.5rem;     /* hojas y alertas: rounded-(--radius-sheet) */
+    --radius-sheet: 1rem;     /* hojas y alertas: rounded-(--radius-sheet) */
 
     /* Claro: tinta sobre blanco frío */
     --background: #F5F7FC;            /* papel */
@@ -618,7 +618,7 @@
 }
 
 /* === Lo que se abre encima ===
-   - Hoja/diálogo (ResponsiveModal, Dialog, Drawer, AlertDialog): superficie card, radio 24, fondo
+   - Hoja/diálogo (ResponsiveModal, Dialog, Drawer, AlertDialog): superficie card, radio 16, fondo
      atenuado sin desenfoque (--scrim). Los grupos dentro de la hoja van en surface-2 (.sheet-group).
    - Menú, select, popover, tooltip y toasts: superficie popover con --shadow-float. */
 [data-slot="dialog-overlay"],
@@ -637,30 +637,27 @@
   background-color: var(--grabber);
 }
 @layer components {
-  /* Grupo en tono dentro de una hoja o tarjeta: un bloque surface-2 de radio 12 con sus filas
-     adentro, sin líneas (datos label → valor). */
-  .sheet-group {
-    background-color: var(--secondary);
-    border-radius: var(--radius-lg);
+  /* Solo el grupo tiene fondo. Las filas comparten la superficie y su foco queda visible. */
+  .sheet-group,
+  .tone-rows {
+    background-color: color-mix(in srgb, var(--secondary) 65%, var(--card));
+    border-radius: var(--radius-md);
   }
-  /* Filas en tono: cada hijo es una fila surface-2 de radio 12, separadas por 8 px y sin líneas
-     (ModalSection, listas de acciones y de elección dentro de una hoja). */
   .tone-rows {
     display: flex;
     min-width: 0;
     flex-direction: column;
-    gap: 0.5rem;
   }
-  .tone-rows > * {
-    background-color: var(--secondary);
-    border-radius: var(--radius-lg);
+  .tone-rows > :first-child {
+    border-top-left-radius: inherit;
+    border-top-right-radius: inherit;
+  }
+  .tone-rows > :last-child {
+    border-bottom-left-radius: inherit;
+    border-bottom-right-radius: inherit;
   }
 }
-/* Un campo dentro de un grupo surface-2 sube un tono para seguir leyéndose. */
-:is(.sheet-group, .tone-rows > *) [data-slot="input"]:not(.bg-transparent),
-:is(.sheet-group, .tone-rows > *) [data-slot="textarea"],
-:is(.sheet-group, .tone-rows > *) [data-slot="select-trigger"],
-:is(.sheet-group, .tone-rows > *) [data-slot="input-group"] {
+:is(.sheet-group, .tone-rows) :is([data-slot="input"]:not(.bg-transparent), [data-slot="textarea"], [data-slot="select-trigger"], [data-slot="input-group"]) {
   background-color: var(--card);
 }
 /* Tooltip: sin flecha. */

@@ -26,7 +26,7 @@ export function OverspendBanner({
       <span className={cn("font-semibold whitespace-nowrap", overMonth ? "text-destructive" : "text-warning")}>
         {formatCLP(overMonth ? monthOverspend : capsOverspend)}
       </span>{" "}
-      {overMonth ? "sobre el tope del mes" : "sobre los topes de categoría"}
+      {overMonth ? "sobre el tope de gasto del mes" : "sobre los topes de categoría"}
     </span>
   )
 

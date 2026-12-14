@@ -205,7 +205,7 @@ export function AccountCard({
         )}
         <span className="mt-auto flex flex-col gap-0.5 pt-1 text-caption text-ink-3">
           <span className="truncate">
-            {account.cardLast4 ? `•••• ${account.cardLast4}` : account.name} · {typeLabel}
+            {account.cardLast4 ? `•••• ${account.cardLast4}` : account.name} <span className="ml-2">{typeLabel}</span>
           </span>
           {syncLine}
         </span>

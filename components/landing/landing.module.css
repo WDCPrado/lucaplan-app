@@ -13,10 +13,6 @@
   outline-offset: 2px;
 }
 
-.page .inverse :focus-visible {
-  outline-color: currentColor;
-}
-
 .wrap {
   width: min(100% - max(2rem, 9vw), 82rem);
   margin-inline: auto;
@@ -36,7 +32,7 @@
 
 .headline {
   font-size: clamp(2.5rem, 15.5vw, 6rem);
-  letter-spacing: -0.041em;
+  letter-spacing: -0.04em;
   font-weight: 645;
   line-height: 1;
 }

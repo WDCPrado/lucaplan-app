@@ -58,7 +58,7 @@ export function AccountWallet({ accounts, onOpen }: Props) {
             <span className="truncate">{next.bankName || next.name}</span>
             <span className="shrink-0">
               {accountTypeLabel(next.accountType)}{" "}
-              {next.cardLast4 && " · " + next.cardLast4}
+              {next.cardLast4 && <span className="ml-2">{next.cardLast4}</span>}
             </span>
           </button>
         )}

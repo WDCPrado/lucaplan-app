@@ -113,10 +113,10 @@ export function SpendPaceChart({
       <figcaption
         className={cn(
           "flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-title font-semibold tracking-tight",
-          planTotals && "min-h-11 content-center"
+          planTotals && "min-h-11 content-start"
         )}
       >
-        {planTotals && <h2 className="text-screen-title">Ritmo de gasto</h2>}
+        {planTotals && <h2 className="text-screen-title leading-[2.75rem]">Ritmo de gasto</h2>}
         {comparison}
       </figcaption>
       <div className="mt-3 flex min-h-40 flex-1 flex-col gap-2">

@@ -289,7 +289,7 @@ function ReimbursementPicker({
                         <span className="block truncate font-semibold">{c.description}</span>
                         <span className="block truncate text-callout text-ink-2">
                           {shortDate(c.date)}
-                          {c.categoryName && ` · ${c.categoryName}`}
+                          {c.categoryName && <span className="ml-3">{c.categoryName}</span>}
                         </span>
                       </span>
                       <span className="flex shrink-0 flex-col items-end text-right whitespace-nowrap">
@@ -369,9 +369,9 @@ function AmountForm({
       )}
       <div className="rounded-lg bg-secondary px-4 py-3">
         <p className="truncate font-semibold">{candidate.description}</p>
-        <p className="text-callout text-ink-2">
-          {shortDate(candidate.date)}
-          {candidate.categoryName && ` · ${candidate.categoryName}`} ·{" "}
+        <p className="flex flex-wrap gap-x-3 text-callout text-ink-2">
+          <span>{shortDate(candidate.date)}</span>
+          {candidate.categoryName && <span>{candidate.categoryName}</span>}
           <span className="whitespace-nowrap">{formatCLP(candidate.amount)}</span>
         </p>
       </div>

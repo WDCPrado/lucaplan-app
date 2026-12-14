@@ -14,33 +14,31 @@ export function AiSection() {
         Del correo a tus movimientos
       </h3>
       <p className={styles.lead}>
-        Pediste comida y el banco te mandó un aviso. La IA usa la glosa y tus
-        categorías para clasificar la compra. Elige un movimiento para ver cómo
-        llegó.
+        Elige un movimiento para comparar el aviso del banco con la categoría sugerida.
       </p>
-      <ul className="mt-6 divide-y border-y">
+      <ul className="mt-5 grid gap-1">
         {rawToCategorized.map((entry) => (
           <li key={entry.tx.id}>
             <MovementRow
               tx={entry.tx}
               onOpen={() => setSelected(entry)}
-              className={`rounded-none border-l-2 py-1 ${selected === entry ? "border-primary bg-secondary" : "border-transparent"}`}
+              className={`border-l-2 py-1 ${selected === entry ? "border-primary bg-secondary" : "border-transparent"}`}
             />
           </li>
         ))}
       </ul>
       <div role="status" className="mt-5">
         <p className="text-callout text-ink-2">
-          Glosa del aviso · {selected.tx.description}
+          Glosa del aviso
         </p>
         <p className="mt-1 font-mono wrap-anywhere">{selected.raw}</p>
-        <p className="mt-1 font-medium text-primary">
-          Categoría · {selected.tx.categoryName}
+        <p className="mt-2 flex flex-wrap items-baseline gap-x-3 text-callout text-ink-2">
+          Categoría sugerida
+          <span className="font-semibold text-primary">{selected.tx.categoryName}</span>
         </p>
       </div>
       <p className="mt-5 text-pretty text-ink-2">
-        Si corriges una categoría, puedes aplicar el cambio a movimientos
-        similares. La IA es opcional. Sin ella puedes clasificarlos tú.
+        Puedes clasificar a mano o con IA y aplicar tus cambios a compras similares.
       </p>
     </section>
   )

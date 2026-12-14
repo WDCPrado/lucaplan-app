@@ -65,11 +65,11 @@ export function ConnectSection() {
         </div>
         <div data-story>
           <h3 className="text-title font-medium">Bancos disponibles</h3>
-          <ul className="mt-4 divide-y border-y">
+          <ul className="mt-3 grid gap-1">
             {connectedBanks.map(({ name, note }) => (
               <li
                 key={name}
-                className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-4"
+                className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2"
               >
                 <span className="text-xl font-medium tracking-tight">
                   {name}

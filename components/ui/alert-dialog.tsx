@@ -6,10 +6,7 @@ import { AlertDialog as AlertDialogPrimitive } from "radix-ui"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 
-// Confirmación: bloque angosto en superficie popover, radio 24, título y mensaje centrados, botones de
-// 44 px: dos en fila, más de dos apilados con Cancelar al final. Cancelar en tono; el destructivo en
-// óxido suave (variant="destructive" del Button).
-
+// Las confirmaciones admiten nombres largos y botones de varias líneas en móvil.
 function AlertDialog({
   ...props
 }: React.ComponentProps<typeof AlertDialogPrimitive.Root>) {
@@ -63,7 +60,7 @@ function AlertDialogContent({
         data-size={size}
 
         className={cn(
-          "group/alert-dialog-content fixed top-1/2 left-1/2 z-50 grid w-[min(20rem,calc(100%-2.5rem))] -translate-x-1/2 -translate-y-1/2 gap-5 rounded-(--radius-sheet) bg-card p-5 text-card-foreground shadow-float duration-160 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "group/alert-dialog-content fixed top-1/2 left-1/2 z-50 grid max-h-[90dvh] w-[min(26rem,calc(100%-2rem))] overflow-y-auto overscroll-contain -translate-x-1/2 -translate-y-1/2 gap-6 rounded-(--radius-sheet) bg-card p-5 sm:p-6 text-card-foreground shadow-float duration-160 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className
         )}
         {...props}
@@ -80,7 +77,7 @@ function AlertDialogHeader({
     <div
       data-slot="alert-dialog-header"
       className={cn(
-        "grid place-items-center gap-1.5 text-center",
+        "grid min-w-0 gap-2 text-left wrap-anywhere",
         className
       )}
       {...props}
@@ -96,7 +93,7 @@ function AlertDialogFooter({
     <div
       data-slot="alert-dialog-footer"
       className={cn(
-        "grid grid-cols-2 gap-2 *:h-11 *:w-full *:px-3 *:text-body has-[>:nth-child(3)]:grid-cols-1 has-[>:nth-child(3)]:*:data-[slot=alert-dialog-cancel]:order-last",
+        "grid min-w-0 grid-cols-2 gap-2 *:h-auto *:min-h-11 *:w-full *:px-2 *:py-2 *:text-callout *:whitespace-normal *:wrap-anywhere has-[>:nth-child(3)]:grid-cols-1 has-[>:nth-child(3)]:*:data-[slot=alert-dialog-cancel]:order-last",
         className
       )}
       {...props}
@@ -128,7 +125,7 @@ function AlertDialogTitle({
     <AlertDialogPrimitive.Title
       data-slot="alert-dialog-title"
       className={cn(
-        "text-title font-semibold text-balance",
+        "text-screen-title font-semibold tracking-tight text-balance",
         className
       )}
       {...props}
@@ -144,7 +141,7 @@ function AlertDialogDescription({
     <AlertDialogPrimitive.Description
       data-slot="alert-dialog-description"
       className={cn(
-        "text-callout text-balance text-ink-2 *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-foreground",
+        "text-callout text-pretty text-ink-2 *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-foreground",
         className
       )}
       {...props}

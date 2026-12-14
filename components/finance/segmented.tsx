@@ -38,7 +38,7 @@ export function Segmented<T extends string>({
             key={o.value}
             disabled={disabled}
             className={cn(
-              "relative min-h-(--ctl) flex-1 rounded-sm px-3 text-callout font-semibold whitespace-nowrap transition-colors disabled:opacity-45",
+              "relative min-h-(--ctl) min-w-0 flex-1 rounded-sm px-2 py-1.5 text-callout font-semibold text-balance transition-colors disabled:opacity-45",
               active ? "text-foreground" : "text-ink-2 hover:text-foreground"
             )}
           >

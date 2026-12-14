@@ -22,8 +22,8 @@ type Mode = "debit" | "credit"
 type Cat = (typeof categories)[number] | (typeof creditCategories)[number]
 
 const PERIOD: Record<Mode, string> = {
-  debit: "Mes calendario: 1 al 30 de noviembre",
-  credit: "Ciclo de tarjeta: 26 de octubre al 25 de noviembre",
+  debit: "1 al 30 de noviembre",
+  credit: "26 de octubre al 25 de noviembre",
 }
 
 function CategoryRow({ c }: { c: Cat }) {
@@ -77,13 +77,13 @@ function MonthSummary() {
   return (
     <div className={styles.summary}>
       <p className="text-title font-medium">Disponible para gastar</p>
-      <p className="mt-2 text-[clamp(3.25rem,8vw,6.5rem)] leading-none font-semibold tracking-[-0.065em] whitespace-nowrap text-primary">
+      <p className="mt-2 text-display leading-none font-semibold tracking-tight whitespace-nowrap text-primary">
         {formatCLP(plan.spendable.amount)}
       </p>
       <p className="mt-3 text-ink-2">
         Quedan {pace.daysLeft} días para cerrar el mes.
       </p>
-      <dl className="mt-7 divide-y border-y">
+      <dl className="mt-6 tabular-nums">
         {(
           [
             ["Ingresos", plan.income],
@@ -120,8 +120,7 @@ function CategoryExample() {
     <div data-story>
       <h3 className={styles.subtitle}>Topes por categoría</h3>
       <p className="mt-4 text-pretty text-ink-2">
-        Débito sigue el mes calendario y crédito sigue el ciclo de tu tarjeta.
-        Cada plan hereda sus topes al comenzar el siguiente período.
+        Compara tus topes por mes calendario o por ciclo de tarjeta.
       </p>
       <Segmented
         className="mt-6 min-h-13"
@@ -129,8 +128,8 @@ function CategoryExample() {
         onChange={setMode}
         label="Modo del período"
         options={[
-          { value: "debit", label: "Débito" },
-          { value: "credit", label: "Crédito" },
+          { value: "debit", label: "Mes calendario" },
+          { value: "credit", label: "Ciclo de tarjeta" },
         ]}
       />
       <p aria-live="polite" className="mt-3 text-callout text-ink-2">
@@ -150,11 +149,11 @@ function Commitments() {
     <div data-story>
       <h3 className={styles.subtitle}>Recurrentes y cuotas</h3>
       <p className="mt-4 text-pretty text-ink-2">
-        El plan de débito ya descontó {formatCLP(plan.recurringPending)} en
+        El plan del mes ya descontó {formatCLP(plan.recurringPending)} en
         pagos recurrentes y {formatCLP(plan.installmentsPending)} en cuotas por
         cobrar.
       </p>
-      <ul className="mt-6 divide-y border-y">
+      <ul className="mt-5 grid gap-2">
         {recurring.map((r) => (
           <li key={r.label}>
             <ListRow

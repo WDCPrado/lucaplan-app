@@ -43,7 +43,7 @@ export function MovementRow({
     !pending && tx.installmentItemId && "Cuota",
     !!tx.reimbursementCount && "Con reembolso",
     tx.isInternal && "Ajuste de saldo",
-  ].filter(Boolean)
+  ].filter((label): label is string => typeof label === "string" && label.length > 0)
 
   const tile = (
     <IconTile color={tx.categoryColor ?? undefined}>
@@ -54,7 +54,7 @@ export function MovementRow({
   return (
     <div
       className={cn(
-        "flex w-full items-center gap-2 rounded-lg pr-3 pl-2 text-left transition-colors hover:bg-secondary",
+        "flex w-full items-center gap-2 pr-3 pl-2 text-left transition-colors hover:bg-secondary",
         className
       )}
     >
@@ -63,7 +63,7 @@ export function MovementRow({
           type="button"
           onClick={() => onOpenCategory(tx.categoryId!)}
           aria-label={`Ver categoría ${tx.categoryName ?? ""}`.trim()}
-          className="press grid h-12 w-11 shrink-0 place-items-center rounded-lg hover:bg-surface-3"
+          className="press grid h-12 w-11 shrink-0 place-items-center hover:bg-surface-3"
         >
           {tile}
         </button>
@@ -75,21 +75,22 @@ export function MovementRow({
       <button
         type="button"
         onClick={() => onOpen?.(tx)}
-        className="press flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-lg py-2 text-left"
+        className="press flex min-h-14 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 py-2 text-left"
       >
-        <span className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="flex min-w-0 grow basis-24 flex-col gap-1">
           <span className="truncate font-semibold">{tx.description}</span>
-          <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-caption text-ink-2">
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 text-caption text-ink-2">
             <span className="min-w-0 truncate">
               {tx.categoryName ?? "Sin categoría"}
             </span>
-            {status && <span className="text-committed">· {status}</span>}
-            {details.length > 0 && <span>· {details.join(" · ")}</span>}
+            {status && <span className="text-committed">{status}</span>}
+            {details.map((detail) => (
+              <span key={detail} className="text-ink-3">{detail}</span>
+            ))}
             {tx.remaining != null &&
               (tx.categoryLimit ?? 0) > 0 &&
               (tx.remaining < 0 || showRemaining) && (
                 <span className="text-ink-3">
-                  ·{" "}
                   {tx.remaining < 0
                     ? `${formatCLP(-tx.remaining)} sobre el tope`
                     : `Quedan ${formatCLP(tx.remaining)}`}
@@ -97,7 +98,7 @@ export function MovementRow({
               )}
           </span>
         </span>
-        <span className="tabular flex min-w-24 shrink-0 flex-col items-end text-right whitespace-nowrap">
+        <span className="tabular ml-auto flex min-w-0 flex-col items-end text-right wrap-anywhere">
           <span className={cn("font-semibold", income && "text-success")}>
             {income ? "+" : "−"}
             {tx.currency === "CLP"

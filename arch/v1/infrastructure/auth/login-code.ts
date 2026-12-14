@@ -118,8 +118,14 @@ export function createLoginCodePlugin(
     matcher: (ctx: { path?: string }) => ctx.path === "/email-otp/send-verification-otp",
     handler: createAuthMiddleware(async (ctx) => {
       const email = String((ctx.body as { email?: unknown } | undefined)?.email ?? "").toLowerCase()
-      if (!email || isFixed(email)) return
-      if (!perRecipient.take(email)) return ctx.json({ success: true })
+      if (!email) return
+      if (!isFixed(email) && !perRecipient.take(email)) return ctx.json({ success: true })
+      // Better Auth ordena por createdAt. Dos envíos en el mismo milisegundo empatan.
+      // Invalidar los anteriores solo después de aceptar el reenvío.
+      await ctx.context.adapter.deleteMany({
+        model: "verification",
+        where: [{ field: "identifier", value: `sign-in-otp-${email}` }],
+      })
     }),
   }
   // ¿Puede nacer una cuenta en esta petición? Base vacía: solo con la cookie del asistente.

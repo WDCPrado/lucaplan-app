@@ -152,7 +152,8 @@ test("código erróneo agota tres intentos y ya no acepta el correcto", async ()
   assert.equal(f.db.session.length, 1)
 })
 
-test("código vencido no crea sesión y reenviar invalida el anterior", async () => {
+test("código vencido no crea sesión y reenviar invalida el anterior", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() })
   const f = fixture()
   await f.send()
   f.db.verification[0].expiresAt = new Date(Date.now() - 1000)

@@ -351,6 +351,60 @@ test("transformar una compra la neutraliza", async () => {
   assert.deepEqual(neutralized, ["compra1"])
 })
 
+test("Si el cierre de la tarjeta se movió a mañana, marcar esa cuota y una vencida como pagadas rechaza el plan y conserva la compra", async (t) => {
+  // En Chile aún es 27 de agosto. Ya pasaron el día pactado y el cierre estimado.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-08-28T01:00:00Z") })
+  const { repo, registered, neutralized } = makeRepo()
+  const create = t.mock.method(repo, "create")
+  const deps = {
+    installments: repo,
+    accounts: makeAccounts(),
+    categories,
+    cardClosingOverrides: { "2026-08": "2026-08-28" },
+  }
+
+  await assert.rejects(
+    createInstallmentPlan(deps, "u1", {
+      ...baseInput,
+      startDate: new Date("2026-07-05"),
+      sourceTransactionId: "compra1",
+      paidIndexes: [1, 2],
+    }),
+    InvalidInstallmentPlanError
+  )
+  assert.equal(create.mock.callCount(), 0)
+  assert.deepEqual(neutralized, [])
+  assert.deepEqual(registered, [])
+})
+
+test("Si una cuota del préstamo vence mañana, marcarla junto a una vencida rechaza el plan sin vincular el pago anterior", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-08-04T15:00:00Z") })
+  const { repo, setUnclaimed, adopted } = makeRepo()
+  const create = t.mock.method(repo, "create")
+  const markOutside = t.mock.method(repo, "markPaidOutsideApp")
+  setUnclaimed([{
+    transactionId: "pago-julio",
+    accountId: "acc1",
+    amount: clp(100_000),
+    date: new Date("2026-07-05"),
+    installmentNumber: 1,
+  }])
+  const deps = { installments: repo, accounts: makeAccounts("checking"), categories }
+
+  await assert.rejects(
+    createInstallmentPlan(deps, "u1", {
+      ...baseInput,
+      kind: "loan",
+      startDate: new Date("2026-07-05"),
+      paidIndexes: [1, 2],
+    }),
+    InvalidInstallmentPlanError
+  )
+  assert.equal(create.mock.callCount(), 0)
+  assert.deepEqual(adopted, [])
+  assert.equal(markOutside.mock.callCount(), 0)
+})
+
 test("en card, las cuotas ya pagadas se registran en SU mes, no en el de creación", async () => {
   const { repo, registered } = makeRepo()
   const deps = { installments: repo, accounts: makeAccounts(), categories }
@@ -1571,6 +1625,23 @@ test("Dado el cargo enganchado en el Viaje Jo, cuando lo muevo a una cuota que n
     assert.equal(c.viaje.items[5].transactionId, CARGO, `${caso.nombre}: el origen queda como estaba`)
     assert.equal(c.credito.items[4].transactionId, destinoAntes, caso.nombre)
   }
+})
+
+test("Si intento mover el pago de un préstamo a una cuota de tarjeta, el pago conserva su cuota y su categoría y la tarjeta sigue pendiente", async () => {
+  const { deps, viaje, credito, txCategory } = await cargoMalEnganchado()
+  credito.kind = "card"
+  await assert.rejects(
+    moverPago(deps, "u1", {
+      planId: viaje.id,
+      itemId: viaje.items[5].id,
+      toPlanId: credito.id,
+      toItemId: credito.items[4].id,
+    }),
+    InvalidInstallmentPlanError
+  )
+  assert.equal(viaje.items[5].transactionId, CARGO)
+  assert.equal(credito.items[4].transactionId, null)
+  assert.equal(txCategory.get(CARGO), viaje.categoryId)
 })
 
 test("Dado una cuota sin movimiento (pendiente o pagada fuera de la app), cuando pido mover su pago, entonces se rechaza y nada cambia", async () => {

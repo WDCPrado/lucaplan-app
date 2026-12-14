@@ -11,6 +11,7 @@ import {
 } from "../../domain/finance/recurring.domain.ts"
 import {
   confirmFromMovement,
+  createPlannedRecurringTemplate,
   createRecurringTemplate,
   materializePeriod,
   materializeUserPeriods,
@@ -406,6 +407,94 @@ test("crear desde un movimiento lo vincula como ejecución de su período", asyn
   assert.equal(rows[0].id, "tx-origen")
   assert.equal(rows[0].templateId, "nueva")
   assert.equal(rows[0].periodKey, "2026-07")
+})
+
+const ingreso = {
+  accountId: "acc1",
+  categoryId: "sueldo",
+  label: "Sueldo",
+  direction: "credit" as const,
+  baseAmount: 900_000,
+  tolerancePct: 10,
+  periodicity: "monthly" as const,
+  dayOfMonth: 30,
+  startDate: new Date("2026-07-30"),
+  endDate: null,
+}
+
+function prepararIngreso(existente?: RecurringTemplate) {
+  const templates = existente ? [existente] : []
+  const { repo } = makeRepo(templates)
+  repo.create = async (input) => {
+    const template = { ...input, id: "nueva", currency: "CLP" as const, isActive: true }
+    templates.push(template)
+    return template
+  }
+  repo.update = async (input) => {
+    templates[0] = { ...templates[0], ...input }
+    return templates[0]
+  }
+  return {
+    recurring: repo,
+    accounts: { findById: async () => ({ id: "acc1", userId: "u1", currency: "CLP" }) },
+    categories: { findById: async () => ({ id: "sueldo", userId: "u1", type: "income" }) },
+  } as unknown as Parameters<typeof updateRecurringTemplate>[0]
+}
+
+const orientarAIngresoProgramado = {
+  name: "InvalidRecurringTemplateError",
+  message: /ingresos? programados?/i,
+}
+
+test("Al intentar crear una recurrente desde un abono, se indica que hay que crear un ingreso programado", async () => {
+  const deps = prepararIngreso()
+  const abono = movimiento({
+    direction: "credit",
+    categoryId: ingreso.categoryId,
+    description: "SUELDO",
+    amount: Money.of(ingreso.baseAmount, "CLP"),
+    date: ingreso.startDate,
+  })
+  await assert.rejects(
+    createRecurringTemplate({ ...deps, transactions: txRepo([abono]) }, "u1", {
+      ...ingreso,
+      sourceTransactionId: abono.id,
+    }),
+    orientarAIngresoProgramado
+  )
+  assert.deepEqual(await deps.recurring.listByUser("u1"), [])
+})
+
+test("Al intentar planificar un sueldo como recurrente sin un abono, se indica que hay que crear un ingreso programado", async () => {
+  const deps = prepararIngreso()
+  await assert.rejects(
+    createPlannedRecurringTemplate(deps, "u1", ingreso),
+    orientarAIngresoProgramado
+  )
+  assert.deepEqual(await deps.recurring.listByUser("u1"), [])
+})
+
+test("Un gasto recurrente no se puede convertir en ingreso aunque se elija una categoría de ingreso", async () => {
+  const deps = prepararIngreso(arriendo)
+  await assert.rejects(
+    updateRecurringTemplate(deps, "u1", { ...ingreso, id: arriendo.id, isActive: true }),
+    { name: "InvalidRecurringTemplateError" }
+  )
+  assert.deepEqual(await deps.recurring.findById(arriendo.id), arriendo)
+})
+
+test("Un ingreso recurrente creado antes del cambio conserva su dirección al editar el monto", async () => {
+  const deps = prepararIngreso({
+    ...arriendo,
+    ...ingreso,
+    id: "sueldo",
+    description: "SUELDO",
+    baseAmount: Money.of(850_000, "CLP"),
+  })
+  await updateRecurringTemplate(deps, "u1", { ...ingreso, id: "sueldo", isActive: true })
+  const editado = await deps.recurring.findById("sueldo")
+  assert.equal(editado?.direction, "credit")
+  assert.equal(editado?.baseAmount.toMajor(), 900_000)
 })
 
 test("editar guarda el enlace, lo conserva si no viene y lo borra con null", async () => {

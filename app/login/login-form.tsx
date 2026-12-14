@@ -1,7 +1,8 @@
 "use client"
 
+import { LogoMark } from "@/components/logo-mark"
 import { useState } from "react"
-import { useTheme } from "next-themes"
+import { useAppearance } from "@/components/appearance-provider"
 import { Check, Copy, Moon, Sun } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ResponsiveModal } from "@/components/ui/responsive-modal"
@@ -13,14 +14,14 @@ const LANDING_ONLY = process.env.NEXT_PUBLIC_LANDING_ONLY === "true"
 const GITHUB_URL = "https://github.com/WDCPrado/lucaplan-app"
 
 function ThemeToggle() {
-  const { resolvedTheme, setTheme } = useTheme()
+  const { toggleTheme } = useAppearance()
   return (
     <Button
       variant="ghost"
       size="icon"
       aria-label="Cambiar tema"
       className="absolute top-4 right-4 z-10 size-11 text-ink-2"
-      onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+      onClick={(event) => toggleTheme(event.currentTarget)}
     >
       <Sun className="size-5 dark:hidden" />
       <Moon className="hidden size-5 dark:block" />
@@ -116,12 +117,7 @@ export function LoginForm({
       {/* Una columna sobre papel: marca, título, el paso del formulario en su tarjeta y los legales. */}
       <div className="flex w-full max-w-100 animate-in flex-col duration-300 fade-in-0 slide-in-from-bottom-2 motion-reduce:animate-none">
         <div className="flex items-center gap-3">
-          <span
-            aria-hidden
-            className="grid size-8 place-items-center rounded-md bg-primary font-semibold text-primary-foreground"
-          >
-            L
-          </span>
+          <LogoMark />
           <span className="font-semibold">Luca Plan</span>
         </div>
 

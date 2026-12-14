@@ -8,12 +8,16 @@ import { PwaRefresh } from "@/components/pwa/pwa-refresh"
 import { Toaster } from "@/components/ui/sonner"
 import { cn } from "@/lib/utils"
 
-// Tipografía: Geist en toda la app y la landing (también en Apple), Geist Mono para código. Las pilas
-// viven en globals.css. Ver docs/design/design-system.md.
 const fontSans = localFont({
-  src: "./fonts/Geist.woff2",
-  weight: "100 900",
-  variable: "--font-geist",
+  src: "./fonts/PlusJakartaSans.woff2",
+  weight: "200 800",
+  variable: "--font-jakarta",
+})
+
+const fontDisplay = localFont({
+  src: "./fonts/BricolageGrotesque.woff2",
+  weight: "200 800",
+  variable: "--font-bricolage",
 })
 
 const fontMono = localFont({
@@ -40,10 +44,10 @@ export const metadata: Metadata = {
   },
   // PWA: iconos de instalación + comportamiento como web app en iOS (Agregar a inicio).
   icons: {
-    icon: [{ url: "/icons/icon-32.png", sizes: "32x32", type: "image/png" }],
+    icon: [{ url: "/icons/icon-32.png?v=2", sizes: "32x32", type: "image/png" }],
     apple: [
       {
-        url: "/icons/apple-touch-icon.png",
+        url: "/icons/apple-touch-icon.png?v=2",
         sizes: "180x180",
         type: "image/png",
       },
@@ -67,8 +71,8 @@ export const viewport: Viewport = {
   viewportFit: "cover",
   interactiveWidget: "overlays-content",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#F4F1EA" },
-    { media: "(prefers-color-scheme: dark)", color: "#12130F" },
+    { media: "(prefers-color-scheme: light)", color: "#F5F7FC" },
+    { media: "(prefers-color-scheme: dark)", color: "#0A1020" },
   ],
 }
 
@@ -87,6 +91,7 @@ export default function RootLayout({
       className={cn(
         "font-sans antialiased",
         fontSans.variable,
+        fontDisplay.variable,
         fontMono.variable
       )}
     >

@@ -52,7 +52,7 @@ configurar, se vuelve a ofrecer la próxima vez.
 | Evento                     | Cuándo                                                                       |
 | -------------------------- | ----------------------------------------------------------------------------- |
 | Movimientos nuevos         | Cuando el sync de correo importa cargos/abonos del banco. Uno se nombra con monto y categoría (título `Gasto de $12.990 en Comida`, cuerpo `Uber Eats.`; sin clasificar, el cuerpo pide clasificarlo); varios se resumen con el total de gastos por moneda, sin montos de abonos (el aviso se ve en la pantalla bloqueada; si solo hubo abonos, el cuerpo no lleva montos). Los movimientos **manuales no notifican**: el usuario acaba de crearlos. |
-| Alerta de presupuesto      | Cuando un gasto hace que **una categoría** cruce alguno de los porcentajes configurados de **su** límite del mes: al importarlo, o al **categorizarlo** (sin categoría no cuenta para el presupuesto, igual que en el resumen). Al ser un cruce (antes debajo, después encima) no se repite ni hace falta guardar "ya avisé". Si un gasto cruza varios umbrales de una vez, avisa **solo el más alto**. |
+| Alerta de presupuesto      | Cuando un gasto hace que **una categoría** cruce alguno de los porcentajes configurados de **su** límite del mes: al importarlo, o al **categorizarlo** (sin categoría reduce lo disponible del plan, pero no cruza ningún umbral de categoría). Al ser un cruce (antes debajo, después encima) no se repite ni hace falta guardar "ya avisé". Si un gasto cruza varios umbrales de una vez, avisa **solo el más alto**. |
 | Pagos por vencer           | Recurrentes y cuotas que vencen dentro de la ventana configurada (**Configuración → Pagos por vencer**, 0–14 días). Lo dispara el cron `pnpm notify:due`. |
 
 ## Umbrales de presupuesto configurables
@@ -110,23 +110,17 @@ Nadie lo llama solo: sin un scheduler configurado, **este aviso no sale nunca**.
 
 ### Agendarlo en Railway
 
-El despliegue usa un **servicio cron aparte** (`function-bun`) que golpea la app por HTTP. La app no
-se agenda sola: `next start` nunca termina, así que no puede ser su propio cron.
-
-Endpoints que expone, ambos con secreto Bearer y sin sesión de usuario:
-
-| Endpoint                            | Qué hace                                    | Secreto                 |
-| ----------------------------------- | ------------------------------------------- | ----------------------- |
-| `POST /api/cron/notify-due`         | Recordatorio de vencimientos a los suscritos | `CRON_SECRET`           |
-| `POST /api/cron/follow-income`      | Tope que sigue al ingreso al empezar un período (`pnpm follow:income` a mano) | `CRON_SECRET` |
-| `POST /api/email-connection/renew`  | Renueva las suscripciones de Graph           | `OUTLOOK_RENEW_SECRET`  |
+Usa un servicio cron aparte para avisar vencimientos y actualizar el tope una vez al día.
+Programa la renovación de Outlook y el calendario de feriados por separado, con las
+[frecuencias y los endpoints del README](../README.md#tareas-programadas).
 
 Código del servicio cron (Bun). **Sin `Bun.serve`**: un cron job debe terminar, no quedarse
 escuchando — si sigue vivo, Railway se salta la corrida siguiente.
 
 ```ts
 // index.ts — cron diario de Luca Plan. Llama, reporta y termina.
-const BASE = process.env.APP_URL ?? "https://lucaplan.cl"
+const BASE = process.env.APP_URL
+if (!BASE) throw new Error("Falta APP_URL")
 
 async function call(path: string, secret: string | undefined, label: string) {
   if (!secret) {
@@ -149,16 +143,14 @@ async function call(path: string, secret: string | undefined, label: string) {
 const resultados = [
   await call("/api/cron/notify-due", process.env.CRON_SECRET, "vencimientos"),
   await call("/api/cron/follow-income", process.env.CRON_SECRET, "tope que sigue al ingreso"),
-  await call("/api/email-connection/renew", process.env.OUTLOOK_RENEW_SECRET, "renovación Outlook"),
 ]
 // Exit ≠ 0 marca la corrida como fallida en Railway (queda visible en Cron Runs).
 process.exit(resultados.every(Boolean) ? 0 : 1)
 ```
 
-Variables del servicio cron: `APP_URL`, `CRON_SECRET`, `OUTLOOK_RENEW_SECRET` — los dos secretos con
-el MISMO valor que en el servicio web. Horario: Railway usa **UTC**, así que `0 13 * * *` son las
-9:00 en Chile en invierno (UTC−4) y `0 12 * * *` en verano (UTC−3). El `Daily` por defecto
-(`0 0 * * *`) avisa a las 20:00 hora local.
+Configura `APP_URL` con el origen de la app y `CRON_SECRET` con el mismo valor que en el
+servicio web. Railway usa UTC. Para avisar a las 9:00 en Santiago usa `0 13 * * *` en invierno
+(UTC−4) y `0 12 * * *` en verano (UTC−3).
 
 `pnpm notify:due` sigue existiendo para probar a mano desde la consola; hace exactamente la misma
 pasada que el endpoint. Los scripts usan `--env-file-if-exists=.env` para no morir con ENOENT donde
@@ -194,7 +186,7 @@ con `formatMoney` y CLP y USD nunca sumados entre sí. Lo que no cabe se recorta
 alerta de presupuesto se recorta el nombre, no el porcentaje). Un test fija esa forma.
 
 El service worker muestra `icon` a color (`icon-192.png`) y `badge-96.png` para la barra de estado
-de Android: Android usa solo el canal alfa del badge, así que es la "L" blanca sobre transparente
+de Android: Android usa solo el canal alfa del badge, así que se dibujan las tres barras blancas sobre fondo transparente
 (con el ícono opaco se veía un cuadrado blanco). iOS ignora ambos y usa el ícono de la app.
 
 ## A dónde lleva cada aviso

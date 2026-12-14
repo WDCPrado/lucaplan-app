@@ -3,7 +3,6 @@
 import * as React from "react"
 import { Select as SelectPrimitive } from "radix-ui"
 
-import { ControlGlass } from "@/components/ui/control-glass"
 
 import { cn } from "@/lib/utils"
 import {
@@ -51,7 +50,6 @@ function SelectTrigger({
 }) {
   return (
     <SelectPrimitive.Trigger
-      data-glass-host=""
       data-slot="select-trigger"
       data-size={size}
       className={cn(
@@ -60,7 +58,6 @@ function SelectTrigger({
       )}
       {...props}
     >
-      <ControlGlass material="tinted" disabled={props.disabled} />
       {children}
       <SelectPrimitive.Icon asChild>
         <ChevronsUpDownIcon className="pointer-events-none size-4 text-muted-foreground" />
@@ -79,7 +76,6 @@ function SelectContent({
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Content
-        data-glass-host=""
         data-slot="select-content"
         data-align-trigger={position === "item-aligned"}
         className={cn(
@@ -92,7 +88,6 @@ function SelectContent({
         align={align}
         {...props}
       >
-        <ControlGlass material="clear" swell={false} />
         <SelectScrollUpButton />
         <SelectPrimitive.Viewport
           data-position={position}

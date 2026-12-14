@@ -19,7 +19,7 @@ gastos y cuadra tu presupuesto mensual, sin entregarle tus claves bancarias a na
 
 ---
 
-![Landing de Luca Plan](docs/images/landing-hero.png)
+![Luca Plan · ¿Cuánto te queda para gastar?](public/og-lucaplan.png)
 
 ## Qué es
 
@@ -27,11 +27,11 @@ Luca Plan es una app **open source** de planificación financiera personal, pens
 Reúne tus cuentas, tarjetas y movimientos, los categoriza con IA y arma un plan mensual:
 cuánto entra, cuánto reservaste y cuánto te queda para gastar.
 
-**Cada mes parte limpio.** En vez de un saldo acumulado que ya no dice nada, trabajas con
-presupuestos que reinician contigo cada mes.
+**Cada período tiene su plan.** Puedes organizarte por mes calendario o por ciclo de tarjeta.
+Cada modo conserva sus topes y descuenta del nuevo reparto el déficit del período anterior.
 
 **Se conecta a tu correo, no a tu banco.** Tu banco ya te avisa cada compra por email. Luca Plan
-lee solo esos avisos (permiso de solo lectura, revocable) y convierte cada uno en un movimiento
+filtra por remitente con un permiso de lectura revocable y convierte cada aviso en un movimiento
 categorizado. Nunca conoce tus claves bancarias ni puede mover tu plata.
 
 ## Cómo funciona
@@ -49,15 +49,15 @@ aviso del banco → Outlook → adaptador del banco → movimiento → IA catego
    público) o traes lo nuevo con el botón **Sincronizar**. Solo lee, con el permiso `Mail.Read`.
 3. **Un adaptador por banco lee el aviso.** Se enruta por remitente y de cada correo se extrae
    cuánto, cuándo, a qué cuenta o tarjeta y qué efecto tiene. Si falta algo, el correo se omite:
-   nunca se adivina. Del correo salen **gastos** y ajustes internos (pagos de tarjeta); la plata
-   que entra la declaras tú en **Ingresos**.
-4. **Se crea el movimiento.** Se guarda solo monto, comercio y fecha. El cuerpo del correo se
+   nunca se adivina. Del correo salen **gastos** y pagos internos de tarjeta o línea de crédito.
+   En **Ingresos** declaras lo que esperas recibir. Los abonos se registran al conciliar la cartola.
+4. **Se crea el movimiento.** Se guarda el movimiento y su referencia para evitar duplicados. El cuerpo del correo se
    procesa en memoria y se descarta.
 5. **La IA lo categoriza.** Lo que una recurrente o una cuota de préstamo ya reclama queda
    categorizado sin IA. El resto lo clasifica OpenAI con la descripción de tus categorías y tus correcciones
    anteriores.
-6. **Cae en el plan del mes.** Descuenta del tope de su categoría y de lo que te queda por
-   gastar, y te llega un aviso push si lo activaste.
+6. **El gasto entra al plan.** Reduce lo disponible incluso si aún no tiene categoría o tope.
+   Los pagos internos solo ajustan saldos y cupos.
 
 ### Bancos y buzones
 
@@ -75,12 +75,13 @@ Un mismo buzón puede alimentar varios bancos. Los pendientes están en
 
 - **Permiso mínimo.** OAuth 2.0 con PKCE y solo `Mail.Read`: no puede enviar, mover ni borrar
   correos.
-- **Solo el banco.** Se procesan únicamente los remitentes oficiales del banco.
+- **Alcance del permiso.** Outlook puede enviar el cuerpo de otros mensajes antes de filtrar por
+  remitente. Solo se importan avisos de bancos conectados.
 - **Cuentas detectadas solas.** Al conectar, propone tus cuentas y tarjetas desde los propios
   avisos. La carga inicial trae los **últimos 3 meses** (si el banco casi no se usa, retrocede
   hasta 6 para encontrar algo) y la IA los categoriza.
-- **Desconexión en un clic.** Borra la conexión, los movimientos importados y el token. El refresh
-  token se guarda cifrado con AES-256-GCM.
+- **Desconexión.** Se eliminan las cuentas y movimientos importados del banco elegido. El token
+  de renovación, cifrado con AES-256-GCM, se elimina al desconectar el buzón o su último banco.
 
 La app no tiene alta manual de movimientos en pantalla. Lo que el correo no avisa (saldos, cupos,
 cargos sin aviso) se corrige desde el [asistente MCP](#asistente-mcp).
@@ -94,8 +95,8 @@ Cada pieza, en corto y con su documentación.
   y define sus ingresos. Ver [Onboarding](#onboarding-con-ia).
 - **Plan del mes.** Límite global y por categoría, con lo que queda por gastar. Funciona en **modo
   débito** (mes calendario) o **modo crédito** (ciclo de la tarjeta), cada uno con su plan. Lo
-  disponible sale de los ingresos, lo gastado y lo comprometido. El tope sigue solo a tus ingresos;
-  uno fijado a mano ofrece «Volver a seguir tus ingresos». Reglas en [docs/product.md](docs/product.md).
+  disponible considera el margen y los topes restantes. El tope global puede seguir al ingreso
+  o fijarse a mano. Ver [reglas del plan](docs/product.md#capabilities-and-constraints).
 - **Cuentas y tarjetas.** Corrientes, de ahorro, tarjetas de crédito, líneas de crédito,
   billeteras e inversiones. Las tarjetas llevan cupo nacional (CLP) y cupo internacional (USD) por
   separado y las monedas nunca se mezclan; el dólar referencial sale de
@@ -110,8 +111,7 @@ Cada pieza, en corto y con su documentación.
   de la compra y conserva el tope de la categoría. Ver [docs/reimbursement-budgets.md](docs/reimbursement-budgets.md).
 - **Categorización con IA.** Entiende la glosa cruda (`Pago:payu *uber eats` es Comida), usa la
   descripción de cada categoría y aprende de tus recategorizaciones: ofrece aplicarlas a los
-  movimientos parecidos. Sin clave de OpenAI la app funciona igual, pero los movimientos quedan
-  sin categorizar.
+  movimientos parecidos. Sin clave de OpenAI puedes categorizar a mano.
 - **Notificaciones push.** Web Push estándar en Android, Windows e iOS 16.4+ (con la app en la
   pantalla de inicio), sin servicios de terceros. Avisan de movimientos nuevos, umbrales de
   presupuesto que tú defines y pagos por vencer. Ver [docs/push-notifications.md](docs/push-notifications.md).
@@ -147,7 +147,7 @@ El registro lo controla `SIGNUP_OPEN`:
 - `SIGNUP_OPEN=true` (exacto): un correo nuevo recibe su código y su cuenta se crea al verificarlo.
 - Cualquier otro valor lo deja cerrado. Una cuenta se crea entonces a mano con
   `pnpm create:account --db-prod "postgresql://..." --email persona@example.com`.
-- En local (`NODE_ENV=development`) siempre está abierto.
+- En local (`NODE_ENV=development` sin `RAILWAY_ENVIRONMENT_NAME`) siempre está abierto.
 
 Se entra con un **código de 6 dígitos por correo** (Resend). En local, sin `RESEND_API_KEY`, el
 código sale en la consola del servidor. Detalle en [docs/login-code.md](docs/login-code.md).
@@ -208,7 +208,7 @@ tu entorno local usa Claude Code. Las conexiones se revisan y revocan en `/plugi
 **Requisitos:** Node.js 24 (el de CI y Docker), pnpm 10 y Docker (opcional, para PostgreSQL).
 
 ```bash
-git clone https://github.com/WDCPrado/lucaplan-app.git
+git clone --branch development https://github.com/WDCPrado/lucaplan-app.git
 cd lucaplan-app
 pnpm install
 cp .env.example .env
@@ -229,7 +229,7 @@ Opcionales (las de OpenAI, Outlook y Resend también se cargan desde [Ajustes](#
 | Variable | Para qué |
 | --- | --- |
 | `SIGNUP_OPEN` | `true` abre el registro. |
-| `RESEND_API_KEY`, `RESEND_FROM` | Envío del código de acceso. Obligatorias en producción. |
+| `RESEND_API_KEY`, `RESEND_FROM` | Envío del código de acceso. En producción se requiere la clave. El [remitente](docs/login-code.md#envío-con-resend) es opcional. |
 | `OPENAI_API_KEY`, `OPENAI_MODEL` | Categorización con IA (modelo por defecto: `gpt-4o-mini`). |
 | `OUTLOOK_CLIENT_ID`, `OUTLOOK_CLIENT_SECRET`, `OUTLOOK_TENANT` | Conexión de correo. El tenant por defecto es `consumers`. |
 | `OUTLOOK_REDIRECT_URI` | Solo si el callback no es `<BETTER_AUTH_URL>/api/email-connection/callback`. |
@@ -237,7 +237,7 @@ Opcionales (las de OpenAI, Outlook y Resend también se cargan desde [Ajustes](#
 | `BANCOCHILE_ENC_KEY` | Llave de cifrado de secretos. En local se autogenera en `.bancochile-key`; en producción, 32+ caracteres y respaldada. |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Notificaciones push. Genera el par con `pnpm exec web-push generate-vapid-keys`. |
 | `TRUST_PROXY` | `true` detrás de un proxy propio que pisa `X-Forwarded-For`: `/setup` cuenta los intentos por IP. En Railway no hace falta. |
-| `CRON_SECRET` | Bearer de `POST /api/cron/notify-due` (recordatorio diario de vencimientos) y `POST /api/cron/follow-income` (tope que sigue al ingreso al empezar un período). Sin él, los endpoints rechazan todo. |
+| `CRON_SECRET` | Bearer de las [tareas programadas](#tareas-programadas) bajo `/api/cron/`. Sin él se rechazan las llamadas. |
 
 ### Base de datos
 
@@ -248,8 +248,9 @@ la cuenta demo):
 pnpm setup:db
 ```
 
-> `setup:db` es **destructivo** (`prisma migrate reset`): borra todo el contenido de la base. Solo
-> corre contra `localhost`. Para migrar sin borrar usa `pnpm setup:prisma`.
+> `setup:db` es **destructivo** (`prisma migrate reset`). Borra todo el contenido de la base.
+> Úsalo solo con una base local desechable (`localhost` o `127.0.0.1`). Para aplicar las migraciones
+> pendientes sin reiniciar la base usa `pnpm setup:prisma`.
 
 **Con tu propio PostgreSQL:** crea una base vacía, apunta `DATABASE_URL` a ella y corre
 `pnpm setup:prisma`. Como queda sin cuentas, la app te lleva a [`/setup`](#instalación-nueva-setup).
@@ -262,8 +263,7 @@ pnpm dev
 
 Abre la app en **http://localhost:3005** (`pnpm dev` aplica las migraciones y corre en ese puerto).
 
-- Si sembraste con `setup:db`: entra con `demo@lucaplan.cl` y el código fijo `000000`, sin correo
-  (solo en local y en entornos de PR).
+- Si sembraste con `setup:db`, usa el [acceso demo sin correo](docs/development.md#entrar-en-local-y-en-el-entorno-de-pr).
 - Si la base está vacía: sigue [`/setup`](#instalación-nueva-setup); el código de instalación
   aparece en la terminal de `pnpm dev`.
 
@@ -321,8 +321,9 @@ docker run -d -p 3005:3005 --env-file .env lucaplan
 La `DATABASE_URL` tiene que ser alcanzable desde el contenedor: `localhost` apunta al propio
 contenedor, no a tu máquina.
 
-Al arrancar, la imagen aplica las migraciones pendientes (`prisma migrate deploy`, que nunca borra
-datos), corre el seed (que en producción no hace nada) y levanta la app.
+Al arrancar, la imagen aplica las migraciones pendientes (`prisma migrate deploy`), ejecuta
+[el seed](docs/development.md#entornos-de-pr-en-railway-con-datos-falsos) y levanta la app.
+Verifica un respaldo antes de aplicar migraciones destructivas.
 
 **Sin Docker:**
 
@@ -338,20 +339,23 @@ guía el resto. Nunca uses `setup:db` ni `prisma migrate reset` en una base con 
 
 ### Tareas programadas
 
-Tres endpoints se llaman por HTTP con un secreto Bearer; el host debe agendarlos (cron del sistema,
-el scheduler de tu plataforma, etc.):
+Agenda estas llamadas HTTP con el secreto correspondiente en la cabecera
+`Authorization: Bearer <secreto>`.
 
 | Cuándo | Llamada | Para qué |
 | --- | --- | --- |
 | Una vez al día | `POST /api/cron/notify-due` con `CRON_SECRET` | Avisa los pagos por vencer. |
-| Una vez al día, pasada la medianoche de Chile | `POST /api/cron/follow-income` con `CRON_SECRET` | Deja el tope que sigue al ingreso en el total del plan al empezar un período sin movimientos. |
-| Cada 12 horas | `POST /api/email-connection/renew` con `OUTLOOK_RENEW_SECRET` | Renueva las suscripciones de Outlook; solo si usas el webhook. |
+| Una vez al día, pasada la medianoche de Chile | `POST /api/cron/follow-income` con `CRON_SECRET` | Actualiza el [tope que sigue al ingreso](docs/product.md#capabilities-and-constraints) al empezar un período sin movimientos. |
+| Cada 12 horas | `POST /api/email-connection/renew` con `OUTLOOK_RENEW_SECRET` | Renueva las suscripciones de Outlook si usas el webhook. |
+| Tras la migración inicial y luego cada mes (`0 8 1 * *` UTC) | `POST /api/cron/sync-holidays` con `CRON_SECRET` | Actualiza los feriados nacionales para estimar el cierre de la tarjeta. |
 
-```bash
-curl -X POST -H "Authorization: Bearer $CRON_SECRET" https://<tu-dominio>/api/cron/notify-due
-curl -X POST -H "Authorization: Bearer $CRON_SECRET" https://<tu-dominio>/api/cron/follow-income
-curl -X POST -H "Authorization: Bearer $OUTLOOK_RENEW_SECRET" https://<tu-dominio>/api/email-connection/renew
-```
+### Calendario de feriados y cierre de tarjeta
+
+También puedes ejecutar `node scripts/sync-holidays.ts` con acceso a la base. En Railway
+usa un cron mensual independiente. Si Boostr falla se conserva el último calendario.
+El [cierre estimado](arch/shared/billing-cycle.ts) cuenta siete días de lunes a viernes hacia
+atrás desde fin de mes y excluye los feriados registrados. Prevalecen los cierres manuales.
+Actualizar el calendario conserva las cuotas pagadas y las fechas de cobro recurrentes.
 
 ### Dónde se puede desplegar
 
@@ -361,12 +365,12 @@ Ejemplos; nada del resto de este README supone alguno.
   (Caddy, nginx o un túnel). Parte del [`docker-compose.yml`](docker-compose.yml) del repo
   (app en `3005`, Postgres en `5433`; crea antes el volumen con `docker volume create
   lucaplan-postgres-data`). Un ejemplo real, con túnel y cron, en [docs/self-hosting.md](docs/self-hosting.md).
-- **Railway:** servicio desde el Dockerfile, Postgres de Railway y un servicio cron aparte que
-  llame a los endpoints ([ejemplo](docs/push-notifications.md#agendarlo-en-railway)). Railway
-  define `RAILWAY_ENVIRONMENT_NAME`, que la app lee; en los entornos de PR siembra la cuenta demo
-  ([cómo](docs/development.md#entornos-de-pr-en-railway-con-datos-falsos)).
+- **Railway:** servicio desde el Dockerfile, Postgres de Railway y tareas programadas separadas
+  que llamen a los endpoints ([ejemplo](docs/push-notifications.md#agendarlo-en-railway)).
+  La [cuenta demo](docs/development.md#entornos-de-pr-en-railway-con-datos-falsos) se siembra en
+  los PR y se puede habilitar en `development`.
 - **Coolify:** aplicación con el build pack Dockerfile (puerto `3005`), Postgres nativo y
-  *Scheduled Tasks* para las llamadas programadas. Guía en [docs/coolify.md](docs/coolify.md).
+  *Scheduled Tasks* para los comandos programados. Guía en [docs/coolify.md](docs/coolify.md).
 - **Fly.io, Render y similares:** el repo no trae guía ni prueba para ellos. Sirve cualquiera que
   ejecute el Dockerfile con un Postgres administrado, el puerto `3005` y un job programado.
 
@@ -394,9 +398,10 @@ lib/  hooks/      # utilidades, esquemas compartidos y hooks de cliente
 arch/
 ├─ shared/        # código puro, sin negocio
 └─ v1/
-   ├─ domain/          # entidades, ports y errores de negocio; no importa de nadie
-   ├─ application/     # casos de uso: orquestan el dominio, sin IO directo
-   └─ infrastructure/  # adapters de los ports: Prisma, OpenAI, Microsoft Graph, Resend…
+   ├─ domain/          # entidades, puertos y errores de negocio
+   ├─ application/     # casos de uso que orquestan el dominio sin IO directo
+   ├─ infrastructure/  # adaptadores de los puertos (Prisma, OpenAI, Microsoft Graph, Resend…)
+   └─ presentation/    # composición y adaptadores HTTP
 prisma/           # schema y migraciones
 scripts/          # base de datos, seeds, sync manual y recordatorios
 docs/             # guías
@@ -407,6 +412,9 @@ ports, así los casos de uso se prueban con `node --test` sin framework ni base 
 
 ## Scripts
 
+Los comandos se definen en [package.json](package.json). Para saber cuáles corren
+en cada PR consulta [Verificaciones](docs/development.md#verificaciones).
+
 | Comando | Qué hace |
 | --- | --- |
 | `pnpm dev` | Desarrollo en http://localhost:3005 (migra y genera el cliente Prisma). |
@@ -415,8 +423,8 @@ ports, así los casos de uso se prueban con `node --test` sin framework ni base 
 | `pnpm test` | Tests con `node --test` (`arch/`, `lib/`, `scripts/` y `checks/`). Sin base de datos. |
 | `pnpm verificar` | Reproduce los dos trabajos de Railway con Docker. |
 | `pnpm check:arquitectura` | Revisa dependencias de capas y acceso a datos. |
-| `pnpm setup:db` | Postgres en Docker, migraciones y seed demo. **Destructivo**, solo `localhost`. |
-| `pnpm setup:prisma` | `prisma generate` y `migrate deploy`, sin borrar datos. |
+| `pnpm setup:db` | Postgres en Docker, migraciones y seed demo. **Destructivo**, solo para una base local desechable. |
+| `pnpm setup:prisma` | `prisma generate` y `migrate deploy`, sin reiniciar la base. |
 | `pnpm migrate:db` | `migrate deploy` contra una base elegida por consola, con confirmación. |
 | `pnpm deploy:init` | Migraciones contra una base remota, para el primer deploy. |
 | `pnpm seed` | Siembra la cuenta demo en una base local. |
@@ -441,18 +449,16 @@ la fuente canónica primero y luego lo demás. `AGENTS.md` y `CLAUDE.md` solo ap
 | Outlook y Microsoft Graph | [docs/email-connection-outlook.md](docs/email-connection-outlook.md): webhook, renovación y recuperación. El paso a paso está [arriba](#conectar-outlook). |
 | Correos bancarios | [docs/bank-email-contract.md](docs/bank-email-contract.md): correos soportados y qué debe aportar un banco nuevo. |
 | Asistente MCP | [docs/plugin-luca-plan.md](docs/plugin-luca-plan.md): autorización, catálogo de operaciones y cómo conectarlo. |
-| Reembolsos y presupuesto | [docs/reimbursement-budgets.md](docs/reimbursement-budgets.md): cómo un reembolso ajusta el tope. |
+| Reembolsos y presupuesto | [docs/reimbursement-budgets.md](docs/reimbursement-budgets.md): cómo un reembolso reduce el gasto sin cambiar el tope de categoría. |
 | Notificaciones push | [docs/push-notifications.md](docs/push-notifications.md): Web Push, eventos, umbrales y cron. |
-| Despliegue | [Deploy](#deploy) aquí. Ejemplos por plataforma: [docs/coolify.md](docs/coolify.md) y [docs/self-hosting.md](docs/self-hosting.md) (la instancia personal del autor). |
+| Despliegue | [Deploy](#deploy) aquí. Ejemplos por plataforma: [docs/coolify.md](docs/coolify.md) y [docs/self-hosting.md](docs/self-hosting.md) (Docker y Cloudflare Tunnel). |
 | Specs y cambios | [openspec/README.md](openspec/README.md): capacidades, cambios en curso e historial. Es historia, no contrato, y solo se usa si el mantenedor lo pide. |
 
 ## Contribuir
 
-1. Crea una rama desde `development` y abre tu PR hacia `development`.
-2. Lee [docs/development.md](docs/development.md).
-3. Cubre la regla nueva con una prueba que falle y comprueba el cambio con esa prueba.
-4. Respeta la regla de dependencias de `arch/` y los primitivos de shadcn/ui; si falta un
-   componente, instálalo con `pnpm dlx shadcn@latest add <componente>`.
+Crea tu rama desde `origin/development` y abre el PR hacia `development`. Consulta
+[Desarrollo y contribución](docs/development.md) para las pruebas, la revisión con datos demo
+y el [flujo de publicación a `main`](docs/development.md#flujo-de-trabajo).
 
 ## Licencia
 
@@ -469,7 +475,3 @@ Hecho en Chile 🇨🇱 por [Welliton da Costa Prado](https://www.linkedin.com/i
 Privacidad conforme a la Ley 19.628 y preparada para la Ley 21.719 (Chile).
 
 </div>
-
-### Calendario de feriados y cierre de tarjeta
-
-El cierre estimado usa siete días de lunes a viernes desde fin de mes, excluyendo feriados nacionales persistidos. Los cierres manuales prevalecen. En Railway, crear un cron independiente mensual (UTC `0 8 1 * *`) con comando `node scripts/sync-holidays.ts` o llamar al endpoint protegido `POST /api/cron/sync-holidays`. Ejecutar una vez después de aplicar la migración para la carga inicial. Conserva el último calendario si Boostr falla; no cambia cuotas pagadas ni fechas de cobro recurrentes. El cron de seguimiento de ingresos mantiene su horario.

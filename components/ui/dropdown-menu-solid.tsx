@@ -3,7 +3,6 @@
 import * as React from "react"
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
 
-import { ControlGlass } from "@/components/ui/control-glass"
 
 import { cn } from "@/lib/utils"
 
@@ -46,7 +45,6 @@ function DropdownMenuContent({
   return (
     <DropdownMenuPrimitive.Portal>
       <DropdownMenuPrimitive.Content
-        data-glass-host=""
         data-slot="dropdown-menu-content"
         sideOffset={sideOffset}
         align={align}
@@ -56,7 +54,6 @@ function DropdownMenuContent({
         )}
         {...props}
       >
-        <ControlGlass material="clear" swell={false} />
         {children}
       </DropdownMenuPrimitive.Content>
     </DropdownMenuPrimitive.Portal>

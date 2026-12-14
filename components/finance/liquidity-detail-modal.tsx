@@ -19,7 +19,7 @@ export function NetBalanceButton({
     <button
       type="button"
       onClick={onClick}
-      className="press -mx-2 mb-3 flex min-h-(--ctl) items-center gap-2 self-start rounded-md px-2 text-left hover:bg-secondary"
+      className="press -mx-2 mb-3 flex min-h-(--ctl) items-center gap-2 self-start px-2 text-left hover:bg-secondary"
     >
       <span className="flex flex-col">
         <span

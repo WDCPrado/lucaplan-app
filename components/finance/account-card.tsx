@@ -1,8 +1,8 @@
-import type { KeyboardEvent } from "react"
+import type { CSSProperties, KeyboardEvent } from "react"
 import type { AccountDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
 import type { CurrencyCode } from "@/arch/v1/domain/finance/money"
-import { formatCLP, formatMoney } from "@/lib/finance-format"
-import { CARD_VARIANT_BG, resolveCardArt } from "@/lib/bank-cards"
+import { formatMoney } from "@/lib/finance-format"
+import { CARD_VARIANT_BG, resolveCardArt, variantForType } from "@/lib/bank-cards"
 import { CreditCard, Landmark } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { IconTile, ProgressBar } from "./blocks"
@@ -45,6 +45,33 @@ const TYPE_LABEL: Record<string, string> = {
   investment: "Inversión",
 }
 
+export function accountTypeLabel(type: string) {
+  return TYPE_LABEL[type] ?? type
+}
+
+// El color acompaña a la cuenta al cambiar de posición, también en el detalle.
+export function accountCardBackground(account: AccountDTO): CSSProperties {
+  if (!account.color) {
+    const variant = variantForType(account.accountType) ?? "debito"
+    if (variant === "credito") {
+      const key = account.bankName + (account.cardLast4 ?? "")
+      const palette = [CARD_VARIANT_BG.credito, "#653660", "#453a98", "#006459"]
+      const index = Array.from(key).reduce((sum, c) => sum + c.charCodeAt(0), 0)
+      return { background: palette[index % palette.length] }
+    }
+    return { background: CARD_VARIANT_BG[variant] }
+  }
+  // Los colores claros necesitan más sombra para leer el texto blanco.
+  const hex = account.color.slice(1)
+  const dark = /^[a-f0-9]{6}$/i.test(hex) && [0, 2, 4].every(i => parseInt(hex.slice(i, i + 2), 16) < 106)
+  return {
+    backgroundColor: account.color,
+    backgroundImage: dark
+      ? "linear-gradient(120deg, #08132a00, #08132a44)"
+      : "linear-gradient(120deg, #08132a99, #08132acc)",
+  }
+}
+
 // Tarjeta de una cuenta: nuestro estilo (gradiente por variante) + el isotipo del banco como
 // marca de agua de fondo; encima, banco, saldo, los últimos 4 dígitos reales y el tipo. Clickable
 // (opcional) para abrir su detalle.
@@ -56,8 +83,7 @@ export function AccountCard({
 }: {
   account: AccountDTO
   showConnected?: boolean // distintivo «Conectado»: solo la landing (en la app lo dice la línea de sincronización)
-  // «art»: la tarjeta con el arte del banco (detalle de la cuenta, landing). «tone»: la tarjeta de
-  // tono del Inicio («Finanzas en calma»): mismas cifras, sin gradiente.
+  // «tone» muestra las mismas cifras sobre una superficie sólida.
   variant?: "art" | "tone"
   onClick?: () => void
 }) {
@@ -70,6 +96,7 @@ export function AccountCard({
   const balance = cash?.available ?? account.balance
   const currency = (cash?.currency ?? account.currency) as CurrencyCode
   const overdraft = buckets.find((b) => b.kind === "overdraft")
+  const overdraftAmount = (amount: number) => formatMoney(amount, overdraft!.currency as CurrencyCode)
   const nat = buckets.find((b) => b.kind === "credit_national")
   const intl = buckets.find((b) => b.kind === "credit_international")
   const isCredit = account.accountType === "credit_card"
@@ -101,7 +128,7 @@ export function AccountCard({
         },
       }
     : {}
-  const typeLabel = TYPE_LABEL[account.accountType] ?? account.accountType
+  const typeLabel = accountTypeLabel(account.accountType)
   const syncLine = estimatedSince ? (
     `Saldo estimado desde ${new Date(estimatedSince).toLocaleDateString("es-CL")}`
   ) : connected && account.lastSyncedAt ? (
@@ -171,8 +198,8 @@ export function AccountCard({
             />
             <span className="text-callout text-ink-2">
               {overdraft.used > 0
-                ? `Sobregiro usado ${formatCLP(overdraft.used)} de ${formatCLP(overdraft.limit)}`
-                : `Sobregiro ${formatCLP(overdraft.limit)} disponible`}
+                ? `Sobregiro usado ${overdraftAmount(overdraft.used)} de ${overdraftAmount(overdraft.limit)}`
+                : `Sobregiro ${overdraftAmount(overdraft.limit)} disponible`}
             </span>
           </>
         )}
@@ -188,30 +215,13 @@ export function AccountCard({
 
   return (
     <div
-      role={onClick ? "button" : undefined}
-      tabIndex={onClick ? 0 : undefined}
-      onClick={onClick}
-      onKeyDown={
-        onClick
-          ? (e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault()
-                onClick()
-              }
-            }
-          : undefined
-      }
+      {...interactive}
       className={cn(
-        // Sin sombra: la tarjeta se separa del fondo grouped por su propio color, como en Wallet.
-        "account-card relative flex min-h-40 w-full flex-col justify-between overflow-hidden rounded-xl p-5 text-white",
+        "account-card relative flex min-h-44 w-full flex-col justify-between gap-3 overflow-hidden rounded-xl p-5 text-white",
         onClick &&
-          "cursor-pointer transition-transform duration-150 ease-out hover:-translate-y-0.5 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100"
+          "cursor-pointer transition-transform duration-150 ease-out motion-safe:hover:-translate-y-0.5 motion-safe:active:scale-[0.98] motion-reduce:transition-none"
       )}
-      style={
-        art
-          ? { background: CARD_VARIANT_BG[art.variant] }
-          : { background: account.color ?? CARD_VARIANT_BG.debito }
-      }
+      style={accountCardBackground(account)}
     >
       {art && (
         // Monograma propio del banco, grande y tenue, a la derecha, como marca de agua (sin logo de terceros).
@@ -225,7 +235,7 @@ export function AccountCard({
       )}
 
       <div className="relative flex items-start justify-between gap-2">
-        <div className="text-body font-semibold [text-shadow:0_1px_3px_rgb(0_0_0/0.45)]">
+        <div className="min-w-0 truncate text-body font-semibold [text-shadow:0_1px_3px_rgb(0_0_0/0.45)]">
           {account.bankName || account.name}
         </div>
         {showConnected && connected && (
@@ -272,6 +282,7 @@ export function AccountCard({
       ) : (
         // Cuenta corriente (cash + sobregiro) o cuenta manual (saldo simple).
         <div className="relative">
+          <div className="text-caption text-white/85">Saldo</div>
           <div
             className={cn(
               "text-title font-semibold [text-shadow:0_1px_3px_rgb(0_0_0/0.45)]",
@@ -288,12 +299,12 @@ export function AccountCard({
                 {overdraft.used > 0 ? (
                   <>
                     Sobregiro usado{" "}
-                    {formatCLP(overdraft.used)} de{" "}
-                    {formatCLP(overdraft.limit)}
+                    {overdraftAmount(overdraft.used)} de{" "}
+                    {overdraftAmount(overdraft.limit)}
                   </>
                 ) : (
                   <>
-                    Sobregiro {formatCLP(overdraft.limit)}{" "}
+                    Sobregiro {overdraftAmount(overdraft.limit)}{" "}
                     disponible
                   </>
                 )}
@@ -309,7 +320,7 @@ export function AccountCard({
             {account.cardLast4 ? `•••• ${account.cardLast4}` : account.name}
           </span>
           <span className="shrink-0">
-            {TYPE_LABEL[account.accountType] ?? account.accountType}
+            {accountTypeLabel(account.accountType)}
           </span>
         </div>
         {estimatedSince ? (

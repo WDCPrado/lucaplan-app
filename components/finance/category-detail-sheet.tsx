@@ -14,7 +14,17 @@ import type {
   TransactionDTO,
 } from "@/arch/v1/application/finance-use-cases/finance-read"
 
+export function categoryAmounts(
+  category: Pick<CategoryDTO, "available" | "free" | "committed">,
+  closed: boolean
+) {
+  return closed
+    ? { free: category.available, reserved: 0 }
+    : { free: category.free, reserved: category.committed }
+}
+
 export function CategoryDetailSheet({
+  closed,
   children,
   category,
   transactions,
@@ -22,6 +32,7 @@ export function CategoryDetailSheet({
   onEdit,
   onOpenTx,
 }: {
+  closed: boolean
   children?: ReactNode
   category: CategoryDTO | null
   transactions: TransactionDTO[]
@@ -29,6 +40,7 @@ export function CategoryDetailSheet({
   onEdit: (category: CategoryDTO) => void
   onOpenTx?: (transaction: TransactionDTO) => void
 }) {
+  const amounts = category && categoryAmounts(category, closed)
   const txs = category
     ? transactions.filter((tx) => tx.categoryId === category.id)
     : []
@@ -53,13 +65,13 @@ export function CategoryDetailSheet({
           : undefined
       }
     >
-      {category && (
+      {category && amounts && (
         <div className="flex flex-col gap-6">
           <section className="flex flex-col gap-1">
             <p className="text-callout text-ink-2">
               {category.type === "income"
                 ? "Recibido en el período"
-                : "Disponible en el período"}
+                : closed ? "Disponible al cierre" : "Disponible en el período"}
             </p>
             <p
               className={cn(
@@ -71,7 +83,7 @@ export function CategoryDetailSheet({
               )}
             >
               {formatCLP(
-                category.type === "income" ? category.used : category.free
+                category.type === "income" ? category.used : amounts.free
               )}
             </p>
             {category.type !== "income" &&
@@ -79,10 +91,10 @@ export function CategoryDetailSheet({
                 <ProgressBar
                   spending
                   value={category.used}
-                  committed={category.committed}
+                  committed={amounts.reserved}
                   max={category.limit}
                   tone={tone}
-                  label={`Uso del presupuesto: ${formatCLP(category.used)} gastados y ${formatCLP(category.committed)} comprometidos de ${formatCLP(category.limit)}.`}
+                  label={closed ? `${formatCLP(category.used)} gastados de ${formatCLP(category.limit)} al cierre.` : `Uso del presupuesto: ${formatCLP(category.used)} gastados y ${formatCLP(category.committed)} comprometidos de ${formatCLP(category.limit)}.`}
                   className="mt-3"
                 />
               ) : (
@@ -96,7 +108,7 @@ export function CategoryDetailSheet({
               <dl className="rounded-lg bg-secondary px-4 py-1">
                 {[
                   ["Presupuesto", category.limit],
-                  ["Comprometido", category.committed],
+                  [closed ? "Por conciliar" : "Comprometido", category.committed],
                   ["Gastado", category.used],
                 ].map(([label, value]) => (
                   <div
@@ -132,8 +144,9 @@ export function CategoryDetailSheet({
               </dl>
               {category.committed > 0 && (
                 <p className="text-caption text-ink-3">
-                  El tramo naranjo a la derecha reserva recurrentes y cuotas por
-                  cobrar; no está disponible para gastar.
+                  {closed
+                    ? "Los pagos pendientes no se descuentan del cierre."
+                    : "El tramo naranjo reserva los pagos que faltan de recurrentes y cuotas."}
                 </p>
               )}
             </section>

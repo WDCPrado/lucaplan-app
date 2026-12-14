@@ -109,3 +109,10 @@ test("isFuturePeriod: solo los meses posteriores al en curso, también al cruzar
   assert.equal(isFuturePeriod(NOV_2026, NOV_2026), false)
   assert.equal(isFuturePeriod({ year: 2026, month: 10 }, NOV_2026), false)
 })
+
+test("La categoría conserva los pendientes por conciliar sin descontarlos del cierre", () => {
+  const { categoryAmounts } = requireTsx("../components/finance/category-detail-sheet.tsx", import.meta.url)
+  const category={available:40_000,free:20_000,committed:20_000}
+  assert.deepEqual(categoryAmounts(category,false),{free:20_000, reserved:20_000})
+  assert.deepEqual(categoryAmounts(category,true),{free:40_000, reserved:0})
+})

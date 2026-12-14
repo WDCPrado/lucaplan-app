@@ -2,25 +2,14 @@
 
 import { startTransition, useOptimistic, useState } from "react"
 import { ChevronLeft, ChevronRight } from "lucide-react"
-import { ButtonGroup, ButtonGroupItem } from "@/components/ui/button-group"
 import { cn } from "@/lib/utils"
 import { haptic } from "@/lib/haptics"
 import { MonthPicker, periodLabel } from "./month-picker"
 
 type Period = { year: number; month: number }
 
-/**
- * Selector de mes/ciclo de la barra superior, el mismo en Inicio y Movimientos: una sola superficie
- * (borde, radio 8, alto --ctl) con flechas a los lados y el mes al centro, que abre el MonthPicker.
- * En móvil ocupa todo el ancho libre; en escritorio mide lo suyo.
- *
- * El cambio es optimista: la etiqueta se mueve al toque y entra deslizándose desde el lado de la
- * navegación; la página llega después. Fuera del mes en curso aparece «Hoy» en la misma fila y la
- * cápsula le hace sitio.
- *
- * `disabled`: la misma cápsula, del mismo ancho, con el período en curso atenuado y sin acción. La
- * pone el marco en las vistas sin selector de mes, así la fila superior es igual en todas.
- */
+// Período de la barra superior. En vistas sin navegación de mes conserva el período
+// en curso, atenuado. El selector cambia al toque mientras llega la página.
 export function MonthNav({
   period,
   current,
@@ -56,23 +45,19 @@ export function MonthNav({
   // Deshabilitado, flechas y etiqueta van a media tinta (`idle-ink`, globals.css): se leen pero no
   // invitan a tocar.
   const arrow = cn(
-    "grid w-(--ctl) shrink-0 place-items-center text-ink-2",
+    "grid size-(--ctl) shrink-0 place-items-center rounded-sm text-ink-2",
     disabled ? "idle-ink" : "press hover:bg-secondary hover:text-foreground"
   )
 
   return (
     <div
-      role={disabled ? "group" : undefined}
-      aria-label={disabled ? "Período en curso" : undefined}
+      role="group"
+      aria-label={disabled ? "Período en curso" : "Elegir período"}
       aria-disabled={disabled || undefined}
       className="flex w-full min-w-0 items-center md:w-auto"
     >
-      <ButtonGroup
-        aria-label="Elegir período"
-        disabled={disabled}
-        className="flex h-(--ctl) min-w-0 flex-1 items-stretch rounded-full bg-card md:flex-none"
-      >
-        <ButtonGroupItem
+      <div className="flex min-w-0 flex-1 items-center bg-background md:flex-initial">
+        <button
           type="button"
           onClick={() => step(-1)}
           disabled={disabled}
@@ -80,13 +65,13 @@ export function MonthNav({
           aria-label="Mes anterior"
         >
           <ChevronLeft className="size-4" />
-        </ButtonGroupItem>
+        </button>
         <div
           aria-live="polite"
-          className="flex min-w-0 flex-1 items-center justify-center overflow-hidden border-x border-border md:min-w-42"
+          className="flex min-w-0 flex-1 items-center justify-center overflow-hidden md:min-w-36"
         >
           {disabled ? (
-            <span className="idle-ink flex max-w-full items-center truncate px-3 text-body font-semibold">
+            <span className="idle-ink text-center text-callout font-semibold text-balance sm:text-body">
               {periodLabel(period, cycleRange)}
             </span>
           ) : (
@@ -99,7 +84,6 @@ export function MonthNav({
               )}
             >
               <MonthPicker
-                grouped
                 period={shown}
                 current={current}
                 // El rango del ciclo es el de la página: mientras llega la nueva solo se ve el mes.
@@ -109,12 +93,15 @@ export function MonthNav({
                     : undefined
                 }
                 onSelect={go}
-                className="min-h-0 self-stretch rounded-none"
+                className={cn(
+                  "px-1 text-callout max-[375px]:[&_svg]:hidden sm:px-3 sm:text-body",
+                  cycleRange && "max-sm:text-caption"
+                )}
               />
             </span>
           )}
         </div>
-        <ButtonGroupItem
+        <button
           type="button"
           onClick={() => step(1)}
           disabled={disabled}
@@ -122,33 +109,21 @@ export function MonthNav({
           aria-label="Mes siguiente"
         >
           <ChevronRight className="size-4" />
-        </ButtonGroupItem>
-      </ButtonGroup>
-      {/* «Hoy» entra en la fila: su columna crece de 0 y la cápsula se encoge al mismo ritmo. */}
-      <div
-        inert={isCurrent}
-        className={cn(
-          // En móvil «Hoy» vive en la hoja «Elegir mes»: la barra queda avatar · mes · búsqueda, como en G.
-          "grid transition-[grid-template-columns,opacity] duration-260 ease-(--ease-out) motion-reduce:transition-none max-md:hidden",
-          isCurrent
-            ? "grid-cols-[0fr] opacity-0"
-            : "grid-cols-[1fr] opacity-100"
-        )}
-      >
-        {/* Recorta solo mientras está escondido. */}
-        <div className={cn("min-w-0", isCurrent && "overflow-hidden")}>
-          <button
-            type="button"
-            onClick={() => {
-              haptic("light")
-              go(current.year, current.month)
-            }}
-            className="press ml-2 h-(--ctl) rounded-md border border-border bg-card px-4 text-callout font-semibold whitespace-nowrap hover:border-rule-strong"
-          >
-            Hoy
-          </button>
-        </div>
+        </button>
       </div>
+      {/* En móvil «Hoy» vive en la hoja «Elegir mes». */}
+      {!isCurrent && (
+        <button
+          type="button"
+          onClick={() => {
+            haptic("light")
+            go(current.year, current.month)
+          }}
+          className="ml-2 hidden h-(--ctl) shrink-0 px-2 text-callout font-semibold text-primary hover:underline md:block"
+        >
+          Hoy
+        </button>
+      )}
     </div>
   )
 }

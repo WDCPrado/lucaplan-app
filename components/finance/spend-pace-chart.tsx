@@ -5,7 +5,6 @@ import { cn } from "@/lib/utils"
 import { formatCLP } from "@/lib/finance-format"
 import { spendPace } from "@/lib/spend-pace"
 import { spendingColors } from "@/lib/spending-colors"
-import { Chevron } from "./blocks"
 import { shortDate } from "./month-status"
 
 /**
@@ -15,23 +14,22 @@ import { shortDate } from "./month-status"
  * SVG propio en píxeles reales (medido con ResizeObserver) para que trazos y puntos no se deformen.
  */
 export function SpendPaceChart({
-  collapsible = false,
+  planTotals,
   days,
   spend,
   limit,
-  income,
+  income = 0,
   lastIndex,
   current,
 }: {
-  collapsible?: boolean
+  planTotals?: { spent: number; limit: number | null } // Ya visibles junto a la curva en Inicio.
   days: string[] // fechas "YYYY-MM-DD" del período, en orden
   spend: number[] // gasto de ritmo de cada fecha de `days` (budget.globalPace.daily)
   limit: number // base del ritmo del período (budget.globalPace.budget)
-  income: number // ingreso del período; 0 = sin línea de techo
+  income?: number // en vistas sin desglose de ingresos se incluye en la descripción accesible
   lastIndex: number // hoy en el mes en curso; el último día en uno pasado; -1 si aún no empieza
   current: boolean // mes en curso: «Vas…» y marca de hoy; si no, «Cerraste…»
 }) {
-  const [expanded, setExpanded] = useState(false)
   const plotRef = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
   useEffect(() => {
@@ -45,21 +43,26 @@ export function SpendPaceChart({
   }, [])
 
   const n = days.length
-  const { ideal, cumulative, diff } = spendPace(spend, limit, lastIndex)
+  const hasTarget = limit > 0
+  const { ideal, cumulative, diff } = spendPace(
+    spend,
+    Math.max(0, limit),
+    lastIndex
+  )
   const k = cumulative.length - 1 // borde del último día con datos
   const spent = cumulative[k]
   const started = k > 0
   const isToday = current && lastIndex >= 0
   const over = diff > 0
   // En Inicio solo el desvío indica exceso. El color de la curva identifica la serie.
-  const tone = collapsible
+  const tone = planTotals
     ? "var(--primary)"
     : spendingColors(spent, limit).stroke
   // Un poco de aire arriba para que el techo no quede pegado al borde.
   const yMax = Math.max(1, limit, spent) * 1.06
 
   const { w, h } = size
-  const PAD = 4 // el grosor del trazo y el punto de hoy no se cortan en los bordes
+  const PAD = 7 // el grosor del trazo y el punto de hoy no se cortan en los bordes
   const x = (i: number) => PAD + (n ? (i / n) * (w - 2 * PAD) : 0)
   const y = (v: number) => PAD + (1 - v / yMax) * (h - 2 * PAD)
   const pts = (vals: number[]) =>
@@ -80,9 +83,13 @@ export function SpendPaceChart({
   const todayX = x(k) // px del final de la curva (hoy)
   const EDGE = 72
 
-  const comparison = !started || diff === 0 ? (
+  const comparison = !hasTarget ? (
     <span className="text-callout font-normal text-ink-2">
-      {started && collapsible ? "En línea con el plan" : summary}
+      {started ? "Sin margen para calcular el ritmo" : summary}
+    </span>
+  ) : !started || diff === 0 ? (
+    <span className="text-callout font-normal text-ink-2">
+      {started && planTotals ? "En línea con el plan" : summary}
     </span>
   ) : (
     <span className="inline-flex flex-wrap items-baseline gap-x-1.5">
@@ -95,47 +102,40 @@ export function SpendPaceChart({
         {formatCLP(Math.abs(diff))}
       </span>
       <span className="text-callout font-normal text-ink-2">
-        {over ? "sobre" : "bajo"} {collapsible ? "lo previsto" : "el ritmo"}{isToday ? "" : " al cierre"}
+        {over ? "sobre" : "bajo"} {planTotals ? "lo previsto" : "el ritmo"}
+        {isToday ? "" : " al cierre"}
       </span>
     </span>
   )
 
   return (
-    <figure className="flex flex-1 flex-col">
-      <figcaption>
-        {collapsible && (
-          <button
-            type="button"
-            aria-expanded={expanded}
-            onClick={() => setExpanded(!expanded)}
-            className="group press flex min-h-11 w-full items-center justify-between gap-2 text-left md:hidden"
-          >
-            <span className="flex flex-col">
-              <span className="text-callout font-normal text-ink-2">Ritmo de gasto</span>
-              {comparison}
-            </span>
-            <Chevron />
-          </button>
-        )}
-        <div className={cn("text-title font-semibold", collapsible && "max-md:hidden")}>
-          {comparison}
-        </div>
-      </figcaption>
-      <div
+    <figure className="flex min-w-0 flex-1 flex-col">
+      <figcaption
         className={cn(
-          "mt-2 flex min-h-40 flex-1 flex-col gap-2",
-          collapsible && !expanded && "max-md:hidden"
+          "flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-title font-semibold tracking-tight",
+          planTotals && "min-h-11 content-center"
         )}
       >
+        {planTotals && <h2 className="text-screen-title">Ritmo de gasto</h2>}
+        {comparison}
+      </figcaption>
+      <div className="mt-3 flex min-h-40 flex-1 flex-col gap-2">
         <div
           ref={plotRef}
           role="img"
-          aria-label={`${summary}. Gasto del ritmo ${formatCLP(spent)} de ${formatCLP(limit)} disponibles al inicio del período${
-            started
-              ? `; el ritmo ideal a la fecha era ${formatCLP(Math.round(ideal[k]))}`
-              : ""
-          }${income > 0 ? `. Ingreso del período ${formatCLP(income)}` : ""}.`}
-          className="relative min-h-24 flex-1"
+          aria-label={
+            !hasTarget
+              ? `Gasto con ritmo acumulado ${formatCLP(spent)}. Sin ritmo de referencia.`
+              : `${summary}. Gasto del ritmo ${formatCLP(spent)} de ${formatCLP(limit)} disponibles al inicio del período${
+                  started
+                    ? `; el ritmo ideal a la fecha era ${formatCLP(Math.round(ideal[k]))}`
+                    : ""
+                }${income > 0 ? `. Ingreso del período ${formatCLP(income)}` : ""}.`
+          }
+          className={cn(
+            "relative min-h-24 flex-1",
+            planTotals && "min-h-32 @min-[50rem]/home:min-h-40"
+          )}
         >
           {w > 0 && h > 0 && (
             <svg
@@ -153,15 +153,17 @@ export function SpendPaceChart({
                 stroke="var(--border)"
                 strokeWidth={1}
               />
-              <line
-                x1={x(0)}
-                x2={x(n)}
-                y1={y(0)}
-                y2={y(limit)}
-                stroke="var(--ink-3)"
-                strokeWidth={1.5}
-                strokeDasharray="4 4"
-              />
+              {hasTarget && (
+                <line
+                  x1={x(0)}
+                  x2={x(n)}
+                  y1={y(0)}
+                  y2={y(limit)}
+                  stroke="var(--ink-3)"
+                  strokeWidth={1.5}
+                  strokeDasharray="4 4"
+                />
+              )}
               {isToday && (
                 <line
                   x1={todayX}
@@ -180,7 +182,7 @@ export function SpendPaceChart({
                     points={curve}
                     fill="none"
                     stroke={tone}
-                    strokeWidth={2}
+                    strokeWidth={planTotals ? 2.5 : 2}
                     strokeLinejoin="round"
                     strokeLinecap="round"
                   />
@@ -189,7 +191,7 @@ export function SpendPaceChart({
                     cx={x(k)}
                     cy={y(spent)}
                     r={5}
-                    fill="var(--card)"
+                    fill={planTotals ? "var(--background)" : "var(--card)"}
                     stroke={tone}
                     strokeWidth={2.5}
                   />
@@ -226,19 +228,34 @@ export function SpendPaceChart({
           <span
             className={cn(
               "flex items-center gap-1",
-              !collapsible && spendingColors(spent, limit).text
+              !planTotals && spendingColors(spent, limit).text
             )}
           >
             <i
               className="inline-block w-4 border-t-2"
               style={{ borderColor: tone }}
             />
-            {collapsible ? "Gasto con ritmo" : "Gastado"}
+            {planTotals ? "Gasto con ritmo" : "Gastado"}
+            {(!hasTarget || (planTotals && spent !== planTotals.spent)) && (
+              <strong className="whitespace-nowrap text-foreground">
+                {formatCLP(spent)}
+              </strong>
+            )}
           </span>
-          <span className="flex items-center gap-1">
-            <i className="inline-block w-4 border-t-2 border-dashed border-ink-3" />
-            Ritmo del plan
-          </span>
+          {hasTarget && (
+            <span className="flex items-center gap-1">
+              <i className="inline-block w-4 border-t-2 border-dashed border-ink-3" />
+              Ritmo del plan
+              {planTotals && limit !== planTotals.limit && (
+                <span className="whitespace-nowrap">
+                  hasta{" "}
+                  <strong className="text-foreground">
+                    {formatCLP(limit)}
+                  </strong>
+                </span>
+              )}
+            </span>
+          )}
         </div>
       </div>
     </figure>

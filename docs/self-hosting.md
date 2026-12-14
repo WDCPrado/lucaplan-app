@@ -1,12 +1,12 @@
 # Luca Plan en Docker con Cloudflare Tunnel
 
-La producción migrada usa recursos nativos separados y la [guía de Coolify](coolify.md).
-Este documento conserva la instalación de Docker Desktop y su recuperación. El workflow actual
-ya no llama a `deploy-local.mjs`: no reactives su runner durante la operación de Coolify.
+Este documento conserva la instalación de Docker Desktop y su recuperación. Para los recursos
+nativos de Coolify consulta [su guía](coolify.md). Los [flujos actuales](../.github/workflows/)
+no ejecutan `deploy-local.mjs`. Mantén desactivado el runner anterior.
 
 > Esta guía describe la instancia personal del autor (rutas de Windows, dominio `lucaplan.cl`,
-> runner propio). Para levantar tu propia copia parte por el [README](../README.md); aquí sirve de
-> modelo para Compose, cron y Cloudflare Tunnel.
+> runner histórico). Para levantar tu propia copia parte por el [README](../README.md#deploy).
+> Aquí encontrarás un ejemplo de Compose, cron y Cloudflare Tunnel.
 
 `compose.production.yml` ejecuta una instancia separada del Compose de desarrollo:
 PostgreSQL 18, app en modo producción, cron y un túnel propio de Cloudflare. Cada servicio
@@ -98,15 +98,16 @@ servidor (el contador vive en memoria).
 
 Si la instancia ya tiene cuentas y en producción no hay Resend configurado, nadie recibe el código
 de login, ni siquiera un ADMIN que pudiera arreglarlo desde Ajustes. La salida es poner
-`RESEND_API_KEY` y `RESEND_FROM` en el entorno del servidor y reiniciar. `/setup` no sirve aquí:
+`RESEND_API_KEY` y, si usas un remitente propio, `RESEND_FROM` en el entorno del servidor y reiniciar. `/setup` no sirve aquí:
 solo existe mientras la base no tiene ninguna cuenta.
 
 ## Cron y Outlook
 
-El cron reutiliza la imagen de la app:
+El [cron de Compose](../scripts/local-cron.mjs) reutiliza la imagen de la app.
+Programa aparte la [sincronización de feriados](../README.md#calendario-de-feriados-y-cierre-de-tarjeta).
 
 - `scripts/notify-due.ts` a las **00:00 UTC** (21:00 del día anterior en Chile durante UTC−3).
-- `scripts/follow-income.ts` a las **00:00 y 12:00 UTC**: deja el tope que sigue al ingreso en el total del plan del período nuevo (a las 12:00 UTC ya es el día siguiente en Chile).
+- `scripts/follow-income.ts` a las **00:00 y 12:00 UTC**: actualiza el [tope que sigue al ingreso](product.md#capabilities-and-constraints) en el período en curso.
 - `POST http://app:3005/api/email-connection/renew` a las **00:00 y 12:00 UTC**, usando
   `OUTLOOK_RENEW_SECRET` como Bearer. Detecta errores HTTP y renovaciones parciales fallidas
   sin registrar el secreto ni respuestas del proveedor.
@@ -117,7 +118,7 @@ siguiente tick: no repite automáticamente trabajos perdidos durante el apagado.
 
 El correo automático usa solo webhooks, sin sondeo periódico. Los fallos detectados se muestran
 en la conexión de Outlook y generan un push si el usuario lo tiene habilitado.
-`sync-email.ts` queda como herramienta manual y usa `OUTLOOK_USER_ID` o el dueño del primer buzón activo: es la configuración
+`sync-email.ts` queda como herramienta manual y usa `OUTLOOK_USER_ID` o el dueño del primer buzón activo o con error: es la configuración
 personal existente. Para revisar la sincronización manualmente:
 
 ```powershell
@@ -233,8 +234,8 @@ y `deploy-images.json` con esas imágenes. No avances el estado solo para saltar
 ## Después de mergear un PR: actualizar Docker local
 
 Este procedimiento manual sirve para sincronizar un cambio de Compose o recuperar una instalación.
-Detén temporalmente el runner para no solapar la operación con Actions. No ejecutes este paso
-mientras el PR sigue en revisión: usa un checkout limpio del SHA mergeado y validado de `master`.
+Usa un checkout limpio del SHA integrado en `main` tras el [release](development.md#flujo-de-trabajo).
+Mantén apagado el runner histórico y evita despliegues simultáneos.
 
 El runtime usa `C:/Users/welli/selfhost/lucaplan/compose.json` y `production.env`, proyecto
 `lucaplan-production` y volumen externo `lucaplan-production-pgdata`. Ese JSON no tiene build.
@@ -273,7 +274,7 @@ $state = @{ app = @{ sha = $sha; image = $image }; cron = @{ sha = $sha; image =
 [IO.File]::WriteAllText("$runtime/deploy-state.json", ($state | ConvertTo-Json -Depth 5), $utf8)
 ```
 
-Reanuda el runner. Si falla, recupera las imágenes y el estado preservados según la sección
+Si falla la actualización, recupera las imágenes y el estado preservados según la sección
 anterior, comprobando compatibilidad del esquema. No restaures un dump encima de escrituras
 nuevas automáticamente. Nunca uses `down -v`, `docker volume rm`, `prisma migrate reset`,
 `setup:db`, `clone:db` ni seeds sobre producción para actualizar una imagen.

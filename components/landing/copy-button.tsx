@@ -4,7 +4,13 @@ import { useState } from "react"
 import { Check, Copy } from "lucide-react"
 
 // Botón Copiar de la landing: copia `text`, confirma dos segundos y lo anuncia al lector de pantalla.
-export function CopyButton({ text, label = "Copiar" }: { text: string; label?: string }) {
+export function CopyButton({
+  text,
+  label = "Copiar",
+}: {
+  text: string
+  label?: string
+}) {
   const [state, setState] = useState<"ok" | "error" | null>(null)
   const copy = async () => {
     try {
@@ -19,7 +25,7 @@ export function CopyButton({ text, label = "Copiar" }: { text: string; label?: s
     <button
       type="button"
       onClick={copy}
-      className="press flex h-(--ctl) shrink-0 items-center gap-1.5 rounded-md px-3 text-callout font-semibold text-primary hover:bg-primary-soft"
+      className="press flex min-h-11 items-center gap-1.5 px-2 text-callout font-medium underline-offset-4 hover:underline"
     >
       {state === "ok" ? (
         <Check aria-hidden className="size-4" />
@@ -27,7 +33,11 @@ export function CopyButton({ text, label = "Copiar" }: { text: string; label?: s
         <Copy aria-hidden className="size-4" />
       )}
       <span aria-live="polite">
-        {state === "ok" ? "Copiado" : state === "error" ? "No se pudo copiar" : label}
+        {state === "ok"
+          ? "Copiado"
+          : state === "error"
+            ? "No se pudo copiar"
+            : label}
       </span>
     </button>
   )

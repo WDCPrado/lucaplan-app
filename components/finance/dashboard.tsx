@@ -1,9 +1,9 @@
 "use client"
 
-import { useState } from "react"
+import { type ReactNode, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { ChevronLeft, ChevronRight, Plus } from "lucide-react"
+import { ArrowUpRight, ChevronLeft, ChevronRight, Plus } from "lucide-react"
 import { es } from "date-fns/locale"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -15,20 +15,19 @@ import {
 import { Calendar } from "@/components/ui/calendar"
 import { ResponsivePopover } from "@/components/ui/responsive-modal"
 import { haptic } from "@/lib/haptics"
-import { useCardCarousel } from "@/hooks/use-card-carousel"
 import { AppShell } from "./app-shell"
 import { MonthNav } from "./month-nav"
 import { MonthStatus, PeriodSummary } from "./month-status"
 import { OverspendBanner } from "./overspend-banner"
 import { PlanSheet } from "./plan-sheet"
-import { AccountCard } from "./account-card"
+import { AccountWallet } from "./account-wallet"
 import { MovementRow } from "./movement-row"
 import { SpendPaceChart } from "./spend-pace-chart"
 import { CategoryIcon } from "./category-icons"
-import { Chevron, IconTile, InlineNotice, ProgressBar, SectionAction, SectionCard, statusTone } from "./blocks"
+import { Chevron, IconTile, ProgressBar, statusTone } from "./blocks"
 import { CategoryModal } from "./category-modal"
 import { BudgetLimitModal } from "./budget-limit-modal"
-import { CategoryDetailSheet } from "./category-detail-sheet"
+import { CategoryDetailSheet, categoryAmounts } from "./category-detail-sheet"
 import { AccountInfoModal } from "./account-info-modal"
 import { LiquidityDetailModal, NetBalanceButton } from "./liquidity-detail-modal"
 import { SyncBancoChileButton } from "./sync-bancochile-button"
@@ -92,10 +91,51 @@ type Props = {
   openTx: TransactionDTO | null
 }
 
-// Inicio: AppShell (sidebar + topbar + barra inferior) con el mes convertido en una decisión
-// (cuánto queda), la curva de gasto contra el ritmo, el ritmo por categoría y los movimientos del
-// día elegido (con su selector de día); las
-// cuentas al final. La búsqueda es global y vive en el marco (AppFrame). Las mutaciones van por la API + router.refresh() dentro de cada superficie.
+// Solo acompaña los títulos que aparecen al bajar. Cifras y controles quedan quietos.
+function enterSection(heading: HTMLHeadingElement | null) {
+  if (!heading || !window.IntersectionObserver || !heading.animate) return
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)")
+  if (reduced.matches || heading.getBoundingClientRect().top < window.innerHeight) return
+  const observer = new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting) return
+    observer.disconnect()
+    if (!reduced.matches) {
+      heading.animate([{ transform: "translateY(6px)" }, { transform: "translateY(0)" }], {
+        duration: 200,
+        easing: getComputedStyle(heading).getPropertyValue("--ease-out").trim(),
+      })
+    }
+  })
+  observer.observe(heading)
+  return () => observer.disconnect()
+}
+
+function DashboardSection({
+  id, title, action, children,
+}: {
+  id: string
+  title: string
+  action?: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <section
+      id={id}
+      aria-labelledby={id + "-title"}
+      tabIndex={-1}
+      className="min-w-0 scroll-mt-[calc(var(--top-bar-h)+1rem)]"
+    >
+      <div className="mb-2 flex min-h-11 flex-wrap items-center justify-between gap-x-3">
+        <h2 ref={enterSection} id={id + "-title"} className="text-screen-title font-semibold tracking-tight">
+          {title}
+        </h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  )
+}
+
 export function Dashboard({
   period,
   cycle,
@@ -131,11 +171,6 @@ export function Dashboard({
   const [newCatType, setNewCatType] = useState<"income" | "expense" | null>(
     null
   )
-  const {
-    ref: cardsRef,
-    handlers: cardsHandlers,
-    onScroll: cardsScroll,
-  } = useCardCarousel()
   // Solo el id: la cuenta se deriva de `accounts` para que «Conciliada hasta» se refresque.
   const [infoAccountId, setInfoAccountId] = useState<string | null>(null)
   const infoAccount = accounts.find((a) => a.id === infoAccountId) ?? null
@@ -202,7 +237,7 @@ export function Dashboard({
   // demás van aparte, en su propio grupo cerrado.
   const planCategories = expenseCategories.filter((c) => c.inPlan)
   const outOfPlanCategories = expenseCategories.filter((c) => !c.inPlan)
-  const renderExpenseCat = (c: CategoryDTO, nested = false) => {
+  const renderExpenseCat = (c: CategoryDTO) => {
     // Una sin tope pero en el plan tiene tope $0: la barra se llena con lo reservado o gastado.
     const capped = c.inPlan
     // UNA cifra por fila. Con ritmo (mes en curso y con tope), lo libre del período (hoy / esta
@@ -212,7 +247,8 @@ export function Dashboard({
     // Con ritmo pero sin presupuesto del período, ya no queda nada que repartir.
     const noMargin = !!c.pace && c.pace.budget <= 0
     // La reserva de pagos pendientes solo afecta la proyección.
-    const free = Math.max(0, closed ? c.available : c.free)
+    const amounts = categoryAmounts(c, closed)
+    const free = Math.max(0, amounts.free)
     const weekly = c.pace?.frequency === "weekly"
     const [figure, figureLabel] = noMargin
       ? ["Sin margen", ""]
@@ -241,21 +277,15 @@ export function Dashboard({
         key={c.id}
         type="button"
         onClick={() => setDetail(c)}
-        className={cn(
-          "press -mx-3 grid min-h-16 w-[calc(100%+1.5rem)] grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-lg px-3 py-2 text-left",
-          nested ? "hover:bg-surface-3" : "hover:bg-secondary"
-        )}
+        className="press -mx-3 grid min-h-16 w-[calc(100%+1.5rem)] grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 p-3 text-left hover:bg-secondary"
       >
         <IconTile
           color={c.color ?? undefined}
-          className={cn(
-            "self-center",
-            ["row-span-2", "row-span-3", "row-span-4"][Number(capped) + Number(weekly)]
-          )}
+          className={capped ? "row-span-3" : "row-span-2"}
         >
           <CategoryIcon icon={c.icon} size={18} />
         </IconTile>
-        <span className="min-w-0 truncate text-body">{c.name}</span>
+        <span className="min-w-0 truncate text-body font-semibold">{c.name}</span>
         <span
           className={cn(
             "text-right font-semibold whitespace-nowrap",
@@ -265,10 +295,17 @@ export function Dashboard({
         >
           {figure}
         </span>
-        <span className="col-span-2 col-start-2 flex items-baseline justify-between gap-2 text-caption">
-          <span className="min-w-0 truncate text-ink-2">{meta}</span>
+        <span className="col-span-2 col-start-2 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-caption">
+          <span className="text-ink-2">
+            <span className="whitespace-nowrap">{meta}</span>
+            {weekly && c.pace && (
+              <span className="whitespace-nowrap text-ink-3">
+                {" · "}Reinicia el {resetDayFormat.format(new Date(`${c.pace.nextResetDate}T00:00:00Z`))}
+              </span>
+            )}
+          </span>
           {figureLabel && (
-            <span className="shrink-0 text-right whitespace-nowrap text-ink-3">{figureLabel}</span>
+            <span className="ml-auto text-right whitespace-nowrap text-ink-3">{figureLabel}</span>
           )}
         </span>
         {/* Gastado a la izquierda y comprometido reservado a la derecha; se tiñe con el estado del
@@ -277,18 +314,13 @@ export function Dashboard({
           <ProgressBar
             spending
             value={c.used}
-            committed={closed ? 0 : c.committed}
+            committed={amounts.reserved}
             max={c.limit}
             tone={statusTone(c.status)}
             decorative
             label={`Gastado de ${c.name}`}
-            className="col-span-2 col-start-2 mt-1"
+            className="col-span-2 col-start-2 mt-1 h-1 rounded-none [&>i]:rounded-none [&>i]:transition-none"
           />
-        )}
-        {weekly && c.pace && (
-          <span className="col-span-2 col-start-2 text-caption text-ink-3">
-            Reinicia el {resetDayFormat.format(new Date(`${c.pace.nextResetDate}T00:00:00Z`))}
-          </span>
         )}
       </button>
     )
@@ -342,6 +374,7 @@ export function Dashboard({
   )
   const categoryDetail = (
     <CategoryDetailSheet
+      closed={closed}
       // Derivada de las props frescas (no del snapshot en estado): si el modal de transacción
       // guarda encima y refresca, el usado/disponible del detalle se actualiza solo.
       category={
@@ -369,14 +402,11 @@ export function Dashboard({
     />
   )
 
-  const hasConnected = accounts.some((a) => a.provider !== "manual")
   const newExpenseCategory = () => {
     setNewCatType("expense")
     setEditCat(null)
   }
 
-  const hasPace = budget.globalPace.budget > 0
-  const hasBand = summary.netPosition < 0 || budget.monthOverspend > 0 || budget.capsOverspend > 0
   const dayArrow =
     "press grid size-(--ctl) shrink-0 place-items-center rounded-md text-ink-2 hover:bg-secondary hover:text-foreground aria-disabled:cursor-default aria-disabled:opacity-35 aria-disabled:hover:bg-transparent"
 
@@ -391,76 +421,81 @@ export function Dashboard({
         />
       }
     >
-      {/* Orden = urgencia de decisión: cuánto queda → voy bien → qué pasó → dónde se va → con qué
-          cuento. Móvil: una columna en ese orden. Desde 1200 px, dos columnas parejas: plan y ritmo
-          arriba, la banda de excedente a lo ancho, movimientos a la izquierda, categorías a la derecha y cuentas debajo. */}
-      <div className="page-container">
-        <div className="grid grid-cols-1 gap-4 md:gap-6 min-[75rem]:grid-cols-2">
-          {/* Estado del mes: la respuesta a "¿cuánto puedo gastar?" antes que cualquier detalle. */}
+      <div className="page-container @container/home">
+        <div className="grid grid-cols-1 gap-y-7 pt-3 md:pt-5 @min-[50rem]/home:grid-cols-[minmax(0,1fr)_clamp(20rem,42%,28rem)] @min-[50rem]/home:gap-x-[5%] @min-[50rem]/home:gap-y-10">
           <MonthStatus
             period={period}
             globalLimit={budget.globalLimit}
             onOpenPlan={() => setPlanOpen(true)}
             remainingToAllocate={budget.remainingToAllocate}
-            className={cn(!hasPace && "min-[75rem]:col-span-2")}
           >
             {planSummary}
           </MonthStatus>
 
-          {/* Cuánto te pasaste, junto: el excedente del mes (contra el presupuesto global) y el de
-              los topes por categoría, que no son la misma cifra. Con ambos en $0 no se renderiza. */}
-          {hasBand && (
-            <div className="grid min-w-0 gap-3 min-[75rem]:col-span-2">
-              {summary.netPosition < 0 && (
-                <InlineNotice wrap tone="alert" label="Saldo neto hoy" value={formatCLP(summary.netPosition)}
-                  onClick={() => setLiquidityOpen(true)} />
-              )}
-              <OverspendBanner
-                period={period}
-                capsOverspend={budget.capsOverspend}
-                monthOverspend={budget.monthOverspend}
-                globalLimit={budget.globalLimit}
-                categories={budget.categories}
-                onOpenCategory={openCategory}
-              />
-            </div>
-          )}
+          <div className="flex min-w-0 flex-col">
+            <SpendPaceChart
+              key={periodKey}
+              planTotals={{ spent: budget.spent, limit: budget.globalLimit }}
+              days={days}
+              spend={budget.globalPace.daily}
+              limit={budget.globalPace.budget}
+              lastIndex={chartLastIndex}
+              current={todayInRange}
+            />
+            {budget.globalPace.budget <= 0 && (
+              <Button variant="link" onClick={() => setPlanOpen(true)} className="mt-1 self-start px-0 text-callout">
+                Ajustar plan <ArrowUpRight aria-hidden />
+              </Button>
+            )}
+          </div>
 
-          {hasPace && (
-            <section className="flex min-w-0 flex-col min-[75rem]:col-start-2 min-[75rem]:row-start-1">
-              <h2 className="mb-3 flex min-h-11 items-center text-title font-semibold text-ink-2 max-md:sr-only pointer-fine:min-h-8">
-                Ritmo de gasto
-              </h2>
-              <div className="flex flex-1 flex-col rounded-xl bg-card p-(--pad-card) text-card-foreground">
-                <SpendPaceChart
-                  key={periodKey}
-                  collapsible
-                  days={days}
-                  spend={budget.globalPace.daily}
-                  limit={budget.globalPace.budget}
-                  income={budget.income}
-                  lastIndex={chartLastIndex}
-                  current={todayInRange}
+          <div className="min-w-0 @min-[50rem]/home:col-start-2 @min-[50rem]/home:row-start-2">
+            <DashboardSection
+              id="cuentas"
+              title="Cuentas"
+              action={
+                <SyncBancoChileButton
+                  outlookResult={onboarding ? null : outlookResult}
+                  outlookReason={outlookReason}
                 />
-              </div>
-            </section>
-          )}
+              }
+            >
+              {accounts.length > 0 ? (
+                <>
+                  <div className="mx-auto w-full max-w-md">
+                    <AccountWallet accounts={accounts} onOpen={setInfoAccountId} />
+                  </div>
+                  <div className="mt-2">
+                    <NetBalanceButton
+                      summary={summary}
+                      onClick={() => setLiquidityOpen(true)}
+                    />
+                  </div>
+                </>
+              ) : (
+                <p className="max-w-sm text-callout text-ink-2">
+                  Conecta el correo de tu banco para ver aquí tus cuentas y movimientos.
+                </p>
+              )}
+            </DashboardSection>
+          </div>
 
-            <SectionCard
+          <div className="@container/activity flex min-w-0 flex-col gap-7 @min-[50rem]/home:gap-8">
+            <DashboardSection
               id="movimientos"
               title="Movimientos"
               action={
-                // El resto del período vive en Movimientos.
-                <SectionAction asChild>
-                  {/* Entrar: la pantalla llega desde la derecha (no como un cambio de pestaña). */}
-                  <Link href="/movements" data-nav="forward">
-                    Ver todos
-                    <ChevronRight aria-hidden />
-                  </Link>
-                </SectionAction>
+                <Link
+                  href="/movements"
+                  data-nav="forward"
+                  className="inline-flex min-h-(--ctl) items-center gap-1 text-callout font-semibold text-primary hover:underline"
+                >
+                  Ver todos
+                  <ArrowUpRight aria-hidden className="size-4" />
+                </Link>
               }
             >
-              <div className="-ml-3 mb-2 flex min-w-0 items-center gap-1">
+              <div className="@container/day -ml-3 mb-2 flex min-w-0 items-center gap-1">
                 <button
                   type="button"
                   aria-label="Día anterior"
@@ -482,16 +517,13 @@ export function Dashboard({
                       aria-describedby="day-picker-hint"
                       className="press group flex min-h-(--ctl) min-w-0 items-center gap-1 rounded-md px-2 text-left font-semibold whitespace-nowrap hover:bg-secondary"
                     >
-                      {/* El nombre es el texto visible. El largo («Sábado, 31 de octubre») solo
-                          cabe en una columna ancha (640–1199 px); en móvil y en la columna de
-                          escritorio va «Sáb 31 oct», con la fecha completa para el lector. El
-                          día nuevo se anuncia al cambiarlo con las flechas. */}
+                      {/* Fecha corta en columnas angostas y completa para el lector de pantalla. */}
                       <span aria-live="polite" className="min-w-0 truncate">
-                        <span className="sm:hidden min-[75rem]:inline">
+                        <span className="@min-[30rem]/day:hidden">
                           {formatShortDateHeader(dayIso)}
                           <span className="sr-only">, {formatLongDate(dayIso)}</span>
                         </span>
-                        <span className="hidden sm:inline min-[75rem]:hidden">
+                        <span className="hidden @min-[30rem]/day:inline">
                           {formatDateHeader(dayIso)}
                           {["Hoy", "Ayer"].includes(formatDateHeader(dayIso)) && (
                             <span className="sr-only">, {formatLongDate(dayIso)}</span>
@@ -503,30 +535,30 @@ export function Dashboard({
                   }
                 >
                   <Calendar
-                      mode="single"
-                      locale={es}
-                      required
-                      selected={civilDate(selectedDay)}
-                      defaultMonth={civilDate(selectedDay)}
-                      startMonth={civilDate(days[0])}
-                      endMonth={civilDate(lastSelectable)}
-                      disabled={[
-                        { before: civilDate(days[0]) },
-                        { after: civilDate(lastSelectable) },
-                      ]}
-                      onSelect={(d) => {
-                        const key = ymd(d)
-                        setCalendarOpen(false)
-                        if (key !== selectedDay) selectDay(key)
-                      }}
-                      // Un punto bajo los días con movimientos (ya están en la página).
-                      modifiers={{ marked: markedDays }}
-                      className="p-0"
-                    />
+                    mode="single"
+                    locale={es}
+                    required
+                    selected={civilDate(selectedDay)}
+                    defaultMonth={civilDate(selectedDay)}
+                    startMonth={civilDate(days[0])}
+                    endMonth={civilDate(lastSelectable)}
+                    disabled={[
+                      { before: civilDate(days[0]) },
+                      { after: civilDate(lastSelectable) },
+                    ]}
+                    onSelect={(d) => {
+                      const key = ymd(d)
+                      setCalendarOpen(false)
+                      if (key !== selectedDay) selectDay(key)
+                    }}
+                    // Un punto bajo los días con movimientos (ya están en la página).
+                    modifiers={{ marked: markedDays }}
+                    className="p-0"
+                  />
                 </ResponsivePopover>
-                  <span id="day-picker-hint" className="sr-only">
-                    Elegir otro día
-                  </span>
+                <span id="day-picker-hint" className="sr-only">
+                  Elegir otro día
+                </span>
                 <button
                   type="button"
                   aria-label="Día siguiente"
@@ -536,21 +568,11 @@ export function Dashboard({
                 >
                   <ChevronRight className="size-5" />
                 </button>
-                {/* «Hoy», tras la flecha derecha: su columna crece de 0 y funde al aparecer. Solo en
-                    el mes en curso y con otro día elegido. */}
-                <div
-                  inert={!showToday}
-                  className={cn(
-                    "grid transition-[grid-template-columns,opacity] duration-(--nav-duration) ease-(--nav-ease) motion-reduce:transition-none",
-                    showToday ? "grid-cols-[1fr] opacity-100" : "grid-cols-[0fr] opacity-0"
-                  )}
-                >
-                  <div className="min-w-0 overflow-hidden">
-                    <Button variant="outline" onClick={() => selectDay(today)} className="ml-1">
-                      Hoy
-                    </Button>
-                  </div>
-                </div>
+                {showToday && (
+                  <Button variant="link" onClick={() => selectDay(today)} className="ml-1 px-2 text-callout">
+                    Hoy
+                  </Button>
+                )}
               </div>
               {dayTransactions.length === 0 ? (
                 <p className="py-2 text-callout text-ink-2">
@@ -559,7 +581,7 @@ export function Dashboard({
                     : "Sin movimientos ese día"}
                 </p>
               ) : (
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-1">
                   {dayTransactions.map((t) => (
                     <MovementRow
                       key={t.id}
@@ -567,126 +589,83 @@ export function Dashboard({
                       onOpen={setDetailTx}
                       // Tocar el cuadro del movimiento abre el detalle de SU categoría (no el movimiento).
                       onOpenCategory={openCategory}
-                      className="-mx-3 w-[calc(100%+1.5rem)]"
+                      className="-mx-3 w-[calc(100%+1.5rem)] rounded-none py-1"
                     />
                   ))}
                 </div>
               )}
-            </SectionCard>
+            </DashboardSection>
 
-          <SectionCard
-            id="presupuestos"
-            title="Categorías"
-            action={
-              expenseCategories.length > 0 && (
-                <SectionAction onClick={newExpenseCategory} aria-label="Nueva categoría de gasto">
-                  <Plus aria-hidden /> Nueva
-                </SectionAction>
-              )
-            }
-          >
-            {expenseCategories.length === 0 ? (
-              // Vacío: un solo CTA (el "+ Nueva" de la cabecera se esconde mientras tanto).
-              <div className="flex flex-col items-start gap-3 py-2">
-                <p className="text-callout text-ink-2">
-                  Define cuánto gastar en cada categoría.
-                </p>
-                <Button variant="secondary" onClick={newExpenseCategory}>
-                  <Plus aria-hidden /> Crear categoría
-                </Button>
-              </div>
-            ) : (
-              <>
-                {planCategories.length > 0 && (
-                  <div className="flex flex-col gap-2">{planCategories.map((c) => renderExpenseCat(c))}</div>
-                )}
-                {/* Fuera del plan: consultables, cerradas al entrar o cambiar de período. */}
-                {outOfPlanCategories.length > 0 && (
-                  <Collapsible
-                    key={periodKey}
-                    defaultOpen={false}
-                    className={cn("rounded-lg bg-secondary px-3", planCategories.length > 0 && "mt-3")}
-                  >
-                    <CollapsibleTrigger asChild>
-                      <button
-                        type="button"
-                        className="group flex min-h-12 w-full items-center gap-2 rounded-lg text-left"
-                      >
-                        <span className="font-semibold">Sin tope</span>
-                        <span className="text-caption text-ink-3">{outOfPlanCategories.length}</span>
-                        <Chevron className="ml-auto" />
-                      </button>
-                    </CollapsibleTrigger>
-                    <CollapsibleContent>
-                      <p className="pb-1 text-caption text-ink-3">
-                        Fuera del tope de gasto: no afectan lo gastado ni lo disponible del plan.
-                      </p>
-                      <div className="flex flex-col gap-2 pb-3">
-                        {outOfPlanCategories.map((c) => renderExpenseCat(c, true))}
-                      </div>
-                    </CollapsibleContent>
-                  </Collapsible>
-                )}
-              </>
-            )}
-          </SectionCard>
-
-            {/* Cuentas: consulta, no decisión diaria. Arriba, el saldo neto registrado. Móvil: carrusel que sale al borde de la tarjeta, con la
-                siguiente asomando. Escritorio: grilla. */}
-            <SectionCard
-              title="Cuentas"
-              className="min-[75rem]:col-span-2"
+            <DashboardSection
+              id="presupuestos"
+              title="Categorías"
               action={
-                hasConnected && (
-                  <SyncBancoChileButton
-                    variant="row"
-                    outlookResult={onboarding ? null : outlookResult}
-                    outlookReason={outlookReason}
-                  />
+                expenseCategories.length > 0 && (
+                  <Button
+                    variant="link"
+                    onClick={newExpenseCategory}
+                    aria-label="Nueva categoría de gasto"
+                    className="gap-1 px-0 text-callout hover:bg-transparent hover:underline"
+                  >
+                    <Plus aria-hidden /> Nueva
+                  </Button>
                 )
               }
             >
-              {/* Caja menos sobregiro usado (no solo la caja); abre el detalle de liquidez. */}
-              {accounts.length > 0 && (
-                <NetBalanceButton
-                  summary={summary}
-                  onClick={() => setLiquidityOpen(true)}
-                />
+              <OverspendBanner
+                capsOverspend={budget.capsOverspend}
+                monthOverspend={budget.monthOverspend}
+                categories={budget.categories}
+                onOpenCategory={openCategory}
+              />
+              {expenseCategories.length === 0 ? (
+                // Vacío: un solo CTA (el "+ Nueva" de la cabecera se esconde mientras tanto).
+                <div className="flex flex-col items-start gap-3 py-2">
+                  <p className="text-callout text-ink-2">
+                    Define cuánto gastar en cada categoría.
+                  </p>
+                  <Button variant="secondary" onClick={newExpenseCategory}>
+                    <Plus aria-hidden /> Crear categoría
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  {planCategories.length > 0 && (
+                    <div className="grid grid-cols-1 gap-x-8 gap-y-1 @min-[41rem]/activity:grid-cols-2">
+                      {planCategories.map(renderExpenseCat)}
+                    </div>
+                  )}
+                  {/* Fuera del plan: consultables, cerradas al entrar o cambiar de período. */}
+                  {outOfPlanCategories.length > 0 && (
+                    <Collapsible
+                      key={periodKey}
+                      defaultOpen={false}
+                      className={planCategories.length > 0 ? "mt-3" : undefined}
+                    >
+                      <CollapsibleTrigger asChild>
+                        <button
+                          type="button"
+                          className="group flex min-h-12 w-full items-center gap-2 rounded-lg text-left"
+                        >
+                          <span className="font-semibold">Sin tope</span>
+                          <span className="text-caption text-ink-3">{outOfPlanCategories.length}</span>
+                          <Chevron className="ml-auto" />
+                        </button>
+                      </CollapsibleTrigger>
+                      <CollapsibleContent>
+                        <p className="pb-1 text-caption text-ink-3">
+                          Estas categorías no tienen un tope propio. Sus gastos también cuentan en el plan.
+                        </p>
+                        <div className="grid grid-cols-1 gap-x-8 gap-y-1 pb-3 @min-[41rem]/activity:grid-cols-2">
+                          {outOfPlanCategories.map(renderExpenseCat)}
+                        </div>
+                      </CollapsibleContent>
+                    </Collapsible>
+                  )}
+                </>
               )}
-              <div
-                ref={cardsRef}
-                {...cardsHandlers}
-                onScroll={cardsScroll}
-                className="-mx-(--pad-card) flex cursor-grab snap-x snap-mandatory scroll-px-(--pad-card) scrollbar-none gap-3 overflow-x-auto overscroll-x-contain px-(--pad-card) py-1 active:cursor-grabbing lg:mx-0 lg:grid lg:cursor-default lg:grid-cols-[repeat(auto-fill,minmax(17.5rem,1fr))] lg:overflow-visible lg:px-0 lg:py-0"
-              >
-                {accounts.map((a) => (
-                  <div
-                    key={a.id}
-                    data-card
-                    className="flex w-[calc(100%-2.25rem+var(--pad-card))] shrink-0 snap-start last:snap-end lg:w-auto"
-                  >
-                    <AccountCard
-                      account={a}
-                      variant="tone"
-                      onClick={() => setInfoAccountId(a.id)}
-                    />
-                  </div>
-                ))}
-                {/* Sin bancos conectados, conectar es un tile del tamaño de una cuenta; con alguno ya
-                    conectado, es la acción de la tarjeta. El tile toma el tono de las cuentas. */}
-                {!hasConnected && (
-                  <div
-                    data-card
-                    className="flex w-[calc(100%-2.25rem+var(--pad-card))] shrink-0 snap-start last:snap-end lg:w-auto"
-                  >
-                    <SyncBancoChileButton
-                      outlookResult={onboarding ? null : outlookResult}
-                      outlookReason={outlookReason}
-                    />
-                  </div>
-                )}
-              </div>
-            </SectionCard>
+            </DashboardSection>
+          </div>
         </div>
       </div>
 

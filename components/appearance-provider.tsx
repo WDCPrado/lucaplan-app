@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { useTheme } from "next-themes"
+import { revealTheme } from "@/lib/theme-transition"
 import { toast } from "sonner"
 
 import { ThemeHotkey, useOwnThemeHotkey } from "@/components/theme-provider"
@@ -12,7 +13,6 @@ import {
   legacyPatch,
   markMigrated,
 } from "@/lib/appearance"
-import { setGlass } from "@/lib/glass-level"
 import {
   userSettingsSchema,
   type UserSettings,
@@ -20,9 +20,7 @@ import {
 } from "@/lib/schemas/user-settings"
 
 type Appearance = {
-  toggleTheme: () => void
-  // Al soltar el slider: el nivel ya se ve (setGlass al arrastrar); esto lo guarda.
-  saveGlass: (level: number) => void
+  toggleTheme: (origin?: Element | null) => void
 }
 
 const AppearanceContext = React.createContext<Appearance | null>(null)
@@ -34,8 +32,10 @@ export function useAppearance(): Appearance {
   const { resolvedTheme, setTheme } = useTheme()
   return (
     ctx ?? {
-      toggleTheme: () => setTheme(resolvedTheme === "dark" ? "light" : "dark"),
-      saveGlass: () => {},
+      toggleTheme: (origin) =>
+        revealTheme(origin ?? null, () =>
+          setTheme(resolvedTheme === "dark" ? "light" : "dark")
+        ),
     }
   )
 }
@@ -60,7 +60,6 @@ export function AppearanceProvider({
   const apply = React.useCallback(
     (s: Partial<UserSettings>) => {
       if (s.theme) setTheme(s.theme)
-      if (s.glassLevel !== undefined) setGlass(s.glassLevel)
     },
     [setTheme]
   )
@@ -113,15 +112,12 @@ export function AppearanceProvider({
 
   const value = React.useMemo<Appearance>(
     () => ({
-      toggleTheme: () => {
+      toggleTheme: (origin) => {
         const next = resolvedTheme === "dark" ? "light" : "dark"
-        setTheme(next)
-        void save({ theme: next })
-      },
-      saveGlass: (level) => {
-        // Contra lo último pedido, no lo confirmado: 2→4→2 rápido tiene que mandar el último 2.
-        if (level === tracker.current.requested.glassLevel) return
-        void save({ glassLevel: level })
+        revealTheme(origin ?? null, () => {
+          setTheme(next)
+          void save({ theme: next })
+        })
       },
     }),
     [resolvedTheme, setTheme, save]

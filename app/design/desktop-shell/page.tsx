@@ -425,6 +425,7 @@ export default function DesktopShellMock() {
       {/* Superficies (adaptativas: dialog en escritorio, sheet en móvil). El "+" de ingreso y el
           modal de tarjeta los pone el AppShell. */}
       <CategoryDetailSheet
+        closed={false}
         category={detail}
         transactions={TX}
         onOpenChange={(o) => !o && setDetail(null)}

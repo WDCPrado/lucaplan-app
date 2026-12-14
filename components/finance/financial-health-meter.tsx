@@ -36,6 +36,8 @@ export function PlanSummary({
 }) {
   const remaining = closed ? -closingDeficit({ income, spent, reimbursementAdjustment }) : spendable.amount
   const amount = formatCLP(Math.abs(remaining))
+  const sameIncome = incomeProgress && incomeProgress.received === income &&
+    incomeProgress.expected === income && incomeProgress.pending === 0
   const label = closed
     ? "Déficit para arrastrar"
     : remaining < 0
@@ -44,33 +46,28 @@ export function PlanSummary({
 
   return (
     <div
-      className="@container flex min-w-0 flex-1 flex-col gap-5"
+      className="@container flex min-w-0 flex-col gap-5"
       role="group"
       aria-label="Resumen del plan"
     >
       <div>
-        <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-callout text-ink-2">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-callout text-ink-2">
           <span
-            className={cn("font-semibold", remaining < 0 && "text-destructive")}
+            className={cn("font-semibold", remaining < 0 ? "text-destructive" : "text-primary")}
           >
             {label}
           </span>
-          {subtitle && <span className="text-caption">{subtitle}</span>}
+          {subtitle && <span className="text-caption text-ink-3">{subtitle}</span>}
         </div>
         <p
           className={cn(
-            "mt-1 font-semibold whitespace-nowrap",
-            closed ? "text-title" : "text-display",
+            "mt-1 text-display leading-none font-semibold tracking-[-0.04em] whitespace-nowrap",
             remaining < 0 ? "text-destructive" : "text-foreground"
           )}
-          // Acota el tamaño por los caracteres del monto y el ancho real de la tarjeta.
-          style={
-            closed
-              ? undefined
-              : {
-                  fontSize: `min(var(--fs-display), ${150 / amount.length}cqi)`,
-                }
-          }
+          // El mismo resumen cabe en Inicio y en la hoja del plan, incluso con montos largos.
+          style={{
+            fontSize: `min(calc(var(--fs-display) * 1.2), 16cqi, ${150 / amount.length}cqi)`,
+          }}
         >
           {amount}
         </p>
@@ -82,32 +79,17 @@ export function PlanSummary({
               : "Según lo que queda de los topes de tus categorías."}
         </span>
         {!closed && spendable.limitedBy === "plan" && spendable.margin > remaining && (
-          <p className="mt-1 text-caption text-ink-2">
-            Margen del período {formatCLP(spendable.margin)} ·{" "}
-            {remaining < 0
-              ? "El gasto y los compromisos superan los topes de tus categorías."
-              : "Los topes de tus categorías limitan el disponible."}
+          <p className="mt-2 text-caption text-ink-2">
+            Margen del período {formatCLP(spendable.margin)} · Limitado por los topes de categoría.
           </p>
         )}
         {exchangeRateUnavailable && (
-          <p className="mt-1 text-caption text-ink-2">
+          <p className="mt-2 text-caption text-ink-2">
             USD excluidos por falta de tipo de cambio.
           </p>
         )}
       </div>
-      <div className="mt-auto flex flex-col gap-3">
-        <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-callout text-ink-2">
-          <span>
-            {incomeProgress ? "Ingresos del plan" : "Ingresos"}{" "}
-            <span className="whitespace-nowrap">{formatCLP(income)}</span>
-          </span>
-          {limit !== null && (
-            <span>
-              Tope <span className="whitespace-nowrap">{formatCLP(limit)}</span>
-            </span>
-          )}
-        </div>
-        {incomeProgress && <IncomeProgress progress={incomeProgress} closed={closed} />}
+      <div className="flex flex-col gap-3">
         {limit !== null && (
           <ProgressBar
             spending
@@ -115,42 +97,69 @@ export function PlanSummary({
             committed={closed ? 0 : committed}
             max={limit}
             label={closed ? "Gastado del tope de gasto" : "Gastado y comprometido del tope de gasto"}
-            className="h-2.5"
+            className="h-1.5 rounded-none [&>i]:rounded-none [&>i]:transition-none"
           />
         )}
-        <dl className="flex flex-wrap justify-between gap-3">
+        <dl className="flex flex-wrap justify-between gap-x-2 gap-y-2">
           <div>
-            <dt className="flex items-center gap-1.5 text-callout text-ink-2">
+            <dt className="flex items-center gap-1.5 text-caption text-ink-2">
               {limit !== null && (
                 <span
                   aria-hidden
                   className={cn(
-                    "size-2 rounded-full",
+                    "size-2",
                     spendingColors(spent, limit).bar
                   )}
                 />
               )}
               Gastado
             </dt>
-            <dd className="text-body font-semibold whitespace-nowrap">
+            <dd className="text-body font-semibold tracking-tight whitespace-nowrap @sm:text-title">
               {formatCLP(spent)}
             </dd>
           </div>
           <div className="text-right">
-            <dt className="flex items-center justify-end gap-1.5 text-callout text-ink-2">
+            <dt className="flex items-center justify-end gap-1.5 text-caption text-ink-2">
               {closed ? "Por conciliar" : "Comprometido"}
               {!closed && limit !== null && (
                 <span
                   aria-hidden
-                  className="size-2 rounded-full bg-committed"
+                  className="size-2 bg-committed"
                 />
               )}
             </dt>
-            <dd className="text-body font-semibold whitespace-nowrap">
+            <dd className="text-body font-semibold tracking-tight whitespace-nowrap @sm:text-title">
               {formatCLP(committed)}
             </dd>
           </div>
+          {limit !== null && (
+            <div className="text-right">
+              <dt className="text-caption text-ink-2">Tope</dt>
+              <dd className="text-body font-semibold tracking-tight whitespace-nowrap @sm:text-title">
+                {formatCLP(limit)}
+              </dd>
+            </div>
+          )}
         </dl>
+      </div>
+      <div className="flex flex-wrap items-start gap-x-8 gap-y-2">
+        <p className={cn(
+          "flex flex-wrap items-baseline justify-between gap-x-2 text-caption text-ink-2",
+          !sameIncome && "@max-lg:w-full @lg:flex-col"
+        )}>
+          {incomeProgress ? "Ingresos del plan" : "Ingresos"}{" "}
+          <span className="text-callout font-semibold whitespace-nowrap text-foreground">
+            {formatCLP(income)}
+          </span>
+          {sameIncome && income > 0 && (
+            <span aria-hidden className="text-success">Recibido en su totalidad</span>
+          )}
+        </p>
+        {incomeProgress && (
+          <div className={sameIncome ? "sr-only" : "min-w-0 flex-1 @max-lg:basis-full"}>
+            <IncomeProgress progress={incomeProgress} closed={closed} />
+          </div>
+        )}
       </div>
     </div>
   )

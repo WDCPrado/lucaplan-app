@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { spendingColors } from "@/lib/spending-colors"
 
-// Piezas de presentación del lenguaje «Finanzas en calma» (WDC-188). Solo dibujan: no piden datos,
+// Piezas de presentación compartidas. Solo dibujan: no piden datos,
 // no calculan dominio ni mutan. Guía de uso en docs/design/design-system.md.
 
 /**
@@ -55,7 +55,7 @@ export function SectionCard({
 }
 
 /**
- * Acción de texto en verde para el encabezado de una tarjeta («Ver todo», «Editar»). Botón; con
+ * Acción de texto para el encabezado de una tarjeta («Ver todo», «Editar»). Botón; con
  * `asChild` toma la forma de su hijo (un `<Link>`) con las mismas clases.
  */
 export function SectionAction({

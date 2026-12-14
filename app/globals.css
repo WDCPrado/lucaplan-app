@@ -4,14 +4,11 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Lenguaje visual «Finanzas en calma» (WDC-188). Fuente de verdad del diseño; el detalle y las reglas
-   de uso están en docs/design/design-system.md. Papel cálido, superficies por tono (sin vidrio ni
-   filetes), un acento verde bosque para acciones, foco y selección; ámbar para «cerca del límite» y
-   óxido para exceso y deuda. Oscuro por tono, no negro. */
+/* Tinta y cobalto. Los montos y estados conservan el mismo significado en ambos temas. */
 
 /* === Mapeo de tokens → utilidades Tailwind v4 === */
 @theme inline {
-    --font-heading: var(--font-sans);
+    --font-heading: var(--font-bricolage), var(--font-sans);
     --font-sans: var(--font-sans);
     --font-mono: var(--font-mono);
     --color-sidebar-ring: var(--sidebar-ring);
@@ -73,10 +70,10 @@
     --color-card-art-info: var(--card-art-info);
     --color-card-art-warn: var(--card-art-warn);
     --color-card-art-danger: var(--card-art-danger);
-    /* Radios: 8 controles · 12 filas y controles grandes · 16 tarjetas · 24 hojas. */
+    /* Radios: 10 controles · 12 filas y controles grandes · 16 tarjetas · 24 hojas. */
     --radius-xs: 0.25rem;  /* 4: kbd, marcas chicas */
     --radius-sm: 0.5rem;   /* 8 */
-    --radius-md: 0.5rem;   /* 8: controles (botón, input, select, segmentado, menú) */
+    --radius-md: 0.625rem;   /* 10: controles (botón, input, select, segmentado, menú) */
     --radius-lg: 0.75rem;  /* 12: filas, ítems, campos grandes */
     --radius-xl: 1rem;     /* 16: tarjetas, popovers, diálogos chicos */
     --radius-2xl: 1.5rem;  /* 24: hojas y diálogos */
@@ -85,7 +82,7 @@
     --shadow-panel: var(--shadow-panel);
     --shadow-thumb: var(--shadow-thumb);
 }
-/* === Escala tipográfica: 5 tamaños y nada fuera de ellos (Geist 400/600, cifras tabulares) ===
+/* === Escala tipográfica: títulos ópticos y cifras tabulares ===
      display  44 móvil · 52 ≥768 · 60 ≥1200   solo la cifra protagonista (semibold)
      title    17 · 18 ≥768                    títulos de tarjeta/hoja y cifras clave (semibold)
      body     16 · 15 ≥768                    texto de filas y formularios (16 en móvil: sin zoom de iOS)
@@ -116,8 +113,8 @@
 }
 
 :root {
-    /* Geist en toda la app y la landing (también en Apple). La carga next/font en app/layout.tsx. */
-    --font-sans: var(--font-geist), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    /* Familias locales de app/layout.tsx. */
+    --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
     --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 
     --fs-display: 2.75rem; --lh-display: 3rem;      /* 44/48 */
@@ -143,74 +140,70 @@
     --tab-bar-h: calc(4.5rem + var(--tab-bar-inset));
     --home-peek: 7rem;
     /* Navegación entre pantallas (WDC-170): duración y curva del deslizamiento del contenido. */
-    --nav-duration: 380ms;
+    --nav-duration: 220ms;
     --nav-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 
     --radius: 0.75rem;
     --radius-sheet: 1.5rem;     /* hojas y alertas: rounded-(--radius-sheet) */
 
-    /* Claro: papel cálido */
-    --background: #F4F1EA;            /* papel */
-    --foreground: #17160F;            /* tinta */
-    --card: #FCFBF8;                  /* superficie */
-    --card-foreground: #17160F;
-    --popover: #FCFBF8;
-    --popover-foreground: #17160F;
-    --primary: #1E4D3A;               /* verde bosque: acciones, foco, selección */
-    --primary-foreground: #F7F5F0;
-    --primary-soft: #DCE7DF;          /* hover de acciones de texto, selección suave */
-    --secondary: #EDE9DF;             /* tono (surface-2): controles rellenos, grupos dentro de tarjeta */
-    --secondary-foreground: #17160F;
-    --muted: #EDE9DF;
-    --muted-foreground: #655F53;      /* tinta 3 */
-    --accent: #EDE9DF;                /* hover/pulsado de filas e ítems (shadcn) */
-    --accent-foreground: #17160F;
-    --destructive: #9C3A20;           /* óxido: exceso, deuda, borrar */
-    --destructive-foreground: #F7F5F0;
-    --destructive-soft: #F3E0D7;
-    --destructive-bar: #B5482A;
-    --success: #1F6B3F;               /* positivo (ingresos, montos +) */
-    --success-foreground: #F7F5F0;
-    --committed: #C2410C; /* reserva opaca: mismo naranjo en barra y leyenda */
+    /* Claro: tinta sobre blanco frío */
+    --background: #F5F7FC;            /* papel */
+    --foreground: #101A32;            /* tinta */
+    --card: #FFFFFF;                  /* superficie */
+    --card-foreground: #101A32;
+    --popover: #FFFFFF;
+    --popover-foreground: #101A32;
+    --primary: #224ADF;               /* cobalto: acciones, foco, selección */
+    --primary-foreground: #FFFFFF;
+    --primary-soft: #E5ECFF;          /* hover de acciones de texto, selección suave */
+    --secondary: #EBEFF8;             /* tono (surface-2): controles rellenos, grupos dentro de tarjeta */
+    --secondary-foreground: #101A32;
+    --muted: #EBEFF8;
+    --muted-foreground: #52607A;      /* tinta 3 */
+    --accent: #EBEFF8;                /* hover/pulsado de filas e ítems (shadcn) */
+    --accent-foreground: #101A32;
+    --destructive: #B62C36;           /* óxido: exceso, deuda, borrar */
+    --destructive-foreground: #FFFFFF;
+    --destructive-soft: #FEE8EA;
+    --destructive-bar: #C33441;
+    --success: #08704F;               /* positivo (ingresos, montos +) */
+    --success-foreground: #FFFFFF;
+    --committed: #A9460C; /* reserva opaca: mismo naranjo en barra y leyenda */
     --committed-soft: #FFF0E4;
     --spent-high: #B91C1C;
-    --warning: #7A5200;               /* ámbar: cerca del límite */
-    --warning-foreground: #F7F5F0;
+    --warning: #8D5200;               /* ámbar: cerca del límite */
+    --warning-foreground: #FFFFFF;
     --warning-soft: #F4E6C6;
     --warning-bar: #B7841F;
-    --border: #E3DED2;                /* filete (solo donde un control lo necesita) */
-    --rule-strong: #CBC4B4;
-    --input: #CBC4B4;
-    --ring: #1E4D3A;
-    --surface-2: #EDE9DF;
-    --surface-3: #E4DFD3;
-    --ink-2: #47443B;
-    --ink-3: #655F53;
-    --track: #E4DFD3;                 /* pista de barras */
-    --bar: #47443B;                   /* lo gastado en una barra */
-    --chart-1: #1E4D3A;
+    --border: #DCE2EF;                /* filete (solo donde un control lo necesita) */
+    --rule-strong: #B4BED0;
+    --input: #B4BED0;
+    --ring: #224ADF;
+    --surface-2: #EBEFF8;
+    --surface-3: #DFE5F1;
+    --ink-2: #34415D;
+    --ink-3: #52607A;
+    --track: #DFE5F1;                 /* pista de barras */
+    --bar: #34415D;                   /* lo gastado en una barra */
+    --chart-1: #224ADF;
     --chart-2: #B7841F;
-    --chart-3: #1F6B3F;
-    --chart-4: #B5482A;
-    --chart-5: #655F53;
-    --sidebar: #F4F1EA;
-    --sidebar-foreground: #47443B;
-    --sidebar-primary: #1E4D3A;
-    --sidebar-primary-foreground: #F7F5F0;
-    --sidebar-accent: #FCFBF8;        /* ítem activo: en superficie */
-    --sidebar-accent-foreground: #17160F;
-    --sidebar-border: #E3DED2;
-    --sidebar-ring: #1E4D3A;
+    --chart-3: #08704F;
+    --chart-4: #C33441;
+    --chart-5: #52607A;
+    --sidebar: #F5F7FC;
+    --sidebar-foreground: #34415D;
+    --sidebar-primary: #224ADF;
+    --sidebar-primary-foreground: #FFFFFF;
+    --sidebar-accent: #FFFFFF;        /* ítem activo: en superficie */
+    --sidebar-accent-foreground: #101A32;
+    --sidebar-border: #DCE2EF;
+    --sidebar-ring: #224ADF;
 
-    /* Lo que flota sobre el contenido (barras móviles): fondo propio con desenfoque. El nivel de
-       Apariencia (data-glass) mueve su opacidad y su desenfoque, abajo. */
-    --float-opacity: 88%;
-    --float-blur: 16px;
-    --float: color-mix(in srgb, var(--card) var(--float-opacity), transparent);
-    --scrim: rgba(23, 22, 15, 0.34);
-    --shadow-float: 0 8px 24px rgba(23, 22, 15, 0.1), 0 1px 3px rgba(23, 22, 15, 0.08);
-    --shadow-sheet: 0 -8px 32px rgba(23, 22, 15, 0.14);
-    --shadow-panel: -12px 0 40px rgba(23, 22, 15, 0.14);
+    --float: var(--card);
+    --scrim: rgba(10, 22, 50, 0.34);
+    --shadow-float: 0 8px 24px rgba(10, 22, 50, 0.1), 0 1px 3px rgba(10, 22, 50, 0.08);
+    --shadow-sheet: 0 -8px 32px rgba(10, 22, 50, 0.14);
+    --shadow-panel: -12px 0 40px rgba(10, 22, 50, 0.14);
     --shadow-thumb: 0 1px 2px rgba(0, 0, 0, 0.08); /* la selección de un segmentado */
 
     --switch-on: var(--primary);
@@ -245,27 +238,27 @@
 
 /* === Oscuro: por tono, no negro === */
 .dark {
-    --background: #12130F;
-    --foreground: #EEEBE3;
-    --card: #1B1C18;
-    --card-foreground: #EEEBE3;
-    --popover: #25261F;               /* un tono arriba de la superficie: se separa sin sombra dura */
-    --popover-foreground: #EEEBE3;
-    --primary: #93C6AA;
-    --primary-foreground: #0E1712;
-    --primary-soft: #1E3127;
-    --secondary: #25261F;
-    --secondary-foreground: #EEEBE3;
-    --muted: #25261F;
-    --muted-foreground: #9D9888;
-    --accent: #25261F;
-    --accent-foreground: #EEEBE3;
-    --destructive: #EDA28A;
+    --background: #0A1020;
+    --foreground: #F0F4FF;
+    --card: #121C31;
+    --card-foreground: #F0F4FF;
+    --popover: #1C2942;               /* un tono arriba de la superficie: se separa sin sombra dura */
+    --popover-foreground: #F0F4FF;
+    --primary: #96B5FF;
+    --primary-foreground: #09142C;
+    --primary-soft: #1B315F;
+    --secondary: #1C2942;
+    --secondary-foreground: #F0F4FF;
+    --muted: #1C2942;
+    --muted-foreground: #A3B1CE;
+    --accent: #1C2942;
+    --accent-foreground: #F0F4FF;
+    --destructive: #FF939B;
     --destructive-foreground: #1B0F0A;
-    --destructive-soft: #3B2219;
+    --destructive-soft: #421F30;
     --destructive-bar: #D97757;
-    --success: #8FCB9F;
-    --success-foreground: #0E1712;
+    --success: #68DFB2;
+    --success-foreground: #09142C;
     --committed: #FB923C;
     --committed-soft: #3D2819;
     --spent-high: #F87171;
@@ -273,53 +266,39 @@
     --warning-foreground: #1A1305;
     --warning-soft: #382C14;
     --warning-bar: #D9A94A;
-    --border: #2C2D27;
-    --rule-strong: #3F4038;
-    --input: #3F4038;
-    --ring: #93C6AA;
-    --surface-2: #25261F;
-    --surface-3: #2F3029;
-    --ink-2: #C4BFB3;
-    --ink-3: #9D9888;
-    --track: #2E2F28;
-    --bar: #C4BFB3;
-    --chart-1: #93C6AA;
+    --border: #293753;
+    --rule-strong: #465978;
+    --input: #465978;
+    --ring: #96B5FF;
+    --surface-2: #1C2942;
+    --surface-3: #24334F;
+    --ink-2: #CAD4ED;
+    --ink-3: #A3B1CE;
+    --track: #2A3A56;
+    --bar: #CAD4ED;
+    --chart-1: #96B5FF;
     --chart-2: #D9A94A;
-    --chart-3: #8FCB9F;
+    --chart-3: #68DFB2;
     --chart-4: #D97757;
-    --chart-5: #9D9888;
-    --sidebar: #12130F;
-    --sidebar-foreground: #C4BFB3;
-    --sidebar-primary: #93C6AA;
-    --sidebar-primary-foreground: #0E1712;
-    --sidebar-accent: #1B1C18;
-    --sidebar-accent-foreground: #EEEBE3;
-    --sidebar-border: #2C2D27;
-    --sidebar-ring: #93C6AA;
-    --float-opacity: 86%;
+    --chart-5: #A3B1CE;
+    --sidebar: #0A1020;
+    --sidebar-foreground: #CAD4ED;
+    --sidebar-primary: #96B5FF;
+    --sidebar-primary-foreground: #09142C;
+    --sidebar-accent: #121C31;
+    --sidebar-accent-foreground: #F0F4FF;
+    --sidebar-border: #293753;
+    --sidebar-ring: #96B5FF;
     --scrim: rgba(0, 0, 0, 0.56);
     --shadow-float: 0 8px 24px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.3);
     --shadow-sheet: 0 -8px 32px rgba(0, 0, 0, 0.5);
     --shadow-panel: -12px 0 40px rgba(0, 0, 0, 0.5);
-    --knob: #EEEBE3;
+    --knob: #F0F4FF;
 }
 
-/* Nivel de Apariencia (data-glass en <html>, 0–4, por usuario): la transparencia y el desenfoque de
-   lo que flota (barra superior móvil, barra inferior). 0 el más transparente, 2 el de siempre
-   (sin atributo), 4 sólido. Reducir transparencia y más contraste del sistema ganan (abajo). */
-:root[data-glass="0"] { --float-opacity: 60%; --float-blur: 24px; }
-:root[data-glass="1"] { --float-opacity: 74%; --float-blur: 20px; }
-:root[data-glass="3"] { --float-opacity: 96%; --float-blur: 8px; }
-:root[data-glass="4"] { --float-opacity: 100%; --float-blur: 0px; }
-@media (prefers-reduced-transparency: reduce) {
-  :root, .dark, :root[data-glass] { --float-opacity: 100%; --float-blur: 0px; }
-}
 @media (prefers-contrast: more) {
-  :root, :root[data-glass] { --float-opacity: 100%; --float-blur: 0px; --border: #9C9584; --muted-foreground: #47443B; --ink-3: #47443B; }
-  .dark, .dark[data-glass] { --border: #6A6A5E; --muted-foreground: #C4BFB3; --ink-3: #C4BFB3; }
-}
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  :root, :root[data-glass] { --float-opacity: 100%; }
+  :root { --border: #788290; --muted-foreground: #283348; --ink-3: #283348; }
+  .dark { --border: #818FAA; --muted-foreground: #D6DEF2; --ink-3: #D6DEF2; }
 }
 
 @layer base {
@@ -335,6 +314,10 @@
   }
   button:not(:disabled), [role="button"]:not(:disabled) {
     cursor: pointer;
+  }
+  :where(h1, h2, h3, .text-screen-title, .text-display, .wallet-face .text-title) {
+    font-family: var(--font-bricolage), var(--font-sans);
+    font-optical-sizing: auto;
   }
   html {
     @apply font-sans;
@@ -370,13 +353,8 @@
 }
 
 
-/* === Lo que flota ===
-   «float» es el fondo propio con desenfoque de las barras flotantes (la superior móvil y la inferior);
-   lo mueve el nivel de Apariencia. Nada más lleva desenfoque. */
 @utility float {
   background-color: var(--float);
-  -webkit-backdrop-filter: blur(var(--float-blur)) saturate(140%);
-  backdrop-filter: blur(var(--float-blur)) saturate(140%);
   box-shadow: var(--shadow-float);
 }
 /* MonthNav deshabilitado (vistas sin selector de mes): media tinta, legible sin invitar a tocar. */
@@ -416,41 +394,11 @@
 .month-in-next { animation: month-in-next 260ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 .month-in-prev { animation: month-in-prev 260ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 
-/* === Landing: reveal on scroll (IntersectionObserver añade .is-visible) === */
-[data-reveal] {
-  opacity: 0;
-  transform: translateY(22px);
-  transition:
-    opacity 700ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 700ms cubic-bezier(0.22, 1, 0.36, 1);
-  transition-delay: var(--reveal-delay, 0ms);
-}
-[data-reveal].is-visible {
-  opacity: 1;
-  transform: none;
-}
-
-/* Titulares de la landing: la escala de iOS se queda corta para marketing, así que crecen con el
-   ancho (fluidos) con el mismo peso y tracking ajustado. Uno para el h1 y otro para cada sección. */
-@utility landing-hero {
-  font-size: clamp(2.75rem, 7vw, 4.75rem);
-  line-height: 1.02;
-  letter-spacing: -0.035em;
-  font-weight: 600;
-}
 @utility landing-title {
   font-size: clamp(2rem, 4.5vw, 3rem);
   line-height: 1.05;
   letter-spacing: -0.03em;
   font-weight: 600;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  [data-reveal] {
-    opacity: 1;
-    transform: none;
-    transition: none;
-  }
 }
 
 /* Selección de la barra inferior (`.tab-pill`): se desliza con la misma duración y curva que el
@@ -817,19 +765,114 @@ details[open]::details-content {
   }
 }
 
-/* Liquid Glass adapters keep the financial palette and focus ring. Upstream files stay verbatim. */
-@layer components {
-  :where([data-glass-host]) { position: relative; isolation: isolate; }
-}
+/* El selector de fecha conserva el foco y los colores del tema. */
 .liquid-date-reel [data-reel-drum] { color: var(--ink-3); }
 .liquid-date-reel [data-reel-window] { color: var(--foreground); }
 .liquid-date-reel [data-invalid] [data-reel-window] { color: var(--destructive); }
 .liquid-date-reel [data-reel] { font-size: 1rem; }
 .liquid-date-reel input:focus-visible { outline: 2px solid var(--ring) !important; }
 
-/* Upstream controls retain their geometry; adapt only palette, touch targets and labels. */
-.liquid-slider > div { max-width: none; width: 100%; }
-.liquid-slider label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.liquid-slider input[type="range"]:focus-visible { outline-color: var(--ring); }
-.liquid-menu[data-glass-off] { background: var(--popover) !important; color: var(--popover-foreground); }
-.liquid-menu [data-destructive] { color: var(--destructive); }
+/* El bolsillo se dibuja debajo de los datos. El borde de la cuenta siguiente
+   también es un botón, con la misma área táctil que los controles de navegación. */
+.wallet-stack {
+  position: relative;
+  isolation: isolate;
+  perspective: 55rem;
+  padding: 0 4% 2.65rem;
+  touch-action: pan-y pinch-zoom;
+}
+.wallet-stack::before {
+  content: "";
+  position: absolute;
+  inset: 37% 0 0;
+  z-index: -1;
+  border-radius: 1.25rem;
+  background: #101a2e;
+  box-shadow: 0 .9rem 1.4rem -.75rem rgb(4 13 39 / 38%);
+}
+.wallet-tab {
+  display: flex;
+  position: relative;
+  width: 96%;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+  min-height: 4rem;
+  margin: 0 auto -1.15rem;
+  border-radius: 1rem 1rem 0 0;
+  padding: .25rem 1.1rem 1.4rem;
+  color: white;
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  box-shadow: inset 0 1px 1px rgb(255 255 255 / 40%), inset 0 -1rem 1rem rgb(5 16 44 / 40%);
+  cursor: pointer;
+}
+.wallet-face {
+  position: relative;
+  transform-origin: bottom;
+}
+.wallet-face .account-card {
+  min-height: clamp(11rem, 51cqi, 15rem);
+  padding-bottom: 1.75rem;
+  box-shadow: inset 0 1px 1px rgb(255 255 255 / 38%), 0 -3px 10px rgb(3 13 35 / 18%);
+}
+.wallet { container-type: inline-size; }
+.wallet-face .text-title { font-size: clamp(1.25rem, 7cqi, 1.875rem); line-height: 1.16; }
+.wallet-pocket {
+  pointer-events: none;
+  display: flex;
+  align-items: end;
+  justify-content: end;
+  gap: .2rem;
+  position: absolute;
+  inset: auto 0 0;
+  height: 3.5rem;
+  padding: 0 1.7rem 1.2rem;
+  border-radius: .55rem .55rem 1.25rem 1.25rem;
+  background: linear-gradient(155deg, #2a3e60, #14233f 62%, #0f1a31);
+  box-shadow: inset 0 1px 2px #647694, inset 0 -3px 4px #08132a, 0 -.25rem .6rem rgb(2 12 34 / 24%);
+}
+.wallet-pocket::before {
+  content: "";
+  position: absolute;
+  inset: .38rem;
+  border-radius: .25rem .25rem .95rem .95rem;
+  border: 1px dashed #627395;
+}
+.wallet-pocket i {
+  width: .33rem;
+  height: .55rem;
+  transform: skew(-16deg);
+  border-radius: .1rem;
+  background: #d4f66c;
+}
+.wallet-pocket i:nth-child(2) { height: .83rem; }
+.wallet-pocket i:last-child { height: 1.1rem; }
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes wallet-pick {
+    from { transform: translateY(.6rem) rotateX(-5deg); }
+  }
+  .wallet:not(:has(:focus-visible)) .wallet-face { animation: wallet-pick 220ms var(--ease-out); }
+  @media (hover: hover) and (pointer: fine) {
+    .wallet-tab { transition: transform 180ms var(--ease-out); }
+    .wallet-tab:hover { transform: translateY(-.24rem); }
+  }
+}
+
+/* La transición de tema captura la página completa, incluida la navegación fija. */
+:root[data-theme-wipe] * { view-transition-name: none !important; }
+:root[data-theme-wipe]::view-transition-old(root),
+:root[data-theme-wipe]::view-transition-new(root) {
+  display: block;
+  mix-blend-mode: normal;
+  animation: none;
+}
+@keyframes theme-reveal {
+  from { clip-path: circle(0 at var(--theme-origin)); }
+  to { clip-path: circle(var(--theme-radius) at var(--theme-origin)); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-theme-wipe]::view-transition-new(root) {
+    animation: theme-reveal 540ms cubic-bezier(.23, .7, .28, 1) both;
+  }
+}

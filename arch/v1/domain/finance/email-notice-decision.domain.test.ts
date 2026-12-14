@@ -41,8 +41,16 @@ test("aviso nuevo sin candidatos que coincidan se crea", () => {
   assert.deepEqual(
     decideEmailNotice(aviso, null, [
       alta({ id: "c1", amount: 5000, description: "COPEC" }),
-      alta({ id: "c2", date: "2026-10-11" }),
+      alta({ id: "c2", date: "2026-10-12" }),
     ]),
     { kind: "create" }
   )
+})
+
+test("El aviso a cinco días enlaza un único gasto conciliado y deja dos coincidencias en revisión", () => {
+  const antes = alta({ id: "antes", date: "2026-10-01" })
+  const despues = alta({ id: "despues", date: "2026-10-11" })
+  for (const unico of [antes, despues])
+    assert.deepEqual(decideEmailNotice(aviso, null, [unico]), { kind: "link", id: unico.id })
+  assert.deepEqual(decideEmailNotice(aviso, null, [antes, despues]), { kind: "ambiguous" })
 })

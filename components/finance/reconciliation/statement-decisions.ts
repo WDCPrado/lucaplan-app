@@ -128,9 +128,10 @@ export function withDecisions(
     const c = a.candidates.find((x) => x.id === pick)
     if (!c) continue
     picked.add(c.id)
-    // Un reverso no se corrige contra el cargo: entra como alta que anula el cargo elegido.
-    if (row.kind === "reversal") {
-      if (a.addition) additions.push({ ...a.addition, reversalOfId: c.id })
+    // Un abono existente se empareja. Solo al elegir un cargo se lo anula.
+    if (row.kind === "reversal" && c.direction !== "credit" && a.addition) {
+      additions.push({ ...a.addition, reversalOfId: c.id })
+      excluded.delete(c.id)
       continue
     }
     // Elegido con otro importe, moneda o fecha: se corrige con los datos de la cartola.

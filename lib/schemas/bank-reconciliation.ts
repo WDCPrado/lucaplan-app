@@ -363,7 +363,11 @@ export const reconciliationProposalSchema = z.strictObject({
           currency: true,
           categoryId: true,
           origin: true,
-        }).extend({ recurringOnly: z.boolean().optional() })
+        }).extend({
+          recurringOnly: z.boolean().optional(),
+          // En un reverso distingue el abono ya registrado del cargo a anular.
+          direction: z.enum(["debit", "credit"]).optional(),
+        })
       ),
       // El alta lista para cuando la persona dice «es otro movimiento»: con categoría, tipo y
       // distinctFrom hacia todos los candidatos. null en installment (se salda con pagar_cuota).

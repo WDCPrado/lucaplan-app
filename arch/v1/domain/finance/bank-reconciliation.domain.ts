@@ -378,6 +378,13 @@ export function isReconciliationDuplicate(a: DuplicateCandidate, b: DuplicateCan
   return isSameBankMovement(a, b, { days: STATEMENT_PAIR_DAYS, match: "amountOrDescription" })
 }
 
+/** Dos filas nuevas de la misma cartola pueden repetir comercio con importes distintos.
+ * Entre monedas se conserva la cautela por una posible liquidación en pesos. */
+export function isDuplicateAddition(a: BankMovementKey, b: BankMovementKey): boolean {
+  if (a.currency === b.currency && a.amount !== b.amount) return false
+  return isReconciliationDuplicate(a, b)
+}
+
 /** Qué hacer con un aviso por correo: ver `decideEmailNotice`. */
 export type EmailNoticeDecision =
   | { kind: "keep" }
@@ -388,7 +395,7 @@ export type EmailNoticeDecision =
 
 /**
  * Regla única del aviso por correo. `previous` es la fila con su mismo externalId (o null);
- * `nearby`, las altas conciliadas sin externalId de la misma cuenta y dirección a ±4 días.
+ * `nearby`, las altas conciliadas sin externalId de la misma cuenta y dirección dentro de la ventana de conciliación.
  * - fila previa conciliada → `keep`: la cartola prevalece sobre el aviso reprocesado.
  * - fila previa sin conciliar → `update`.
  * - sin fila previa: un solo candidato (importe o comercio) que coincide en importe Y comercio →
@@ -403,12 +410,12 @@ export function decideEmailNotice(
   if (previous)
     return previous.reconciled ? { kind: "keep" } : { kind: "update" }
   const candidates = nearby.filter((c) =>
-    isSameBankMovement(notice, c, { days: 4, match: "amountOrDescription" })
+    isSameBankMovement(notice, c, { days: STATEMENT_PAIR_DAYS, match: "amountOrDescription" })
   )
   if (
     candidates.length === 1 &&
     isSameBankMovement(notice, candidates[0], {
-      days: 4,
+      days: STATEMENT_PAIR_DAYS,
       match: "amountAndDescription",
     })
   )

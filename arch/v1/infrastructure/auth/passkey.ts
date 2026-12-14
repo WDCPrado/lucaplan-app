@@ -11,13 +11,6 @@ export const PASSKEY_NAME_MAX = 60
 // Sin renombrar: para cambiar el nombre se quita y se agrega de nuevo.
 export const PASSKEY_DISABLED_PATHS = ["/passkey/update-passkey"]
 
-// Al entrar, 401; al registrar, 400, porque un 401 ahí se lee como sesión vencida.
-const userNotVerified = (status: "UNAUTHORIZED" | "BAD_REQUEST") =>
-  new APIError(status, {
-    message: "El aparato no confirmó tu huella, cara o PIN.",
-    code: "PASSKEY_USER_NOT_VERIFIED",
-  })
-
 /**
  * `url`: el origen público de la app (la URL canónica o, en un PR de Railway, su dominio). Las
  * passkeys son de ese host y solo valen desde ese origen. Sin URL, el plugin toma el host de
@@ -31,16 +24,6 @@ export function createPasskeyPlugin(url?: string) {
     rpName: "Luca Plan",
     ...(url ? { rpID: new URL(url).hostname, origin: new URL(url).origin } : {}),
     authenticatorSelection: { residentKey: "required", userVerification: "required" },
-    registration: {
-      afterVerification: async ({ verification }) => {
-        if (!verification.registrationInfo?.userVerified) throw userNotVerified("BAD_REQUEST")
-      },
-    },
-    authentication: {
-      afterVerification: async ({ verification }) => {
-        if (!verification.authenticationInfo.userVerified) throw userNotVerified("UNAUTHORIZED")
-      },
-    },
   })
   const guard = {
     matcher: (ctx: { path?: string }) =>
@@ -59,22 +42,12 @@ export function createPasskeyPlugin(url?: string) {
         })
     }),
   }
-  // El plugin 1.6.33 fija "preferred" al entrar. authenticatorSelection solo rige al registrar.
-  const requireUserVerification = {
-    matcher: (ctx: { path?: string }) => ctx.path === "/passkey/generate-authenticate-options",
-    handler: createAuthMiddleware(async (ctx) => {
-      const options = ctx.context.returned
-      if (!options || typeof options !== "object" || !("challenge" in options)) return
-      return ctx.json({ ...options, userVerification: "required" })
-    }),
-  }
   const { hooks }: BetterAuthPlugin = plugin
   return {
     ...plugin,
     hooks: {
       ...hooks,
       before: [...(hooks?.before ?? []), guard],
-      after: [...(hooks?.after ?? []), requireUserVerification],
     },
   }
 }

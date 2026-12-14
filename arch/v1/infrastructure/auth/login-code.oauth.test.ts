@@ -76,7 +76,7 @@ test("OTP conserva continuación OAuth firmada y rechaza query alterada", async 
     token_endpoint_auth_method: "none",
     scope: "openid finance:read",
   })
-  assert.equal(registration.status, 200)
+  assert.equal(registration.status, 201)
   const { client_id } = await registration.json()
   const query = new URLSearchParams({
     client_id,

@@ -55,8 +55,8 @@ Entrar solo sirve con una passkey guardada, así que nunca crea cuentas (tampoco
 de `/setup`), y una cuenta bloqueada responde 403 `BANNED_USER` como con el código. Registrar
 exige una sesión de menos de un día (`freshAge` por defecto de Better Auth): si no, 403
 `SESSION_NOT_FRESH` y hay que volver a entrar. Se exige que el aparato verifique a la persona
-(huella, cara o PIN): sin eso no se guarda la passkey (400) ni se entra (401), con el código
-`PASSKEY_USER_NOT_VERIFIED`. El login pide `userVerification: "required"` al gestor desde el
+(huella, cara o PIN). Si falta esa verificación, Better Auth rechaza la firma (400) sin
+guardar la passkey ni iniciar sesión. El login pide `userVerification: "required"` al gestor desde el
 inicio. Una credencial sincronizada se puede usar en otro dispositivo para el mismo dominio.
 En el entorno compartido `development` el registro de llaves está deshabilitado. Para probar
 el registro usa el entorno temporal del PR con una llave de prueba.

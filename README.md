@@ -106,8 +106,8 @@ Cada pieza, en corto y con su documentación.
   Pantalla **Recurrentes**.
 - **Cuotas.** Planes de compras con tarjeta o de préstamos: ves la cuota del mes y cuánto falta.
   Viven dentro de Recurrentes (`/recurring#cuotas`).
-- **Reembolsos.** Vincular un abono a una compra sube el tope de esa categoría solo en el período
-  de la compra, sin tocar el gasto. Ver [docs/reimbursement-budgets.md](docs/reimbursement-budgets.md).
+- **Reembolsos.** Vincular un abono a una compra descuenta lo devuelto del gasto en el período
+  de la compra y conserva el tope de la categoría. Ver [docs/reimbursement-budgets.md](docs/reimbursement-budgets.md).
 - **Categorización con IA.** Entiende la glosa cruda (`Pago:payu *uber eats` es Comida), usa la
   descripción de cada categoría y aprende de tus recategorizaciones: ofrece aplicarlas a los
   movimientos parecidos. Sin clave de OpenAI la app funciona igual, pero los movimientos quedan
@@ -412,7 +412,9 @@ ports, así los casos de uso se prueban con `node --test` sin framework ni base 
 | `pnpm dev` | Desarrollo en http://localhost:3005 (migra y genera el cliente Prisma). |
 | `pnpm build` / `pnpm start` | Build de producción y servidor. |
 | `pnpm lint` / `pnpm typecheck` / `pnpm format` | ESLint, `tsc --noEmit` y Prettier. |
-| `pnpm test` | Tests con `node --test` (`arch/`, `lib/` y `scripts/`). Sin base de datos. |
+| `pnpm test` | Tests con `node --test` (`arch/`, `lib/`, `scripts/` y `checks/`). Sin base de datos. |
+| `pnpm verificar` | Reproduce los dos trabajos de Railway con Docker. |
+| `pnpm check:arquitectura` | Revisa dependencias de capas y acceso a datos. |
 | `pnpm setup:db` | Postgres en Docker, migraciones y seed demo. **Destructivo**, solo `localhost`. |
 | `pnpm setup:prisma` | `prisma generate` y `migrate deploy`, sin borrar datos. |
 | `pnpm migrate:db` | `migrate deploy` contra una base elegida por consola, con confirmación. |
@@ -446,9 +448,9 @@ la fuente canónica primero y luego lo demás. `AGENTS.md` y `CLAUDE.md` solo ap
 
 ## Contribuir
 
-1. Haz fork y crea una rama desde `master`; los PR van contra `master`.
+1. Crea una rama desde `development` y abre tu PR hacia `development`.
 2. Lee [docs/development.md](docs/development.md).
-3. Antes de abrir el PR: `pnpm lint && pnpm typecheck && pnpm test`.
+3. Cubre la regla nueva con una prueba que falle y comprueba el cambio con esa prueba.
 4. Respeta la regla de dependencias de `arch/` y los primitivos de shadcn/ui; si falta un
    componente, instálalo con `pnpm dlx shadcn@latest add <componente>`.
 

@@ -158,7 +158,7 @@ function fixture({
   return { db, jar, call, signIn, mine, other, blocked }
 }
 
-test("entrar con passkey no pide sesión ni correo y crea la sesión de su dueño", async () => {
+test("entrar con passkey exige verificar a la persona sin pedir sesión ni correo", async () => {
   const f = fixture()
   const res = await f.call("GET", "/passkey/generate-authenticate-options")
   assert.equal(res.status, 200)
@@ -166,7 +166,10 @@ test("entrar con passkey no pide sesión ni correo y crea la sesión de su dueñ
   assert.equal(options.rpId, "localhost")
   assert.ok(options.challenge)
   assert.equal(options.allowCredentials, undefined)
-  const signedIn = await f.signIn()
+  assert.equal(options.userVerification, "required")
+  const signedIn = await f.call("POST", "/passkey/verify-authentication", {
+    response: f.mine.assertion(options.challenge),
+  })
   assert.equal(signedIn.status, 200)
   assert.equal((await signedIn.json()).user.id, "me")
   assert.equal(f.db.session.length, 1)
@@ -267,8 +270,8 @@ test("renombrar está deshabilitado", async () => {
 test("una firma sin verificar a la persona (huella, cara o PIN) no entra", async () => {
   const f = fixture()
   const res = await f.signIn(f.mine, { uv: false })
-  assert.equal(res.status, 401)
-  assert.equal((await res.json()).code, "PASSKEY_USER_NOT_VERIFIED")
+  assert.equal(res.status, 400)
+  assert.equal((await res.json()).code, "AUTHENTICATION_FAILED")
   assert.equal(f.db.session.length, 0)
 })
 
@@ -287,7 +290,7 @@ test("registrar guarda la passkey solo si el aparato verificó a la persona", as
   }
   const sinUv = await register(false)
   assert.equal(sinUv.res.status, 400)
-  assert.equal((await sinUv.res.json()).code, "PASSKEY_USER_NOT_VERIFIED")
+  assert.equal((await sinUv.res.json()).code, "FAILED_TO_VERIFY_REGISTRATION")
   assert.equal(f.db.passkey.length, 3)
   const conUv = await register(true)
   assert.equal(conUv.res.status, 200)

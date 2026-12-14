@@ -25,6 +25,7 @@ const fake: Record<string, unknown> = {
   },
   category: { findFirst: async () => ({ id: "comida", name: "Comida" }) },
   appSetting: { findMany: async () => [] },
+  holiday: { findMany: async () => [] },
 }
 ;(globalThis as unknown as { prisma: unknown }).prisma = fake
 

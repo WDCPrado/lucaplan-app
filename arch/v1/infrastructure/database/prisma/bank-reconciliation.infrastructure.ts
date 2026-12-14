@@ -6,8 +6,11 @@ import type {
 } from "../../../domain/finance/bank-reconciliation.domain.ts"
 import type {
   CreditKind,
+  Direction,
   InternalKind,
 } from "../../../domain/finance/finance.domain.ts"
+import type { CurrencyCode } from "../../../domain/finance/money.ts"
+import type { Periodicity } from "../../../domain/finance/recurring.domain.ts"
 import { Prisma } from "./generated/client.ts"
 
 const json = (value: unknown) =>
@@ -50,6 +53,7 @@ function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
     rows: {
       id: string
       recurringTemplateId: string | null
+      periodKey: string | null
       reconciliation: Prisma.JsonValue
     }[]
   } | null = null
@@ -67,7 +71,7 @@ function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
         include: { buckets: { orderBy: { id: "asc" } } },
       })
       if (!account) return null
-      const [rows, categories, links, loans, cards, learned, topIncome, sources] =
+      const [rows, categories, links, loans, cards, learned, topIncome, sources, templates] =
         await Promise.all([
         db.transaction.findMany({
           where: { accountId: account.id, userId },
@@ -142,6 +146,17 @@ function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
           orderBy: { id: "asc" },
           include: { amounts: { orderBy: [{ year: "asc" }, { month: "asc" }] } },
         }),
+        db.recurringTemplate.findMany({
+          where: { userId, accountId, isActive: true },
+          orderBy: { id: "asc" },
+          include: {
+            transactions: {
+              where: { userId, periodKey: { not: null } },
+              select: { id: true, periodKey: true },
+              orderBy: { id: "asc" },
+            },
+          },
+        }),
       ])
       loaded = { account, rows }
       const legacyCutoff =
@@ -156,6 +171,25 @@ function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
           reconciledUntil: account.reconciledUntil?.toISOString() ?? null,
           learnedIncomeCategories: learned,
           topIncomeCategoryId: topIncome[0]?.categoryId ?? null,
+          recurringTemplates: templates.map((t) => ({
+            id: t.id,
+            userId: t.userId,
+            accountId: t.accountId,
+            categoryId: t.categoryId,
+            label: t.label,
+            description: t.description,
+            direction: t.direction as Direction,
+            baseAmount: t.baseAmount.toString(),
+            currency: t.currency as CurrencyCode,
+            tolerancePct: t.tolerancePct,
+            periodicity: t.periodicity as Periodicity,
+            dayOfMonth: t.dayOfMonth,
+            startDate: t.startDate.toISOString().slice(0, 10),
+            endDate: t.endDate?.toISOString().slice(0, 10) ?? null,
+            isActive: t.isActive,
+            url: t.url,
+            transactions: t.transactions,
+          })),
           incomeSources: sources.map((src) => ({
             id: src.id,
             name: src.name,
@@ -312,9 +346,26 @@ function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
       }
       for (const c of plan.corrections) {
         const row = rows.find((r) => r.id === c.before.id)!
+        const { recurringTemplateId, periodKey } = c.after
+        const link = recurringTemplateId && periodKey ? { recurringTemplateId, periodKey } : null
+        // El aviso conserva su ID y externalId. Solo se libera el compromiso sintético de ese período.
+        if (link) {
+          await db.transaction.deleteMany({
+            where: {
+              ...link,
+              userId,
+              accountId: account.id,
+              status: "pending",
+              origin: "system",
+              externalId: null,
+              installmentItemId: null,
+            },
+          })
+        }
         await db.transaction.update({
           where: { id: row.id, userId },
           data: {
+            ...link,
             transactionDate: new Date(c.after.date + "T00:00:00Z"),
             description: c.after.description,
             amount: c.after.amount,
@@ -327,7 +378,7 @@ function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
               source: plan.source,
               evidence: c.after.evidence,
               recurringSettlement: c.after.settleRecurringCharge === true,
-              recurringTemplateId: row.recurringTemplateId,
+              recurringTemplateId: link?.recurringTemplateId ?? row.recurringTemplateId,
               ...(c.after.correctedLoanPlanId
                 ? { correctedLoanPlanId: c.after.correctedLoanPlanId }
                 : {}),
@@ -341,34 +392,53 @@ function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
       }
       const addedIds: string[] = []
       for (const a of plan.additions) {
-        const added = await db.transaction.create({
-          data: {
-            userId,
-            accountId: account.id,
-            transactionDate: new Date(a.date + "T00:00:00Z"),
-            description: a.description,
-            amount: a.amount,
-            currency: a.currency,
-            categoryId: a.categoryId,
-            bucketId: a.bucketId,
-            direction: a.direction,
-            isInternal: a.isInternal,
-            origin: "statement",
-            creditKind: a.creditKind ?? null,
-            internalKind: a.internalKind ?? null,
-            reversalOfId: a.reversalOfId ?? null,
-            incomeSourceId: a.incomeSourceId ?? null,
-            reviewed: true,
-            reconciliation: json({
-              source: plan.source,
-              evidence: a.evidence,
-              distinctFrom: a.distinctFrom ?? [],
-              bankPostingDate: a.date,
-              snapshotAt: plan.snapshotAt,
-              reconciledAt: now.toISOString(),
-            }),
-          },
-        })
+        const data = {
+          userId,
+          accountId: account.id,
+          transactionDate: new Date(a.date + "T00:00:00Z"),
+          description: a.description,
+          amount: a.amount,
+          currency: a.currency,
+          categoryId: a.categoryId,
+          bucketId: a.bucketId,
+          direction: a.direction,
+          isInternal: a.isInternal,
+          origin: "statement",
+          status: "confirmed",
+          creditKind: a.creditKind ?? null,
+          internalKind: a.internalKind ?? null,
+          reversalOfId: a.reversalOfId ?? null,
+          incomeSourceId: a.incomeSourceId ?? null,
+          recurringTemplateId: a.recurringTemplateId ?? null,
+          periodKey: a.periodKey ?? null,
+          reviewed: true,
+          reconciliation: json({
+            source: plan.source,
+            evidence: a.evidence,
+            distinctFrom: a.distinctFrom ?? [],
+            bankPostingDate: a.date,
+            snapshotAt: plan.snapshotAt,
+            reconciledAt: now.toISOString(),
+          }),
+        }
+        // El compromiso se convierte en el cargo real sin borrar ni duplicar el movimiento.
+        const pending = a.recurringTemplateId && rows.find(
+          (r) => r.recurringTemplateId === a.recurringTemplateId && r.periodKey === a.periodKey
+        )
+        const added = pending
+          ? await db.transaction.update({
+              where: {
+                id: pending.id,
+                userId,
+                accountId: account.id,
+                recurringTemplateId: a.recurringTemplateId,
+                periodKey: a.periodKey,
+                status: "pending",
+                origin: "system",
+              },
+              data,
+            })
+          : await db.transaction.create({ data })
         addedIds.push(added.id)
       }
       // El monto del mes de cada programado que recibió un abono vinculado queda en lo recibido.

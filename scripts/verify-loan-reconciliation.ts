@@ -1,6 +1,6 @@
 // PostgreSQL real en CI; solo una base local desechable, nunca DATABASE_URL del usuario.
 import assert from "node:assert/strict"
-import type { BankReconciliationInput } from "../lib/schemas/bank-reconciliation.ts"
+import { reconciliationPreviewSchema, type BankReconciliationInput } from "../lib/schemas/bank-reconciliation.ts"
 import type { BankReconciliationPlan } from "../arch/v1/domain/finance/bank-reconciliation.domain.ts"
 
 const url = new URL(
@@ -275,6 +275,177 @@ try {
   )
   console.log(
     "Loan reconciliation: preview, ownership, stale token, rollback, identity, balances, audit and retry OK"
+  )
+  // La cartola es el primer aviso. El pendiente no es un segundo pago ni un duplicado bancario.
+  const template = await prisma.recurringTemplate.create({
+    data: {
+      userId,
+      accountId: account.id,
+      categoryId: category.id,
+      description: "Seguro 360",
+      label: "Seguro",
+      baseAmount: 10000,
+      tolerancePct: 5,
+      currency: "CLP",
+      direction: "debit",
+      dayOfMonth: 2,
+      startDate: new Date("2026-11-02"),
+    },
+  })
+  const period = { recurringTemplateId: template.id, periodKey: "2026-11" }
+  const pending = await prisma.transaction.create({
+    data: {
+      ...period,
+      userId,
+      accountId: account.id,
+      categoryId: category.id,
+      description: "Seguro 360",
+      amount: 10000,
+      currency: "CLP",
+      direction: "debit",
+      transactionDate: new Date("2026-11-02"),
+      origin: "system",
+      status: "pending",
+    },
+  })
+  const { proponerConciliacion } =
+    await import("../arch/v1/application/finance-use-cases/propose-reconciliation.ts")
+  const proposal = await proponerConciliacion(deps, userId, account.id, {
+    source: "Cartola de prueba",
+    snapshotAt: "2026-11-03T16:00:00Z",
+    buckets: input.buckets,
+    rows: [
+      {
+        date: "2026-11-02",
+        description: "Cargo Seguro 360",
+        amount: 10500,
+        currency: "CLP",
+        direction: "debit",
+        kind: "purchase",
+      },
+    ],
+  })
+  assert.deepEqual(proposal.ambiguous, [])
+  const statement = proposal.reconcileInput
+  const check = reconciliationPreviewSchema.parse(
+    await reconcileBankAccount(deps, userId, statement, undefined, now)
+  )
+  assert.equal(check.additions[0]?.recurringTemplateId, template.id)
+  assert.ok(await prisma.transaction.findUnique({ where: { id: pending.id } }))
+  assert.ok(check.previewToken)
+  for (let retry = 0; retry < 2; retry++)
+    await reconcileBankAccount(deps, userId, statement, check.previewToken, now)
+  const charges = await prisma.transaction.findMany({
+    where: { userId, ...period },
+  })
+  assert.deepEqual(
+    charges.map((t) => [
+      t.status,
+      t.origin,
+      Number(t.amount),
+      t.description,
+      t.categoryId,
+    ]),
+    [["confirmed", "statement", 10500, "Cargo Seguro 360", category.id]]
+  )
+  assert.deepEqual(
+    decideEmailNotice(
+      {
+        date: "2026-11-02",
+        direction: "debit",
+        description: "Seguro 360",
+        amount: 10500,
+        currency: "CLP",
+      },
+      null,
+      charges.map((t) => ({
+        id: t.id,
+        date: "2026-11-02",
+        direction: t.direction,
+        description: t.description,
+        amount: Number(t.amount),
+        currency: t.currency,
+      }))
+    ),
+    { kind: "link", id: charges[0].id }
+  )
+  assert.equal(charges[0].id, pending.id)
+  // Al mes siguiente llega primero un aviso fuera de tolerancia. La cartola trae el cobro real.
+  const december = { ...period, periodKey: "2026-12" }
+  const common = {
+    userId,
+    accountId: account.id,
+    categoryId: category.id,
+    description: "Seguro 360",
+    currency: "CLP",
+    direction: "debit",
+    transactionDate: new Date("2026-12-02"),
+  }
+  await prisma.transaction.create({
+    data: {
+      ...common,
+      ...december,
+      amount: 10000,
+      origin: "system",
+      status: "pending",
+    },
+  })
+  const notice = await prisma.transaction.create({
+    data: {
+      ...common,
+      amount: 11000,
+      origin: "email",
+      status: "confirmed",
+      externalId: "seguro-qa",
+    },
+  })
+  const { reconcileInput: correctedCharge } = await proponerConciliacion(
+    deps,
+    userId,
+    account.id,
+    {
+      source: "Segunda cartola",
+      snapshotAt: "2026-12-03T16:00:00Z",
+      buckets: input.buckets,
+      rows: [
+        {
+          date: "2026-12-02",
+          description: "Cargo Seguro 360",
+          amount: 10300,
+          currency: "CLP",
+          direction: "debit",
+          kind: "purchase",
+        },
+      ],
+    }
+  )
+  const next = new Date("2026-12-03T18:00:00Z")
+  const review = reconciliationPreviewSchema.parse(
+    await reconcileBankAccount(deps, userId, correctedCharge, undefined, next)
+  )
+  assert.equal(review.corrections[0].after.recurringTemplateId, template.id)
+  assert.ok(review.previewToken)
+  await reconcileBankAccount(
+    deps,
+    userId,
+    correctedCharge,
+    review.previewToken,
+    next
+  )
+  const paid = await prisma.transaction.findMany({
+    where: { userId, ...december },
+  })
+  assert.deepEqual(
+    paid.map((t) => [t.id, t.externalId, Number(t.amount), t.status]),
+    [[notice.id, notice.externalId, 10300, "confirmed"]]
+  )
+  assert.equal(
+    (paid[0].reconciliation as { original: { amount: number } }).original
+      .amount,
+    11000
+  )
+  console.log(
+    "Statement recurring: preview, payment, pending replacement, correction and retry OK"
   )
 } finally {
   await prisma.bankReconciliation.deleteMany({ where: { userId } })

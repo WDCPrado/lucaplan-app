@@ -229,3 +229,13 @@ test("Dado la cuota de octubre del Notebook ($100.000) vencida e impaga, cuando 
   const [after] = await installmentPlanRepository.listActiveByAccount("tarjeta", "card")
   assert.equal(committedForMonth(after, octubre).toMajor(), 0)
 })
+
+test("el seguro de un crédito de consumo no salda una cuota aunque el importe coincida", async () => {
+  reset([{ ...cardPlan({ id: "prestamo" }), kind: "loan", accountId: "corriente", sourceTransactionId: null }], [{
+    id: "poliza", userId: "u1", externalId: "seguro", accountId: "corriente",
+    amount: "100000", currency: "CLP", transactionDate: utc("2026-08-07"),
+    description: "Seguro crédito de consumo", isInternal: false, installmentItemId: null,
+  }])
+  assert.equal(await runInstallmentsForImported("u1", ["seguro"]), 0)
+  assert.deepEqual(settledIds(), [])
+})

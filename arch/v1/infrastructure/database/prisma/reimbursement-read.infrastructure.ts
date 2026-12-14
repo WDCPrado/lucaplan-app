@@ -1,8 +1,18 @@
 import { prisma } from "./client.ts"
-import type { ReimbursementRead } from "../../../domain/finance/reimbursement.domain.ts"
+import type { ReimbursementRead, ReimbursementReadRepository } from "../../../domain/finance/reimbursement.domain.ts"
 
-/** Batch lookup for budget and movement-link read views. */
-export const reimbursementReadRepository = {
+export const reimbursementReadRepository: ReimbursementReadRepository = {
+  async listLinksForTransaction(userId, id) {
+    const source = await prisma.transaction.findFirst({ where: { id, userId }, select: { id: true } })
+    if (!source) return []
+    const rows = await prisma.expenseReimbursement.findMany({
+      where: { userId, OR: [{ expenseId: id }, { creditId: id }] },
+      select: { id: true, expenseId: true, creditId: true, amount: true },
+      orderBy: { createdAt: "asc" },
+    })
+    return rows.map(row => ({ ...row, amount: Number(row.amount) }))
+  },
+
   async listForTransactions(userId: string, ids: string[]): Promise<ReimbursementRead[]> {
     if (ids.length === 0) return []
     const rows = await prisma.expenseReimbursement.findMany({

@@ -76,15 +76,13 @@ import { currencyPositions } from "./financial-position.ts"
 const CLP = "CLP" as const
 
 import type { IncomeSourceRepository } from "../../domain/finance/income-source.domain.ts"
-import { type ReimbursementRead } from "../../domain/finance/reimbursement.domain.ts"
+import type { ReimbursementReadRepository } from "../../domain/finance/reimbursement.domain.ts"
 
 type ReadDeps = {
   balanceBuckets?: BalanceBucketRepository
   // Opcional: los ingresos programados (WDC-185) entran al ingreso del plan. Sin él, solo abonos.
   incomeSources?: IncomeSourceRepository
-  reimbursements?: {
-    listForTransactions(userId: string, ids: string[]): Promise<ReimbursementRead[]>
-  }
+  reimbursements?: Pick<ReimbursementReadRepository, "listForTransactions">
   // Opcional: solo las vistas que muestran movimientos marcan su estado de recurrencia.
   recurring?: RecurringTemplateRepository
   // Opcional: el presupuesto suma las cuotas del mes al comprometido de su categoría.
@@ -295,11 +293,15 @@ async function clpView(
     return rate === null ? null : { ...t, amount: toClp(t.amount, rate) }
   })
   return {
-    clpTxs: converted.filter((t): t is Transaction => t !== null),
+    // Solo los gastos convertidos entran al plan CLP. En los abonos USD el equivalente
+    // es informativo (clpAmounts): el ingreso y lo recibido se miden por moneda.
+    clpTxs: converted.filter(
+      (t, i): t is Transaction => t !== null && (t.direction === "debit" || txs[i].amount.currency === CLP)
+    ),
     clpAmounts: txs.map((t, i) =>
       t.amount.currency === "CLP" ? null : converted[i]?.amount.toMajor() ?? null
     ),
-    rateUnavailable: converted.some((t) => t === null),
+    rateUnavailable: converted.some((t, i) => t === null && txs[i].direction === "debit"),
   }
 }
 
@@ -651,8 +653,20 @@ export async function listUncategorized(
   }
 }
 
-// Búsqueda de movimientos con filtros combinados. Devuelve TransactionDTO[] (sin "quedan" histórico,
-// que es propio de la vista por periodo). editable según el origen de la cuenta.
+export async function getReimbursementLinks(
+  deps: ReadDeps & { reimbursements: ReimbursementReadRepository },
+  userId: string,
+  id: string
+) {
+  const rows = await deps.reimbursements.listLinksForTransaction(userId, id)
+  const links = await Promise.all(rows.map(async row => {
+    const counterpartId = row.expenseId === id ? row.creditId : row.expenseId
+    const transaction = await getLinkedTransactionDTO(deps, userId, counterpartId)
+    return transaction ? { id: row.id, amount: row.amount, transaction } : null
+  }))
+  return { links: links.filter(link => link !== null) }
+}
+
 /** Detalle de un movimiento para navegación directa desde un reembolso relacionado. */
 export async function getLinkedTransactionDTO(deps: ReadDeps, userId: string, transactionId: string): Promise<TransactionDTO | null> {
   const tx = await deps.transactions.findById(transactionId)
@@ -661,6 +675,8 @@ export async function getLinkedTransactionDTO(deps: ReadDeps, userId: string, tr
   return (await searchResultDTOs(deps, userId, [tx], cats, accounts))[0] ?? null
 }
 
+// Búsqueda de movimientos con filtros combinados. Devuelve TransactionDTO[] (sin "quedan" histórico,
+// que es propio de la vista por periodo). editable según el origen de la cuenta.
 export async function searchTransactions(
   deps: ReadDeps,
   userId: string,

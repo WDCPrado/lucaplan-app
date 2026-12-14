@@ -3,6 +3,7 @@
 // que `2-casos/` agrega los casos de cada dominio. No decide el entorno: eso es de scripts/seed.ts.
 
 import { prisma } from "../../../../arch/v1/infrastructure/database/prisma/client.ts"
+import { DEMO_EMAIL, DEVELOPMENT_DEMO_ID, demoEnvironment, isDevelopmentDemoUser } from "../../../../lib/pr-demo.ts"
 import { randomUUID } from "node:crypto"
 
 // Lo que reciben los casos: la cuenta ya sembrada y lo que casi siempre necesitan, para que no
@@ -61,13 +62,21 @@ const RECURRING: [string, string, number, number, string][] = [
 ]
 
 async function resolveUser(email: string, nombre: string) {
+  const shared = demoEnvironment(process.env) === "development"
+  if (shared && email !== DEMO_EMAIL) throw new Error("Correo de cuenta demo inválido.")
   const existing = await prisma.user.findUnique({ where: { email } })
   if (!existing) {
     const user = await prisma.user.create({
       // La demo ya hizo el onboarding: entra directo al dashboard.
-      data: { id: randomUUID(), name: nombre, email, role: "USER", onboardingCompletedAt: new Date() },
+      data: {
+        id: shared ? DEVELOPMENT_DEMO_ID : randomUUID(),
+        name: nombre, email, role: "USER", onboardingCompletedAt: new Date(),
+      },
     })
     return { id: user.id, fresh: true }
+  }
+  if (shared && !isDevelopmentDemoUser(existing)) {
+    throw new Error("No se puede resembrar la cuenta demo: identidad o rol inesperado.")
   }
   // El título de la escena pudo cambiar desde la siembra anterior, y el login lo lee de acá.
   await prisma.user.update({ where: { id: existing.id }, data: { name: nombre } })

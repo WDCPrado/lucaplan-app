@@ -5,13 +5,16 @@ import { todayKey } from "../../../shared/today.ts"
 import { NotOwnerError } from "../../domain/finance/finance.domain.ts"
 import {
   canReconcileCorrection,
-  isSameBankMovement,
+  isDuplicateAddition,
+  isReconciliationDuplicate,
+  STATEMENT_PAIR_DAYS as PAIR_DAYS,
   normalizeMerchant,
   type BankReconciliationStore,
   type ReconciliationMovement,
   type ReconciliationState,
   type StatementRowKind,
 } from "../../domain/finance/bank-reconciliation.domain.ts"
+import { equivalentBankText } from "../../domain/finance/bank-text.ts"
 import { normalizeMovementText } from "../../domain/finance/categorization-learning.domain.ts"
 import { nearestOccurrence } from "../../domain/finance/income-source.domain.ts"
 import type {
@@ -22,7 +25,6 @@ import type {
 } from "../../../../lib/schemas/bank-reconciliation.ts"
 
 const DAY = 86_400_000
-const PAIR_DAYS = 5
 const REVERSAL_DAYS = 30
 const INCOME_AMOUNT_TOLERANCE = 0.15
 const daysApart = (a: string, b: string) =>
@@ -107,6 +109,7 @@ export function proposeReconciliation(
     rows.splice(i, 1)
   }
 
+  const beforeCut = (m: ReconciliationMovement) => !!reconciledDay && m.date < reconciledDay
   const confirmed = state.movements.filter((m) => m.status === "confirmed")
   const used = new Set<string>() // movimientos que ya tienen fila o decisión
   // Parecido a una fila del día del corte pero no corregible: la cartola lo trae, así que su saldo ya
@@ -130,41 +133,52 @@ export function proposeReconciliation(
       ? true
       : m.direction === r.direction
 
-  // 2. Par exacto (dirección, moneda, importe, ±5 días), 1 a 1 y el más cercano primero: se ordenan
-  // todos los pares posibles por distancia, así una fila no le quita el suyo a otra más cercana.
-  const exact = rows
-    .flatMap((r) =>
-      confirmed
-        .filter(
-          (m) =>
-            sameSide(r, m) &&
-            m.currency === r.currency &&
-            m.amount === r.amount &&
-            daysApart(m.date, r.date) <= PAIR_DAYS
-        )
-        .map((m) => ({ r, m, d: daysApart(m.date, r.date) }))
-    )
-    .sort(
-      (a, b) =>
-        a.d - b.d || a.r.rowIndex - b.r.rowIndex || a.m.id.localeCompare(b.m.id)
-    )
+  // 2. El monto solo no identifica al comercio. Exige el par más cercano en ambos sentidos,
+  // sin desempatar por ID ni por el orden de la cartola.
+  const compatible = (r: (typeof rows)[number], m: ReconciliationMovement) =>
+    !beforeCut(m) && sameSide(r, m) && daysApart(m.date, r.date) <= PAIR_DAYS &&
+    (m.isInternal ? m.internalKind === r.kind :
+      !ADDITION_KIND[r.kind]?.isInternal && r.kind !== "card_payment" &&
+      (r.kind !== "reversal" || m.creditKind === "reversal") &&
+      equivalentBankText(r.description, m.description))
+  const exact = rows.flatMap((r) =>
+    confirmed.filter((m) => m.currency === r.currency && m.amount === r.amount && compatible(r, m))
+      .map((m) => ({ r, m, distance: daysApart(m.date, r.date) }))
+  )
   const pairedRows = new Set<number>()
-  for (const { r, m } of exact) {
-    if (pairedRows.has(r.rowIndex) || used.has(m.id)) continue
-    pairedRows.add(r.rowIndex)
-    pair(r.rowIndex, m)
-    // Fechado en la app después del corte pero el banco lo trae antes: sin llevarlo a la fecha de la
-    // fila, el saldo del documento ya lo incluye y la proyección lo sumaría otra vez.
-    if (m.date > cutoffDay && r.date <= cutoffDay)
-      corrections.push({
-        transactionId: m.id,
-        date: r.date,
-        description: m.description,
-        amount: m.amount,
-        currency: r.currency, // par exacto: la misma moneda
-        categoryId: m.categoryId,
-        evidence: evidence(r.rowIndex),
-      })
+  const disputed = new Set<number>()
+  const disputedReversals = new Map<number, ReconciliationMovement[]>()
+  for (let distance = 0; distance <= PAIR_DAYS; distance++) {
+    const group = exact.filter(({ r, m, distance: d }) =>
+      d === distance && !pairedRows.has(r.rowIndex) && !used.has(m.id) && !disputed.has(r.rowIndex))
+    const byRow = Map.groupBy(group, ({ r }) => r)
+    const byMovement = Map.groupBy(group, ({ m }) => m)
+    for (const { r, m } of group) {
+      if (byRow.get(r)?.length !== 1 || byMovement.get(m)?.length !== 1) {
+        if (r.kind === "reversal") {
+          const credits = disputedReversals.get(r.rowIndex) ?? []
+          credits.push(m)
+          disputedReversals.set(r.rowIndex, credits)
+        }
+        disputed.add(r.rowIndex)
+        used.add(m.id)
+        continue
+      }
+      pairedRows.add(r.rowIndex)
+      pair(r.rowIndex, m)
+      // Fechado en la app después del corte pero el banco lo trae antes: sin llevarlo a la fecha de la
+      // fila, el saldo del documento ya lo incluye y la proyección lo sumaría otra vez.
+      if (m.date > cutoffDay && r.date <= cutoffDay)
+        corrections.push({
+          transactionId: m.id,
+          date: r.date,
+          description: m.description,
+          amount: m.amount,
+          currency: r.currency, // par exacto: la misma moneda
+          categoryId: m.categoryId,
+          evidence: evidence(r.rowIndex),
+        })
+    }
   }
 
   const candidate = (m: ReconciliationMovement) => ({
@@ -175,6 +189,7 @@ export function proposeReconciliation(
     currency: m.currency,
     categoryId: m.categoryId,
     origin: m.origin,
+    ...(m.recurringOnly ? { recurringOnly: true } : {}),
   })
 
   // Solo es candidato lo que la conciliación puede llevar a la fila: mismo importe y moneda, o un
@@ -190,25 +205,30 @@ export function proposeReconciliation(
   // no: su importe es una parte de la compra, no la compra (queda para pagar_cuota).
   for (const r of rows) {
     if (pairedRows.has(r.rowIndex)) continue
-    if (r.kind === "installment") {
+    if (r.kind === "installment" || r.kind === "reversal") {
       pending.push(r)
       continue
     }
-    const merchant = normalizeMerchant(r.description)
-    const found = confirmed.filter(
-      (m) =>
-        !used.has(m.id) &&
-        sameSide(r, m) &&
-        normalizeMerchant(m.description) === merchant &&
-        daysApart(m.date, r.date) <= PAIR_DAYS &&
-        correctable(m, r)
-    )
+    const nearby = confirmed.filter((m) => !pairOf.has(m.id) && compatible(r, m))
+    // El pago pertenece a un plan. Cambiar el importe requiere revisar la cuota con ese plan.
+    const installments = nearby.filter((m) => m.installmentItemId && !correctable(m, r))
+    if (installments.length) {
+      for (const m of installments) {
+        used.add(m.id)
+        if (m.date === cutoffDay) heldSameDay.add(m.id)
+      }
+      ambiguous.push({ rowIndex: r.rowIndex, reason: "installment", candidates: [], addition: null })
+      continue
+    }
+    const found = nearby.filter((m) => correctable(m, r))
     if (!found.length) {
       pending.push(r)
       continue
     }
     const [m] = found
-    if (found.length === 1) {
+    if (found.length === 1 && !used.has(m.id) &&
+      !rows.some((other) => other !== r && !pairedRows.has(other.rowIndex) &&
+        other.kind !== "installment" && compatible(other, m))) {
       pair(r.rowIndex, m)
       corrections.push({
         transactionId: m.id,
@@ -283,6 +303,23 @@ export function proposeReconciliation(
 
   // 4. Filas sin par → altas con su tipo.
   const additions: Addition[] = []
+  // Antes de decidir, contar todos los reversos que podrían anular cada cargo. Reservar
+  // candidatos durante el recorrido haría depender el resultado del orden de las filas.
+  const chargesByRow = new Map<number, ReconciliationMovement[]>()
+  const reversalsPerCharge = new Map<string, number>()
+  for (const r of pending) {
+    if (r.kind !== "reversal") continue
+    const charges = confirmed.filter((m) =>
+      m.direction === "debit" && !m.isInternal && !m.reimbursementAmount && !m.linked &&
+      (!used.has(m.id) || pairOf.has(m.id)) &&
+      !corrections.some((c) => c.transactionId === m.id) &&
+      m.currency === r.currency && m.amount === r.amount &&
+      m.date <= r.date && daysApart(m.date, r.date) <= REVERSAL_DAYS &&
+      equivalentBankText(m.description, r.description)
+    )
+    chargesByRow.set(r.rowIndex, charges)
+    for (const m of charges) reversalsPerCharge.set(m.id, (reversalsPerCharge.get(m.id) ?? 0) + 1)
+  }
   const reversalTargets = new Set<string>()
   for (const r of pending) {
     const doubt = ambiguous.find((a) => a.rowIndex === r.rowIndex)
@@ -320,40 +357,8 @@ export function proposeReconciliation(
     // emparejados con otra fila o anulados se declaran distintos con su evidencia; cualquier otro lo
     // decide la persona.
     const similar = state.movements.filter((m) =>
-      isSameBankMovement(addition, m, { days: 4, match: "amountOrDescription" })
+      isReconciliationDuplicate(addition, m)
     )
-    if (r.kind === "reversal") {
-      // El cargo que anula: mismo comercio e importe, hasta 30 días antes. Nunca un interno ni un
-      // candidato que otra fila deja para decidir (su par con una fila sí: el reverso lo anula).
-      const merchant = normalizeMerchant(r.description)
-      const charges = confirmed.filter(
-        (m) =>
-          m.direction === "debit" &&
-          !m.isInternal &&
-          (!used.has(m.id) || pairOf.has(m.id)) &&
-          !reversalTargets.has(m.id) &&
-          !m.reimbursementAmount &&
-          !m.linked &&
-          !corrections.some((c) => c.transactionId === m.id) &&
-          m.currency === r.currency &&
-          m.amount === r.amount &&
-          normalizeMerchant(m.description) === merchant &&
-          m.date <= r.date &&
-          daysApart(m.date, r.date) <= REVERSAL_DAYS
-      )
-      if (charges.length === 1) {
-        reversalTargets.add(charges[0].id)
-        addition.reversalOfId = charges[0].id
-      } else if (!doubt) {
-        ambiguous.push({
-          rowIndex: r.rowIndex,
-          reason: charges.length ? "multiple_candidates" : "reversal_without_charge",
-          candidates: charges.map(candidate),
-          addition: withDistinct(addition, similar),
-        })
-        continue
-      }
-    }
     const explained = (m: ReconciliationMovement) =>
       pairOf.has(m.id) || m.status === "reversed" || m.status === "duplicated"
     const ready = withDistinct(addition, similar)
@@ -361,15 +366,47 @@ export function proposeReconciliation(
       doubt.addition = ready
       continue
     }
-    const unexplained = similar.filter((m) => !explained(m))
+    const unexplained = similar.filter((m) =>
+      !explained(m) && (!beforeCut(m) || (m.amount === r.amount && m.currency === r.currency))
+    )
     // Dos altas parecidas en el mismo lote se rechazan: la segunda se concilia por separado.
     const twin = additions.some((a) =>
-      isSameBankMovement(addition, a, { days: 4, match: "amountOrDescription" })
+      isDuplicateAddition(addition, a)
     )
+    if (r.kind === "reversal") {
+      const charges = chargesByRow.get(r.rowIndex) ?? []
+      const credits = disputedReversals.get(r.rowIndex)
+      if (credits) {
+        // Elegir el abono existente no crea un reverso ni permite anular otro cargo.
+        for (const charge of charges) used.add(charge.id)
+        ambiguous.push({
+          rowIndex: r.rowIndex,
+          reason: "multiple_candidates",
+          candidates: credits.map(m => ({ ...candidate(m), direction: "credit" as const })),
+          addition: ready,
+        })
+        continue
+      }
+      if (charges.length === 1 && reversalsPerCharge.get(charges[0].id) === 1 &&
+          !unexplained.length && !twin) {
+        reversalTargets.add(charges[0].id)
+        additions.push({ ...ready, reversalOfId: charges[0].id })
+      } else {
+        // Ni la duda ni omitir el abono permiten anular sus candidatos como retención.
+        for (const charge of charges) used.add(charge.id)
+        ambiguous.push({
+          rowIndex: r.rowIndex,
+          reason: charges.length || twin ? "multiple_candidates" : "reversal_without_charge",
+          candidates: twin ? [] : charges.map(candidate),
+          addition: twin ? null : ready,
+        })
+      }
+      continue
+    }
     if (unexplained.length || twin) {
       // Lo que no se puede corregir a la fila no se ofrece (solo queda el alta) ni se reserva: sigue
       // su camino como retención o posterior al corte.
-      const offered = unexplained.filter((m) => correctable(m, addition))
+      const offered = unexplained.filter((m) => !beforeCut(m) && correctable(m, addition))
       for (const m of offered) used.add(m.id)
       for (const m of unexplained)
         if (!offered.includes(m) && m.date === cutoffDay) heldSameDay.add(m.id)
@@ -377,7 +414,7 @@ export function proposeReconciliation(
         rowIndex: r.rowIndex,
         reason: "multiple_candidates",
         candidates: offered.map(candidate),
-        addition: ready,
+        addition: twin ? null : ready,
       })
       continue
     }
@@ -393,6 +430,8 @@ export function proposeReconciliation(
         evidence: cap(
           pairOf.has(m.id)
             ? `${a.evidence}; ${m.id} es el par de la fila ${pairOf.get(m.id)! + 1}`
+            : beforeCut(m)
+              ? `${a.evidence}; ${m.id} pertenece a un período ya conciliado`
             : m.status === "reversed" || m.status === "duplicated"
               ? `${a.evidence}; ${m.id} está anulado o duplicado en la app`
               : !correctable(m, a)
@@ -439,16 +478,16 @@ export function proposeReconciliation(
     .map((p) => p.transactionId)
     .filter((id) => {
       const m = state.movements.find((m) => m.id === id)
-      return !!m && dateOf(m) === cutoffDay
+      return !!m && !reversalTargets.has(id) && dateOf(m) === cutoffDay
     })
     .concat([...heldSameDay].filter((id) => !retained.has(id) && !reversalTargets.has(id)))
-  // Del día del corte sin fila, ni retención ni otra decisión: el documento no lo incluye, se
-  // reproyecta como posterior al corte.
+  // Los candidatos reservados para revisión también se reproyectan hasta que se elija
+  // uno. Solo un par resuelto ya está cubierto por la fila o su corrección.
   const excludedSameDayIds = confirmed
     .filter(
       (m) =>
         m.date === cutoffDay &&
-        !used.has(m.id) &&
+        !pairOf.has(m.id) &&
         !heldSameDay.has(m.id) &&
         !retained.has(m.id) &&
         !reversalTargets.has(m.id)

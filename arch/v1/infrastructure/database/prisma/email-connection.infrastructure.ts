@@ -5,7 +5,7 @@ import { LockBusyError } from "../../../../shared/mutex.ts"
 // Prisma ni tokens en claro.
 import { prisma } from "./client.ts"
 import { Prisma } from "./generated/client.ts"
-import { decideEmailNotice } from "../../../domain/finance/bank-reconciliation.domain.ts"
+import { decideEmailNotice, STATEMENT_PAIR_DAYS } from "../../../domain/finance/bank-reconciliation.domain.ts"
 import { Money, type CurrencyCode } from "../../../domain/finance/money.ts"
 import type { BucketKind } from "../../../domain/finance/finance.domain.ts"
 import {
@@ -433,11 +433,11 @@ export const emailSetupStore: EmailSetupStore = {
             const previous = await db.transaction.findUnique({ where: { accountId_externalId: { accountId: m.accountId, externalId: m.externalId } } })
             const key = (date: Date, amount: number, currency: string, description: string) =>
               ({ date: date.toISOString().slice(0, 10), direction: m.direction, amount, currency, description })
-            // Una alta conciliada sin externalId puede recibir su aviso después: candidatas a ±4 días.
+            // Un alta conciliada sin externalId puede recibir su aviso después.
             let nearby: Parameters<typeof decideEmailNotice>[2] = []
             if (!previous) {
-              const start = new Date(m.date); start.setUTCDate(start.getUTCDate() - 4)
-              const end = new Date(m.date); end.setUTCDate(end.getUTCDate() + 4)
+              const start = new Date(m.date); start.setUTCDate(start.getUTCDate() - STATEMENT_PAIR_DAYS)
+              const end = new Date(m.date); end.setUTCDate(end.getUTCDate() + STATEMENT_PAIR_DAYS)
               const rows = await db.transaction.findMany({ where: { userId, accountId: m.accountId, externalId: null, reconciliation: { not: Prisma.DbNull }, transactionDate: { gte: start, lte: end }, direction: m.direction } })
               nearby = rows.map((c) => ({ id: c.id, ...key(c.transactionDate, Number(c.amount), c.currency, c.description) }))
             }

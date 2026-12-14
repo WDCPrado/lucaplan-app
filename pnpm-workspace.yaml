@@ -20,3 +20,8 @@ minimumReleaseAgeExclude:
   - '@prisma/fetch-engine@7.10.1'
   - '@prisma/get-platform@7.10.1'
   - prisma@7.10.1
+
+overrides:
+  'body-parser@<2.4.0': '^2.4.0'
+  'cross-spawn@<7.1.1': '^7.1.1'
+  'effect@3': '^3.22.1'

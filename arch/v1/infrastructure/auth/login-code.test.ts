@@ -7,6 +7,7 @@ import { admin } from "better-auth/plugins"
 import {
   assertLoginCodeRequest,
   createLoginCodePlugin,
+  devLoginCode,
   PASSWORD_DISABLED_PATHS,
 } from "./login-code.ts"
 
@@ -151,7 +152,8 @@ test("código erróneo agota tres intentos y ya no acepta el correcto", async ()
   assert.equal(f.db.session.length, 1)
 })
 
-test("código vencido no crea sesión y reenviar invalida el anterior", async () => {
+test("código vencido no crea sesión y reenviar invalida el anterior", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() })
   const f = fixture()
   await f.send()
   f.db.verification[0].expiresAt = new Date(Date.now() - 1000)
@@ -208,7 +210,6 @@ test("rate limit del servidor limita solicitudes aunque se omita el contador UI"
 })
 
 test("código fijo 000000 en desarrollo local y en un entorno de PR de Railway; nunca en producción", async () => {
-  const { devLoginCode } = await import("./login-code.ts")
   assert.equal(devLoginCode({ NODE_ENV: "development" }), "000000")
   assert.equal(devLoginCode({ NODE_ENV: "production" }), null)
   assert.equal(devLoginCode({}), null)
@@ -220,36 +221,104 @@ test("código fijo 000000 en desarrollo local y en un entorno de PR de Railway; 
   assert.equal(devLoginCode({ NODE_ENV: "production", RAILWAY_ENVIRONMENT_NAME: "lucaplan-app-pr" }), null)
 })
 
-test("en desarrollo local solo la cuenta demo entra con 000000 sin correo; otra cuenta recibe su código aleatorio", async () => {
-  const sesion = async (env: Record<string, string>, email = "demo@lucaplan.cl") => {
-    const sent: string[] = []
-    const now = new Date()
-    const auth = betterAuth({
-      baseURL: "http://localhost:3171",
-      secret: "wdc171-test-secret-only-not-a-real-secret-123456",
-      database: memoryAdapter({
-        user: [
-          { id: "u", name: "Demo", email: "demo@lucaplan.cl", emailVerified: true, createdAt: now, updatedAt: now },
-          { id: "w", name: "Willy", email: "willy@example.com", emailVerified: true, createdAt: now, updatedAt: now },
-        ],
-        session: [], account: [], verification: [],
-      }),
-      emailAndPassword: { enabled: false },
-      plugins: [createLoginCodePlugin({ async send(_e, code) { sent.push(code) } }, env)],
-      rateLimit: { enabled: false },
-      logger: { disabled: true },
-    })
-    const post = (path: string, body: unknown) =>
-      auth.handler(new Request(`http://localhost:3171/api/auth${path}`, {
-        method: "POST",
-        headers: { "content-type": "application/json", origin: "http://localhost:3171" },
-        body: JSON.stringify(body),
-      }))
-    await post("/email-otp/send-verification-otp", { email, type: "sign-in" })
-    await new Promise((r) => setImmediate(r))
-    const res = await post("/sign-in/email-otp", { email, otp: "000000" })
-    return { sent, ok: res.ok }
+const railwayDev = { NODE_ENV: "production", RAILWAY_ENVIRONMENT_NAME: "development" }
+
+test("Railway development solo habilita el código fijo con LUCA_DEMO=true exacto", () => {
+  for (const LUCA_DEMO of [undefined, "", "false", "1", "TRUE", "true "]) {
+    assert.equal(devLoginCode({ ...railwayDev, LUCA_DEMO }), null, String(LUCA_DEMO))
   }
+  assert.equal(devLoginCode({ ...railwayDev, LUCA_DEMO: "true" }), "000000")
+})
+
+test("LUCA_DEMO=true nunca habilita el código fijo en producción ni en nombres parecidos", () => {
+  for (const RAILWAY_ENVIRONMENT_NAME of ["production", "Development", "development-2", "app-development", "development "]) {
+    for (const NODE_ENV of ["production", "development"]) {
+      assert.equal(devLoginCode({ NODE_ENV, RAILWAY_ENVIRONMENT_NAME, LUCA_DEMO: "true" }), null, RAILWAY_ENVIRONMENT_NAME)
+    }
+  }
+})
+
+test("los PR conservan el código fijo aunque LUCA_DEMO sea false", () => {
+  assert.equal(devLoginCode({ NODE_ENV: "production", RAILWAY_ENVIRONMENT_NAME: "pr-17", LUCA_DEMO: "false" }), "000000")
+})
+
+const sesion = async (
+  env: Record<string, string>,
+  email = "demo@lucaplan.cl",
+  demo: { id: string; role: string } | null = { id: "u", role: "USER" },
+  beforeVerify?: (user: { role: string }) => void
+) => {
+  const sent: string[] = []
+  const now = new Date()
+  const user = demo && { ...demo, name: "Demo", email: "demo@lucaplan.cl", emailVerified: true, createdAt: now, updatedAt: now }
+  const auth = betterAuth({
+    baseURL: "http://localhost:3171",
+    secret: "wdc171-test-secret-only-not-a-real-secret-123456",
+    database: memoryAdapter({
+      user: [
+        ...(user ? [user] : []),
+        { id: "w", name: "Willy", email: "willy@example.com", emailVerified: true, createdAt: now, updatedAt: now },
+      ],
+      session: [], account: [], verification: [],
+    }),
+    emailAndPassword: { enabled: false },
+    plugins: [
+      createLoginCodePlugin({ async send(_e, code) { sent.push(code) } }, env),
+      admin({ defaultRole: "USER", adminRoles: ["ADMIN"] }),
+    ],
+    rateLimit: { enabled: false },
+    logger: { disabled: true },
+  })
+  const post = (path: string, body: unknown) =>
+    auth.handler(new Request(`http://localhost:3171/api/auth${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://localhost:3171" },
+      body: JSON.stringify(body),
+    }))
+  await post("/email-otp/send-verification-otp", { email, type: "sign-in" })
+  await new Promise((r) => setImmediate(r))
+  if (user) beforeVerify?.(user)
+  const res = await post("/sign-in/email-otp", { email, otp: "000000" })
+  return { sent, ok: res.ok }
+}
+
+const development = { ...railwayDev, LUCA_DEMO: "true" }
+const seeded = { id: "luca-development-demo", role: "USER" }
+
+test("en Railway development el correo de PR recibe un código aleatorio y solo la demo entra sin correo", async (t) => {
+  const original = process.env.SEED_PR_EMAIL
+  t.after(() => {
+    if (original === undefined) delete process.env.SEED_PR_EMAIL
+    else process.env.SEED_PR_EMAIL = original
+  })
+  process.env.SEED_PR_EMAIL = "willy@example.com"
+  const env = { ...development, SEED_PR_EMAIL: process.env.SEED_PR_EMAIL }
+  const otra = await sesion(env, "willy@example.com")
+  assert.equal(otra.sent.length, 1)
+  assert.match(otra.sent[0], /^\d{6}$/)
+  assert.equal(otra.ok, otra.sent[0] === "000000")
+  assert.deepEqual(await sesion(env, "demo@lucaplan.cl", seeded), { sent: [], ok: true })
+  assert.deepEqual(await sesion({ ...env, RAILWAY_ENVIRONMENT_NAME: "pr-17" }, "willy@example.com"), { sent: [], ok: true })
+})
+
+test("development reserva el correo incluso con registro abierto y rechaza otra identidad o una demo admin", async () => {
+  for (const demo of [null, { id: "otra", role: "USER" }, { ...seeded, role: "ADMIN" }]) {
+    const result = await sesion({ ...development, SIGNUP_OPEN: "true" }, "demo@lucaplan.cl", demo)
+    assert.deepEqual(result, { sent: [], ok: false })
+  }
+})
+
+test("development reserva el correo de la demo incluso con la demo apagada", async () => {
+  const result = await sesion(railwayDev, "demo@lucaplan.cl", seeded)
+  assert.deepEqual(result, { sent: [], ok: false })
+})
+
+test("development vuelve a revisar el rol al canjear un código ya emitido", async () => {
+  const result = await sesion(development, "demo@lucaplan.cl", seeded, (user) => { user.role = "ADMIN" })
+  assert.deepEqual(result, { sent: [], ok: false })
+})
+
+test("en desarrollo local solo la cuenta demo entra con 000000 sin correo; otra cuenta recibe su código aleatorio", async () => {
   assert.deepEqual(await sesion({ NODE_ENV: "development" }), { sent: [], ok: true })
   assert.deepEqual(await sesion({ NODE_ENV: "production", RAILWAY_ENVIRONMENT_NAME: "lucaplan-app-pr-2" }), { sent: [], ok: true })
   for (const [env, email] of [

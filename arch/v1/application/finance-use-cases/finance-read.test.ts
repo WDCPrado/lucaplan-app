@@ -1184,8 +1184,12 @@ test("pres-usd-ingreso: un abono de ingreso en USD no se suma al ingreso CLP del
   })
   const conTasa = await getBudgetView(withRate(deps, 950), "u1", 2026, 11)
   assert.equal(conTasa.income, 500000, "CLP y USD nunca se suman")
+  const sueldo = conTasa.categories.find((c) => c.id === "c-sueldo")!
+  assert.equal(sueldo.limit, 500000, "la meta solo considera ingresos en CLP")
+  assert.equal(sueldo.used, 500000, "lo recibido también se mide en CLP")
   const sinTasa = await getBudgetView(withRate(deps, null), "u1", 2026, 11)
   assert.equal(sinTasa.income, 500000)
+  assert.equal(rateFlag(sinTasa), false, "un abono USD no necesita tasa para el plan CLP")
 })
 
 test("pres-detalle-cuadra: el detalle de Hogar dice el mismo comprometido y «libre» que la vista del mes, con la cuota del sillón por cobrar", async () => {

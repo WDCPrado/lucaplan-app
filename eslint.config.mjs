@@ -11,6 +11,7 @@ const eslintConfig = defineConfig([
     // Vendored MIT source from Liquid Glass UI; kept byte-for-byte for upstream updates.
     "components/liquid-glass/**",
     ".next/**",
+    "arch/v1/infrastructure/database/prisma/generated/**",
     "out/**",
     "build/**",
     "next-env.d.ts",

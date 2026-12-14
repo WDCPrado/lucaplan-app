@@ -2,6 +2,7 @@
 // corre SOLO fuera de producción:
 //   - en un entorno de PR de Railway (RAILWAY_ENVIRONMENT_NAME = …pr-<n>), donde cada PR estrena
 //     su base vacía y sin datos no hay qué revisar;
+//   - en development de Railway, solo con LUCA_DEMO=true;
 //   - en local con NODE_ENV=development exacto (`pnpm seed`, `pnpm setup:db`), y solo contra una
 //     base en localhost.
 // Producción, Docker Compose y cualquier otro entorno se saltan la demo sin tocar la base.
@@ -25,10 +26,10 @@ for (const archivo of PRODUCCION) {
 }
 
 const pr = prDemoAccount()
-const local = process.env.NODE_ENV === "development"
+const local = !process.env.RAILWAY_ENVIRONMENT_NAME && process.env.NODE_ENV === "development"
 if (!pr && !local) {
   console.log(
-    `[seed] demo omitida — ni entorno de PR (RAILWAY_ENVIRONMENT_NAME="${process.env.RAILWAY_ENVIRONMENT_NAME ?? ""}") ni NODE_ENV=development.`
+    `[seed] demo omitida — entorno sin demo (${process.env.RAILWAY_ENVIRONMENT_NAME ?? "local"}).`
   )
   process.exit(0)
 }
@@ -69,6 +70,6 @@ if (ctx) {
 }
 console.log(
   `[seed] listo en ${pr ? `"${pr.env}"` : "local"} — ${email} ${ctx ? "sembrada" : "ya estaba"}` +
-    `${fallidos ? ` · casos fallidos: ${fallidos}` : ""}. Acceso por código${local ? " (en local, 000000)" : " al correo"}.`
+    `${fallidos ? ` · casos fallidos: ${fallidos}` : ""}. Acceso por código demo.`
 )
-process.exit(0)
+process.exit(fallidos && process.env.SEED_STRICT === "true" ? 1 : 0)

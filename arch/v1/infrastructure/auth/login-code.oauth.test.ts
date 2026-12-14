@@ -13,7 +13,7 @@ process.env.DATABASE_URL = "postgresql://dummy:dummy@127.0.0.1:55454/dummy"
 process.env.RESEND_API_KEY = "dummy-not-used"
 process.env.RESEND_FROM = "Luca Test <test@example.com>"
 process.env.RAILWAY_ENVIRONMENT_NAME = ""
-const { auth: configured } = await import("./auth.ts")
+const { authOptions } = await import("./auth-options.ts")
 
 test("OTP conserva continuación OAuth firmada y rechaza query alterada", async () => {
   const now = new Date()
@@ -36,14 +36,17 @@ test("OTP conserva continuación OAuth firmada y rechaza query alterada", async 
     jwks: [],
     oAuthClient: [],
     oAuthConsent: [],
+    oAuthResource: [],
+    oAuthClientResource: [],
+    oAuthClientAssertion: [],
     oAuthAccessToken: [],
     oAuthRefreshToken: [],
   }
   let code = ""
   const auth = betterAuth({
-    ...configured.options,
+    ...authOptions,
     database: memoryAdapter(db),
-    plugins: configured.options.plugins!.map((plugin) =>
+    plugins: authOptions.plugins!.map((plugin) =>
       plugin.id === "email-otp"
         ? createLoginCodePlugin({
             async send(_email, otp) {
@@ -76,17 +79,26 @@ test("OTP conserva continuación OAuth firmada y rechaza query alterada", async 
     token_endpoint_auth_method: "none",
     scope: "openid finance:read",
   })
-  assert.equal(registration.status, 200)
+  assert.equal(registration.status, 201)
   const { client_id } = await registration.json()
   const query = new URLSearchParams({
     client_id,
     redirect_uri: "https://client.example.com/callback",
     response_type: "code",
     scope: "openid finance:read",
+    resource: "http://localhost:3154/api/mcp",
     state: "test-state",
     code_challenge: "a".repeat(43),
     code_challenge_method: "S256",
   })
+  const foreign = new URLSearchParams(query)
+  foreign.set("resource", "https://other.example.com/api/mcp")
+  const denied = await request(`/oauth2/authorize?${foreign}`)
+  assert.equal(denied.status, 302)
+  assert.equal(
+    new URL(denied.headers.get("location")!).searchParams.get("error"),
+    "invalid_target"
+  )
   const authorization = await request(`/oauth2/authorize?${query}`)
   assert.equal(authorization.status, 302)
   const login = new URL(

@@ -1,7 +1,13 @@
 import { emailOTP } from "better-auth/plugins"
 import { APIError, createAuthMiddleware } from "better-auth/api"
 import { createRateWindow } from "../../../shared/rate-window.ts"
-import { DEMO_EMAIL, isPrEnvironment } from "../../../../lib/pr-demo.ts"
+import {
+  DEMO_EMAIL,
+  demoEnvironment,
+  isDevelopmentDemoUser,
+  prDemoAccount,
+  type DemoEnv,
+} from "../../../../lib/pr-demo.ts"
 import {
   LOGIN_CODE_MINUTES,
   type LoginCodeMailer,
@@ -36,17 +42,17 @@ export function assertLoginCodeRequest(path: string, body: unknown) {
 }
 
 /**
- * Código fijo `000000` para la cuenta demo, sin depender del correo, en dos lugares: en local
+ * Código fijo `000000` para la cuenta demo, sin depender del correo, en entornos de prueba: en local
  * (`NODE_ENV === "development"` exacto y ningún entorno de Railway; `next start` solo pone
- * `production` si NODE_ENV viene vacío) y en un entorno efímero de PR de Railway (`…pr-<n>`), que
+ * `production` si NODE_ENV viene vacío) y en Railway (PR o development con demo habilitada), que
  * solo tiene datos sembrados. Nunca en producción. Cualquier otra cuenta recibe su código aleatorio
  * por correo. `null` = código aleatorio y por correo, como siempre.
  */
 export function devLoginCode(
-  env: { NODE_ENV?: string; RAILWAY_ENVIRONMENT_NAME?: string } = process.env
+  env: DemoEnv = process.env
 ): string | null {
   const local = env.NODE_ENV === "development" && !env.RAILWAY_ENVIRONMENT_NAME
-  return local || isPrEnvironment(env.RAILWAY_ENVIRONMENT_NAME) ? "000000" : null
+  return local || demoEnvironment(env) ? "000000" : null
 }
 
 /**
@@ -78,13 +84,14 @@ export type FirstAccountGate = {
 
 export function createLoginCodePlugin(
   mailer: LoginCodeMailer,
-  env: Parameters<typeof devLoginCode>[0] & { SIGNUP_OPEN?: string } = process.env,
+  env: Parameters<typeof devLoginCode>[0] & { SIGNUP_OPEN?: string; SEED_PR_EMAIL?: string } = process.env,
   setup?: FirstAccountGate
 ) {
   const fixed = devLoginCode(env)
   // El email llega en minúsculas (better-auth lo normaliza antes de llamar a `generateOTP`).
-  const demoEmail = (isPrEnvironment(env.RAILWAY_ENVIRONMENT_NAME) && process.env.SEED_PR_EMAIL) || DEMO_EMAIL
-  const isFixed = (email: string) => fixed !== null && email === demoEmail.toLowerCase()
+  const demo = prDemoAccount(env)
+  const demoEmail = (demo?.email ?? DEMO_EMAIL).toLowerCase()
+  const isFixed = (email: string) => fixed !== null && email === demoEmail
   const perRecipient = createRateWindow(CODES_PER_HOUR, 60 * 60 * 1000)
   const plugin = emailOTP({
     // `undefined` hace que better-auth use su generador aleatorio (`generateOTP(...) || default`).
@@ -111,8 +118,14 @@ export function createLoginCodePlugin(
     matcher: (ctx: { path?: string }) => ctx.path === "/email-otp/send-verification-otp",
     handler: createAuthMiddleware(async (ctx) => {
       const email = String((ctx.body as { email?: unknown } | undefined)?.email ?? "").toLowerCase()
-      if (!email || isFixed(email)) return
-      if (!perRecipient.take(email)) return ctx.json({ success: true })
+      if (!email) return
+      if (!isFixed(email) && !perRecipient.take(email)) return ctx.json({ success: true })
+      // Better Auth ordena por createdAt. Dos envíos en el mismo milisegundo empatan.
+      // Invalidar los anteriores solo después de aceptar el reenvío.
+      await ctx.context.adapter.deleteMany({
+        model: "verification",
+        where: [{ field: "identifier", value: `sign-in-otp-${email}` }],
+      })
     }),
   }
   // ¿Puede nacer una cuenta en esta petición? Base vacía: solo con la cookie del asistente.
@@ -126,8 +139,13 @@ export function createLoginCodePlugin(
       ctx.path === "/email-otp/send-verification-otp" || ctx.path === "/sign-in/email-otp",
     handler: createAuthMiddleware(async (ctx) => {
       const email = String((ctx.body as { email?: unknown } | undefined)?.email ?? "").toLowerCase()
-      if (!email || (await ctx.context.internalAdapter.findUserByEmail(email))) return
-      if (await signUpAllowed(ctx.headers ?? new Headers())) return
+      const reserved = env.RAILWAY_ENVIRONMENT_NAME === "development" && email === demoEmail
+      if (!email || (!reserved && !setup)) return
+      const account = await ctx.context.internalAdapter.findUserByEmail(email)
+      // Se comprueba también al canjear el código, por si cambió la cuenta o su rol.
+      if (reserved) {
+        if (demo && isDevelopmentDemoUser(account?.user)) return
+      } else if (account || (await signUpAllowed(ctx.headers ?? new Headers()))) return
       if (ctx.path === "/sign-in/email-otp")
         throw new APIError("BAD_REQUEST", { message: "Invalid OTP", code: "INVALID_OTP" })
       return ctx.json({ success: true })
@@ -136,6 +154,6 @@ export function createLoginCodePlugin(
   return {
     ...plugin,
     // emailOTP solo trae hooks `after`; el `before` es nuestro.
-    hooks: { ...plugin.hooks, before: setup ? [gateSignUp, limitPerRecipient] : [limitPerRecipient] },
+    hooks: { ...plugin.hooks, before: [gateSignUp, limitPerRecipient] },
   }
 }

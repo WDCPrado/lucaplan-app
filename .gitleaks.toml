@@ -1,0 +1,27 @@
+[extend]
+useDefault = true
+
+[[rules]]
+id = "generic-api-key"
+# Solo los valores sintéticos que ejercitan cifrado y enmascarado.
+[[rules.allowlists]]
+description = "Credenciales ficticias de pruebas de configuración"
+condition = "AND"
+paths = ['''(^|/)arch/v1/application/(setup-use-cases/setup-signup|integration-use-cases/integrations)\.test\.ts$''']
+regexes = [
+  '''^(wdc181-llave-maestra-de-prueba-0123456789abcdef|otra-llave-maestra-distinta-0123456789abcdef|re_EnvSecret9876|sk-nueva-5678)$''',
+]
+
+[[rules.allowlists]]
+description = "SHA-256 del archivo de tokens de diseño"
+condition = "AND"
+paths = ['''(^|/)components/liquid-glass/UPSTREAM\.json$''']
+regexTarget = "line"
+regexes = ['''^\s*"controls/glass/tokens\.ts": "[a-f0-9]{64}",?\s*$''']
+
+[[rules.allowlists]]
+description = "Identificador del documento de diseño en Figma"
+condition = "AND"
+paths = ['''(^|/)figma\.json$''']
+regexTarget = "line"
+regexes = ['''^\s*"fileKey": "[A-Za-z0-9]{22}",?\s*$''']

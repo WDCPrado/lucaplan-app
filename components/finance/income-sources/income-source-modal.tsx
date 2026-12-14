@@ -240,7 +240,7 @@ export function IncomeSourceModal({
               label={source ? "Monto base" : "Monto esperado"}
               required
               error={errors.amount?.message}
-              hint="Lo que esperas cada mes; cuenta en el plan hasta que llegue el abono."
+              hint="Mientras el período esté abierto, el plan usa el mayor monto entre lo esperado y lo recibido."
             >
               <Controller
                 control={form.control}

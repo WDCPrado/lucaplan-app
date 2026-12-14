@@ -68,44 +68,32 @@ function NameForm({
       id={NAME_FORM}
       onSubmit={form.handleSubmit(save)}
       noValidate
-      className="flex flex-col gap-6"
+      className="flex min-w-0 flex-col gap-5"
     >
-      {/* Identidad: inicial, nombre y correo en una fila. El correo no se edita. */}
-      <div className="flex items-center gap-3 rounded-lg bg-secondary p-3">
-        <span
-          aria-hidden
-          className="grid size-12 shrink-0 place-items-center rounded-full bg-primary text-title font-semibold text-primary-foreground"
-        >
-          {user.initial}
-        </span>
-        <span className="grid min-w-0 flex-1">
-          <span className="truncate font-semibold">
-            {user.name || "Sin nombre"}
-          </span>
-          {user.email && (
-            <span className="truncate text-callout text-ink-2">
-              {user.email}
-            </span>
-          )}
-        </span>
-      </div>
-
+      {user.email && (
+        <div className="min-w-0">
+          <p className="text-callout font-semibold">Correo de acceso</p>
+          <p className="mt-1 wrap-anywhere text-ink-2">{user.email}</p>
+        </div>
+      )}
       {errors.root && (
-        <p
-          role="alert"
-          className="rounded-md bg-destructive-soft px-3 py-2.5 text-callout text-destructive"
-        >
+        <p role="alert" className="text-callout wrap-anywhere text-destructive">
           {errors.root.message}
         </p>
       )}
-      <FinanceField id="profile-name" label="Nombre" error={errors.name?.message}>
+      <FinanceField
+        id="profile-name"
+        label="Nombre"
+        required
+        error={errors.name?.message}
+      >
         <Input
           {...form.register("name")}
           id="profile-name"
           autoComplete="name"
           inputMode="text"
           maxLength={PROFILE_NAME_MAX}
-          placeholder="Tu nombre"
+          required
           aria-invalid={!!errors.name}
           aria-describedby={errors.name ? "profile-name-error" : undefined}
         />

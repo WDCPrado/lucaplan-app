@@ -7,9 +7,11 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { Money } from "../../../domain/finance/money.ts"
-import type { RecurringTemplate } from "../../../domain/finance/recurring.domain.ts"
+import { periodTransactionPaying, type RecurringTemplate } from "../../../domain/finance/recurring.domain.ts"
 
 type Row = {
+  recurringMatchConfirmed?: boolean
+  description?: string
   id: string
   recurringTemplateId: string
   periodKey: string
@@ -91,6 +93,7 @@ const template = (id: string): RecurringTemplate => ({
 })
 const entel = template("entel")
 const row = (over: Partial<Row> & Pick<Row, "id" | "periodKey" | "transactionDate">): Row => ({
+  recurringMatchConfirmed: false,
   recurringTemplateId: entel.id,
   status: "confirmed",
   externalId: `bch-${over.id}`,
@@ -176,4 +179,16 @@ test("WDC-179: sin un período vigente que el cargo pueda pagar, no se mueve (qu
   rows = [row({ id: "cargo", periodKey: "2026-Q01", transactionDate: d("2026-10-01") })]
   await recurringTemplateRepository.materializePeriod(quincenal, "2026-Q01", d("2026-11-03"))
   assert.deepEqual(byPeriod(), { "2026-Q01": { id: "cargo", status: "confirmed" } })
+})
+
+test("el pago con otra glosa del 5 de diciembre sigue en diciembre al cambiar el vencimiento al 30", async () => {
+  const dia30 = { ...entel, dayOfMonth: 30 }
+  rows = [row({
+    id: "pago", periodKey: "2026-12", transactionDate: d("2026-12-05"),
+    description: "Transferencia a servicios", recurringMatchConfirmed: true,
+  })]
+  await recurringTemplateRepository.materializePeriod(dia30, "2026-12", d("2026-12-30"))
+  assert.deepEqual(byPeriod(), { "2026-12": { id: "pago", status: "confirmed" } })
+  const pago = await recurringTemplateRepository.findPeriodTransaction(entel.id, "2026-12")
+  assert.equal(periodTransactionPaying(dia30, "2026-12", pago)?.id, "pago")
 })

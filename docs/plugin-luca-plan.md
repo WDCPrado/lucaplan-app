@@ -101,6 +101,10 @@ Todas llevan el prefijo `lucaplan_`. Cómo se navega: **buscar o listar → ver 
 - `planificar_recurrente` crea un compromiso sin cobro real previo: sin movimientos y sin texto
   bancario inventado, así que no reclama cargos por texto. El primer cargo del banco vinculado con
   `vincular_pago_recurrente` le fija su texto para reconocer los siguientes.
+- Si `listar_recurrentes` señala `possiblePayment`, revisa `candidatos_pago_recurrente`. Cuando
+  `requiresConfirmation` es verdadero, muestra la glosa, la fecha y el monto. Solo tras confirmar
+  con la persona, envía `confirmDifferentDescription: true` al vincular ese movimiento.
+  Descartar conserva ambos registros. El vínculo vale para ese período y conserva la glosa original.
 - `url` de una recurrente es el enlace donde se paga. Se normaliza con el mismo esquema que la app
   (`lib/schemas/recurring-url.ts`: sin esquema se asume `https`, solo `http`/`https`); `null` la
   quita y, en `editar_recurrente`, omitirla la conserva. La app dice «Pagado» (no «Cobrado») cuando
@@ -137,9 +141,9 @@ programado es una **expectativa**: nunca crea movimientos ni dinero.
 
 El ingreso del plan de un período (mes o ciclo de tarjeta), por moneda, es:
 
-- por cada programado con una ocurrencia en el período: lo **recibido** (abonos de ingreso
-  confirmados vinculados a él, con fecha en el período) si llegó algo, o si no su **esperado**
-  (el monto de ese mes o el base, por ocurrencia; un ciclo que cruza dos meses puede tener dos);
+- por cada programado se toma el mayor entre lo esperado y la suma de sus abonos vinculados.
+  Al cierre solo cuenta lo recibido. El estado `partial` indica que llegó parte del monto y
+  `pending` muestra la diferencia. El exceso de una fuente no cubre otra.
 - más los abonos de ingreso (`creditKind = income`) confirmados, no internos, del período, **sin
   programado** o vinculados a uno sin ocurrencia en el período (no se pierden).
 
@@ -149,15 +153,18 @@ lo desvincula de su programado. `lucaplan_vincular_abono_ingreso` lo ata a su pr
 moneda) o lo suelta con `null`. Eliminar un programado con abonos vinculados no lo borra: termina
 su vigencia hoy. `lucaplan_listar_ingresos` devuelve los programados con `expected`, `received`,
 `pending`, `status` y sus `credits`, y los `looseCredits`. La misma regla usan el presupuesto,
-`lucaplan_planificar_periodo` (los programados aún sin abono son el `pending` del ingreso) y el
-medidor.
+`lucaplan_planificar_periodo` (solo proyecta el saldo pendiente mientras el período esté abierto) y el
+medidor. En `byCurrency[].income`, `expected` suma solo lo programado y `done` incluye también los
+abonos sueltos. Al cierre, `pending` queda en cero para la proyección y
+`budgetCLP.incomeProgress.pending` conserva lo que faltó recibir en pesos.
 
 **El tope sigue al ingreso.** Al total anterior se le resta el déficit del período anterior (gasto
 por encima de su ingreso). Un presupuesto global lleva una marca, `followsIncome`, que se hereda
 igual que el tope: la pone «Volver a seguir tus ingresos» (o `fijar_presupuesto_global` con
 `followIncome: true`) y la quita cualquier tope escrito a mano. Después de cada escritura que puede
 mover ese total, el tope del período **en curso** con la marca, o sin tope definido, queda igual al
-total nuevo (también en 0, si la marca ya estaba). Lo hacen cambiar el tipo de un abono, corregir o
+total nuevo si es positivo. Si da cero, [el seguimiento](../arch/v1/application/finance-use-cases/follow-income.ts)
+conserva el tope y su marca. Lo hacen cambiar el tipo de un abono, corregir o
 eliminar movimientos (también la corrección de fecha), aplicar una conciliación, vincular un
 movimiento a una recurrente o cuota, y la sincronización por correo cuando crea
 movimientos. Un tope sin la marca nunca se toca, ni aunque llegue en medio: la escritura es
@@ -232,8 +239,7 @@ claude mcp add --transport http luca-plan https://<tu-dominio>/api/mcp
 ```
 
 Sirve también con el entorno local (`http://localhost:<puerto>/api/mcp`). Al primer uso, `/mcp`
-abre el login de Luca Plan; en local la cuenta demo `demo@lucaplan.cl` entra con el código
-`000000`.
+abre el login de Luca Plan. En local puedes usar el [acceso demo](development.md#entrar-en-local-y-en-el-entorno-de-pr).
 
 ### Después de conectar
 
@@ -263,20 +269,14 @@ Las capacidades distinguen edición ordinaria y conciliación. `canReconcile` id
 
 ### Plan y liquidez en el medidor
 
-`lucaplan_vincular_reembolso` agrega automáticamente un suplemento al tope de la categoría
-de **gasto**, para el período de la compra en el modo activo. Conserva el gasto bruto, el
-abono y su categoría de ingreso. El asistente **no debe aumentar el tope por separado** ni
-crear otro ingreso. La respuesta incluye `budgetAdjustment` con categoría, período y estado;
-un par gasto/abono ya vinculado no produce otro aumento, incluso con otro `operationId`.
-Los vínculos históricos no se incrementan automáticamente. Su normalización es explícita,
-por usuario, vínculos y modo: [contrato y procedimiento](reimbursement-budgets.md).
+`lucaplan_vincular_reembolso` descuenta lo devuelto del gasto en el período de la compra.
+La parte vinculada del abono deja de contar como ingreso. Los topes de categoría y los
+importes bancarios se conservan. No aumentes el tope ni crees otro ingreso. Al crear el
+vínculo, `netExpenseReduction` indica el descuento y `budgetAdjustment.applied` es `false`.
+Repetir el mismo par e importe devuelve `created: false`. Ver [reembolsos y topes](reimbursement-budgets.md).
 
-`remainingBeforeCommitments` es lo que muestra **Quedan** en Inicio: ingresos planificados
-(también los aún no recibidos) más abonos adicionales, menos gasto realizado y
-`reimbursementAdjustment`. No descuenta compromisos ni representa el saldo bancario.
-La compensación solo corresponde a vínculos históricos que todavía netean gasto en ese modo.
-Los suplementos automáticos y los ajustes manuales normalizados mantienen gasto bruto y
-no agregan esa compensación al medidor.
+`remainingBeforeCommitments` es el ingreso del plan menos el gasto realizado, antes de
+restar compromisos. Ambos importes ya descuentan los reembolsos vinculados.
 
 `lucaplan_medidor_financiero` distingue `planStatus` (ingresos, gastos y compromisos del
 período) de `status` (plan más liquidez). `balance`, `projectedBalance` y porcentajes
@@ -287,11 +287,12 @@ Una posición negativa implica `en_deficit`; cero o línea utilizada impiden `sa
 suponen al menos `al_limite`. `projectedStatus` combina la proyección del plan con esa
 misma liquidez registrada: no predice un saldo bancario futuro. No incluye cupos como
 caja, ni resta toda la deuda de tarjeta a un plan que ya cuenta sus compras/cuotas.
-`spendable` es la cifra grande del Inicio: disponible para gastar = menor entre margen y
-topes que quedan. `margin` es el mismo `balance`; `plannedLeft` suma tope − gastado −
-comprometido de las categorías de gasto en el plan (con tope, o sin tope pero con gasto o
-comprometido en el período, que entran con tope 0); `limitedBy` dice cuál manda (empate:
-`plan`). Puede ser negativo y no es caja. `balance` se mantiene para los clientes existentes.
+En un período abierto, `spendable.amount` es el disponible para gastar, el menor entre
+el margen y los topes que quedan. `margin` equivale a `balance`. `plannedLeft` resta de los
+topes todos los gastos y compromisos, incluso sin categoría. Si no hay topes positivos manda
+el margen. `limitedBy` indica cuál manda y en caso de empate con topes positivos vale `plan`.
+El disponible puede ser negativo. Al cierre, Inicio muestra el
+[déficit para arrastrar](product.md#capabilities-and-constraints).
 
 Modo débito (`calendar`) organiza por mes; modo crédito (`card_cycle`) por ciclo.
 Ambos incluyen corriente y tarjeta. Cambiar de modo nunca filtra cuentas ni altera saldos.
@@ -312,8 +313,8 @@ Conciliar por cuenta y moneda, importe y ventana razonable de fechas; usar la de
 La cartola manda; el correo es provisorio y sirve de contraste. El agente lee la cartola (con la
 suscripción del usuario) y llama a `lucaplan_proponer_conciliacion` con el documento leído:
 `snapshotAt` con zona, los saldos de cada bucket y cada fila con su `kind` (`purchase`, `fee`,
-`income`, `reimbursement`, `reversal`, `overdraft_draw`, `overdraft_payment`, `own_transfer`,
-`card_payment`, `installment`). En la app, `POST /api/accounts/:id/statement` (multipart `file`:
+`income`, `reimbursement`, `reversal`, `overdraft_draw`, `overdraft_payment`, `own_transfer`, `transfer`,
+`card_payment`, `installment`). En la app, `POST /api/accounts/:id/statement` (cabecera `X-Luca-Statement: 2`, multipart `file`:
 PDF, XLS, XLSX o CSV hasta 10 MB) hace la lectura con OpenAI y devuelve la misma propuesta; el
 archivo no se guarda. La propuesta es determinística, sin IA:
 
@@ -324,14 +325,19 @@ archivo no se guarda. La propuesta es determinística, sin IA:
 4. Sin par: `additions` con su `creditKind`/`internalKind` (un ingreso con la categoría aprendida
    por texto o la de ingreso más usada). Un ingreso lleva `incomeSourceId` si hay UN programado de
    la misma moneda con ocurrencia a ±5 días e importe ±15%, o con la misma categoría aprendida y
-   nombre parecido; con dos o más, sin vínculo. Al aplicar un alta o corrección de ingreso
-   vinculada, el monto de ese mes del programado queda fijado a lo recibido. Un reverso apunta al cargo que anula (`reversalOfId`,
+   nombre parecido; con dos o más, sin vínculo. Vincular el abono conserva el monto esperado. Un reverso apunta al cargo que anula (`reversalOfId`,
    mismo comercio e importe hasta 30 días antes). Las cuotas y los pagos de tarjeta no se dan de
    alta: quedan en `ambiguous`, igual que un reverso sin cargo o varios candidatos (con el alta
    lista por si la persona dice «es otro movimiento»).
-5. Revisa los avisos sin fila en `retentions` con la persona. Solo se anulan los que se envíen al
-   aplicar. Para conservar uno, quítalo de la lista y, si es del día del corte, incluye su ID en
-   `excludedSameDayIds` para reproyectarlo.
+5. Los avisos de `retentionNotices` se conservan por defecto. Solo si la persona confirma que el banco
+   no cobró uno, agrega su `before.id` como `transactionId` y su `evidence` a `retentions` y quita
+   el ID de `excludedSameDayIds`. Una transferencia recibida de origen incierto se lee como `transfer`.
+   En `transfer_kind`, confirma el abono existente o agrega la opción elegida de `transferOptions`.
+   Si las fechas difieren, corrige la fecha del abono a la de la fila. Conserva importe, moneda,
+   glosa y categoría. Quita su ID de `excludedSameDayIds` y agrégalo a `includedSameDayIds`
+   solo si la fecha final es la del corte.
+   Revisa `inferredCash` antes de aplicar. Identifica movimientos antiguos del corte sin caja
+   asignada que se proyectan una sola vez en la cuenta corriente.
 6. Los del día del corte con par van en `includedSameDayIds`.
 
 Envía `reconcileInput` con las decisiones a `previsualizar_conciliacion`. Un giro de línea puede tener
@@ -443,7 +449,7 @@ movimiento corregido conserva evidencia y su valor anterior, y el correo no lo s
 La cuenta demo incluye **Avance demo por corregir** con estos importes y dos pagos registrados.
 La prueba de persistencia corre con `node scripts/verify-loan-reconciliation.ts` contra una base
 local desechable `loan_correction_test`, indicada en `INSTALLMENT_TEST_DATABASE_URL` y con las
-migraciones aplicadas. CI la ejecuta sobre PostgreSQL 17.
+migraciones aplicadas. La ejecuta el [trabajo de integración](development.md#verificaciones).
 
 ### Corregir el total financiado de una compra con tarjeta
 
@@ -487,5 +493,5 @@ de $100.000), ambas con compra original de $600.000. Sus correcciones esperadas 
 y $665.000, respectivamente. La prueba de persistencia corre con
 `node scripts/verify-card-reconciliation.ts` contra la base local desechable
 `card_correction_test`, indicada en `INSTALLMENT_TEST_DATABASE_URL` y con las migraciones
-aplicadas. CI también ejecuta el seed demo y verifica ambos escenarios con
+aplicadas. El [trabajo de integración](development.md#verificaciones) ejecuta el seed demo y verifica ambos escenarios con
 `VERIFY_CARD_DEMO_SEED=1`.

@@ -103,7 +103,7 @@ export const RECURRING_MATCH_WINDOW_DAYS = 10
  * (índice de quincena desde `startDate`). Es la clave de idempotencia: un movimiento por
  * (plantilla, período).
  */
-export function periodKeyFor(template: RecurringTemplate, date: Date): string {
+export function periodKeyFor(template: Pick<RecurringTemplate, "periodicity" | "startDate">, date: Date): string {
   switch (template.periodicity) {
     case "monthly":
       return `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}`
@@ -311,26 +311,11 @@ export function requiresDayOfMonth(periodicity: Periodicity): boolean {
 
 // --- Cobro con un movimiento elegido ---
 
-/**
- * ¿Puede `tx` usarse como el cobro del período `periodKey` de `template`? null si sí; si no, el
- * motivo en palabras del usuario (→ 422). El texto, el de la recurrente (`matchesTemplateText`;
- * cualquiera en una planificada): uno ajeno no se leería como pagado (`periodTransactionPaying`). El
- * monto, como en el match automático, dentro de la tolerancia. Sin tope por atraso: el cargo real puede llegar tarde (Willy, WDC-179). De la fecha
- * solo se exige que no sea anterior a
- * `RECURRING_MATCH_WINDOW_DAYS` días del vencimiento: un cargo de octubre elegido en noviembre no
- * es el cobro de noviembre, y vincularlo borraba el pendiente del mes. El filtro
- * `recurringCandidates` del buscador aplica las reglas del movimiento; `listRecurringCandidates`, el
- * piso de fecha y el monto.
- */
 /** «Vino del banco»: lo trajo el aviso por correo o la cartola (no un pendiente ni lo anterior). */
 export const isFromBank = (tx: { origin?: string | null }): boolean =>
   (BANK_ORIGINS as readonly string[]).includes(tx.origin ?? "")
 
-export function paymentCandidateRejection(
-  tx: Transaction,
-  template: RecurringTemplate,
-  periodKey: string
-): string | null {
+function movementRejection(tx: Transaction, template: RecurringTemplate): string | null {
   if (tx.direction !== template.direction)
     return template.direction === "debit"
       ? "Un ingreso no puede ser el cobro de una recurrente de gasto"
@@ -348,6 +333,40 @@ export function paymentCandidateRejection(
   if (tx.installmentItemId) return "El movimiento ya es la cuota de un plan"
   if (tx.amount.currency !== template.currency)
     return "El movimiento está en otra moneda que la recurrente"
+  return null
+}
+
+/** Excepción manual por otra glosa: un débito ya ocurrido, en la ventana del período actual.
+ * `today` es el día civil de Chile a medianoche UTC. */
+export function isPossibleRecurringPayment(
+  tx: Transaction,
+  template: RecurringTemplate,
+  periodKey: string,
+  today: Date
+): boolean {
+  return (
+    tx.userId === template.userId &&
+    tx.accountId === template.accountId &&
+    tx.categoryId === template.categoryId &&
+    tx.direction === "debit" &&
+    !isAfterDay(tx.date, today) &&
+    !hasEnded(template, today) &&
+    periodKeyFor(template, today) === periodKey &&
+    !movementRejection(tx, template) &&
+    !matchesTemplateText(tx.description, template) &&
+    matchesAmount(tx, template) &&
+    periodsAround(template, tx.date).some((p) => p.periodKey === periodKey)
+  )
+}
+
+/** Vínculo ordinario por texto, sin tope de atraso (WDC-179). */
+export function paymentCandidateRejection(
+  tx: Transaction,
+  template: RecurringTemplate,
+  periodKey: string
+): string | null {
+  const rejection = movementRejection(tx, template)
+  if (rejection) return rejection
   if (!matchesTemplateText(tx.description, template))
     return "El texto del movimiento no es el de la recurrente"
   if (!canPayPeriod(template, periodKey, tx.date))
@@ -370,18 +389,31 @@ export function canPayPeriod(
   return daysBetween(executionDateFor(template, periodKey), date) >= -RECURRING_MATCH_WINDOW_DAYS
 }
 
-/**
- * El movimiento guardado en el período, solo si de verdad lo paga. Un cargo del banco anterior al
- * piso de `canPayPeriod` quedó ahí por el vínculo viejo (el cargo del 4-oct guardado en noviembre):
- * es de otro período. Uno con otro texto (`matchesTemplateText`) no es de esta recurrente: lo vinculó
- * el match por monto que ya no existe (Uber Eats en ENTEL HOGAR). Los dos se leen como si el período
- * no tuviera movimiento. La marca manual y el comprometido valen siempre. La usan todas las lecturas
- * de «pagado».
- */
-export function periodTransactionPaying<
-  T extends { status: string; isManual: boolean; date: Date; description: string },
->(template: RecurringTemplate, periodKey: string, tx: T | null): T | null {
-  if (!tx || tx.status !== "confirmed" || tx.isManual) return tx
+type PeriodTransaction = {
+  status: string
+  isManual: boolean
+  date: Date
+  description: string
+  recurringMatchConfirmed?: boolean
+}
+
+/** Solo la decisión explícita sobre este vínculo respalda otra glosa. El match histórico
+ * por monto y la marca de revisado no bastan. Nunca se usa para elegir cargos nuevos. */
+export function recognizesLinkedCharge(
+  tx: Pick<PeriodTransaction, "description" | "recurringMatchConfirmed">,
+  template: RecurringTemplate
+): boolean {
+  return tx.recurringMatchConfirmed === true || matchesTemplateText(tx.description, template)
+}
+
+/** Los cargos bancarios mal ubicados o vinculados solo por monto no pagan el período. */
+export function periodTransactionPaying<T extends PeriodTransaction>(
+  template: RecurringTemplate,
+  periodKey: string,
+  tx: T | null
+): T | null {
+  // Una decisión expresa fija el período aunque después cambie el día de vencimiento.
+  if (!tx || tx.status !== "confirmed" || tx.isManual || tx.recurringMatchConfirmed) return tx
   return canPayPeriod(template, periodKey, tx.date) && matchesTemplateText(tx.description, template)
     ? tx
     : null
@@ -399,7 +431,8 @@ export interface RecurringTemplateRepository {
   /** Todas las plantillas activas de todos los usuarios: lo que recorre el cron. */
   listAllActive(): Promise<RecurringTemplate[]>
   findById(id: string): Promise<RecurringTemplate | null>
-  create(input: NewRecurringTemplate): Promise<RecurringTemplate>
+  /** Si nace de un cargo real, se guardan la plantilla y su primer vínculo juntos. */
+  create(input: NewRecurringTemplate, source?: { id: string; periodKey: string }): Promise<RecurringTemplate>
   update(input: UpdateRecurringTemplate): Promise<RecurringTemplate>
   /** Borra la plantilla; conserva los movimientos confirmados (sin vínculo) y borra el pendiente. */
   delete(id: string): Promise<void>
@@ -434,7 +467,7 @@ export interface RecurringTemplateRepository {
   findPeriodTransaction(
     templateId: string,
     periodKey: string
-  ): Promise<{ id: string; status: string; isManual: boolean; date: Date; description: string } | null>
+  ): Promise<(PeriodTransaction & { id: string }) | null>
   /**
    * Períodos de la plantilla que el banco todavía no cobró: los comprometidos (`pending`) y los
    * confirmados a mano (sin `externalId`, `isManual`). En cualquier orden.
@@ -460,14 +493,15 @@ export interface RecurringTemplateRepository {
    * es ÉL quien queda como ejecución del período — toma la categoría de la plantilla, el vínculo y
    * el `periodKey`, queda `confirmed` + `reviewed`, y el comprometido `pending` del período se
    * consume (se borra). Atómico. `false` si el período ya tenía una ejecución confirmada del banco
-   * con el texto de la recurrente, o si el movimiento no existe o ya es de otra plantilla (entonces
-   * no se toca nada). Un cargo del banco con otro texto (lo vinculó el match por monto que ya no
-   * existe) no cierra el período: se desvincula y vuelve al triage (`reviewed: false`).
+   * reconocida, o si el movimiento ya no está disponible. Un vínculo histórico solo por monto
+   * se suelta y vuelve al triage. `confirmation` trae el cargo elegido y el día civil de Chile
+   * para revalidar la excepción de glosa al guardar.
    */
   attachImportedMovement(
     transactionId: string,
     template: RecurringTemplate,
-    periodKey: string
+    periodKey: string,
+    confirmation?: { movement: Transaction; today: Date }
   ): Promise<boolean>
 }
 

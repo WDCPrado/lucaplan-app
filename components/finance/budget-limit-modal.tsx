@@ -12,6 +12,8 @@ import { ResponsiveModal } from "@/components/ui/responsive-modal"
 import { Switch } from "@/components/ui/switch"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { formatCLP, monthName } from "@/lib/finance-format"
+import type { BudgetViewDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
+import { IncomeProgress } from "./income-sources/income-progress"
 import { planTotal } from "@/lib/plan-total"
 import {
   FinanceField,
@@ -28,6 +30,8 @@ export function BudgetLimitModal({
   current,
   followsIncome,
   income,
+  incomeProgress,
+  closed,
   previousMonthDebt,
 }: {
   open: boolean
@@ -36,6 +40,8 @@ export function BudgetLimitModal({
   current: number | null
   followsIncome: boolean
   income: number
+  incomeProgress?: BudgetViewDTO["incomeProgress"]
+  closed: boolean
   previousMonthDebt: number
 }) {
   const router = useRouter()
@@ -125,7 +131,7 @@ export function BudgetLimitModal({
           <FinanceField
             id={`${formId}-automatic`}
             label="Ajustar automáticamente"
-            hint="Actualiza el tope según tus ingresos y descuenta el déficit del período anterior. No modifica tus ingresos registrados."
+            hint="El tope sigue tus ingresos y descuenta el déficit anterior."
           >
             <Controller
               name="followIncome"
@@ -140,9 +146,10 @@ export function BudgetLimitModal({
               )}
             />
           </FinanceField>
-          <dl className="rounded-lg bg-secondary px-4 py-1">
+          {incomeProgress && <IncomeProgress progress={incomeProgress} closed={closed} />}
+          <dl className="tabular-nums">
             {[
-              ["Ingresos del período", formatCLP(income)],
+              ["Ingresos del plan", formatCLP(income)],
               ["Déficit del período anterior", previousMonthDebt > 0 ? `−${formatCLP(previousMonthDebt)}` : formatCLP(0)],
               [automatic ? "Tope automático" : "Tope automático sugerido", formatCLP(automaticLimit)],
             ].map(([label, value]) => (
@@ -157,8 +164,8 @@ export function BudgetLimitModal({
             label="Tope de gasto total (CLP)"
             error={errors.globalLimit?.message}
             hint={automatic
-              ? "El tope se calcula automáticamente. Desactiva el ajuste para ingresar un monto manual. Si el déficit ocupa todo el ingreso, el tope calculado es $0."
-              : "Tope manual: no se actualiza con tus ingresos ni descuenta automáticamente el déficit anterior. Los períodos siguientes heredan este tope hasta que lo cambies."}
+              ? "Desactiva el ajuste para indicar otro monto."
+              : "El monto queda fijo para los próximos períodos hasta que lo cambies."}
           >
             <Controller
               name="globalLimit"

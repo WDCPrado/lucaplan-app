@@ -1,76 +1,134 @@
 "use client"
 
+import { Info } from "lucide-react"
 import { ResponsiveModal } from "@/components/ui/responsive-modal"
 import { formatCLP } from "@/lib/finance-format"
 import { cn } from "@/lib/utils"
-import type { AccountDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
+import type { LiquidityDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
 
-// Fila de datos etiqueta → valor (grupo de tono de la hoja).
-const row = "flex min-h-11 items-center justify-between gap-4 py-2"
+const row =
+  "flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-1.5 text-callout tabular-nums [&>dd]:ml-auto"
+
+export function NetBalanceButton({
+  summary: { netPosition },
+  onClick,
+}: {
+  summary: Pick<LiquidityDTO, "netPosition">
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-haspopup="dialog"
+      className="group -mt-2 mb-2 flex min-h-11 w-full flex-wrap items-center justify-between gap-x-3 text-callout"
+    >
+      <span className="text-ink-2">Saldo neto hoy</span>
+      <span className="ml-auto inline-flex items-center gap-1.5">
+        <span
+          className={cn(
+            "font-semibold whitespace-nowrap tabular-nums",
+            netPosition < 0 && "text-destructive"
+          )}
+        >
+          {formatCLP(netPosition)}
+        </span>
+        <Info
+          aria-hidden
+          className="size-4 text-ink-3 group-hover:text-primary"
+        />
+      </span>
+    </button>
+  )
+}
 
 export function LiquidityDetailModal({
   open,
   onOpenChange,
-  accounts,
-  cash,
-  overdraftDebt,
+  summary,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  accounts: AccountDTO[]
-  cash: number
-  overdraftDebt: number
+  summary: LiquidityDTO
 }) {
-  const net = cash - overdraftDebt
   return (
-    <ResponsiveModal open={open} onOpenChange={onOpenChange} title="Detalle de cuentas">
-      <div className="flex flex-col gap-6">
-        <div className="flex flex-col gap-1">
-          <p className="text-callout text-ink-2">Posición neta registrada</p>
-          <p className={cn("text-title font-semibold whitespace-nowrap", net < 0 && "text-destructive")}>
-            {formatCLP(net)}
-          </p>
-          <p className="mt-2 rounded-lg bg-secondary px-4 py-3 text-callout text-ink-2">
-            Saldo de caja menos deuda de sobregiro. No incluye cupos de tarjetas como dinero disponible.
-          </p>
+    <ResponsiveModal
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Detalle de cuentas"
+      className="sm:max-w-md"
+    >
+      <LiquidityDetail summary={summary} />
+    </ResponsiveModal>
+  )
+}
+
+export function LiquidityDetail({ summary }: { summary: LiquidityDTO }) {
+  const { activeCash: cash, overdraftDebt, netPosition: net, rows } = summary
+  return (
+    <div className="@container flex flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        <p className="text-callout text-ink-2">Saldo neto hoy</p>
+        <p
+          className={cn(
+            "text-display leading-tight font-semibold tracking-tight whitespace-nowrap",
+            net < 0 && "text-destructive"
+          )}
+          style={{ fontSize: "min(2.5rem, 10cqi)" }}
+        >
+          {formatCLP(net)}
+        </p>
+      </div>
+      <dl>
+        <div className={row}>
+          <dt className="text-callout text-ink-2">Cuentas corrientes</dt>
+          <dd className="font-semibold whitespace-nowrap">{formatCLP(cash)}</dd>
         </div>
-        <dl className="rounded-lg bg-secondary px-4 py-1">
-          <div className={row}>
-            <dt className="text-callout text-ink-2">Caja registrada</dt>
-            <dd className="font-semibold whitespace-nowrap">{formatCLP(cash)}</dd>
-          </div>
-          <div className={row}>
-            <dt className="text-callout text-ink-2">Sobregiro utilizado</dt>
-            <dd className="font-semibold whitespace-nowrap">{formatCLP(overdraftDebt)}</dd>
-          </div>
-        </dl>
-        <section className="flex flex-col gap-2">
-          <h3 className="text-callout font-semibold text-ink-2">Cuentas y líneas</h3>
-          <dl className="rounded-lg bg-secondary px-4 py-1">
-            {accounts.filter((account) => account.accountType !== "credit_card").map((account) => {
-              const cashBucket = account.buckets?.find((bucket) => bucket.kind === "cash")
-              const overdraft = account.buckets?.find((bucket) => bucket.kind === "overdraft")
-              const balance = cashBucket?.available ?? account.balance
-              return (
-                <div key={account.id} className={cn(row, "items-start")}>
-                  <dt className="min-w-0 truncate text-callout text-ink-2">{account.name}</dt>
-                  <dd className="flex shrink-0 flex-col items-end text-right">
-                    <span className={cn("font-semibold whitespace-nowrap", balance < 0 && "text-destructive")}>
-                      {account.currency === "CLP" ? formatCLP(balance) : `${balance.toFixed(2)} ${account.currency}`}
-                    </span>
-                    {overdraft && (
-                      <span className="text-caption text-ink-3">
-                        Línea utilizada {formatCLP(overdraft.used)} · disponible {formatCLP(overdraft.available)}
+        <div className={row}>
+          <dt className="text-callout text-ink-2">Sobregiro utilizado</dt>
+          <dd className="font-semibold whitespace-nowrap">
+            {formatCLP(-overdraftDebt || 0)}
+          </dd>
+        </div>
+      </dl>
+      {rows.length > 0 && (
+        <section className="flex flex-col gap-1 border-t border-border pt-4">
+          <h3 className="text-body font-semibold">Por cuenta</h3>
+          <dl>
+            {rows.map(
+              ({ id, name, activeCash: balance, overdraftDebt: used }) => (
+                <div key={id} className={row}>
+                  <dt className="min-w-0 wrap-anywhere text-ink-2">{name}</dt>
+                  <dd className="flex flex-col items-end text-right">
+                    {balance !== 0 && (
+                      <span
+                        className={cn(
+                          "font-semibold whitespace-nowrap",
+                          balance < 0 && "text-destructive"
+                        )}
+                      >
+                        {formatCLP(balance)}
+                      </span>
+                    )}
+                    {used > 0 && (
+                      <span className="text-callout text-ink-2">
+                        Línea utilizada{" "}
+                        <strong className="font-semibold whitespace-nowrap text-foreground">
+                          {formatCLP(used)}
+                        </strong>
                       </span>
                     )}
                   </dd>
                 </div>
               )
-            })}
+            )}
           </dl>
         </section>
-        <p className="text-caption text-ink-3">Los valores corresponden al último saldo registrado en Luca Plan y pueden diferir del banco si aún no se concilian.</p>
-      </div>
-    </ResponsiveModal>
+      )}
+      <p className="text-caption text-ink-3">
+        Últimos saldos en pesos, sin cupos de crédito. Pueden variar al
+        conciliar.
+      </p>
+    </div>
   )
 }

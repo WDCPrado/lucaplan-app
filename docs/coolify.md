@@ -16,7 +16,7 @@ El origen de Desktop queda detenido después del corte, conservando sus datos.
    URL** del recurso PostgreSQL en `DATABASE_URL` de la aplicación, solo runtime.
    App y base deben compartir la red/destino interno de Coolify; comprueba DNS y
    conexión antes de abrir tráfico. No uses el antiguo hostname `postgres` por suposición.
-3. Crea la Application del repositorio privado `WDCPrado/lucaplan-app`, rama `master`,
+3. Crea la Application del repositorio `WDCPrado/lucaplan-app`, rama `main`,
    build pack **Dockerfile**, Base Directory `/`, Dockerfile `/Dockerfile`, puerto
    expuesto `3005` y Domains `https://lucaplan.cl:3005` (el puerto indica el destino
    interno del proxy, no un puerto público). Usa la deploy key de solo lectura existente.
@@ -25,13 +25,13 @@ El origen de Desktop queda detenido después del corte, conservando sus datos.
    el Dockerfile ya define un HEALTHCHECK Node contra `/login` en `3005`, sin curl/wget.
    Coolify 4.5.3 detecta ese check y espera la salud del contenedor. Mantén desactivado
    **Consistent Container Name** para conservar el reemplazo y su espera de salud.
-   Conserva el CMD del Dockerfile: aplica migraciones pendientes
-   y arranca Next. No añadas variables `RAILWAY_*`, `SEED_PR_*` ni datos demo.
+   Conserva el CMD del Dockerfile. Aplica migraciones pendientes,
+   ejecuta el seed sin demo y arranca Next. No añadas variables `RAILWAY_*`, `SEED_PR_*` ni datos demo.
 5. Copia los secretos actuales: `BETTER_AUTH_SECRET`, `BANCOCHILE_ENC_KEY`, Resend,
    Outlook y VAPID. Conserva `BETTER_AUTH_URL=https://lucaplan.cl`, callback y webhook
    públicos actuales. `NEXT_PUBLIC_LANDING_ONLY=true` va a build y runtime; los demás
    secretos solo a runtime. No imprimas URLs de base ni respuestas API completas.
-6. Configura `git_commit_sha=HEAD` para seguir los pushes de `master`. Coolify construye
+6. Configura `git_commit_sha=HEAD` para seguir los pushes de `main`. Coolify construye
    y etiqueta la imagen nativa; registra el SHA efectivo y conserva imágenes anteriores.
 
 La base es independiente: desplegar la aplicación no la recrea. Un despliegue nativo
@@ -48,6 +48,10 @@ En la Application configura **Scheduled Tasks** con timezone del servidor **UTC*
 | `node /app/scripts/notify-due.ts` | `0 0 * * *` | Recordatorios diarios |
 | `node /app/scripts/follow-income.ts` | `0 0,12 * * *` | Tope que sigue al ingreso al empezar un período |
 | `node /app/scripts/local-cron.mjs --renew-once` | `0 0,12 * * *` | Renovar Outlook |
+| `node /app/scripts/sync-holidays.ts` | `0 8 1 * *` | Actualizar el calendario de feriados |
+
+Ejecuta la [carga inicial de feriados](../README.md#calendario-de-feriados-y-cierre-de-tarjeta)
+una vez después de migrar.
 
 El correo automático entra solo por webhook. Elimina o deja deshabilitada cualquier
 tarea antigua de `sync-email.ts` cada cinco minutos; no se reactiva tras un despliegue.
@@ -73,10 +77,10 @@ la otra base. Los dominios los gestiona la Application, no un alias de contenedo
 
 ## Auto-deploy nativo al mergear
 
-La app usa el repositorio privado con deploy key de solo lectura y un **Manual Git
+La app usa el repositorio con deploy key de solo lectura y un **Manual Git
 Webhook** nativo de Coolify. No necesita GitHub App ni token API en Actions.
 
-1. Selecciona `master`, `git_commit_sha=HEAD` y Auto deploy: **Deploy on push (webhooks)**.
+1. Selecciona `main`, `git_commit_sha=HEAD` y Auto deploy: **Deploy on push (webhooks)**.
    Mantén Preview Deployments desactivado.
 2. En Webhooks → Manual Git Webhooks → GitHub genera y guarda un secreto largo
    aleatorio. El endpoint público es
@@ -86,13 +90,13 @@ Webhook** nativo de Coolify. No necesita GitHub App ni token API en Actions.
 3. En GitHub Settings → Webhooks agrega esa URL, `application/json`, el mismo
    secreto, SSL verification habilitada y **Just the push event**. Coolify verifica
    la firma de GitHub. No selecciones eventos de PR ni habilites previews.
-4. Exige el check `validate` en la protección de `master` antes del merge. Actions
-   valida PRs y pushes, pero no despliega. El webhook despliega el push integrado:
-   no espera al check posterior al merge. Un push directo también despliega;
-   restringe bypasses si todos los cambios deben pasar por PR.
+4. Exige el check `Origen y notas del release` en la protección de `main` antes del merge.
+   Consulta el [flujo de publicación](development.md#flujo-de-trabajo). El webhook de Coolify
+   responde al push a `main`, independientemente de la publicación de la versión en GitHub.
+   Un push directo también despliega.
 5. Tras mergear comprueba Recent Deliveries, Deployment Logs, SHA, salud y dominio.
    No basta `finished`: verifica `running:healthy` y `/login`. Cerrar un PR sin
-   merge no genera push a master. `/login` no comprueba todas las integraciones.
+   merge no genera push a `main`. `/login` no comprueba todas las integraciones.
 
 Durante el ensayo deja Auto Deploy o el webhook inactivo. Si falla una entrega,
 revisa firma, endpoint, evento y rama antes de reenviarla. Si ya hay un deploy activo,
@@ -133,7 +137,7 @@ conservarlas y preparar su recuperación antes de restaurar; no ejecutar un roll
 3. Detén tunnel, cron y app del origen y sus automatismos. Con escritores congelados,
    toma el dump final y restaura en el destino limpio; no sobrescribas datos nuevos.
    Comprueba conteos y secretos. Conserva PostgreSQL origen detenido tras restaurar.
-4. Despliega el SHA de master validado, comprueba salud y activa el único túnel y
+4. Despliega el SHA de `main` validado, comprueba salud y activa el único túnel y
    Scheduled Tasks destino. Verifica login, cuentas, movimientos, callback/webhook
    Outlook, MCP y ejecución de cada tarea. Habilita Auto Deploy y el webhook para
    merges siguientes; comprueba entrega firmada, SHA y salud del primer deploy nativo.

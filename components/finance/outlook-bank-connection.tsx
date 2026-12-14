@@ -905,7 +905,7 @@ function MailboxSection({
         mailbox.lastSyncedAt
           ? new Date(mailbox.lastSyncedAt).toLocaleString("es-CL")
           : "pendiente"
-      } · webhook ${mailbox.webhookActive ? "activo" : "no configurado"}`}
+      }. Webhook ${mailbox.webhookActive ? "activo" : "no configurado"}`}
     >
       <div className={ROW}>
         <span
@@ -964,7 +964,7 @@ function MailboxSection({
             {bank.lastBalanceReconciledAt
               ? new Date(bank.lastBalanceReconciledAt).toLocaleString("es-CL")
               : "sin fecha"}{" "}
-            · {bank.skippedCount} mensajes omitidos
+            <span className="inline-block ml-3">{plural(bank.skippedCount, "mensaje omitido", "mensajes omitidos")}</span>
           </p>
           <div className="-mx-3 flex flex-wrap">
             <DisconnectBankButton
@@ -1442,7 +1442,7 @@ function BucketEditor({
               currency={currency}
               value={available}
               onValue={onAvailable}
-              ariaLabel={`Disponible · ${label}`}
+              ariaLabel={`Disponible de ${label}`}
               kind="primary"
             />
           </MoneyRow>
@@ -1451,7 +1451,7 @@ function BucketEditor({
               currency={currency}
               value={limit}
               onValue={onLimit}
-              ariaLabel={`Cupo total · ${label}`}
+              ariaLabel={`Cupo total de ${label}`}
             />
           </MoneyRow>
           <DerivedUsed
@@ -1524,7 +1524,7 @@ function CandidateCard({
   const refInvalid = refTouched && !refComplete(refValue)
   const refErrorId = useId()
   return (
-    <ModalSection title={`${typeLabel} · ${bankName}`}>
+    <ModalSection title={`${typeLabel} de ${bankName}`}>
       <div>
         <div className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 px-4 py-1.5">
           <span
@@ -1637,15 +1637,14 @@ export function ScanSummary({
       ? `Sin correos de ${bankName}`
       : `${plural(scan.totalMessages, "correo revisado", "correos revisados")} de ${bankName}`
   return (
-    <ModalSection footer={`${leidos}${mes ? ` · desde ${mes}` : ""}`}>
+    <ModalSection footer={`${leidos}${mes ? ` desde ${mes}` : ""}`}>
       <div className="flex min-h-11 flex-col justify-center px-4 py-2.5">
         <p className="font-semibold">
           {plural(scan.expenseCount, "gasto detectado", "gastos detectados")}
         </p>
         <p className="text-callout text-ink-2">
           {plural(scan.internalCount, "ajuste interno", "ajustes internos")}
-          {" · "}
-          {plural(scan.skippedCount, "omitido", "omitidos")}
+          <span className="ml-3 inline-block">{plural(scan.skippedCount, "omitido", "omitidos")}</span>
         </p>
       </div>
     </ModalSection>

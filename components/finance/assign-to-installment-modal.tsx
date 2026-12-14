@@ -163,8 +163,8 @@ export function AssignToInstallmentModal({
                         {p.description}
                       </span>
                       <span className="block truncate text-caption text-muted-foreground">
-                        Cuota {p.settledCount} de {p.installmentsCount} ·{" "}
-                        <span className="tabular">{formatCLP(p.outstanding)}</span> por pagar
+                        Cuota {p.settledCount} de {p.installmentsCount}{" "}
+                        <span className="tabular ml-3">{formatCLP(p.outstanding)}</span> por pagar
                       </span>
                     </span>
                     {/* Abre el paso de elegir la cuota: chevron de lista de iOS. */}

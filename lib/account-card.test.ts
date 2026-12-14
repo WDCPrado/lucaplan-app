@@ -1,0 +1,189 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import "tsx/esm"
+import type { AccountDTO } from "../arch/v1/application/finance-use-cases/finance-read.ts"
+
+const { AccountCard } = await import("../components/finance/account-card.tsx")
+
+const account: AccountDTO = {
+  id: "usd",
+  bankId: "banco",
+  bankName: "Banco demo",
+  name: "Cuenta en dólares",
+  accountType: "checking",
+  currency: "USD",
+  balance: 19.75,
+  color: null,
+  cardLast4: null,
+  provider: "manual",
+  lastSyncedAt: null,
+}
+
+for (const variant of ["tone", "art"] as const) {
+  test(`La tarjeta ${variant} de una cuenta manual en dólares muestra US$19,75`, () => {
+    const html = renderToStaticMarkup(
+      createElement(AccountCard, { account, variant })
+    )
+    assert.match(html, />US\$19,75</)
+  })
+
+  test(`La tarjeta ${variant} identifica el cupo de crédito por separado del saldo de la cuenta`, () => {
+    const card = {
+      ...account,
+      name: "Tarjeta demo",
+      currency: "CLP",
+      accountType: "credit_card",
+      balance: -300_000,
+      buckets: [
+        {
+          kind: "credit_national",
+          currency: "CLP",
+          limit: 1_000_000,
+          used: 300_000,
+          available: 700_000,
+          asOf: null,
+        },
+      ],
+    }
+    const html = renderToStaticMarkup(
+      createElement(AccountCard, { account: card, variant })
+    )
+    assert.match(html.replace(/<[^>]*>/g, " "), /Cupo disponible\s+\$700\.000/)
+  })
+}
+
+test("El desglose del neto en pesos identifica la corriente manual negativa como sobregiro", async () => {
+  const { LiquidityDetail } =
+    await import("../components/finance/liquidity-detail-modal.tsx")
+  const { getCurrentLiquidity } =
+    await import("../arch/v1/application/finance-use-cases/finance-read.ts")
+  const { Money } = await import("../arch/v1/domain/finance/money.ts")
+  const checking = {
+    ...account,
+    userId: "u",
+    externalId: null,
+    currency: "CLP",
+    id: "cc",
+    name: "Corriente",
+    balance: Money.of(80_000, "CLP"),
+  }
+  const accounts = [
+    checking,
+    {
+      ...checking,
+      id: "od",
+      name: "Segunda corriente",
+      balance: Money.of(-200_000, "CLP"),
+    },
+    { ...checking, id: "ahorro", name: "Ahorro", accountType: "savings" },
+    { ...checking, id: "tc", name: "Tarjeta", accountType: "credit_card" },
+    {
+      ...checking,
+      id: "usd",
+      name: "Cuenta en dólares",
+      currency: "USD",
+      balance: Money.of(19.75, "USD"),
+    },
+    {
+      ...checking,
+      id: "od-usd",
+      name: "Línea USD",
+      accountType: "credit_line",
+      currency: "USD",
+      balance: Money.of(-40, "USD"),
+    },
+  ]
+  const summary = await getCurrentLiquidity(
+    {
+      accounts: { listByUser: async () => accounts },
+    } as unknown as Parameters<typeof getCurrentLiquidity>[0],
+    "u"
+  )
+  const html = renderToStaticMarkup(createElement(LiquidityDetail, { summary }))
+  const text = html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ")
+  assert.match(text, /Saldo neto hoy -\$120\.000/)
+  assert.match(
+    text,
+    /Corriente \$80\.000 Segunda corriente Línea utilizada \$200\.000/
+  )
+  assert.doesNotMatch(text, /Cuenta en dólares|Ahorro|Tarjeta|Línea USD/)
+})
+
+test("La billetera sin cuentas se oculta y una sola cuenta mantiene los centavos sin paginador", async () => {
+  const { AccountWallet } =
+    await import("../components/finance/account-wallet.tsx")
+  const render = (accounts: AccountDTO[]) =>
+    renderToStaticMarkup(
+      createElement(AccountWallet, { accounts, onOpen() {} })
+    )
+  assert.equal(render([]), "")
+  const html = render([account])
+  assert.match(html, /US\$19,75/)
+  assert.doesNotMatch(html, /Cuenta siguiente|Cuenta anterior/)
+})
+
+test("La billetera separa el cupo de la tarjeta del saldo de la siguiente cuenta", async () => {
+  const { AccountWallet } =
+    await import("../components/finance/account-wallet.tsx")
+  const { accounts } = await import("../components/landing/landing-data.ts")
+  const html = renderToStaticMarkup(
+    createElement(AccountWallet, { accounts, onOpen() {} })
+  )
+  assert.match(html, /aria-label="Billetera"/)
+  assert.match(html, /Cupo disponible/)
+  assert.match(html, /Cuenta siguiente/)
+  assert.match(html, /Cuenta anterior/)
+  assert.ok(html.includes(accounts[1].bankName))
+  assert.ok(html.includes(`1 de ${accounts.length}`))
+  assert.match(html, /8901/)
+  assert.match(html, /US\$2\.194,60/)
+})
+
+test("El disponible de la portada coincide con la curva y la cuarta cuota sigue pendiente", async () => {
+  const { plan, pace, installments } =
+    await import("../components/landing/landing-data.ts")
+  assert.equal(
+    pace.limit - pace.spend.reduce((sum, day) => sum + day, 0),
+    plan.spendable.amount
+  )
+  const item = installments[0]
+  assert.equal(item.outstanding, item.monthly * 9)
+  assert.equal(item.progress, 25)
+})
+
+test("La misma tarjeta conserva su fondo delante y detrás de la billetera", async () => {
+  const { AccountWallet } =
+    await import("../components/finance/account-wallet.tsx")
+  const { accounts } = await import("../components/landing/landing-data.ts")
+  const manual = { ...account, accountType: "savings", color: "#feca44" }
+  const render = (front: AccountDTO, back: AccountDTO) =>
+    renderToStaticMarkup(
+      createElement(AccountWallet, { accounts: [front, back], onOpen() {} })
+    )
+  for (const card of [...accounts, manual]) {
+    const other = card.id === accounts[0].id ? accounts[1] : accounts[0]
+    const front = render(card, other).match(
+      /class="account-card [^"]*"[^>]*style="([^"]+)"/
+    )?.[1]
+    const back = render(other, card).match(
+      /class="wallet-tab"[^>]*style="([^"]+)"/
+    )?.[1]
+    assert.ok(front)
+    assert.equal(back, front, card.name)
+  }
+})
+
+test("Las dos tarjetas de crédito de la portada se distinguen y se respeta el color guardado", async () => {
+  const { accounts } = await import("../components/landing/landing-data.ts")
+  const { accountCardBackground } =
+    await import("../components/finance/account-card.tsx")
+  const [chile, bice] = accounts.filter((a) => a.accountType === "credit_card")
+  assert.notDeepEqual(accountCardBackground(chile), accountCardBackground(bice))
+  for (const a of accounts)
+    assert.equal(
+      accountCardBackground({ ...a, color: "#872365" }).backgroundColor,
+      "#872365"
+    )
+})

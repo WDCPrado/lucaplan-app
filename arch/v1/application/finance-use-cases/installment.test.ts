@@ -896,6 +896,22 @@ test("asignar un movimiento existente NO crea otro", async () => {
   assert.equal(after.items[0].transactionId, "tx1")
 })
 
+test("si el pago se vinculó a una recurrente al asignarlo, la última cuota queda abierta", async () => {
+  const { repo } = makeRepo()
+  const deps = { installments: repo, accounts: makeAccounts(), categories }
+  const plan = await createInstallmentPlan(deps, "u1", { ...baseInput, installmentsCount: 1 })
+  repo.adoptTransaction = async () => false
+  await assert.rejects(
+    linkTransactionToItem(
+      { installments: repo, transactions: makeTransactions({ tx1: {} }) },
+      "u1",
+      { planId: plan.id, itemId: plan.items[0].id, transactionId: "tx1" }
+    ),
+    InvalidInstallmentPlanError
+  )
+  assert.equal((await repo.findById(plan.id))?.completedAt, null)
+})
+
 test("no se puede asignar un movimiento que ya es cuota de otro plan", async () => {
   const { repo } = makeRepo()
   const deps = { installments: repo, accounts: makeAccounts(), categories }

@@ -159,9 +159,11 @@ test("Dado un mes futuro, cuando planifico, entonces no escribe nada y separa CL
     "2026-10-16"
   )
   const [CLP, USD] = plan.byCurrency
-  // El ingreso es lo que ya entró: los dos abonos de ingreso del ciclo.
-  assert.deepEqual(CLP.income, { expected: 100000, done: 100000, pending: 0 })
-  assert.equal(plan.budgetCLP.income, CLP.income.expected)
+  // Ambos abonos son sueltos. Suman al plan sin crear una expectativa programada.
+  assert.deepEqual(CLP.income, { expected: 0, done: 100000, pending: 0 })
+  assert.ok(plan.budgetCLP.incomeProgress)
+  assert.equal(CLP.income.expected, plan.budgetCLP.incomeProgress.expected)
+  assert.equal(plan.budgetCLP.income, CLP.income.done)
   assert.deepEqual(CLP.installments, {
     expected: 100000,
     done: 50000,

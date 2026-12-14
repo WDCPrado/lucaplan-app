@@ -16,6 +16,7 @@ import type {
 } from "../../domain/finance/finance.domain.ts"
 import {
   getBudgetView,
+  getCurrentLiquidity,
   getCategoryDetail,
   getPreviousMonthDebt,
   listUncategorized,
@@ -967,6 +968,39 @@ test("resumen y plan usan los mismos buckets aunque el saldo legado esté desact
   assert.deepEqual(result.creditCardDebts, [{ accountId: "card", name: "card", debt: 300000 }])
 })
 
+test("Un traspaso propio mantiene el saldo neto y el disponible del plan", async () => {
+  const { getMonthlySummary } = await import("./finance-read.ts")
+  const deps = budgetDeps([])
+  deps.categories.listLimitsByUser = async () => [
+    { id: "limit", categoryId: "c-super", year: 2026, month: 8, limit: Money.of(450_000, "CLP") },
+  ]
+  for (const transfer of [0, 30_000]) {
+    deps.accounts = makeDeps([], [
+      { ...account("a1", "manual"), balance: Money.of(80_000 - transfer, "CLP") },
+      { ...account("a2", "manual"), balance: Money.of(-200_000 + transfer, "CLP") },
+    ]).deps.accounts
+    deps.transactions.listByUserPeriod = async () => [
+      budgetTx({ id: "sueldo", direction: "credit", amount: Money.of(1_000_000, "CLP") }),
+      budgetTx({ id: "compra", categoryId: "c-super", amount: Money.of(9_500, "CLP") }),
+      ...(transfer ? (["debit", "credit"] as const).map((direction, i) =>
+        budgetTx({ id: direction, accountId: i ? "a2" : "a1", direction,
+          isInternal: true, internalKind: "own_transfer", amount: Money.of(transfer, "CLP") })
+      ) : []),
+    ]
+    const summary = await getMonthlySummary(deps, "u1", 2026, 8)
+    const plan = await getBudgetView(deps, "u1", 2026, 8)
+    assert.equal(summary.activeCash, 80_000 - transfer)
+    assert.equal(summary.overdraftDebt, 200_000 - transfer)
+    assert.equal(summary.netPosition, -120_000)
+    const today = await getCurrentLiquidity(deps, "u1")
+    assert.equal(today.netPosition, summary.netPosition)
+    assert.equal(today.overdraftDebt, summary.overdraftDebt)
+    assert.equal(today.activeCash, summary.activeCash)
+    assert.equal(plan.spendable.margin, 990_500)
+    assert.equal(plan.spendable.amount, 440_500)
+  }
+})
+
 // --- WDC-171 · presupuesto, ritmo y titular del Inicio ---
 // Noviembre 2026, mes calendario. Hogar tiene tope 450.000 y paga un arriendo recurrente de 400.000.
 // Hoy es lunes 2-nov: del 2 al 30 quedan 29 días (hoy incluido).
@@ -1282,7 +1316,7 @@ test("disp-sin-tope-con-gasto: Regalos no tiene tope y se gastan 50.000: entra a
   assert.equal(unPeso.spendable.amount, 449999)
 })
 
-test("disp-sin-tope-vuelve: si se elimina o se recategoriza el único gasto de Regalos, vuelve a «sin tope» y el disponible se recupera", async () => {
+test("disp-sin-tope-vuelve: solo eliminar el gasto de Regalos recupera el disponible, reclasificarlo lo conserva", async () => {
   const mes = (regalo: Transaction | null) =>
     viewOf(wdc171Deps({ cats: HOGAR_REGALOS, txs: regalo ? [sueldo(1000000), regalo] : [sueldo(1000000)] }))
   const regalo = (categoryId: string | null) => novTx({ id: "regalo", categoryId, amount: Money.of(50000, "CLP") })
@@ -1297,8 +1331,8 @@ test("disp-sin-tope-vuelve: si se elimina o se recategoriza el único gasto de R
 
   const aSinCategoria = await mes(regalo(null))
   assert.equal(catOf(aSinCategoria, "c-regalos").inPlan, false)
-  assert.equal(aSinCategoria.spendable.plannedLeft, 450000, "sin categoría no resta del plan")
-  assert.equal(aSinCategoria.spendable.margin, 950000, "pero sí del margen: es plata que salió")
+  assert.equal(aSinCategoria.spendable.plannedLeft, 400000, "sigue restando del plan sin categoría")
+  assert.equal(aSinCategoria.spendable.margin, 950000, "el gasto también reduce el margen")
 })
 
 test("disp-sin-tope-comprometido: Regalos sin tope solo tiene una recurrente de 30.000 por cobrar: entra al plan y el disponible baja a 420.000", async () => {

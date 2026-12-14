@@ -23,13 +23,14 @@ import {
   canPayPeriod,
   executionDateFor,
   hasEnded,
+  isPossibleRecurringPayment,
   isValidTolerance,
-  matchesTemplateText,
   paymentCandidateRejection,
   periodIsWithinValidity,
   periodKeyFor,
   periodsAround,
   rankTemplatesFor,
+  recognizesLinkedCharge,
   requiresDayOfMonth,
 } from "../../domain/finance/recurring.domain.ts"
 import { Money } from "../../domain/finance/money.ts"
@@ -144,7 +145,10 @@ export async function createRecurringTemplate(
       "El movimiento ya es el cobro de una recurrente"
     )
 
-  const template = await deps.recurring.create({
+  if (source.installmentItemId)
+    throw new InvalidRecurringTemplateError("El movimiento ya paga una cuota")
+
+  return deps.recurring.create({
     userId,
     accountId: input.accountId,
     categoryId: input.categoryId,
@@ -158,14 +162,7 @@ export async function createRecurringTemplate(
     startDate: input.startDate,
     endDate: input.endDate,
     url: input.url ?? null,
-  })
-
-  await deps.recurring.attachImportedMovement(
-    source.id,
-    template,
-    periodKeyFor(template, source.date)
-  )
-  return template
+  }, { id: source.id, periodKey: periodKeyFor(input, source.date) })
 }
 
 /**
@@ -319,7 +316,7 @@ export async function setRecurringPeriodPaid(
 /**
  * Usa un movimiento que ya existe como el cobro del período en curso, aunque su fecha caiga fuera
  * de él: el cargo real llegó con otra fecha y el match automático (que mira la fecha) no lo vinculó.
- * Solo dentro de la ventana del vencimiento y con el monto en tolerancia (`paymentCandidateRejection`).
+ * Si la glosa difiere, exige confirmación expresa y la ventana del vencimiento.
  * Reemplaza el comprometido o la marca manual del período, igual que un cargo del correo; un cargo
  * del banco no se pisa (→ 409). El movimiento conserva su fecha, monto y externalId.
  */
@@ -329,41 +326,58 @@ export async function payRecurringPeriodWith(
     transactions: TransactionRepository
   },
   userId: string,
-  input: { id: string; transactionId: string },
+  input: { id: string; transactionId: string; confirmDifferentDescription?: boolean },
   now = new Date()
 ): Promise<{ ok: true }> {
   const today = civilToday(now)
   const template = await chargeableTemplate(deps, userId, input.id, today)
-  const currentPeriod = periodKeyFor(template, today)
+  const confirmDifferentDescription = input.confirmDifferentDescription === true
   // Valida el movimiento: 404 si no está o no es suyo, 422 si no puede ser el cobro. Antes de abrir
   // el período: un rechazo no deja nada escrito.
-  const assertCandidate = async () => {
+  const assertCandidate = async (current: RecurringTemplate) => {
+    const currentPeriod = periodKeyFor(current, today)
     const tx = await deps.transactions.findById(input.transactionId)
     if (!tx || tx.userId !== userId) throw new NotOwnerError()
-    const rejection = paymentCandidateRejection(tx, template, currentPeriod)
+    if (confirmDifferentDescription) {
+      if (!isPossibleRecurringPayment(tx, current, currentPeriod, today))
+        throw new InvalidRecurringTemplateError(
+          "Este movimiento no cumple las condiciones para confirmar un pago con otra glosa"
+        )
+      return tx
+    }
+    const rejection = paymentCandidateRejection(tx, current, currentPeriod)
     if (rejection) throw new InvalidRecurringTemplateError(rejection)
     return tx
   }
-  const tx = await assertCandidate()
+  const tx = await assertCandidate(template)
 
-  const periodKey = await openCurrentPeriod(deps, template, today)
+  // La excepción ya validó la vigencia. El vínculo consume la reserva si existe y, si falla,
+  // no deja una nueva ni ejecuta la corrección histórica de períodos.
+  const periodKey = confirmDifferentDescription
+    ? periodKeyFor(template, today)
+    : await openCurrentPeriod(deps, template, today)
   const periodTx = await deps.recurring.findPeriodTransaction(
     template.id,
     periodKey
   )
-  // Un cargo del banco con otro texto no lo cierra: `attachImportedMovement` lo desvincula.
+  // Solo se puede desplazar un vínculo histórico por monto, sin confirmación.
   if (
     periodTx?.status === "confirmed" &&
     !periodTx.isManual &&
-    matchesTemplateText(periodTx.description, template)
+    recognizesLinkedCharge(periodTx, template)
   )
     throw new RecurringPeriodBankPaidError()
   if (
-    !(await deps.recurring.attachImportedMovement(tx.id, template, periodKey))
+    !(await deps.recurring.attachImportedMovement(
+      tx.id, template, periodKey, confirmDifferentDescription ? { movement: tx, today } : undefined
+    ))
   ) {
-    // Algo cambió entre la lectura y la escritura: o el movimiento (borrado o vinculado a otra
-    // plantilla → 404/422) o el período (lo cerró el correo → 409).
-    await assertCandidate()
+    // Si cambiaron la plantilla o el movimiento, se informa ese error antes del conflicto de período.
+    await assertCandidate(await chargeableTemplate(deps, userId, input.id, today))
+    if (periodTx?.status === "confirmed" && periodTx.isManual)
+      throw new InvalidRecurringTemplateError(
+        "No se pudo reemplazar el pago manual. Revisa si tiene un reembolso vinculado o cambió el período."
+      )
     throw new RecurringPeriodBankPaidError()
   }
   return { ok: true }
@@ -422,12 +436,14 @@ async function periodToPay(
 ): Promise<string | null> {
   const open = await deps.recurring.listOpenPeriods(template.id)
   const isOpen = (key: string) => open.some((o) => o.periodKey === key)
-  // Sin materializar (el cron no lo abrió) también es el suyo: `attachImportedMovement` lo abre. Un
-  // cargo del banco con otro texto tampoco lo cierra: `attachImportedMovement` lo desvincula.
-  for (const key of periodsAround(template, date).map((p) => p.periodKey)) {
-    if (isOpen(key)) return key
+  // Sin materializar o con un vínculo histórico por monto, el período sigue disponible.
+  const available = async (key: string) => {
     const tx = await deps.recurring.findPeriodTransaction(template.id, key)
-    if (!tx || !matchesTemplateText(tx.description, template)) return key
+    return !tx || !recognizesLinkedCharge(tx, template)
+  }
+  const nearby = periodsAround(template, date).map((p) => p.periodKey)
+  for (const key of nearby) {
+    if (isOpen(key) || (await available(key))) return key
   }
   const overdue = open
     .filter(({ periodKey, isManual }) => !isManual && canPayPeriod(template, periodKey, date))
@@ -438,7 +454,8 @@ async function periodToPay(
   // el mismo piso de fecha. Una marca manual fuera de la ventana no se pisa. Si no, va a triage.
   const key = periodKeyFor(template, date)
   const manual = open.some((o) => o.periodKey === key && o.isManual)
-  return !manual && canPayPeriod(template, key, date) ? key : null
+  if (manual || nearby.includes(key) || !canPayPeriod(template, key, date)) return null
+  return (await available(key)) ? key : null
 }
 
 /**

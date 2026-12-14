@@ -402,7 +402,7 @@ export const pluginTools = {
   ),
   lucaplan_proponer_conciliacion: read(
     "Proponer conciliación desde la cartola",
-    "Paso 1 de la conciliación. Recibe la cartola que TÚ ya leíste (document: corte con zona, saldos de cada bucket y cada fila con su tipo) y la empareja con lo que tiene la cuenta, sin IA y sin escribir: pares exactos (dirección, moneda, importe y glosa compatible o tipo interno, ±5 días, sin empates), correcciones por comercio (moneda o importe distinto), altas de lo que falta con su creditKind/internalKind, reversos con el cargo que anulan y posibles retenciones (avisos sin fila). Confirma cuáles anular. Quita de retentions cada aviso que deba conservarse y si es del día del corte agrégalo a excludedSameDayIds. Descarta las filas anteriores al día del último corte conciliado. Devuelve reconcileInput para lucaplan_previsualizar_conciliacion y ambiguous con lo que debe decidir el usuario (cuotas que se saldan con lucaplan_pagar_cuota, reversos sin cargo, varios candidatos). En un reverso, los candidatos con direction=credit son abonos existentes. Elegir uno no anula ningún cargo. Si es del día del corte, mueve su ID de excludedSameDayIds a includedSameDayIds. Lee la cartola tal cual: no inventes filas ni conviertas monedas.",
+    "Paso 1 de la conciliación. Recibe la cartola que TÚ ya leíste (document: corte con zona, saldos de cada bucket y cada fila con su tipo) y la empareja con lo que tiene la cuenta, sin IA y sin escribir: pares exactos (dirección, moneda, importe y glosa compatible o tipo interno, ±5 días, sin empates), correcciones por comercio (moneda o importe distinto), altas de lo que falta con su creditKind/internalKind, reversos con el cargo que anulan y posibles retenciones (avisos sin fila). Conserva por defecto los avisos en retentionNotices. Solo con confirmación agrega a retentions {transactionId: before.id, evidence} y quita ese ID de excludedSameDayIds. Para transferencias recibidas sin origen claro usa kind transfer. En transfer_kind confirma un abono existente o agrega solo la opción de transferOptions elegida por la persona. Si el abono elegido tiene otra fecha, agrega una corrección con la fecha de la fila, conservando importe, moneda, glosa y categoría. Quita su ID de excludedSameDayIds e inclúyelo en includedSameDayIds solo si la fecha final es la del corte. Descarta las filas anteriores al día del último corte conciliado. Devuelve reconcileInput para lucaplan_previsualizar_conciliacion y ambiguous con lo que debe decidir el usuario (cuotas que se saldan con lucaplan_pagar_cuota, reversos sin cargo, varios candidatos). En un reverso, los candidatos con direction=credit son abonos existentes. Elegir uno no anula ningún cargo. Si es del día del corte, mueve su ID de excludedSameDayIds a includedSameDayIds. Lee la cartola tal cual: no inventes filas ni conviertas monedas.",
     z.strictObject({
       accountId: ref("Cuenta corriente o tarjeta de la cartola"),
       document: statementDocumentSchema,
@@ -468,12 +468,12 @@ export const pluginTools = {
   ),
   lucaplan_medidor_financiero: read(
     "Medidor de salud financiera",
-    "Consulta planStatus (presupuesto) y status (plan más liquidez registrada). Una posición neta negativa impide sano, y caja neta cero o línea utilizada implica al menos al_limite. Compara el ingreso del período (los abonos de ingreso confirmados) contra todo gasto confirmado no interno del período (con o sin categoría o tope), más una proyección separada de compromisos pendientes sin doble conteo. Crédito y débito usan el mismo cálculo; cambia solo el rango del período. balance y porcentaje corresponden solo al plan; spendable.amount es el disponible para gastar = menor entre margen y topes que quedan (limitedBy dice cuál manda), no caja; liquidity separa caja, línea utilizada y posición neta CLP con los últimos saldos registrados, no saldos históricos del período. Ambos modos incluyen corriente y tarjeta; nunca sumar cupos a caja.",
+    "Consulta planStatus (presupuesto) y status (plan más liquidez registrada). Una posición neta negativa impide sano, y caja neta cero o línea utilizada implica al menos al_limite. Compara el ingreso del plan (incluye lo pendiente mientras el período esté abierto) contra todo gasto confirmado no interno del período (con o sin categoría o tope), más una proyección separada de compromisos pendientes sin doble conteo. Crédito y débito usan el mismo cálculo; cambia solo el rango del período. balance y porcentaje corresponden solo al plan; spendable.amount es el menor entre margen y topes menos todos los gastos y compromisos, incluso sin categoría (sin topes manda el margen), no caja; liquidity separa caja, línea utilizada y posición neta CLP con los últimos saldos registrados, no saldos históricos del período. Ambos modos incluyen corriente y tarjeta; nunca sumar cupos a caja.",
     z.strictObject(period)
   ),
   lucaplan_ver_presupuesto: read(
     "Ver presupuesto del mes",
-    "Úsala para ver el límite global y el tope, gastado, comprometido y disponible de cada categoría en un mes (actual, pasado o futuro). Los topes se heredan del último mes definido (carry-forward). Todo en CLP; los gastos USD entran convertidos de forma referencial. Los movimientos internos no consumen presupuesto. El ingreso del plan = por cada ingreso programado lo recibido o, si no llegó, lo esperado, más los abonos de ingreso sueltos; por moneda.",
+    "Úsala para ver el límite global y el tope, gastado, comprometido y disponible de cada categoría en un mes (actual, pasado o futuro). Los topes se heredan del último mes definido (carry-forward). Todo en CLP; los gastos USD entran convertidos de forma referencial. Los movimientos internos no consumen presupuesto. El ingreso del plan = por cada programado el mayor entre esperado y recibido, más abonos sueltos. Al cerrar solo cuenta lo recibido. incomeProgress muestra esperado, recibido y pendiente.",
     z.strictObject(period)
   ),
   lucaplan_fijar_presupuesto_global: write(
@@ -509,7 +509,7 @@ export const pluginTools = {
   // --- Ingresos ---
   lucaplan_listar_ingresos: read(
     "Listar ingresos del período",
-    "Lista el ingreso del plan del período, por moneda (CLP y USD nunca se suman): los ingresos programados (sources) con su estado en el período —expected, received, pending, status received|pending|none y los abonos vinculados que le cuentan (credits)— y los abonos de ingreso sueltos (looseCredits: sin programado o de un programado sin ocurrencia en el período). Ingreso del plan = Σ por programado (received si llegó algo, si no expected) + Σ sueltos. Un programado es una expectativa: nunca crea movimientos. Para pasar un abono a reembolso usa lucaplan_cambiar_tipo_abono; para atarlo a su programado, lucaplan_vincular_abono_ingreso.",
+    "Lista el ingreso del plan del período, por moneda (CLP y USD nunca se suman): los ingresos programados (sources) con su estado en el período —expected, received, pending, status received|partial|pending|none y los abonos vinculados que le cuentan (credits)— y los abonos de ingreso sueltos (looseCredits: sin programado o de un programado sin ocurrencia en el período). Ingreso del plan = Σ por programado (el mayor entre received y expected) + Σ sueltos. Al cerrar solo cuenta lo recibido. Un programado es una expectativa: nunca crea movimientos. Para pasar un abono a reembolso usa lucaplan_cambiar_tipo_abono; para atarlo a su programado, lucaplan_vincular_abono_ingreso.",
     z.strictObject(period)
   ),
   lucaplan_crear_ingreso_programado: write(
@@ -614,7 +614,7 @@ export const pluginTools = {
   ),
   lucaplan_candidatos_pago_recurrente: read(
     "Candidatos de cobro de recurrente",
-    "Úsala antes de lucaplan_vincular_pago_recurrente: lista movimientos del banco confirmados y sin vínculo, con el texto bancario de la recurrente (cualquiera si es planificada), de la misma dirección, moneda y categoría, de los últimos días, con monto dentro de la tolerancia y nunca anteriores a 10 días antes del vencimiento del período en curso (lo único que se puede vincular).",
+    "Úsala antes de lucaplan_vincular_pago_recurrente: lista movimientos del banco confirmados y sin vínculo, con el texto bancario de la recurrente (cualquiera si es planificada) o posibles pagos con otra glosa (requiresConfirmation). Muestra la glosa y el monto y pide confirmación antes de vincular estos últimos. Son movimientos de la misma dirección, moneda y categoría, de los últimos días, con monto dentro de la tolerancia y nunca anteriores a 10 días antes del vencimiento del período en curso (lo único que se puede vincular).",
     z.strictObject({
       id: ref("Recurrente"),
       days: z
@@ -629,11 +629,14 @@ export const pluginTools = {
   ),
   lucaplan_vincular_pago_recurrente: write(
     { title: "Vincular cobro de recurrente" },
-    "Usa un movimiento del banco que ya existe como el cobro del período en curso; no duplica el gasto. Vale aunque llegue atrasado; se rechaza si su texto no es el de la recurrente, si su monto está fuera de la tolerancia o si es anterior a 10 días antes del vencimiento en curso (un cargo del mes pasado no salda este período). Reemplaza la marca manual del período, si la había. En una recurrente planificada, además le fija el texto bancario para reconocer los siguientes.",
+    "Usa un movimiento del banco que ya existe como el cobro del período en curso; no duplica el gasto. Vale aunque llegue atrasado; si requiresConfirmation es true, pide confirmación explícita de la glosa diferente y envía confirmDifferentDescription=true solo si la persona la acepta. Se rechaza si su monto está fuera de la tolerancia o si es anterior a 10 días antes del vencimiento en curso (un cargo del mes pasado no salda este período). Reemplaza la marca manual del período, si la había. En una recurrente planificada, además le fija el texto bancario para reconocer los siguientes.",
     z.strictObject({
       id: ref("Recurrente"),
       transactionId: ref(
         "Movimiento del banco (de lucaplan_candidatos_pago_recurrente)"
+      ),
+      confirmDifferentDescription: z.boolean().optional().describe(
+        "Solo para un posible pago con glosa distinta confirmado expresamente por la persona. Vale para este período."
       ),
       ...operation,
     })
@@ -805,7 +808,7 @@ export const pluginTools = {
   // --- Planificación ---
   lucaplan_planificar_periodo: read(
     "Planificar período",
-    "Úsala para planificar un mes actual o futuro: posición de hoy por moneda (caja, sobregiro usado y disponible, deuda y cupo de tarjetas), ingresos del período (programados y abonos de ingreso), recurrentes esperadas vs pagadas, cuotas que vencen, movimientos confirmados con fecha futura y el presupuesto como tope. El ingreso del plan = por cada ingreso programado lo recibido o, si no llegó, lo esperado, más los abonos de ingreso sueltos; por moneda. Separado por moneda y sin doble conteo. Solo lectura: no crea movimientos ni pagos y no cambia saldos. En modo card_cycle devuelve creditCycleCoverage con los abonos de ingreso del ciclo anterior, que sirven para pagar su factura después del cierre. No atribuyas automáticamente al ciclo actual el sueldo recibido después del cierre anterior; evita duplicar ingresos entre facturaciones.",
+    "Úsala para planificar un mes actual o futuro: posición de hoy por moneda (caja, sobregiro usado y disponible, deuda y cupo de tarjetas), ingresos del período (programados y abonos de ingreso), recurrentes esperadas vs pagadas, cuotas que vencen, movimientos confirmados con fecha futura y el presupuesto como tope. El ingreso del plan = por cada programado el mayor entre esperado y recibido, más abonos sueltos. Al cerrar solo cuenta lo recibido. incomeProgress muestra esperado, recibido y pendiente. Separado por moneda y sin doble conteo. Solo lectura: no crea movimientos ni pagos y no cambia saldos. En modo card_cycle devuelve creditCycleCoverage con los abonos de ingreso del ciclo anterior, que sirven para pagar su factura después del cierre. No atribuyas automáticamente al ciclo actual el sueldo recibido después del cierre anterior; evita duplicar ingresos entre facturaciones.",
     z.strictObject(period)
   ),
 

@@ -4,6 +4,7 @@ import { isDuplicateInstallmentPayment } from "./duplicate-installment-payment.t
 import type {
   Account,
   AccountRepository,
+  BalanceBucket,
   BalanceBucketRepository,
   BankRepository,
   Category,
@@ -23,6 +24,7 @@ import {
   periodKeyFor,
   periodsAround,
   matchesTemplateText,
+  isPossibleRecurringPayment,
   periodTransactionPaying,
   toleranceRange,
   RECURRING_MATCH_WINDOW_DAYS,
@@ -66,7 +68,7 @@ import {
 import { netBudgetTransactions } from "./net-budget-transactions.ts"
 import { calculateFinancialHealth } from "../../../../lib/financial-health.ts"
 import type { PaceFrequency } from "../../domain/finance/pace.domain.ts"
-import type { BudgetPeriodRepository } from "../../domain/finance/budget-period.domain.ts"
+import { closingDeficit, type BudgetPeriodRepository } from "../../domain/finance/budget-period.domain.ts"
 import type { PeriodRange } from "../../../shared/billing-cycle.ts"
 import { rangeOf, getBudgetPeriod, scopeBudgetPeriod, type BudgetPeriodDeps } from "./budget-period-use-cases.ts"
 import { todayKey } from "../../../shared/today.ts"
@@ -201,6 +203,7 @@ export type PaceDTO = {
 
 export type BudgetViewDTO = {
   categories: CategoryDTO[]
+  incomeProgress?: { expected: number; received: number; pending: number }
   income: number // fuentes activas efectivas + abonos CLP no cubiertos por esas fuentes
   spent: number // todo gasto CLP confirmado no interno del período, con o sin categoría o tope
   reimbursementAdjustment?: number // compensación ya incluida en los ingresos del medidor
@@ -226,7 +229,7 @@ export type BudgetViewDTO = {
 export type SpendableDTO = {
   amount: number // mín(margin, plannedLeft)
   margin: number // ingresos − gastado − comprometido (− compensación de reembolsos): el balance de hoy
-  plannedLeft: number // Σ free de las categorías inPlan (las sin tope aportan −(usado + comprometido))
+  plannedLeft: number // topes menos todo el gasto y los compromisos, incluso sin categoría
   limitedBy: "margin" | "plan" // cuál de las dos manda; empate = "plan"
 }
 
@@ -351,11 +354,43 @@ async function categoriesWithLimit(
   }))
 }
 
+function liquidityInPesos(accounts: Account[], buckets: BalanceBucket[]) {
+  const position = currencyPositions(accounts, buckets).find(p => p.currency === CLP)!
+  return {
+    activeCash: position.cash,
+    netPosition: position.cash - position.overdraftUsed,
+    overdraftDebt: position.overdraftUsed,
+  }
+}
+
+/** Últimos saldos registrados, independientes del período que se está mirando. */
+export async function getCurrentLiquidity(
+  deps: Pick<ReadDeps, "accounts" | "balanceBuckets">,
+  userId: string
+) {
+  const [accounts, buckets] = await Promise.all([
+    deps.accounts.listByUser(userId),
+    deps.balanceBuckets?.listByUser(userId) ?? [],
+  ])
+  const byAccount = Map.groupBy(buckets, b => b.accountId)
+  return {
+    ...liquidityInPesos(accounts, buckets),
+    rows: accounts.flatMap(account => {
+      const { activeCash, overdraftDebt } = liquidityInPesos([account], byAccount.get(account.id) ?? [])
+      if (!activeCash && !overdraftDebt) return []
+      return [{ id: account.id, name: account.name, activeCash, overdraftDebt }]
+    }),
+  }
+}
+
+export type LiquidityDTO = Awaited<ReturnType<typeof getCurrentLiquidity>>
+
 export async function getMonthlySummary(
   deps: ReadDeps,
   userId: string,
   year: number,
-  month: number
+  month: number,
+  today = todayKey()
 ): Promise<MonthlySummaryDTO> {
   deps = await scopeBudgetPeriod(deps)
   const accounts = await deps.accounts.listByUser(userId)
@@ -381,19 +416,15 @@ export async function getMonthlySummary(
     .reduce((s, t) => s.add(t.amount), Money.zero(CLP))
 
   const buckets = await deps.balanceBuckets?.listByUser(userId) ?? []
-  const position = currencyPositions(accounts, buckets).find(p => p.currency === CLP)!
-
   return {
-    activeCash: position.cash,
-    netPosition: position.cash - position.overdraftUsed,
-    overdraftDebt: position.overdraftUsed,
+    ...liquidityInPesos(accounts, buckets),
     creditCardDebts: accounts.filter(a => a.accountType === "credit_card").map(a => ({
       accountId: a.id,
       name: a.name,
       debt: currencyPositions([a], buckets).find(p => p.currency === CLP)!.cardDebt,
     })).filter(d => d.debt > 0),
     // Ingreso del plan CLP del período: programados + abonos sueltos (el USD va aparte, nunca convertido).
-    income: incomeOfPeriod(netTxs, range, CLP, sources).toMajor(),
+    income: incomeOfPeriod(netTxs, range, CLP, sources, today).toMajor(),
     expense: expense.toMajor(),
     // Solo categorías de gasto: mismo criterio que `allocated` en la vista de presupuestos.
     totalBudget: withLimit
@@ -818,7 +849,7 @@ export async function getBudgetView(
   month: number,
   // Ritmo del período (dashboard): frecuencia configurada + "hoy" ("YYYY-MM-DD") del calendario
   // del usuario. Sin esto (u otras vistas/meses pasados) las categorías no llevan `pace`.
-  pace?: { frequency: PaceFrequency; today: string }
+  pace?: { frequency?: PaceFrequency; today: string }
 ): Promise<BudgetViewDTO> {
   deps = await scopeBudgetPeriod(deps)
   const range = await rangeOf(deps, year, month)
@@ -839,7 +870,7 @@ export async function getBudgetView(
   // Ingreso del plan CLP del período (programados + abonos sueltos), calculado al leer (el USD nunca
   // se suma al CLP). La meta de cada categoría de ingreso es lo que el plan le cuenta: el aporte de
   // sus programados más sus abonos sueltos.
-  const plan = planIncome(netBudgetTxs, range, CLP, sources)
+  const plan = planIncome(netBudgetTxs, range, CLP, sources, pace?.today ?? todayKey())
   const income = plan.total
   const incomeGoal = new Map<string, Money>()
   const addGoal = (categoryId: string | null, amount: Money) => {
@@ -868,7 +899,7 @@ export async function getBudgetView(
     // Ritmo del período: solo gasto con tope y solo si la vista mira el mes de "hoy". El DTO
     // se recalcula en cada lectura (router.refresh tras registrar un gasto lo actualiza solo).
     const paceDTO =
-      pace &&
+      pace?.frequency &&
       category.type === "expense" &&
       // Apagado en esta categoría: se gasta de una vez (una suscripción se cobra un día del mes),
       // así que repartir su tope por día o por semana solo produce un semáforo que miente.
@@ -976,15 +1007,13 @@ export async function getBudgetView(
     )
   // Los abonos vinculados ya se netean en la proyección, también entre ciclos.
   const reimbursementAdjustment = 0
-  // Disponible para gastar (WDC-177): solo categorías CLP en el plan; el margen es el balance del medidor.
   const spendable = computeSpendable({
     margin: calculateFinancialHealth({
       income: income.toMajor(), spent: spent.toMajor(), committed: committed.toMajor(), reimbursementAdjustment,
     }).balance,
-    categories: computed
-      .filter(({ category, limit }) => category.type === "expense" && limit.currency === CLP)
-      .map(({ limit, used, committed }) => ({ limit: limit.toMajor(), used: used.toMajor(), committed: committed.toMajor() }))
-      .filter(isInPlan),
+    allocated: allocated.toMajor(),
+    spent: spent.toMajor(),
+    committed: committed.toMajor(),
   })
   const paceCategoryIds = new Set(computed.filter(({category}) => category.type === "expense" && category.paceEnabled).map(({category}) => category.id))
   const daily = computeGlobalPaceDaily(netBudgetTxs.filter(t => t.categoryId !== null && paceCategoryIds.has(t.categoryId)), range, CLP)
@@ -993,6 +1022,11 @@ export async function getBudgetView(
     spendable,
     globalPace: { budget: spendable.amount + daily.reduce((a, b) => a + b, 0), daily },
     income: income.toMajor(),
+    incomeProgress: {
+      expected: plan.expected.toMajor(),
+      received: plan.received.toMajor(),
+      pending: plan.pending.toMajor(),
+    },
     reimbursementAdjustment,
     spent: spent.toMajor(),
     committed: committed.toMajor(),
@@ -1021,13 +1055,14 @@ export async function getPreviousMonthDebt(
   deps: ReadDeps,
   userId: string,
   year: number,
-  month: number
+  month: number,
+  today = todayKey()
 ): Promise<number> {
   deps = await scopeBudgetPeriod(deps)
   const prevYear = month === 1 ? year - 1 : year
   const prevMonth = month === 1 ? 12 : month - 1
-  const previous = await getBudgetView(deps, userId, prevYear, prevMonth)
-  return Math.max(0, previous.spent + (previous.reimbursementAdjustment ?? 0) - previous.income)
+  const previous = await getBudgetView(deps, userId, prevYear, prevMonth, { today })
+  return closingDeficit(previous)
 }
 
 export type IncomeCreditDTO = {
@@ -1096,6 +1131,7 @@ export type RecurringDTO = {
   hasEnded: boolean // su fecha de fin ya pasó: no ejecuta más ni puede reactivarse
   isActive: boolean
   nextExecution: string // ISO del próximo cobro esperado: lo que el usuario viene a mirar
+  possiblePayment?: boolean // cargo reciente que solo puede vincularse con confirmación
   currentPeriodPaid: boolean // el cobro del período en curso ya llegó (transacción confirmed)
   // Ese cobro lo marcó el usuario a mano, no el banco: es lo único que puede deshacerse.
   currentPeriodPaidManually: boolean
@@ -1109,6 +1145,7 @@ export async function listRecurringView(
     recurring: RecurringTemplateRepository
     accounts: AccountRepository
     categories: CategoryRepository
+    transactions?: Pick<TransactionRepository, "listByUserPeriod">
   },
   userId: string,
   now = new Date()
@@ -1116,10 +1153,16 @@ export async function listRecurringView(
   // «Hoy» es el día civil de Chile a medianoche UTC, como las fechas de período de las plantillas:
   // a las 22:00 en Chile ya es mañana en UTC y el período en curso no puede adelantarse.
   const today = new Date(`${todayKey(now)}T00:00:00.000Z`)
-  const [templates, accounts, categories] = await Promise.all([
+  const from = new Date(today)
+  from.setUTCDate(from.getUTCDate() - RECURRING_MATCH_WINDOW_DAYS)
+  // Una lectura para todas las plantillas, con la misma ventana inicial del selector.
+  const [templates, accounts, categories, recent] = await Promise.all([
     deps.recurring.listByUser(userId),
     deps.accounts.listByUser(userId),
     deps.categories.listByUser(userId),
+    deps.transactions?.listByUserPeriod(userId, {
+      start: from.toISOString().slice(0, 10), end: todayKey(now),
+    }) ?? [],
   ])
   const accById = new Map(accounts.map((a) => [a.id, a]))
   const catById = new Map(categories.map((c) => [c.id, c]))
@@ -1140,7 +1183,7 @@ export async function listRecurringView(
     const thisPeriod = executionDateFor(t, periodKey)
     const overdue = !paid && periodsAround(t, today).some((p) => p.periodKey === periodKey)
     const next =
-      thisPeriod >= today || overdue
+      (!paid && thisPeriod >= today) || overdue
         ? thisPeriod
         : executionDateFor(t, periodKeyFor(t, nextPeriodDate(t, today)))
     return {
@@ -1165,6 +1208,8 @@ export async function listRecurringView(
       hasEnded: hasEnded(t, today),
       isActive: t.isActive,
       nextExecution: next.toISOString(),
+      possiblePayment: !paid &&
+        recent.some(tx => isPossibleRecurringPayment(tx, t, periodKey, today)),
       currentPeriodPaid: paid,
       currentPeriodPaidManually: paid && periodTx.isManual,
       url: t.url,
@@ -1172,19 +1217,16 @@ export async function listRecurringView(
   }))
 }
 
-// Movimientos que el usuario puede elegir como el cobro del período en curso de la plantilla `id`
-// (ver `payRecurringPeriodWith`): movimientos del banco confirmados y sin vínculo, de su misma
-// dirección, moneda y categoría, de los últimos `days` días (hoy en Chile, sin tope futuro), más
-// nuevos primero. Con las mismas reglas que el vínculo (`paymentCandidateRejection`), para no ofrecer
-// lo que se rechazaría: el texto de la recurrente, monto en tolerancia y nada anterior a RECURRING_MATCH_WINDOW_DAYS días del
-// vencimiento del período en curso.
+export type RecurringCandidateDTO = TransactionDTO & { requiresConfirmation?: boolean }
+
+// Una glosa distinta nunca se acepta por el camino del vínculo ordinario.
 export async function listRecurringCandidates(
   deps: ReadDeps & { recurring: RecurringTemplateRepository },
   userId: string,
   id: string,
   filters: { days?: number; query?: string } = {},
   now = new Date()
-): Promise<{ items: TransactionDTO[] }> {
+): Promise<{ items: RecurringCandidateDTO[] }> {
   const template = await deps.recurring.findById(id)
   if (!template) throw new RecurringTemplateNotFoundError(id)
   if (template.userId !== userId) throw new NotOwnerError()
@@ -1199,19 +1241,42 @@ export async function listRecurringCandidates(
   from.setUTCDate(from.getUTCDate() - days)
   const floor = executionDateFor(template, periodKeyFor(template, today))
   floor.setUTCDate(floor.getUTCDate() - RECURRING_MATCH_WINDOW_DAYS)
-  const items = await searchTransactions(deps, userId, {
-    direction: template.direction,
-    currency: template.currency,
-    from: from > floor ? from : floor,
-    amountMin: toleranceRange(template).min.toMajor(),
-    amountMax: toleranceRange(template).max.toMajor(),
-    query: filters.query,
-    categoryId: template.categoryId,
-    recurringCandidates: true,
-    limit: 50,
-  })
-  // El texto, el de la recurrente (cualquiera en una planificada), como pide el vínculo.
-  return { items: items.filter((tx) => matchesTemplateText(tx.description, template)) }
+  const period = periodKeyFor(template, today)
+  const { min, max } = toleranceRange(template)
+  const eligible: Transaction[] = []
+  const review = new Set<string>()
+  // El filtro de texto y cuenta depende de la plantilla. Una página de cargos ajenos
+  // no debe esconder un pago que sí apareció en la lista de recurrentes.
+  const limit = 50
+  for (let offset = 0; eligible.length < limit; offset += limit) {
+    const rows = await deps.transactions.searchByUser(userId, {
+      direction: template.direction,
+      currency: template.currency,
+      from: from > floor ? from : floor,
+      amountMin: min.toMajor(),
+      amountMax: max.toMajor(),
+      query: filters.query,
+      categoryId: template.categoryId,
+      settledOnly: true,
+      recurringCandidates: true,
+      limit, offset,
+    })
+    for (const tx of rows) {
+      if (!matchesTemplateText(tx.description, template)) {
+        if (!isPossibleRecurringPayment(tx, template, period, today)) continue
+        review.add(tx.id)
+      }
+      eligible.push(tx)
+      if (eligible.length === limit) break
+    }
+    if (rows.length < limit) break
+  }
+  const [cats, accounts] = await Promise.all([
+    deps.categories.listByUser(userId),
+    deps.accounts.listByUser(userId),
+  ])
+  const items = await searchResultDTOs(deps, userId, eligible, cats, accounts)
+  return { items: items.map(tx => review.has(tx.id) ? { ...tx, requiresConfirmation: true } : tx) }
 }
 
 // Un día dentro del período siguiente al que contiene a `from` (basta para derivar su clave).

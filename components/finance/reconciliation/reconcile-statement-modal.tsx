@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button"
 import { FinanceField } from "../finance-form-field"
 import { IconTile } from "../blocks"
 import { formatMoney, formatShortDateHeader } from "@/lib/finance-format"
+import { todayKey } from "@/arch/shared/today"
 import { haptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
 import type { CurrencyCode } from "@/arch/v1/domain/finance/money"
@@ -29,6 +30,7 @@ import {
   additionDetail,
   correctionDetail,
   decisionOptions,
+  firstDecisions,
   needsDecision,
   withDecisions,
   type Decisions,
@@ -136,8 +138,10 @@ function StatementSession({ accountId, open, onOpenChange }: ModalProps) {
     setError(null)
     const id = ++request.current
     let next: Read
+    let initial: Decisions
     try {
       next = await readStatement(accountId, file)
+      initial = firstDecisions(next)
     } catch (e) {
       if (id === request.current) fail(e, "No se pudo leer la cartola")
       return
@@ -145,7 +149,7 @@ function StatementSession({ accountId, open, onOpenChange }: ModalProps) {
     if (id !== request.current) return
     // Conserva la lectura para reintentar la vista previa salvo si cambió la cuenta.
     setRead(next)
-    await runPreview(next, initialDecisions)
+    await runPreview(next, initial)
   }
 
   async function runPreview(proposal: Read, next: Decisions) {
@@ -166,7 +170,7 @@ function StatementSession({ accountId, open, onOpenChange }: ModalProps) {
       const updated = new Map(preview.retentions.map((r) => [r.before.id, r]))
       const retentions = review
         ? review.retentions.map((r) => updated.get(r.before.id) ?? r)
-        : preview.retentions
+        : (proposal.retentionNotices ?? preview.retentions)
       setReview({ requestId: id, input, preview, retentions })
     } catch (e) {
       if (id === request.current) fail(e, "No se pudo previsualizar")
@@ -239,7 +243,7 @@ function StatementSession({ accountId, open, onOpenChange }: ModalProps) {
       open={open}
       onOpenChange={(next) => (next ? onOpenChange(true) : close())}
       title="Conciliar cartola"
-      className={review ? undefined : "sm:max-w-md"}
+      className={read ? undefined : "sm:max-w-md"}
       dismissible={busy === null && !isSubmitting}
       cancel={{
         label: "Cancelar",
@@ -278,16 +282,21 @@ function StatementSession({ accountId, open, onOpenChange }: ModalProps) {
             {error}
           </p>
         )}
-        {read && !review ? (
-          <p
-            role="status"
-            className="rounded-md bg-secondary px-3 py-3 text-callout text-ink-2"
-          >
-            {busy === "preview"
-              ? "Cartola leída. Preparando la propuesta…"
-              : "La cartola ya está leída; solo falta la propuesta. Reintenta sin volver a subirla."}
-          </p>
-        ) : !review || !read ? (
+        {read &&
+          !review &&
+          (busy === "preview" ? (
+            <p
+              role="status"
+              className="rounded-md bg-secondary px-3 py-3 text-callout text-ink-2"
+            >
+              Cartola leída. Preparando la propuesta…
+            </p>
+          ) : (
+            <Button variant="outline" onClick={reset}>
+              Elegir otra cartola
+            </Button>
+          ))}
+        {!read ? (
           <form
             id={formId}
             onSubmit={(event) => void form.handleSubmit(readFile)(event)}
@@ -352,8 +361,12 @@ function StatementSession({ accountId, open, onOpenChange }: ModalProps) {
           <Review
             read={read}
             pending={pending}
-            preview={review.input || busy === "preview" ? review.preview : null}
-            retentions={review.retentions}
+            preview={
+              review && (review.input || busy === "preview")
+                ? review.preview
+                : null
+            }
+            retentions={review?.retentions ?? read.retentionNotices ?? []}
             decisions={decisions}
             onToggleRetention={toggleRetention}
             disabled={busy !== null}
@@ -390,7 +403,7 @@ function summary(p: ReconciliationPreview) {
     parts
       .filter(([n]) => n > 0)
       .map(([n, one, many]) => `${n} ${n === 1 ? one : many}`)
-      .join(" · ") || "Sin cambios en los movimientos"
+      .join(", ") || "Sin cambios en los movimientos"
   )
 }
 
@@ -440,6 +453,24 @@ function Review({
         </ModalSection>
       )}
 
+      {!!preview?.inferredCash?.length && (
+        <ModalSection
+          title="Movimientos fuera del corte"
+          footer="Estos movimientos no tenían caja asignada. Se incluyen una sola vez en la proyección de tu cuenta corriente. Si la cartola ya los incluye, revisa las coincidencias o usa una cartola más reciente."
+        >
+          {preview.inferredCash.map((m) => (
+            <MovementLine
+              key={m.id}
+              date={m.date}
+              description={m.description}
+              tag="Se conserva en la cuenta corriente"
+              amount={money(m.amount, m.currency)}
+              credit={m.direction === "credit"}
+            />
+          ))}
+        </ModalSection>
+      )}
+
       {choices.length > 0 && (
         <ModalSection
           title={
@@ -461,6 +492,7 @@ function Review({
               row={proposal.rows.find((r) => r.rowIndex === a.rowIndex)}
               value={decisions.rows[a.rowIndex]}
               assigned={assigned}
+              cutoffDay={todayKey(new Date(proposal.reconcileInput.snapshotAt))}
               disabled={disabled}
               onDecide={(v) => onDecide(a.rowIndex, v)}
             />
@@ -577,7 +609,7 @@ function Review({
               count={retentions.length}
             />
           }
-          footer="Al aplicar, los avisos marcados como retención se anulan sin borrarse."
+          footer="Se conservan por defecto. Marca como retención solo un aviso que el banco no cobró."
         >
           {retentions.map(({ before }) => {
             const kept = decisions.kept.has(before.id)
@@ -590,7 +622,7 @@ function Review({
                 <MovementLine
                   date={before.date}
                   description={before.description}
-                  tag={kept ? "Se conserva" : "Retención · Se anula"}
+                  tag={kept ? "Se conserva" : "Se anula la retención"}
                   amount={
                     <span
                       className={cn(
@@ -606,7 +638,7 @@ function Review({
                   type="button"
                   variant="link"
                   aria-disabled={disabled || undefined}
-                  aria-label={`${action} · ${before.description} · ${formatShortDateHeader(before.date)} · ${money(before.amount, before.currency)}`}
+                  aria-label={`${action}, ${before.description}, ${formatShortDateHeader(before.date)}, ${money(before.amount, before.currency)}`}
                   onClick={() =>
                     !disabled && onToggleRetention(before.id, before.date)
                   }
@@ -625,6 +657,7 @@ function Review({
           preview.corrections.length +
           retentions.length ===
           0 &&
+        !preview.inferredCash?.length &&
         proposal.ambiguous.length === 0 &&
         skipped.length === 0 && (
           <p
@@ -698,7 +731,7 @@ function MovementLine({
         <p className="truncate font-semibold">{description}</p>
         <p className="text-callout wrap-anywhere text-ink-2">
           {formatShortDateHeader(date)}
-          {tag && ` · ${tag}`}
+          {tag && <span className="ml-3">{tag}</span>}
         </p>
       </div>
       <span
@@ -718,6 +751,7 @@ function AmbiguousRow({
   row,
   value,
   assigned,
+  cutoffDay,
   disabled,
   onDecide,
 }: {
@@ -725,17 +759,20 @@ function AmbiguousRow({
   row: Row | undefined
   value: string | undefined
   assigned: ReadonlySet<string>
+  cutoffDay: string
   disabled: boolean
   onDecide: (value: string) => void
 }) {
   if (!row) return null
-  const options = decisionOptions(item, value, assigned)
+  const options = decisionOptions(item, value, assigned, cutoffDay)
   const hint =
-    item.reason === "multiple_candidates"
-      ? item.candidates.length > 0
-        ? "¿Con qué movimiento coincide?"
-        : "Sin coincidencia segura. Confirma si es un movimiento nuevo."
-      : "Reverso sin cargo que anular"
+    item.reason === "transfer_kind"
+      ? "¿A qué corresponde esta transferencia?"
+      : item.reason === "multiple_candidates"
+        ? item.candidates.length > 0
+          ? "¿Con qué movimiento coincide?"
+          : "Sin coincidencia segura. Confirma si es un movimiento nuevo."
+        : "Reverso sin cargo que anular"
   return (
     <div role="group" aria-label={row.description} className="py-1">
       <MovementLine
@@ -771,7 +808,7 @@ function AmbiguousRow({
                   )}
                 >
                   {o.detail}
-                  {taken && " · Ya elegido en otra fila"}
+                  {taken && <span className="block">Ya elegido en otra fila</span>}
                 </span>
               </span>
               {/* La elegida lleva su marca además del tono. */}

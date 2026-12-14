@@ -3,7 +3,6 @@
 import * as React from "react"
 import { Popover as PopoverPrimitive } from "radix-ui"
 
-import { ControlGlass } from "@/components/ui/control-glass"
 
 import { cn } from "@/lib/utils"
 
@@ -31,7 +30,6 @@ function PopoverContent({
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
-        data-glass-host=""
         data-slot="popover-content"
         align={align}
         sideOffset={sideOffset}
@@ -41,7 +39,6 @@ function PopoverContent({
         )}
         {...props}
       >
-        <ControlGlass material="clear" swell={false} />
         {children}
       </PopoverPrimitive.Content>
     </PopoverPrimitive.Portal>

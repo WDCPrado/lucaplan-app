@@ -2,15 +2,17 @@
 // no ve Prisma. El comprometido del período es una Transaction `pending`: NO ajusta el saldo de la
 // cuenta (no se ha cobrado). La idempotencia por (plantilla, período) la impone el índice único
 // (recurringTemplateId, periodKey), no una comprobación previa sujeta a carrera.
-import { Prisma } from "./generated/client.ts"
+import { Prisma, type RecurringTemplate as TemplateRow } from "./generated/client.ts"
 import { prisma } from "./client.ts"
 import { Money, type CurrencyCode } from "../../../domain/finance/money.ts"
 import { BANK_ORIGINS, type Direction } from "../../../domain/finance/finance.domain.ts"
 import {
   canPayPeriod,
+  InvalidRecurringTemplateError,
   isFromBank,
-  matchesTemplateText,
+  isPossibleRecurringPayment,
   periodsAround,
+  recognizesLinkedCharge,
   type Periodicity,
   type RecurringTemplate,
   type RecurringTemplateRepository,
@@ -20,8 +22,7 @@ import {
 // trae externalId, así que externalId null ya no basta).
 const NOT_FROM_BANK = { origin: { notIn: [...BANK_ORIGINS] } }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function toTemplate(row: any): RecurringTemplate {
+function toTemplate(row: TemplateRow): RecurringTemplate {
   const currency = row.currency as CurrencyCode
   return {
     id: row.id,
@@ -75,9 +76,9 @@ export const recurringTemplateRepository: RecurringTemplateRepository = {
     const row = await prisma.recurringTemplate.findUnique({ where: { id } })
     return row ? toTemplate(row) : null
   },
-  async create(input) {
-    return toTemplate(
-      await prisma.recurringTemplate.create({
+  async create(input, source) {
+    return prisma.$transaction(async (db) => {
+      const template = await db.recurringTemplate.create({
         data: {
           userId: input.userId,
           accountId: input.accountId,
@@ -95,7 +96,22 @@ export const recurringTemplateRepository: RecurringTemplateRepository = {
           url: input.url,
         },
       })
-    )
+      if (source) {
+        const { count } = await db.transaction.updateMany({
+          where: {
+            id: source.id, userId: input.userId,
+            recurringTemplateId: null, installmentItemId: null,
+          },
+          data: {
+            categoryId: template.categoryId, recurringTemplateId: template.id,
+            periodKey: source.periodKey, reviewed: true, status: "confirmed",
+          },
+        })
+        if (!count)
+          throw new InvalidRecurringTemplateError("El movimiento de origen ya no está disponible")
+      }
+      return toTemplate(template)
+    })
   },
   async update(input) {
     return toTemplate(
@@ -144,7 +160,7 @@ export const recurringTemplateRepository: RecurringTemplateRepository = {
       })
       await db.transaction.updateMany({
         where: { recurringTemplateId: id },
-        data: { recurringTemplateId: null, periodKey: null },
+        data: { recurringTemplateId: null, periodKey: null, recurringMatchConfirmed: false },
       })
       await db.recurringTemplate.delete({ where: { id } })
     })
@@ -199,7 +215,10 @@ export const recurringTemplateRepository: RecurringTemplateRepository = {
   async findPeriodTransaction(templateId, periodKey) {
     const row = await prisma.transaction.findFirst({
       where: { recurringTemplateId: templateId, periodKey },
-      select: { id: true, status: true, origin: true, transactionDate: true, description: true },
+      select: {
+        id: true, status: true, origin: true, transactionDate: true, description: true,
+        recurringMatchConfirmed: true,
+      },
     })
     // No vino del banco (ni correo ni cartola): es la marca manual del usuario (o el movimiento de
     // origen de la plantilla, que es la misma afirmación suya).
@@ -210,6 +229,7 @@ export const recurringTemplateRepository: RecurringTemplateRepository = {
           isManual: !isFromBank(row),
           date: row.transactionDate,
           description: row.description,
+          recurringMatchConfirmed: row.recurringMatchConfirmed,
         }
       : null
   },
@@ -242,44 +262,81 @@ export const recurringTemplateRepository: RecurringTemplateRepository = {
     })
     return count > 0
   },
-  async attachImportedMovement(transactionId, template, periodKey) {
+  async attachImportedMovement(transactionId, template, periodKey, confirmation) {
     return prisma
       .$transaction(async (db) => {
+        const confirmedMovement = confirmation?.movement
+        if (confirmation) {
+          // La plantilla pudo cambiar desde la elección. Durante el vínculo se mantiene estable.
+          const [current] = await db.$queryRaw<TemplateRow[]>`
+            SELECT * FROM "recurring_template"
+            WHERE id = ${template.id} AND "userId" = ${template.userId} FOR SHARE`
+          if (
+            !current ||
+            confirmation.movement.id !== transactionId ||
+            !isPossibleRecurringPayment(confirmation.movement, toTemplate(current), periodKey, confirmation.today)
+          )
+            return false
+        }
         const committed = await db.transaction.findFirst({
           where: { recurringTemplateId: template.id, periodKey },
         })
         const bankCharge =
           committed !== null && committed.status !== "pending" && isFromBank(committed)
-        // El período ya lo cerró el BANCO con el texto de la recurrente: dos cargos reales no se
-        // pisan, este sigue el flujo normal.
-        if (bankCharge && matchesTemplateText(committed.description, template)) return false
+        if (bankCharge && recognizesLinkedCharge(committed, template)) return false
         if (committed && committed.id !== transactionId) {
-          // Un cargo del banco con otro texto no es de esta recurrente (lo vinculó el match por
-          // monto, ya retirado): se suelta y vuelve al triage, sin borrarlo. Conserva la categoría
-          // que le puso el vínculo; el triage es donde la persona la corrige.
-          if (bankCharge)
-            await db.transaction.update({
-              where: { id: committed.id },
-              data: { recurringTemplateId: null, periodKey: null, reviewed: false },
-            })
-          // Queda el comprometido, o una ejecución confirmada A MANO por el usuario: el correo es el
-          // hecho y la reemplaza. Conservar las dos contaría dos veces el mismo gasto.
-          else await db.transaction.delete({ where: { id: committed.id } })
+          // Si otro vínculo ganó la carrera, no se toca la fila que lo cerró.
+          const where = {
+            id: committed.id, userId: template.userId, recurringTemplateId: template.id,
+            periodKey, updatedAt: committed.updatedAt, recurringMatchConfirmed: false,
+          }
+          // La creación de reembolsos bloquea la misma fila. Tras esperar su commit,
+          // el DELETE debe ver los vínculos nuevos antes de intentar borrar en cascada.
+          if (!bankCharge) {
+            await db.$queryRaw`SELECT id FROM "transaction"
+              WHERE id = ${committed.id} AND "userId" = ${template.userId} FOR UPDATE`
+          }
+          // Solo el vínculo histórico por monto vuelve al triage. El comprometido o la marca
+          // manual se consumen para no contar el gasto dos veces.
+          const removed = bankCharge
+            ? await db.transaction.updateMany({
+                where,
+                data: { recurringTemplateId: null, periodKey: null, reviewed: false },
+              })
+            : await db.transaction.deleteMany({
+                where: {
+                  ...where,
+                  reimbursementsPaid: { none: {} },
+                  reimbursementsReceived: { none: {} },
+                },
+              })
+          if (!removed.count) return false
         }
         const { count } = await db.transaction.updateMany({
-          // El importado conserva su monto, fecha y externalId reales: solo adopta el vínculo. Uno ya
-          // vinculado a OTRA plantilla no se roba (dejaría ese período sin su cobro), ni uno ya
-          // vinculado a otro período de esta se mueve (dejaría aquel sin cobro y borraría este).
+          // El importe, la fecha, la glosa y la identidad reales se comprueban sin reescribirlos.
           where: {
             id: transactionId,
-            OR: [
-              { recurringTemplateId: null },
-              { recurringTemplateId: template.id, periodKey },
-            ],
+            userId: template.userId,
+            recurringTemplateId: null,
+            installmentItemId: null,
+            ...(confirmedMovement && {
+              accountId: confirmedMovement.accountId,
+              categoryId: confirmedMovement.categoryId,
+              amount: confirmedMovement.amount.toDecimalString(),
+              currency: confirmedMovement.amount.currency,
+              direction: confirmedMovement.direction,
+              transactionDate: confirmedMovement.date,
+              description: confirmedMovement.description,
+              origin: confirmedMovement.origin,
+              externalId: confirmedMovement.externalId,
+              status: confirmedMovement.status,
+              isInternal: confirmedMovement.isInternal,
+            }),
           },
           data: {
             categoryId: template.categoryId,
             recurringTemplateId: template.id,
+            recurringMatchConfirmed: !!confirmedMovement,
             periodKey,
             status: "confirmed",
             reviewed: true,
@@ -329,7 +386,8 @@ async function returnMisplacedCharge(template: RecurringTemplate, periodKey: str
     isFromBank(row) &&
     !canPayPeriod(template, periodKey, row.transactionDate)
   const select = { id: true, status: true, origin: true, transactionDate: true } as const
-  const where = { recurringTemplateId: template.id, periodKey }
+  // La corrección histórica nunca desplaza una decisión explícita, ni al editar el vencimiento.
+  const where = { recurringTemplateId: template.id, periodKey, recurringMatchConfirmed: false }
   // Lo normal es que no haya nada que mover: se lee fuera de la transacción y solo se abre si hace falta.
   const first = await prisma.transaction.findFirst({ where, select })
   if (!first || !misplaced(first)) return
@@ -347,11 +405,11 @@ async function returnMisplacedCharge(template: RecurringTemplate, periodKey: str
       if (occupant && occupant.status !== "pending") return
       if (occupant)
         await db.transaction.deleteMany({ where: { id: occupant.id, status: "pending" } })
-      await db.transaction.update({ where: { id: row.id }, data: { periodKey: target } })
+      await db.transaction.update({ where: { id: row.id, ...where }, data: { periodKey: target } })
     })
     .catch((e) => {
-      // Carrera con otra corrida que abrió el período destino: se deja como estaba.
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return
+      // Cambió el origen o se ocupó el destino. La transacción también restaura el pendiente.
+      if (e instanceof Prisma.PrismaClientKnownRequestError && ["P2002", "P2025"].includes(e.code)) return
       throw e
     })
 }

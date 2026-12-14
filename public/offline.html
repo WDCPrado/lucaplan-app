@@ -12,22 +12,17 @@
         display: grid;
         place-items: center;
         padding: 24px calc(24px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left));
-        background: #0f141d;
-        color: #e7ebf2;
+        background: #0a1020;
+        color: #f0f4ff;
         font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
         text-align: center;
       }
       .logo {
         width: 56px;
         height: 56px;
-        border-radius: 14px;
-        display: grid;
-        place-items: center;
+        display: block;
         margin: 0 auto 20px;
-        background: linear-gradient(135deg, #0a2a6b, #0850c0);
-        color: #fff;
-        font-size: 26px;
-        font-weight: 700;
+        color: #96b5ff;
       }
       h1 { font-size: 22px; letter-spacing: -0.02em; }
       p { margin-top: 10px; font-size: 15px; line-height: 1.55; color: #9aa4b5; max-width: 34ch; }
@@ -36,22 +31,23 @@
         height: 44px;
         padding: 0 28px;
         border: 0;
-        border-radius: 999px;
-        background: #0850c0;
+        border-radius: 10px;
+        background: #224adf;
         color: #fff;
         font-size: 16px;
         font-weight: 600;
         cursor: pointer;
       }
       @media (prefers-color-scheme: light) {
-        body { background: #f9fafc; color: #101828; }
-        p { color: #55627a; }
+        body { background: #f5f7fc; color: #101828; }
+        .logo { color: #224adf; }
+        p { color: #52607a; }
       }
     </style>
   </head>
   <body>
     <main>
-      <div class="logo" aria-hidden="true">L</div>
+      <svg class="logo" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><path id="logo" d="M3 17h6L6 29H0zm10-7h6l-5 19H8zm10-7h7l-7 26h-7z"/></svg>
       <h1>Sin conexión</h1>
       <p>Luca Plan necesita internet para mostrar tus datos. Revisa tu conexión y vuelve a intentarlo.</p>
       <button onclick="location.reload()">Reintentar</button>

@@ -276,7 +276,7 @@ export const installmentPlanRepository: InstallmentPlanRepository = {
         // El movimiento conserva su monto, fecha y externalId reales —el correo es el hecho— y solo
         // adopta el vínculo y la categoría del plan.
         const { count } = await db.transaction.updateMany({
-          where: { id: transactionId, installmentItemId: null },
+          where: { id: transactionId, installmentItemId: null, recurringTemplateId: null },
           data: {
             categoryId: plan.categoryId,
             installmentItemId: itemId,

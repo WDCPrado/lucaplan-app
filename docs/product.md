@@ -27,11 +27,11 @@ saber cuánto tiene disponible hoy.
 Dos mecanismos que un producto vecino no podría copiar diciendo lo mismo:
 
 - **Se conecta al correo, no al banco.** Los bancos ya avisan cada compra por email; Luca Plan
-  lee solo esas notificaciones con permiso delegado de solo lectura (`Mail.Read`, revocable) y
+  filtra por remitente con permiso delegado de lectura del buzón (`Mail.Read`, revocable) y
   convierte cada aviso en un movimiento categorizado. Nunca conoce las claves bancarias y no
   puede mover dinero. No hay agregador bancario detrás.
-- **Cada mes parte limpio.** En vez de un saldo acumulado eterno, el presupuesto reinicia cada
-  mes y solo la configuración se hereda.
+- **Cada período tiene su plan.** El mes calendario y el ciclo de tarjeta comparten movimientos.
+  Cada modo conserva sus propios topes y los hereda de un período al siguiente.
 
 ## Operating Context
 
@@ -42,46 +42,54 @@ Dos mecanismos que un producto vecino no podría copiar diciendo lo mismo:
   varios bancos.
 - Lo que el correo no avisa (saldos, cupos y cargos que el banco no notificó) se corrige desde el
   plugin MCP (WDC-148).
-- El ciclo es mensual: límite global y por categoría, lo no asignado queda "por presupuestar",
-  los límites se heredan mes a mes y un selector de mes navega el historial.
+- En cada período hay un límite global y topes por categoría. Lo que aún no se asignó queda
+  «por presupuestar».
 - Dos monedas conviven en el mismo instrumento: cupo nacional en CLP y cupo internacional en
   USD. La conversión USD→CLP es referencial, con el dólar observado de mindicador.cl.
-- El QA y la revisión visual ocurren en entornos de PR de Railway con datos sembrados; cada
-  feature aporta su "escena" con su propio usuario demo.
+- La revisión usa datos ficticios en local y en el entorno de PR de Railway. Cada feature
+  aporta sus casos a [la misma cuenta demo](development.md#sembrar-los-datos-de-la-feature).
 
 ## Capabilities and Constraints
 
 Reglas de dominio — no son detalles de UI; romper una rompe los números:
 
-- Los saldos y cupos CLP y USD permanecen separados: nunca se mezclan. Los movimientos USD
+- Los saldos y cupos CLP y USD permanecen separados: nunca se mezclan. Los gastos en USD
   entran al plan convertidos a CLP con el dólar observado de su fecha (referencial); sin dólar
   observado quedan fuera de los totales con aviso, nunca con una tasa inventada.
-- El gastado del plan es todo gasto real confirmado, con o sin categoría o tope; los topes
-  miden categorías y ritmo.
-- El titular del Inicio es lo disponible para gastar según lo planificado: lo menor entre el
-  margen (ingresos − gastado − comprometido) y lo que queda de los topes. La curva del ritmo
-  global reparte lo disponible al inicio del período y no cuenta los pagos de recurrentes ni
-  cuotas.
+  Los abonos de ingreso en USD se mantienen separados del ingreso en CLP.
+- Cada ingreso programado aporta el mayor entre lo esperado y lo abonado mientras el período
+  sigue abierto. Al cierre solo cuentan los abonos reales. Los abonos sueltos cuentan una vez.
+- El gasto del plan incluye todo gasto confirmado, con o sin categoría o tope. Un
+  [reembolso](reimbursement-budgets.md) reduce el gasto de la compra y la parte del abono
+  que cuenta como ingreso, incluso si pertenecen a períodos distintos.
+- En el período abierto, el disponible para gastar es el menor entre el margen (ingresos menos gastos y compromisos)
+  y lo que queda de los topes de categoría tras descontar todos los gastos y compromisos,
+  incluso sin categoría. Sin topes manda el margen. El disponible puede ser negativo.
+- La curva de ritmo global considera los gastos de categorías con ritmo activo y excluye los
+  pagos de recurrentes y cuotas.
 - Sobregiro y cupos de crédito son deuda, no caja disponible.
 - Los movimientos internos no consumen presupuesto.
-- Lo que se pasó del tope un mes se descuenta del siguiente.
+- Al calcular cuánto repartir se descuenta solo el [déficit del período anterior](../arch/v1/domain/finance/budget-period.domain.ts),
+  es decir, el gasto realizado que los ingresos no cubrieron. Superar un tope o tener pagos
+  pendientes no basta para generar déficit. El [tope que sigue al ingreso](../arch/v1/application/finance-use-cases/follow-income.ts)
+  se actualiza cuando el total para repartir es positivo. Un tope manual se conserva.
 
 Constraints del sistema:
 
 - En una cuenta conectada los cargos manuales se rechazan: se contarían dos veces cuando llegue
   el correo.
-- Ningún dato leído por IA se guarda sin confirmación de la persona: una lectura puede errar un
-  dígito y producir un monto perfectamente válido que ninguna validación detecta.
+- La persona confirma los saldos y cupos leídos de una imagen antes de guardarlos. La
+  categorización automática de movimientos se puede corregir.
 - Los cuerpos de correo se procesan en memoria y nunca se persisten. De cada aviso se conserva
-  solo el movimiento (monto, comercio, fecha). El refresh token se guarda cifrado (AES-256-GCM).
-- La IA es opcional con degradación segura: sin `OPENAI_API_KEY` la app funciona igual, solo que
-  los movimientos quedan sin categorizar y los saldos se escriben a mano.
+  el movimiento y su referencia para evitar duplicados. El refresh token se guarda cifrado (AES-256-GCM).
+- Sin `OPENAI_API_KEY` se pueden ingresar los saldos a mano, vincular movimientos y
+  asignarles una categoría manualmente.
 - Push es Web Push estándar (VAPID), sin tienda ni SDK de terceros: Android, Windows e iOS 16.4+
   instalada.
 - Gmail todavía no está soportado; la conexión ya se enruta por proveedor para admitirlo.
 
 Terminología del producto: *cupo nacional* / *cupo internacional*, *por presupuestar*,
-*movimiento*, *escena* (los datos de una feature en el entorno de PR).
+*movimiento*.
 
 Sin decidir, y que no debe darse por resuelto: si el producto se abre a un público real y con
 qué modelo (hoy no hay ninguno).
@@ -98,7 +106,7 @@ qué modelo (hoy no hay ninguno).
 
 ## Evidence on Hand
 
-- Capturas reales de la app en `docs/images/`: `landing-hero.png`, `app-components.png`,
+- Capturas históricas de la app anteriores al rediseño en `docs/images/`: `landing-hero.png`, `app-components.png`,
   `ai-categorization.png`, `email-connection.png`. Se pueden tomar más de la app corriendo.
 - Repo público con licencia MIT: <https://github.com/WDCPrado/lucaplan-app>. El código abierto
   es evidencia verificable de las promesas de privacidad y de permiso mínimo.
@@ -110,11 +118,11 @@ qué modelo (hoy no hay ninguno).
 
 1. **Un número inventado es peor que un número ausente.** Cuando no alcanza para calcular, se
    deja el dato intacto y se dice qué falta.
-2. **Todo lo que leyó una máquina lo confirma la persona** antes de guardarse, y editable en el
-   mismo lugar donde después se consulta.
+2. **Confirmar los importes leídos de imágenes** antes de guardarlos y permitir corregirlos
+   donde después se consultan.
 3. **El acceso es el mínimo y es revocable.** Leer correo, nunca mover dinero; y lo que no es el
    movimiento en sí no se guarda.
-4. **Cada mes parte limpio:** el plan reinicia, la configuración se hereda.
+4. **Cada período tiene su plan.** Los topes se heredan dentro de cada modo.
 5. **La IA es una comodidad, no un requisito.** Si falta o falla, la app sigue sirviendo.
 
 ## Accessibility & Inclusion
@@ -123,11 +131,7 @@ Mantener contraste WCAG AA, foco visible, navegación por teclado, objetivos tá
 soporte para movimiento o transparencia reducidos. Los montos no deben depender solo del color
 para comunicar su significado.
 
----
-
-Las dos secciones que siguen son **dirección visual**, no verdad de producto. Viven aquí porque
-el mapa documental del README las ubica en este archivo; si algún día se escribe un `DESIGN.md`,
-se mudan ahí.
+La dirección visual se documenta en [Diseño de Luca Plan](../DESIGN.md).
 
 ## Anti-references
 

@@ -43,7 +43,7 @@ export async function seed(ctx: DemoContext) {
       },
     })
 
-  // Vivienda: tope $500.000, arriendo de $400.000 el día 28 (por cobrar) y $18.000 gastados hoy.
+  // Vivienda: tope $500.000, arriendo de $400.000 con posible pago de $402.000 y $18.000 gastados hoy.
   const vivienda = await prisma.category.create({
     data: {
       userId, name: "Vivienda", type: "expense", icon: "House", color: "#f97316",
@@ -56,9 +56,10 @@ export async function seed(ctx: DemoContext) {
     data: {
       userId, accountId: checkingId, categoryId: vivienda.id, label: "Arriendo",
       description: "TRANSF ARRIENDO DEPTO PROVIDENCIA", direction: "debit", baseAmount: 400000,
-      currency: "CLP", dayOfMonth: 28, startDate: new Date(Date.UTC(year, month - 1, 1)),
+      currency: "CLP", dayOfMonth: hoy.getUTCDate(), startDate: new Date(Date.UTC(year, month - 1, 1)),
     },
   })
+  await gasto({ categoryId: vivienda.id, description: "TEF Inmobiliaria Norte", amount: 402000 })
   await gasto({ categoryId: vivienda.id, description: "Pago:sodimac ampolletas", amount: 18000 })
 
   // Sin categoría y sin tope: los dos suben «Gastado».

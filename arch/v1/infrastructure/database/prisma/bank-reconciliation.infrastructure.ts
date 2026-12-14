@@ -441,15 +441,6 @@ function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
           : await db.transaction.create({ data })
         addedIds.push(added.id)
       }
-      // El monto del mes de cada programado que recibió un abono vinculado queda en lo recibido.
-      for (const a of plan.incomeSourceAmounts ?? []) {
-        const [year, month] = a.month.split("-").map(Number)
-        await db.incomeSourceAmount.upsert({
-          where: { sourceId_year_month: { sourceId: a.sourceId, year, month } },
-          create: { sourceId: a.sourceId, year, month, amount: a.amount },
-          update: { amount: a.amount },
-        })
-      }
       // Retenciones y cargos que un reverso anula: quedan `reversed` (no se borran), con evidencia.
       const voided = [
         ...plan.retentions.map((r) => ({ id: r.before.id, evidence: r.evidence })),

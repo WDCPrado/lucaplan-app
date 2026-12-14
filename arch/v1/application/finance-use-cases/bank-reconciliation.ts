@@ -5,7 +5,6 @@ import { todayKey } from "../../../shared/today.ts"
 import { EmailSetupStateError } from "../../domain/finance/email-connection.domain.ts"
 import { NotOwnerError } from "../../domain/finance/finance.domain.ts"
 import { Money } from "../../domain/finance/money.ts"
-import { nearestOccurrence } from "../../domain/finance/income-source.domain.ts"
 import { planLoanCorrections } from "./loan-reconciliation.ts"
 import { planCardCorrections } from "./card-reconciliation.ts"
 import { linkRecurringCharges } from "./recurring-additions.ts"
@@ -173,13 +172,13 @@ export function planBankReconciliation(
       )
     if (c.date > cutoffDay || !precise(c.amount, c.currency))
       reject("Fecha posterior al corte o precisión inválida")
+    // Un abono vinculado como reembolso puede conservar su categoría original de ingreso.
+    const expense = old.direction === "debit" || old.creditKind === "reimbursement" || old.creditKind === "reversal"
     if (
       c.categoryId &&
-      !state.categories.some(
-        (k) =>
-          k.id === c.categoryId &&
-          k.type === (old.direction === "debit" ? "expense" : "income")
-      )
+      !state.categories.some((k) => k.id === c.categoryId &&
+        (k.type === (expense ? "expense" : "income") ||
+          (old.creditKind === "reimbursement" && old.categoryId === c.categoryId)))
     )
       reject("Categoría ajena o incompatible con cargo/abono")
     const recurringSettlement = c.settleRecurringCharge === true
@@ -383,6 +382,7 @@ export function planBankReconciliation(
         "excludedSameDayIds contiene un ID ajeno al día del corte o que también está incluido"
       )
   const replay: ReconciliationMovement[] = []
+  const inferredCash: NonNullable<BankReconciliationPlan["inferredCash"]> = []
   for (const m of movements.filter((m) => m.status === "confirmed")) {
     if (m.date < cutoffDay || included.has(m.id) || ids.has(m.id)) continue
     if (m.date > today) continue // el plan futuro no es dinero bancario ocurrido
@@ -398,11 +398,18 @@ export function planBankReconciliation(
       reject(
         `Confirma si el documento incluye el movimiento del día del corte ${m.id}`
       )
-    if (!m.bucketId)
-      reject(
-        `Movimiento posterior sin bucket: ${m.id}; requiere revisión explícita`
-      )
-    replay.push(m)
+    if (!m.bucketId) {
+      // Solo para movimientos antiguos del corte explícitamente fuera de la cartola.
+      // No se reescribe el movimiento ni se altera su vínculo con el gasto.
+      const cash = projected.find(b => b.kind === "cash" && b.currency === m.currency)
+      if (!cash || m.isInternal || m.internalKind || m.date !== cutoffDay || !excluded.has(m.id))
+        return reject(
+          `No se pudo asociar «${m.description}» del ${m.date} (${m.currency} ${m.amount}) a un saldo. Revisa si coincide con una fila o usa una cartola más reciente que lo incluya.`
+        )
+      const { id, description, date, currency, direction, amount } = m
+      inferredCash.push({ id, description, date, currency, direction, amount })
+      replay.push({ ...m, bucketId: cash.id })
+    } else replay.push(m)
   }
   if (state.accountType === "checking") {
     for (const day of new Set(replay.map((m) => m.date))) {
@@ -467,56 +474,14 @@ export function planBankReconciliation(
   return {
     ...linkRecurringCharges(state, input.accountId, additions, corrections),
     retentions,
-    incomeSourceAmounts: incomeSourceAmounts(state, movements, corrections.map((c) => c.after), additions),
     loanCorrections: loanChanges.loans,
     cardCorrections: cardChanges,
     projectedBuckets: projected,
     replayedIds: replay.map((m) => m.id),
+    ...(inferredCash.length ? { inferredCash } : {}),
     snapshotAt: input.snapshotAt,
     source: input.source,
   }
-}
-
-// Ventana para atribuir un abono a la ocurrencia de su programado (el sueldo que llega antes o después).
-const OCCURRENCE_DAYS = 31
-
-/**
- * El monto de cada mes de un programado que tocó este lote (alta o corrección de un abono income
- * vinculado) queda fijado a lo recibido: Σ de los abonos vinculados atribuidos a esa ocurrencia.
- * ponytail: suma solo los abonos de esta cuenta; un programado cobrado en dos cuentas el mismo mes
- * queda con lo de la última conciliada. Leer todas las cuentas si eso llega a pasar.
- */
-function incomeSourceAmounts(
-  state: ReconciliationState,
-  movements: ReconciliationMovement[],
-  corrected: ReconciliationMovement[],
-  additions: { date: string; amount: number; creditKind?: string | null; incomeSourceId?: string | null }[]
-): { sourceId: string; month: string; amount: number }[] {
-  const monthOf = (sourceId: string, day: string) => {
-    const s = state.incomeSources?.find((x) => x.id === sourceId)
-    return s ? nearestOccurrence(s, day, OCCURRENCE_DAYS)?.slice(0, 7) ?? null : null
-  }
-  const linked = [
-    ...movements.filter((m) => m.status === "confirmed" && m.direction === "credit" && !m.isInternal),
-    ...additions,
-  ].filter((m) => m.creditKind === "income" && m.incomeSourceId)
-  const key = (sourceId: string, month: string) => `${sourceId}|${month}`
-  const touched = new Set(
-    [
-      ...corrected.filter((m) => m.creditKind === "income" && m.incomeSourceId),
-      ...additions.filter((a) => a.creditKind === "income" && a.incomeSourceId),
-    ].flatMap((m) => {
-      const month = monthOf(m.incomeSourceId!, m.date)
-      return month ? [key(m.incomeSourceId!, month)] : []
-    })
-  )
-  return [...touched].map((k) => {
-    const [sourceId, month] = k.split("|")
-    const cents = linked
-      .filter((m) => m.incomeSourceId === sourceId && monthOf(sourceId, m.date) === month)
-      .reduce((sum, m) => sum + Math.round(m.amount * 100), 0)
-    return { sourceId, month, amount: cents / 100 }
-  }).filter((a) => a.amount > 0)
 }
 
 /**

@@ -447,6 +447,162 @@ try {
   console.log(
     "Statement recurring: preview, payment, pending replacement, correction and retry OK"
   )
+
+  // En enero la cartola trae el pago con otra glosa y sin identificador del correo.
+  const { recurringTemplateRepository: recurring } =
+    await import("../arch/v1/infrastructure/database/prisma/recurring.infrastructure.ts")
+  const finance =
+    await import("../arch/v1/infrastructure/database/prisma/finance.infrastructure.ts")
+  const { listRecurringCandidates, getBudgetView, listRecurringView } =
+    await import("../arch/v1/application/finance-use-cases/finance-read.ts")
+  const { payRecurringPeriodWith } =
+    await import("../arch/v1/application/finance-use-cases/recurring-use-cases.ts")
+  const paymentDeps = {
+    recurring,
+    transactions: finance.transactionRepository,
+    accounts: finance.accountRepository,
+    categories: finance.categoryRepository,
+    banks: finance.bankRepository,
+    monthlyBudgets: finance.monthlyBudgetRepository,
+    exchangeRates: { clpPerUsdAt: async () => null },
+  }
+  const january = new Date("2027-01-03T16:00:00Z")
+  const transactionDate = new Date("2027-01-02")
+  const policy = await recurring.findById(template.id)
+  assert.ok(policy)
+  await recurring.materializePeriod(policy, "2027-01", transactionDate)
+  const transfer = await prisma.transaction.create({
+    data: {
+      ...common,
+      transactionDate,
+      amount: 10200,
+      origin: "statement",
+      status: "confirmed",
+      description: "TEF Aseguradora",
+    },
+  })
+  const { items } = await listRecurringCandidates(
+    paymentDeps,
+    userId,
+    template.id,
+    {},
+    january
+  )
+  assert.deepEqual(
+    items.map((t) => [t.id, t.requiresConfirmation]),
+    [[transfer.id, true]]
+  )
+  const choice = { id: template.id, transactionId: transfer.id }
+  await assert.rejects(
+    payRecurringPeriodWith(paymentDeps, userId, choice, january),
+    { name: "InvalidRecurringTemplateError" }
+  )
+  // Una marca manual ya compensada no se puede consumir como si fuera una reserva vacía.
+  await recurring.setPeriodPaid(template.id, "2027-01", true)
+  const manual = await recurring.findPeriodTransaction(template.id, "2027-01")
+  assert.ok(manual?.isManual)
+  const refund = await prisma.transaction.create({
+    data: {
+      ...common,
+      transactionDate,
+      amount: 4000,
+      direction: "credit",
+      origin: "statement",
+      status: "confirmed",
+      creditKind: "reimbursement",
+    },
+  })
+  const link = await prisma.expenseReimbursement.create({
+    data: {
+      userId,
+      expenseId: manual.id,
+      creditId: refund.id,
+      amount: 4000,
+      budgetEffects: {
+        create: {
+          mode: "calendar",
+          year: 2027,
+          month: 1,
+          categoryId: category.id,
+          treatment: "automatic",
+        },
+      },
+    },
+    include: { budgetEffects: true },
+  })
+  await assert.rejects(
+    payRecurringPeriodWith(
+      paymentDeps,
+      userId,
+      { ...choice, confirmDifferentDescription: true },
+      january
+    ),
+    /reembolso/
+  )
+  assert.equal(
+    await recurring.attachImportedMovement(transfer.id, policy, "2027-01"),
+    false
+  )
+  assert.deepEqual(
+    await prisma.expenseReimbursement.findUnique({
+      where: { id: link.id },
+      include: { budgetEffects: true },
+    }),
+    link
+  )
+  assert.equal(
+    (await recurring.findPeriodTransaction(template.id, "2027-01"))?.id,
+    manual.id
+  )
+  assert.equal(
+    (await prisma.transaction.findUniqueOrThrow({ where: { id: transfer.id } }))
+      .recurringTemplateId,
+    null
+  )
+  await prisma.expenseReimbursement.delete({ where: { id: link.id } })
+  await recurring.setPeriodPaid(template.id, "2027-01", false)
+  const januaryBudget = () =>
+    getBudgetView(paymentDeps, userId, 2027, 1, { today: "2027-01-03" })
+  const beforeLink = await januaryBudget()
+  assert.equal(beforeLink.committed, 10000)
+  assert.equal(beforeLink.spent, 10200)
+  await payRecurringPeriodWith(
+    paymentDeps,
+    userId,
+    { ...choice, confirmDifferentDescription: true },
+    january
+  )
+  const afterLink = await januaryBudget()
+  assert.equal(afterLink.committed, 0)
+  assert.equal(afterLink.spent, 10200)
+  const linked = await recurring.findPeriodTransaction(template.id, "2027-01")
+  assert.equal(linked?.id, transfer.id)
+  assert.equal(linked?.description, transfer.description)
+  assert.equal(linked?.recurringMatchConfirmed, true)
+  // Ninguna de las dos escrituras puede apropiarse del pago que ya ganó la otra.
+  assert.equal(
+    await installmentPlanRepository.adoptTransaction(
+      domain,
+      loan.items[2].id,
+      transfer.id
+    ),
+    false
+  )
+  assert.equal(
+    await recurring.attachImportedMovement(payments[0].id, policy, "2027-02"),
+    false
+  )
+  // El cargo pasó a una cuota entre la lectura y la creación de la recurrente.
+  await assert.rejects(
+    recurring.create(policy, { id: payments[0].id, periodKey: "2026-09" }),
+    { name: "InvalidRecurringTemplateError" }
+  )
+  assert.deepEqual((await recurring.listByUser(userId)).map(t => t.id), [template.id])
+  const [view] = await listRecurringView(paymentDeps, userId, january)
+  assert.ok(view.currentPeriodPaid && !view.possiblePayment)
+  console.log(
+    "Pago con otra glosa: confirmación, identidad, gasto único y lectura posterior OK"
+  )
 } finally {
   await prisma.bankReconciliation.deleteMany({ where: { userId } })
   await prisma.bank.deleteMany({ where: { userId } })

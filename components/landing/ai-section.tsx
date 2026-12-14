@@ -1,102 +1,45 @@
 "use client"
 
-import { ArrowDown, ArrowRight } from "lucide-react"
+import { useState } from "react"
 import { MovementRow } from "@/components/finance/movement-row"
 import { rawToCategorized } from "./landing-data"
+import styles from "./landing.module.css"
 
-const delay = (ms: number) =>
-  ({ "--reveal-delay": `${ms}ms` }) as React.CSSProperties
-
-const points = [
-  [
-    "Entiende el lenguaje del banco",
-    "«Pago:payu *uber eats» es Comida. La IA lee la glosa cruda del aviso y la clasifica.",
-  ],
-  [
-    "Tus categorías explican qué son",
-    "Cada una lleva una descripción tuya que la IA usa como contexto.",
-  ],
-  [
-    "Aprende cuando corriges",
-    "Si cambias una categoría, te ofrece aplicarla a los movimientos parecidos en un clic.",
-  ],
-] as const
-
-// Categorización con IA: a la izquierda la glosa tal como llega en el aviso y el movimiento que
-// queda; a la derecha qué hace la IA. Sin OPENAI_API_KEY la app sigue sirviendo (sin categorizar).
 export function AiSection() {
+  const [selected, setSelected] = useState(rawToCategorized[0])
   return (
-    <section
-      id="ia"
-      className="mx-auto grid max-w-6xl scroll-mt-20 gap-10 px-4 py-16 sm:px-6 lg:grid-cols-[minmax(0,30rem)_minmax(0,1fr)] lg:items-center lg:gap-16 lg:px-8 lg:py-28"
-    >
-      <div className="order-2 flex min-w-0 flex-col gap-4 lg:order-1">
-        <ol className="flex flex-col gap-1 rounded-xl bg-card p-(--pad-card)">
-          {rawToCategorized.map(({ raw, tx }, i) => (
-            <li
-              key={tx.id}
-              data-reveal
-              style={delay(i * 90)}
-              className="flex flex-col gap-0.5 pt-2 sm:flex-row sm:items-center sm:gap-3 sm:pt-0"
-            >
-              <span className="flex min-w-0 items-center gap-2 sm:w-44 sm:shrink-0">
-                <span className="truncate font-mono text-caption text-ink-3">
-                  {raw}
-                </span>
-                <ArrowRight aria-hidden className="hidden size-3.5 shrink-0 text-ink-3 sm:block" />
-                <ArrowDown aria-hidden className="size-3.5 shrink-0 text-ink-3 sm:hidden" />
-              </span>
-              {/* inert: en la app la fila es un botón; aquí es un ejemplo. */}
-              <div inert className="min-w-0 flex-1">
-                <MovementRow tx={tx} className="min-h-12 rounded-none px-0" />
-              </div>
-            </li>
-          ))}
-        </ol>
-        {/* La pregunta tras recategorizar, con la forma de la alerta de la app. */}
-        <div
-          data-reveal
-          style={delay(450)}
-          aria-hidden
-          className="mx-auto w-full max-w-sm rounded-2xl bg-popover p-5 text-center shadow-float"
-        >
-          <p className="text-title font-semibold">
-            ¿Aplicar «Comida» a los similares?
-          </p>
-          <p className="mt-1 text-callout text-ink-2">
-            Hay 8 movimientos más con «uber eats». Luca Plan recordará tu
-            elección.
-          </p>
-          <div className="mt-4 grid grid-cols-2 gap-2">
-            <span className="grid h-11 place-items-center rounded-md bg-secondary font-semibold">
-              Solo este
-            </span>
-            <span className="grid h-11 place-items-center rounded-md bg-primary font-semibold text-primary-foreground">
-              Aplicar
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <div data-reveal className="order-1 max-w-lg lg:order-2">
-        <h2 className="landing-title font-semibold text-balance">
-          Se ordena solo. Y aprende de ti.
-        </h2>
-        <dl className="mt-8 grid gap-6">
-          {points.map(([title, body]) => (
-            <div key={title}>
-              <dt className="text-title font-semibold">{title}</dt>
-              <dd className="mt-1 text-body text-pretty text-ink-2">
-                {body}
-              </dd>
-            </div>
-          ))}
-        </dl>
-        <p className="mt-6 text-callout text-pretty text-ink-3">
-          La IA es opcional: sin ella la app funciona igual y los movimientos
-          quedan sin categorizar.
+    <section id="ia" data-story>
+      <p className={styles.caption}>12 de noviembre</p>
+      <h3 className={`${styles.subtitle} mt-3`}>
+        Del correo a tus movimientos
+      </h3>
+      <p className={styles.lead}>
+        Elige un movimiento para comparar el aviso del banco con la categoría sugerida.
+      </p>
+      <ul className="mt-5 grid gap-1">
+        {rawToCategorized.map((entry) => (
+          <li key={entry.tx.id}>
+            <MovementRow
+              tx={entry.tx}
+              onOpen={() => setSelected(entry)}
+              className={`border-l-2 py-1 ${selected === entry ? "border-primary bg-secondary" : "border-transparent"}`}
+            />
+          </li>
+        ))}
+      </ul>
+      <div role="status" className="mt-5">
+        <p className="text-callout text-ink-2">
+          Glosa del aviso
+        </p>
+        <p className="mt-1 font-mono wrap-anywhere">{selected.raw}</p>
+        <p className="mt-2 flex flex-wrap items-baseline gap-x-3 text-callout text-ink-2">
+          Categoría sugerida
+          <span className="font-semibold text-primary">{selected.tx.categoryName}</span>
         </p>
       </div>
+      <p className="mt-5 text-pretty text-ink-2">
+        Puedes clasificar a mano o con IA y aplicar tus cambios a compras similares.
+      </p>
     </section>
   )
 }

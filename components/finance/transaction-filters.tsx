@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { Segmented } from "./segmented"
-import { formatCompact, ymd } from "@/lib/finance-format"
+import { formatCLP, ymd } from "@/lib/finance-format"
 import type {
   AccountDTO,
   AmountBoundsDTO,
@@ -160,7 +160,7 @@ export function FilterControls({
   amountBounds,
   hideDirection = false,
 }: FilterProps & {
-  /** Movimientos en el celular ya muestra el tipo junto al buscador: la hoja no lo repite. */
+  /** Movimientos ya muestra el tipo junto al buscador. */
   hideDirection?: boolean
 }) {
   const { q, direction, categoryId, bank, range, amount } = value
@@ -204,46 +204,46 @@ export function FilterControls({
 
       {/* Categoría y banco lado a lado cuando caben (hoja del teléfono); apilados en el panel angosto. */}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-x-3 gap-y-4">
-      <div className="flex min-w-0 flex-col gap-2">
-        <label htmlFor={`${id}-cat`} className={LABEL}>
-          Categoría
-        </label>
-        <Select
-          value={categoryId}
-          onValueChange={(v) => set({ categoryId: v })}
-        >
-          <SelectTrigger id={`${id}-cat`} className={CONTROL}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Todas</SelectItem>
-            {categories.map((c) => (
-              <SelectItem key={c.id} value={c.id}>
-                {c.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
+        <div className="flex min-w-0 flex-col gap-2">
+          <label htmlFor={`${id}-cat`} className={LABEL}>
+            Categoría
+          </label>
+          <Select
+            value={categoryId}
+            onValueChange={(v) => set({ categoryId: v })}
+          >
+            <SelectTrigger id={`${id}-cat`} className={CONTROL}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todas</SelectItem>
+              {categories.map((c) => (
+                <SelectItem key={c.id} value={c.id}>
+                  {c.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
 
-      <div className="flex min-w-0 flex-col gap-2">
-        <label htmlFor={`${id}-bank`} className={LABEL}>
-          Banco
-        </label>
-        <Select value={bank} onValueChange={(v) => set({ bank: v })}>
-          <SelectTrigger id={`${id}-bank`} className={CONTROL}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Todos</SelectItem>
-            {banks.map((b) => (
-              <SelectItem key={b} value={b}>
-                {b}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
+        <div className="flex min-w-0 flex-col gap-2">
+          <label htmlFor={`${id}-bank`} className={LABEL}>
+            Banco
+          </label>
+          <Select value={bank} onValueChange={(v) => set({ bank: v })}>
+            <SelectTrigger id={`${id}-bank`} className={CONTROL}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos</SelectItem>
+              {banks.map((b) => (
+                <SelectItem key={b} value={b}>
+                  {b}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
       {/* Rango de fechas: popover en escritorio (dos meses, con scroll si no caben) y hoja con un
@@ -289,11 +289,11 @@ export function FilterControls({
 
       {/* Rango de monto */}
       {showAmount && (
-        <div className="flex flex-col gap-3">
-          <div className="flex items-baseline justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <span className={LABEL}>Monto</span>
-            <span className="text-callout whitespace-nowrap text-ink-2">
-              {formatCompact(amount[0])} – {formatCompact(amount[1])}
+            <span className="tabular ml-auto text-right text-callout font-semibold">
+              {formatCLP(amount[0])} – {formatCLP(amount[1])}
             </span>
           </div>
           {/* Margen lateral para la sombra de la perilla: sin él, los extremos tocan el borde. */}
@@ -313,7 +313,7 @@ export function FilterControls({
       {hasFilters && (
         <Button
           type="button"
-          variant="secondary"
+          variant="link"
           onClick={() => onChange(emptyFilters(amountBounds))}
           className="w-full"
         >

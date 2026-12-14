@@ -46,9 +46,10 @@ export const LEGAL = {
           (por ejemplo, Outlook o Gmail, según los proveedores disponibles en la
           aplicación) autorizas a Luca Plan un permiso delegado de solo lectura,
           que puedes revocar en cualquier momento desde la cuenta de tu
-          proveedor de correo o desconectando el banco en la aplicación. Luca
-          Plan procesa únicamente los mensajes de remitentes conocidos de tu
-          banco, nunca recibe ni almacena tus claves bancarias, no puede enviar,
+          proveedor de correo. La sincronización puede recibir el contenido de
+          otros mensajes antes de filtrar por remitente. Luca Plan solo importa
+          avisos de bancos conectados. Nunca recibe ni almacena tus claves
+          bancarias, no puede enviar,
           mover ni eliminar correos, y no puede operar sobre tus cuentas.
         </p>
         <H>4. Categorización con IA</H>
@@ -169,7 +170,7 @@ export const LEGAL = {
         <p>
           Aplicamos medidas técnicas y organizativas razonables: cifrado en
           tránsito, token de acceso al correo cifrado en reposo (AES-256-GCM) y
-          eliminado al desconectar el banco, cuerpos de correo no persistidos, y
+          eliminado al desconectar el buzón o su último banco, cuerpos de correo no persistidos, y
           sesiones protegidas. Ningún sistema es infalible; te notificaremos las
           brechas de seguridad que la ley exija informar.
         </p>

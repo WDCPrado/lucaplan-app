@@ -175,5 +175,5 @@ export function categoryUsageLine(c: {
       text: `${formatCLP(c.used)} de ${formatCLP(c.limit)}`,
       color: statusVar(c.status),
     }
-  return { text: `sin tope · ${formatCLP(c.used)}`, color: null }
+  return { text: `${formatCLP(c.used)} sin tope`, color: null }
 }

@@ -42,6 +42,16 @@ export async function POST(
       id,
       { name: file.name, type: file.type, data: new Uint8Array(await file.arrayBuffer()) }
     )
-    return proponerConciliacion(financeDeps, userId, id, document)
+    const proposal = await proponerConciliacion(financeDeps, userId, id, document)
+    // Las pestañas abiertas antes de esta versión validan un esquema estricto.
+    if (req.headers.get("X-Luca-Statement") === "2") return proposal
+    if (proposal.ambiguous.some((row) => row.reason === "transfer_kind"))
+      throw new StatementReadError(
+        "Actualiza la página y vuelve a subir la cartola para revisar las transferencias."
+      )
+    // El cliente anterior solo puede conservar los avisos ausentes.
+    const { retentionNotices, ...legacy } = proposal
+    void retentionNotices
+    return legacy
   })
 }

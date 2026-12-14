@@ -2,8 +2,6 @@ import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 import { Slot } from "radix-ui"
 
-import { LiquidButton } from "@/components/ui/liquid-button"
-import { ControlGlass } from "@/components/ui/control-glass"
 
 import { cn } from "@/lib/utils"
 
@@ -49,69 +47,19 @@ function Button({
   size = "default",
   asChild = false,
   children,
-  "data-liquid-popup-trigger": popupTrigger,
   ...props
 }: React.ComponentProps<"button"> &
-  VariantProps<typeof buttonVariants> & {
-    asChild?: boolean
-    "data-liquid-popup-trigger"?: string
-  }) {
+  VariantProps<typeof buttonVariants> & { asChild?: boolean }) {
   const Comp = asChild ? Slot.Root : "button"
-
-  const glass =
-    popupTrigger === undefined &&
-    variant !== "link" &&
-    (variant !== "ghost" || size?.startsWith("icon"))
-  const layer = (
-    <ControlGlass
-      material={variant === "default" || variant === "destructive" ? "tinted" : "clear"}
-      pull
-      disabled={props.disabled}
-    />
-  )
-  const content = asChild
-    ? (React.Children.only(children) as React.ReactElement<{
-        children?: React.ReactNode
-      }>)
-    : null
-
-  if (!asChild && glass)
-    return (
-      <LiquidButton
-        {...props}
-        variant={variant ?? "default"}
-        size={size ?? "default"}
-        className={cn(
-          buttonVariants({ variant, size, className }),
-          "rounded-full pointer-coarse:min-h-11"
-        )}
-      >
-        {children}
-      </LiquidButton>
-    )
-
   return (
     <Comp
-      data-glass-host={glass || popupTrigger !== undefined ? "" : undefined}
-      data-liquid-popup-trigger={popupTrigger}
       data-slot="button"
       data-variant={variant}
       data-size={size}
-      className={cn(buttonVariants({ variant, size, className }), glass && "rounded-full")}
+      className={cn(buttonVariants({ variant, size, className }))}
       {...props}
     >
-      {content ? (
-        glass ? (
-          React.cloneElement(content, {}, layer, content.props.children)
-        ) : (
-          content
-        )
-      ) : (
-        <>
-          {glass && layer}
-          {children}
-        </>
-      )}
+      {children}
     </Comp>
   )
 }

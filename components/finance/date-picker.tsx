@@ -177,7 +177,7 @@ export function DateTimePicker({
           <CalendarIcon className="shrink-0 text-ink-3" />
           <span className="truncate">
             {isReelDate(value.slice(0, 10))
-              ? `${parseDate(value.slice(0, 10)).toLocaleDateString("es-CL")} · ${value.slice(11, 16)}`
+              ? `${parseDate(value.slice(0, 10)).toLocaleDateString("es-CL")} a las ${value.slice(11, 16)}`
               : "Elegir fecha y hora"}
           </span>
         </Button>

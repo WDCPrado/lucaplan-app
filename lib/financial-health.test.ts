@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { readFileSync } from "node:fs"
-import { join } from "node:path"
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { require as requireTsx } from "tsx/cjs/api"
 import { calculateFinancialHealth, calculateFinancialOverview } from "./financial-health.ts"
 
 test("sano, al límite y en déficit usan todos los ingresos y gastos del plan", () => {
@@ -96,10 +97,6 @@ test("caja cero o línea utilizada impiden sano aunque el plan esté cubierto", 
   assert.equal(calculateFinancialOverview({ ...base, cash: 200, spent: 1001 }).status, "en_deficit")
 })
 
-// --- WDC-171 · titular del Inicio ---
-// El Inicio es un .tsx sin infraestructura de componentes: se fija qué campo pinta leyendo su fuente.
-const source = (path: string) => readFileSync(join(import.meta.dirname, "..", path), "utf8")
-
 test("disp-titular-margen: el margen del titular sigue siendo ingresos − gastado − comprometido, pero la cifra grande del Inicio es el disponible para gastar que manda el servidor", () => {
   const titular = (spent: number, committed: number, reimbursementAdjustment = 0) =>
     calculateFinancialOverview({ income: 1000000, spent, committed, reimbursementAdjustment, cash: 500000, overdraftDebt: 0 }).balance
@@ -109,13 +106,23 @@ test("disp-titular-margen: el margen del titular sigue siendo ingresos − gasta
   assert.equal(titular(600001, 400000), -1)
   // El reembolso legado se descuenta una sola vez.
   assert.equal(titular(300000, 400000, 50000), 250000)
-  // WDC-177: `balance` es el margen (`spendable.margin`); la cifra grande pinta `spendable.amount`,
-  // mín(margen, lo planificado que queda), y no la recalcula en el cliente.
-  const meter = source("components/finance/financial-health-meter.tsx")
-  // En el período en curso pinta `spendable.amount`; un período cerrado muestra el margen (lo que
-  // de verdad sobró o faltó de los ingresos), decidido en la revisión de WDC-177.
-  assert.match(meter, /const remaining = closed \? spendable\.margin : spendable\.amount\b/)
-  assert.ok(!meter.includes("health.balance"), "el titular no vuelve a leer el balance")
+  // Quedan $300.000 de los ingresos, pero las categorías solo permiten gastar $120.000.
+  const { PeriodSummary }: typeof import("../components/finance/month-status") =
+    requireTsx("../components/finance/month-status.tsx", import.meta.url)
+  const period = { year: 2026, month: 10 }
+  const html = renderToStaticMarkup(createElement(PeriodSummary, {
+    period, current: period, status: "current", daysLeft: 3, globalLimit: 1_000_000,
+    plan: {
+      income: 1_000_000,
+      spent: 300_000,
+      committed: 400_000,
+      spendable: { amount: 120_000, margin: 300_000, plannedLeft: 120_000, limitedBy: "plan" },
+    },
+  }))
+  const text = html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ")
+  assert.match(text, /Disponible del plan Cierra en 2 días \$120\.000/)
+  assert.match(text, /Margen del período \$300\.000/)
+  assert.match(text, /topes/)
 })
 
 test("pres-plan-vacio: sin ingresos ni gastos el plan queda «sano», no «Plan al límite»", () => {
@@ -126,10 +133,24 @@ test("pres-plan-vacio: sin ingresos ni gastos el plan queda «sano», no «Plan 
   assert.equal(calculateFinancialHealth({ income: 0, spent: 0, committed: 1 }).status, "en_deficit")
 })
 
-test("pres-total-en-cuentas: la tarjeta de cuentas del Inicio muestra caja menos sobregiro usado, no solo la caja", () => {
-  const shown = source("components/finance/dashboard.tsx").match(/"Disponible en cuentas"[\s\S]{0,400}?formatCLP\(summary\.(\w+)\)/)?.[1]
-  assert.equal(shown, "netPosition")
-  // La rama negativa («Cuentas en negativo») pinta la misma cifra, no la caja.
-  const negative = source("components/finance/dashboard.tsx").match(/"Cuentas en negativo"[\s\S]{0,400}?formatCLP\(summary\.(\w+)\)/)?.[1]
-  assert.equal(negative, "netPosition")
+test("Cuentas muestra el saldo neto de hoy con su signo aunque el plan tenga margen", () => {
+  const { NetBalanceButton }: typeof import("../components/finance/liquidity-detail-modal") =
+    requireTsx("../components/finance/liquidity-detail-modal.tsx", import.meta.url)
+  for (const [netPosition, expected] of [[-120000, "-$120.000"], [0, "$0"], [80000, "$80.000"]] as const) {
+    const summary = { activeCash: 80_000, overdraftDebt: 80_000 - netPosition, netPosition }
+    const html = renderToStaticMarkup(createElement(NetBalanceButton, { summary, onClick() {} }))
+    const text = html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()
+    assert.equal(text, `Saldo neto hoy ${expected}`)
+  }
+})
+
+test("Sin topes, el lector de pantalla explica solo el margen del período", () => {
+  const { PlanSummary }: typeof import("../components/finance/financial-health-meter") =
+    requireTsx("../components/finance/financial-health-meter.tsx", import.meta.url)
+  const html = renderToStaticMarkup(createElement(PlanSummary, {
+    income: 100_000, spent: 20_000, committed: 10_000,
+    spendable: { amount: 70_000, margin: 70_000, plannedLeft: 0, limitedBy: "margin" },
+  }))
+  assert.match(html, /margen de tus ingresos/)
+  assert.doesNotMatch(html, /topes|categorías/)
 })

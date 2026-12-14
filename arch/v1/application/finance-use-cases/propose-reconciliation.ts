@@ -382,8 +382,8 @@ export function proposeReconciliation(
         ambiguous.push({
           rowIndex: r.rowIndex,
           reason: "multiple_candidates",
-          candidates: credits.map(candidate),
-          addition: null,
+          candidates: credits.map(m => ({ ...candidate(m), direction: "credit" as const })),
+          addition: ready,
         })
         continue
       }

@@ -469,8 +469,28 @@ test("Un reverso con dos abonos iguales al corte permite escoger el existente si
   ])
   const { p, plan } = propose(state, checkingDoc([reversal(date)]))
   assert.deepEqual(p.ambiguous[0].candidates.map(c => c.id), ["a", "b"])
-  assert.equal(p.ambiguous[0].addition, null)
+  assert.ok(p.ambiguous[0].candidates.every(c => c.direction === "credit"))
   assert.deepEqual(plan.additions, [])
   assert.deepEqual(plan.retentions, [])
   assert.deepEqual(plan.replayedIds.sort(), ["a", "b", "cargo"])
+})
+
+test("Dos reversos del corte pueden usar el único abono una vez y agregar el segundo con evidencia", () => {
+  const date = "2026-11-10"
+  const state = checking([mov("abono", date, "Café", 10000, { direction: "credit", creditKind: "reversal" })])
+  const { p } = propose(state, checkingDoc([reversal(date), reversal(date)]))
+  assert.equal(p.ambiguous.length, 2)
+  for (const a of p.ambiguous) {
+    assert.deepEqual(a.candidates.map(c => c.id), ["abono"])
+    assert.ok(a.addition)
+    const plan = planBankReconciliation(state, {
+      ...p.reconcileInput,
+      includedSameDayIds: ["abono"],
+      excludedSameDayIds: [],
+      additions: [a.addition],
+    }, NOW)
+    assert.equal(plan.additions.length, 1)
+    assert.equal(plan.additions[0].reversalOfId, undefined)
+    assert.deepEqual(plan.replayedIds, [])
+  }
 })

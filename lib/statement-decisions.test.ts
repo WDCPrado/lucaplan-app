@@ -249,8 +249,8 @@ test("Elegir el abono que ya existe para un reverso lo incluye en el corte sin c
   p.ambiguous.push({
     rowIndex: 0,
     reason: "multiple_candidates",
-    candidates: ["a", "b"].map((id) => ({ ...row, id, categoryId: null })),
-    addition: null,
+    candidates: ["a", "b"].map((id) => ({ ...row, id, direction: "credit" as const, categoryId: null })),
+    addition: { ...addition, direction: "credit", creditKind: "reversal" },
   })
   p.reconcileInput.excludedSameDayIds = ["a", "b"]
   const input = withDecisions(p, { rows: { 0: "b" }, kept: new Map() })

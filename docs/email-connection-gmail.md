@@ -2,6 +2,17 @@
 
 El administrador configura Google una vez por instalación. Después cada persona elige los buzones que quiere autorizar. No compartas secretos por chat ni conectes correo real a la demo de un PR.
 
+## Producción y desarrollo
+
+Google pide [proyectos separados para pruebas y producción](https://developers.google.com/identity/protocols/oauth2/production-readiness/policy-compliance). Repite la configuración en cada proyecto con su propio cliente web y su propio tema. En desarrollo usa un buzón de prueba.
+
+| Configuración | Producción | Desarrollo en Railway |
+| --- | --- | --- |
+| URI autorizada del cliente web (`GMAIL_REDIRECT_URI`) | `https://lucaplan.cl/api/email-connection/callback` | `https://lucaplan-development.up.railway.app/api/email-connection/callback` |
+| Destino y audiencia de Pub/Sub (`GMAIL_WEBHOOK_URL`) | `https://lucaplan.cl/api/email-connection/webhook/gmail` | `https://lucaplan-development.up.railway.app/api/email-connection/webhook/gmail` |
+
+La lista `WHITELIST_REGISTER` permite crear una cuenta de Luca Plan. El permiso de lectura de Gmail se concede por separado en Google. El código de acceso a Luca Plan se envía mediante Resend.
+
 ## Conectar el primer buzón
 
 1. Inicia sesión en [Google Cloud](https://console.cloud.google.com/projectselector2/home/dashboard) y selecciona o crea el proyecto de Luca Plan. En ese proyecto habilita la [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com).

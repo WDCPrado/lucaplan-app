@@ -18,9 +18,8 @@ import { CATEGORY_TYPES } from "../arch/v1/domain/finance/finance.domain.ts"
 //    salida: onboardingStatus
 // 4. Terminar u omitir     POST /api/onboarding/complete             sesión
 //    salida: onboardingStatus  idempotente; marca user.onboardingCompletedAt
-// Registro: un correo nuevo entra con el mismo código por correo (emailOTP sign-in) si
-// SIGNUP_OPEN=true, o siempre en NODE_ENV=development. Sin RESEND_API_KEY en desarrollo, el
-// código se imprime en la consola del servidor. La cuenta nueva parte con el set precreado.
+// El plugin de acceso por correo valida el registro público o por lista.
+// Cada cuenta nueva parte con las categorías precreadas.
 
 export const DESCRIPTION_MAX = 1500
 

@@ -4,6 +4,7 @@
 // Corre con: node --test arch/v1/application/setup-use-cases/setup-signup.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { isDeepStrictEqual } from "node:util"
 import { betterAuth } from "better-auth"
 import { memoryAdapter } from "better-auth/adapters/memory"
 import { createLoginCodePlugin } from "../../infrastructure/auth/login-code.ts"
@@ -148,4 +149,169 @@ test("con la base vacía y la cookie de setup, la cuenta se crea y queda ADMIN; 
   assert.equal((await open.verify("ana@example.com", open.sent[1].code, c2)).status, 200)
   const roles = Object.fromEntries(open.db.user.map((u) => [u.email, u.role]))
   assert.deepEqual(roles, { "willy@example.com": "ADMIN", "ana@example.com": "USER" })
+})
+
+// Tabla de decisión para solicitar y canjear el código (WDC-216).
+const decisiones = {
+  alta: { envios: 1, estado: 200, rolNuevo: "USER" },
+  ingreso: { envios: 1, estado: 200, rolNuevo: null },
+  rechazo: { envios: 0, estado: 400, rolNuevo: null },
+  revocacion: { envios: 1, estado: 400, rolNuevo: null },
+} as const
+
+type Resultado = { envios: number; estado: number; rolNuevo: unknown }
+
+function restriccionesRegistro(esperado: Resultado, real: Resultado) {
+  const errores = []
+  if (real.envios !== esperado.envios) errores.push("Cantidad incorrecta de códigos enviados")
+  if (real.estado !== esperado.estado) errores.push("Resultado incorrecto al verificar el código")
+  if (real.rolNuevo !== esperado.rolNuevo) errores.push("Alta o rol incorrecto")
+  return errores
+}
+
+test("Modelo · la autorización para registrarse debe seguir vigente al verificar el código", () => {
+  const alta = { envios: 1, estado: 200, rolNuevo: "USER" }
+  if (!isDeepStrictEqual(restriccionesRegistro(decisiones.alta, alta), []))
+    throw new Error("Un correo autorizado puede crear una cuenta USER")
+  if (!isDeepStrictEqual(restriccionesRegistro(decisiones.revocacion, alta), [
+    "Resultado incorrecto al verificar el código",
+    "Alta o rol incorrecto",
+  ]))
+    throw new Error("Un código recibido antes de la revocación no permite crear una cuenta")
+})
+
+const lista = " otra@example.org, ,  AnA@EXAMPLE.COM  ,, ANA@example.COM , final@example.org, "
+
+async function solicitar(f: ReturnType<typeof fixture>, email: string) {
+  const res = await f.send(email)
+  assert.equal(res.status, 200)
+  assert.deepEqual(await res.json(), { success: true })
+  for (const envio of f.sent) assert.equal(envio.email, email.toLowerCase())
+}
+
+async function canjear(f: ReturnType<typeof fixture>, email: string) {
+  const res = await f.verify(email, f.sent[0]?.code ?? "123456")
+  const nuevas = f.db.user.filter((u) => u.id !== "demo")
+  assert.ok(nuevas.length <= 1)
+  if (nuevas.length) assert.equal(nuevas[0].email, email.toLowerCase())
+  assert.equal(f.db.session.length, res.status === 200 ? 1 : 0)
+  return { envios: f.sent.length, estado: res.status, rolNuevo: nuevas.length ? nuevas[0].role : null }
+}
+
+test("con el registro cerrado, una dirección completa de la lista recibe un solo código y se registra como USER", async () => {
+  for (const email of ["aNA@example.com", "otra@example.org", "final@example.org"]) {
+    const f = fixture({ NODE_ENV: "production", WHITELIST_REGISTER: lista }, [demo()])
+    await solicitar(f, email)
+    assert.equal(f.db.user.length, 1, "pedir el código todavía no crea la cuenta")
+    assert.deepEqual(restriccionesRegistro(decisiones.alta, await canjear(f, email)), [], email)
+  }
+})
+
+test("si se cierra el registro después del envío, una dirección de la lista aún puede verificar su código", async () => {
+  const env = { NODE_ENV: "production", SIGNUP_OPEN: "true", WHITELIST_REGISTER: lista }
+  const f = fixture(env, [demo()])
+  await solicitar(f, "ana@example.com")
+  assert.equal(f.sent.length, 1)
+  env.SIGNUP_OPEN = "false"
+  assert.deepEqual(restriccionesRegistro(decisiones.alta, await canjear(f, "ana@example.com")), [])
+})
+
+test("un correo parecido, un subdominio, un alias y un correo ajeno reciben la misma respuesta sin código ni alta", async () => {
+  for (const email of [
+    "na@example.com",
+    "diana@example.com",
+    "ana@example.com.cl",
+    "ana@sub.example.com",
+    "ana+plan@example.com",
+    "fuera@example.net",
+  ]) {
+    const f = fixture({ NODE_ENV: "production", WHITELIST_REGISTER: lista }, [demo()])
+    await solicitar(f, email)
+    assert.deepEqual(restriccionesRegistro(decisiones.rechazo, await canjear(f, email)), [], email)
+  }
+})
+
+test("quitar una dirección de la lista impide crear la cuenta con el código que ya recibió", async () => {
+  const env = { NODE_ENV: "production", WHITELIST_REGISTER: "ana@example.com" }
+  const f = fixture(env, [demo()])
+  await solicitar(f, "ana@example.com")
+  assert.equal(f.sent.length, 1, "antes de revocar debe llegar el código")
+  env.WHITELIST_REGISTER = "otra@example.org"
+  assert.deepEqual(restriccionesRegistro(decisiones.revocacion, await canjear(f, "ana@example.com")), [])
+})
+
+test("una cuenta existente puede entrar aunque su correo no esté en la lista", async () => {
+  const f = fixture({ NODE_ENV: "production", WHITELIST_REGISTER: lista }, [demo()])
+  await solicitar(f, demo().email)
+  assert.deepEqual(restriccionesRegistro(decisiones.ingreso, await canjear(f, demo().email)), [])
+  assert.equal(f.db.session[0].userId, "demo")
+})
+
+test("con la base vacía la lista no permite pedir ni verificar un código sin pasar por setup", async () => {
+  const email = "ana@example.com"
+  const f = fixture({ NODE_ENV: "production", WHITELIST_REGISTER: lista })
+  await solicitar(f, email)
+  assert.deepEqual(restriccionesRegistro(decisiones.rechazo, await canjear(f, email)), [])
+  await f.send(email, await f.setupCookie())
+  assert.equal(f.sent.length, 1)
+  assert.equal((await f.verify(email, f.sent[0].code)).status, 400)
+  assert.equal(f.db.user.length, 0)
+})
+
+test("SIGNUP_OPEN=true permite registrarse como USER también fuera de la lista", async () => {
+  const f = fixture({ NODE_ENV: "production", SIGNUP_OPEN: "true", WHITELIST_REGISTER: lista }, [demo()])
+  await solicitar(f, "fuera@example.net")
+  assert.deepEqual(restriccionesRegistro(decisiones.alta, await canjear(f, "fuera@example.net")), [])
+})
+
+test("sin direcciones en la lista el registro permanece cerrado", async () => {
+  for (const valor of ["", " , , "]) {
+    const f = fixture({ NODE_ENV: "production", WHITELIST_REGISTER: valor }, [demo()])
+    await solicitar(f, "ana@example.com")
+    assert.deepEqual(restriccionesRegistro(decisiones.rechazo, await canjear(f, "ana@example.com")), [])
+  }
+})
+
+test("la lista no cierra el registro local ni permite dar de alta la demo reservada de desarrollo", async () => {
+  const local = fixture({ NODE_ENV: "development", WHITELIST_REGISTER: lista }, [demo()])
+  await solicitar(local, "fuera@example.net")
+  assert.deepEqual(restriccionesRegistro(decisiones.alta, await canjear(local, "fuera@example.net")), [])
+  const dev = fixture({
+    NODE_ENV: "production", RAILWAY_ENVIRONMENT_NAME: "development",
+    WHITELIST_REGISTER: demo().email, LUCA_DEMO: "true",
+  }, [{ ...demo(), email: "otra@example.com" }])
+  await solicitar(dev, demo().email)
+  assert.deepEqual(restriccionesRegistro(decisiones.rechazo, await canjear(dev, demo().email)), [])
+  assert.equal((await dev.verify(demo().email, "000000")).status, 400)
+})
+
+test("un código erróneo, agotado o vencido no revela si el correo está autorizado", async () => {
+  const email = "ana@example.com"
+  const f = fixture({ NODE_ENV: "production", WHITELIST_REGISTER: lista }, [demo()])
+  await solicitar(f, email)
+  const incorrecto = f.sent[0].code === "111111" ? "222222" : "111111"
+  const respuesta = async (correo: string, codigo: string) => {
+    const res = await f.verify(correo, codigo)
+    return { estado: res.status, error: await res.json() }
+  }
+  const esperado = await respuesta("fuera@example.com", incorrecto)
+  assert.deepEqual(esperado, { estado: 400, error: { code: "INVALID_OTP", message: "Invalid OTP" } })
+  for (let i = 0; i < 3; i++) assert.deepEqual(await respuesta(email, incorrecto), esperado)
+  assert.deepEqual(await respuesta(email, f.sent[0].code), esperado)
+  await solicitar(f, email)
+  f.db.verification[0].expiresAt = new Date(0)
+  assert.deepEqual(await respuesta(email, f.sent[1].code), esperado)
+  assert.equal(f.db.session.length, 0)
+  assert.equal(f.db.user.length, 1)
+})
+
+test("un correo mal escrito recibe el mismo rechazo figure o no en la lista", async () => {
+  const f = fixture({ NODE_ENV: "production", WHITELIST_REGISTER: lista }, [demo()])
+  for (const email of [" ana@example.com ", " fuera@example.com ", " demo@lucaplan.cl "]) {
+    const respuesta = await f.send(email)
+    const error = await respuesta.json()
+    assert.deepEqual({ estado: respuesta.status, codigo: error.code }, { estado: 400, codigo: "INVALID_EMAIL" })
+    assert.deepEqual(restriccionesRegistro(decisiones.rechazo, await canjear(f, email)), [])
+  }
+  assert.equal(f.db.verification.length, 0)
 })

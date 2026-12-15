@@ -1,3 +1,4 @@
+import { z } from "zod"
 import { emailOTP } from "better-auth/plugins"
 import { APIError, createAuthMiddleware } from "better-auth/api"
 import { createRateWindow } from "../../../shared/rate-window.ts"
@@ -9,6 +10,7 @@ import {
   type DemoEnv,
 } from "../../../../lib/pr-demo.ts"
 import {
+  isSignupEmailListed,
   LOGIN_CODE_MINUTES,
   type LoginCodeMailer,
 } from "../../domain/login-code.ts"
@@ -75,11 +77,7 @@ export function localSessionOptions(origin: string | undefined, env: DemoEnv = p
   } as const
 }
 
-/**
- * Registro abierto: un correo nuevo entra con el mismo código y su cuenta se crea al verificarlo.
- * Solo con `SIGNUP_OPEN=true` exacto, o siempre en `NODE_ENV=development`. Cerrado, un correo
- * nuevo recibe la misma respuesta que uno existente, sin código ni cuenta.
- */
+/** Registro público. Las excepciones por correo no se anuncian en la portada ni en el login. */
 export function isSignupOpen(
   env: { NODE_ENV?: string; SIGNUP_OPEN?: string; RAILWAY_ENVIRONMENT_NAME?: string } = process.env
 ) {
@@ -104,7 +102,11 @@ export type FirstAccountGate = {
 
 export function createLoginCodePlugin(
   mailer: LoginCodeMailer,
-  env: Parameters<typeof devLoginCode>[0] & { SIGNUP_OPEN?: string; SEED_PR_EMAIL?: string } = process.env,
+  env: DemoEnv & {
+    SIGNUP_OPEN?: string
+    WHITELIST_REGISTER?: string
+    SEED_PR_EMAIL?: string
+  } = process.env,
   setup?: FirstAccountGate
 ) {
   const fixed = devLoginCode(env)
@@ -116,9 +118,8 @@ export function createLoginCodePlugin(
   const plugin = emailOTP({
     // `undefined` hace que better-auth use su generador aleatorio (`generateOTP(...) || default`).
     generateOTP: ({ email }) => (isFixed(email) ? fixed! : undefined),
-    // Con `setup`, el registro se decide por petición en `gateSignUp` (abajo): better-auth solo
-    // admite un valor fijo.
-    disableSignUp: setup ? false : !isSignupOpen(env),
+    // Better Auth solo admite un valor fijo. gateSignUp decide al pedir y al canjear el código.
+    disableSignUp: false,
     otpLength: 6,
     expiresIn: LOGIN_CODE_MINUTES * 60,
     allowedAttempts: 3,
@@ -148,40 +149,62 @@ export function createLoginCodePlugin(
       })
     }),
   }
-  // ¿Puede nacer una cuenta en esta petición? Base vacía: solo con la cookie del asistente.
-  // Con cuentas: la regla de siempre (SIGNUP_OPEN o local).
-  const signUpAllowed = async (headers: Headers) =>
-    (await setup!.hasAccounts()) ? isSignupOpen(env) : await setup!.isVerified(headers)
+  const signUpAllowed = async (email: string, headers: Headers) => {
+    if (setup && !(await setup.hasAccounts())) return setup.isVerified(headers)
+    return isSignupOpen(env) || isSignupEmailListed(email, env.WHITELIST_REGISTER)
+  }
   // Correo sin cuenta y registro cerrado: la misma respuesta que da better-auth con
   // `disableSignUp` (éxito sin código al pedirlo, código inválido al usarlo), sin revelar nada.
+  const emailFormat = z.email()
+  const invalidOtp = { message: "Invalid OTP", code: "INVALID_OTP" }
   const gateSignUp = {
     matcher: (ctx: { path?: string }) =>
       ctx.path === "/email-otp/send-verification-otp" || ctx.path === "/sign-in/email-otp",
     handler: createAuthMiddleware(async (ctx) => {
-      const email = String((ctx.body as { email?: unknown } | undefined)?.email ?? "").toLowerCase()
+      // Validar el mismo formato que Better Auth antes de consultar cuentas o permisos.
+      const raw = (ctx.body as { email?: unknown } | undefined)?.email
+      const email = typeof raw === "string" ? raw.toLowerCase() : ""
+      if (!emailFormat.safeParse(email).success)
+        throw new APIError("BAD_REQUEST", { message: "Invalid email", code: "INVALID_EMAIL" })
       const reserved = env.RAILWAY_ENVIRONMENT_NAME === "development" && email === demoEmail
       if (!env.RAILWAY_ENVIRONMENT_NAME && isFixed(email)) {
         const host = ctx.headers?.get("host") ?? (ctx.request ? new URL(ctx.request.url).host : null)
         if (!localDemoLogin(host, env)) {
           if (ctx.path === "/sign-in/email-otp")
-            throw new APIError("BAD_REQUEST", { message: "Invalid OTP", code: "INVALID_OTP" })
+            throw new APIError("BAD_REQUEST", invalidOtp)
           return ctx.json({ success: true })
         }
       }
-      if (!email || (!reserved && !setup)) return
       const account = await ctx.context.internalAdapter.findUserByEmail(email)
       // Se comprueba también al canjear el código, por si cambió la cuenta o su rol.
       if (reserved) {
         if (demo && isDevelopmentDemoUser(account?.user)) return
-      } else if (account || (await signUpAllowed(ctx.headers ?? new Headers()))) return
+      } else if (account || (await signUpAllowed(email, ctx.headers ?? new Headers()))) return
       if (ctx.path === "/sign-in/email-otp")
-        throw new APIError("BAD_REQUEST", { message: "Invalid OTP", code: "INVALID_OTP" })
+        throw new APIError("BAD_REQUEST", invalidOtp)
       return ctx.json({ success: true })
+    }),
+  }
+  // Better Auth ya aplicó el límite. No revelar por el error si se había emitido un código.
+  const hideOtpState = {
+    matcher: (ctx: { path?: string }) => ctx.path === "/sign-in/email-otp",
+    handler: createAuthMiddleware(async (ctx) => {
+      const error = ctx.context.returned
+      if (
+        error instanceof APIError &&
+        (error.body?.code === "TOO_MANY_ATTEMPTS" || error.body?.code === "OTP_EXPIRED")
+      ) {
+        // Un APIError en el after conserva el estado HTTP original.
+        return Response.json(invalidOtp, { status: 400 })
+      }
     }),
   }
   return {
     ...plugin,
-    // emailOTP solo trae hooks `after`; el `before` es nuestro.
-    hooks: { ...plugin.hooks, before: [gateSignUp, limitPerRecipient] },
+    hooks: {
+      ...plugin.hooks,
+      before: [gateSignUp, limitPerRecipient],
+      after: [...(plugin.hooks?.after ?? []), hideOtpState],
+    },
   }
 }

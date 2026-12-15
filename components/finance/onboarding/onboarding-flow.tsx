@@ -22,6 +22,7 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
+import { emailCallbackError } from "@/lib/email-callback-error"
 import { formatMoney } from "@/lib/finance-format"
 import {
   SCAN_LOOKBACK_MONTHS,
@@ -56,10 +57,10 @@ const STEPS = [
 ] as const
 type Step = (typeof STEPS)[number]
 
-// El paso sobrevive al ida y vuelta de Microsoft (OAuth sale de la app y vuelve con ?outlook=setup).
+// El callback de ambos proveedores conserva el parámetro histórico ?outlook=setup.
 const STORAGE_KEY = "lucaplan:onboarding-step"
-const README_OUTLOOK =
-  "https://github.com/WDCPrado/lucaplan-app#-conectar-outlook-banco-de-chile-paso-a-paso"
+const README_INTEGRATIONS =
+  "https://github.com/WDCPrado/lucaplan-app#integraciones-desde-la-app"
 
 
 // El onboarding se monta dentro del shell (SidebarInset): mientras dura, todo lo que no es él queda
@@ -108,7 +109,7 @@ export function OnboardingFlow({
   const stored = useSyncExternalStore(noopSubscribe, readStoredStep, () => null)
   const [picked, setPicked] = useState<Step | null>(null)
   const step: Step =
-    picked ?? (outlookResult === "setup" ? "connect" : stored) ?? "welcome"
+    picked ?? (outlookResult === "setup" || outlookResult === "error" ? "connect" : stored) ?? "welcome"
   const [locked, setLocked] = useState(false) // importación en curso: no salir del paso
   const [finishing, setFinishing] = useState(false)
 
@@ -185,11 +186,11 @@ export function OnboardingFlow({
               points={[
                 {
                   icon: ShieldCheck,
-                  text: "Solo lectura (Mail.Read): no puede enviar ni borrar correos.",
+                  text: "El permiso es de solo lectura. Luca Plan no puede enviar ni borrar correos.",
                 },
                 {
                   icon: Mail,
-                  text: "Solo lee los correos que envía tu banco, nada más.",
+                  text: "El permiso abarca el buzón. Solo se importan avisos de los bancos que conectes.",
                 },
                 {
                   icon: CalendarSync,
@@ -197,7 +198,7 @@ export function OnboardingFlow({
                 },
               ]}
             >
-              {status.outlookAvailable ? (
+              {status.gmailAvailable || status.outlookAvailable ? (
                 <ConnectStep
                   outlookResult={outlookResult}
                   outlookReason={outlookReason}
@@ -302,8 +303,7 @@ function Welcome({ onStart }: { onStart: () => void }) {
   )
 }
 
-// Paso del banco: carga el estado del correo al montar (también al volver de Microsoft, cuando el
-// paso se retoma desde sessionStorage) y deja que OutlookBankConnection siga su flujo.
+// Al volver de la autorización, se retoma el paso del banco con el estado actualizado.
 function ConnectStep({
   outlookResult,
   outlookReason,
@@ -317,6 +317,7 @@ function ConnectStep({
 }) {
   const router = useRouter()
   const [status, setStatus] = useState<OutlookStatus | null>(null)
+  const [loadError, setLoadError] = useState(false)
   const handled = useRef(false)
 
   async function loadStatus() {
@@ -324,9 +325,11 @@ function ConnectStep({
       const res = await fetch("/api/email-connection/status", {
         cache: "no-store",
       })
+      if (!res.ok) throw new Error()
       setStatus(await res.json())
     } catch {
-      setStatus({ providers: [], mailboxes: [], availableBanks: [] })
+      setStatus(null)
+      setLoadError(true)
     }
   }
 
@@ -336,10 +339,7 @@ function ConnectStep({
     if (handled.current) return
     handled.current = true
     void loadStatus()
-    if (outlookResult === "error")
-      toast.error(
-        `No se pudo conectar Outlook${outlookReason ? ` (${outlookReason})` : ""}`
-      )
+    if (outlookResult === "error") toast.error(emailCallbackError(outlookReason))
     // Sin el paso guardado (otra pestaña, sesión nueva), limpiar la URL dejaría la bienvenida.
     if (outlookResult) {
       sessionStorage.setItem(STORAGE_KEY, "connect")
@@ -348,13 +348,30 @@ function ConnectStep({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- evento único al entrar al paso
   }, [])
 
+  if (loadError)
+    return (
+      <div className="flex flex-col gap-3">
+        <p role="alert" className="text-callout text-destructive">
+          No pudimos consultar la conexión de correo.
+        </p>
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={() => {
+            setLoadError(false)
+            void loadStatus()
+          }}
+        >
+          Reintentar
+        </Button>
+      </div>
+    )
+
   return (
     <OutlookBankConnection
       status={status}
-      onReload={async () => {
-        await loadStatus()
-        onImported()
-      }}
+      onReload={loadStatus}
+      onImported={onImported}
       onImportingChange={onImportingChange}
       inline
     />
@@ -365,21 +382,18 @@ function NotConfigured({ onContinue }: { onContinue: () => void }) {
   return (
     <div className="flex flex-1 flex-col gap-4">
       <section
-        aria-labelledby="onb-outlook-missing"
+        aria-labelledby="onb-email-missing"
         className="rounded-xl bg-card p-(--pad-card)"
       >
-        <h2 id="onb-outlook-missing" className="font-semibold">
-          Falta configurar Outlook
+        <h2 id="onb-email-missing" className="font-semibold">
+          Falta configurar el correo
         </h2>
         <p className="mt-1 text-callout text-pretty text-ink-2">
-          Esta instalación no tiene{" "}
-          <code className="text-caption">OUTLOOK_CLIENT_ID</code> ni{" "}
-          <code className="text-caption">OUTLOOK_CLIENT_SECRET</code>. Sin
-          ellos no se puede leer el correo del banco; puedes seguir y conectarlo
-          después desde Ajustes.
+          Quien administra Luca Plan puede activar Gmail u Outlook en Ajustes →
+          Integraciones. Puedes continuar y conectar tu banco más adelante.
         </p>
         <a
-          href={README_OUTLOOK}
+          href={README_INTEGRATIONS}
           target="_blank"
           rel="noreferrer"
           className="press -mx-2 mt-2 inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-callout font-semibold text-primary hover:bg-primary-soft"

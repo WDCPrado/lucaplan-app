@@ -15,7 +15,7 @@ import { PushToggle } from "@/components/pwa/push-toggle"
 import { InstallAppItem } from "@/components/pwa/install-app-item"
 import { AppShell, useOpenProfile } from "./app-shell"
 import { Segmented } from "./segmented"
-import { IntegrationsGroups } from "./integrations/integrations-groups"
+import { IntegrationsGroups, type RedirectUris } from "./integrations/integrations-groups"
 import { PasskeysSection } from "./passkeys-section"
 import {
   AlertDialog,
@@ -58,8 +58,7 @@ export function SettingsView({
   dueDays,
   paceFrequency,
   vapidPublicKey,
-  isAdmin,
-  outlookRedirectUri,
+  redirectUris,
 }: {
   user: { name: string; email: string; initial: string }
   alerts: BudgetAlert[]
@@ -68,8 +67,7 @@ export function SettingsView({
   // Vacío = sin claves VAPID en el servidor: se oculta el interruptor de avisos.
   vapidPublicKey: string
   // Integraciones son de la instalación: solo ADMIN las ve (GET/PUT /api/integrations).
-  isAdmin: boolean
-  outlookRedirectUri: string
+  redirectUris: RedirectUris | null
 }) {
   const { toggleTheme } = useAppearance()
   const openProfile = useOpenProfile()
@@ -166,7 +164,7 @@ export function SettingsView({
             <DueReminderSection initialDays={dueDays} />
             <BudgetAlertsSection initialAlerts={initialAlerts} />
           </section>
-          {isAdmin && (
+          {redirectUris && (
             <section
               aria-labelledby="settings-integrations"
               className="col-span-full min-w-0"
@@ -177,7 +175,7 @@ export function SettingsView({
               >
                 Integraciones
               </h2>
-              <IntegrationsGroups redirectUri={outlookRedirectUri} />
+              <IntegrationsGroups redirectUris={redirectUris} />
             </section>
           )}
           <SignOutRow />

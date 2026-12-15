@@ -5,12 +5,24 @@ import { creditOwnTransfer, transferForEmail } from "./email-transfer.ts"
 // setup/sync (creación atómica de instrumentos + importación idempotente). El dominio nunca ve
 // Prisma ni tokens en claro.
 import { prisma } from "./client.ts"
-import { Prisma } from "./generated/client.ts"
-import { decideEmailNotice, STATEMENT_PAIR_DAYS } from "../../../domain/finance/bank-reconciliation.domain.ts"
+import { Prisma, type Transaction } from "./generated/client.ts"
+import {
+  type BankMovementKey,
+  decideEmailNotice,
+  STATEMENT_PAIR_DAYS,
+} from "../../../domain/finance/bank-reconciliation.domain.ts"
+import { originalBankMovement } from "../../../domain/finance/reconciliation-original.ts"
 import { Money, type CurrencyCode } from "../../../domain/finance/money.ts"
 import type { BucketKind } from "../../../domain/finance/finance.domain.ts"
 import {
+  assertNewInstruments,
+  instrumentFromExternalId,
+  type PriorNotice,
+} from "../../../domain/finance/email-source.ts"
+import {
   ConnectionMethodConflictError,
+  EmailConnectionNotFoundError,
+  EmailSetupStateError,
   type ConnectionMethod,
   type ConnectionMethodRepository,
   type EmailBankLink,
@@ -22,6 +34,7 @@ import {
   type EmailMailboxPatch,
   type EmailMailboxRepository,
   type EmailMailboxStatus,
+  type EmailSourceStore,
   type NewEmailBankLink,
   type NewEmailMailbox,
 } from "../../../domain/finance/email-connection.domain.ts"
@@ -88,6 +101,10 @@ function toLink(row: any): EmailBankLink {
     bankId: row.bankId ?? null,
     status: row.status as EmailLinkStatus,
     createdAt: row.createdAt,
+    sourceChangedAt: row.sourceChangedAt ?? null,
+    suggestedMailboxId: row.suggestedMailboxId ?? null,
+    suggestedSince: row.suggestedSince ?? null,
+    replaySince: row.replaySince ?? null,
     skippedCount: row.skippedCount ?? 0,
     lastBalanceReconciledAt: row.lastBalanceReconciledAt ?? null,
   }
@@ -98,7 +115,9 @@ function toLinkWithMailbox(row: any): EmailBankLinkWithMailbox {
   return { ...toLink(row), mailbox: toMailbox(row.mailbox) }
 }
 
-export const emailMailboxRepository: EmailMailboxRepository = {
+export const emailMailboxRepository: EmailMailboxRepository & {
+  listGmailByAddress(address: string): Promise<EmailMailbox[]>
+} = {
   async listByUser(userId) {
     const rows = await prisma.emailMailbox.findMany({
       where: { userId },
@@ -110,9 +129,11 @@ export const emailMailboxRepository: EmailMailboxRepository = {
     const row = await prisma.emailMailbox.findUnique({ where: { id } })
     return row ? toMailbox(row) : null
   },
-  async findByAddress(userId, emailAddress) {
+  async findByAddress(userId, emailAddress, emailProvider) {
     const row = await prisma.emailMailbox.findUnique({
-      where: { userId_emailAddress: { userId, emailAddress } },
+      where: {
+        userId_emailProvider_emailAddress: { userId, emailProvider, emailAddress },
+      },
     })
     return row ? toMailbox(row) : null
   },
@@ -121,6 +142,16 @@ export const emailMailboxRepository: EmailMailboxRepository = {
       where: { subscriptionId },
     })
     return row ? toMailbox(row) : null
+  },
+  async listGmailByAddress(address) {
+    const rows = await prisma.emailMailbox.findMany({
+      where: {
+        emailProvider: "gmail",
+        subscriptionId: { not: null },
+        emailAddress: { equals: address, mode: "insensitive" },
+      },
+    })
+    return rows.map(toMailbox)
   },
   async listForSubscriptionRenewal(before) {
     const rows = await prisma.emailMailbox.findMany({
@@ -159,7 +190,24 @@ export const emailMailboxRepository: EmailMailboxRepository = {
     return toMailbox(await prisma.emailMailbox.update({ where: { id }, data }))
   },
   async delete(id) {
-    await prisma.emailMailbox.delete({ where: { id } })
+    const retained = await prisma.$transaction(async (db) => {
+      // Espera cualquier vínculo entrante antes de comprobar si se puede borrar en cascada.
+      await db.$queryRaw`SELECT id FROM email_mailbox WHERE id = ${id} FOR UPDATE`
+      const deleted = await db.emailMailbox.deleteMany({
+        where: { id, links: { none: {} } },
+      })
+      if (deleted.count) return false
+      // El proveedor ya recibió la baja. Si el buzón sigue ahí, el cron debe renovar el aviso.
+      const updated = await db.emailMailbox.updateMany({
+        where: { id },
+        data: { subscriptionId: null, subscriptionExpiresAt: null },
+      })
+      return updated.count > 0
+    })
+    if (retained)
+      throw new EmailSetupStateError(
+        "Se vinculó otro banco mientras desconectabas el correo. El correo sigue conectado."
+      )
   },
   async updateIfState(id, expected, patch) {
     const result = await prisma.emailMailbox.updateMany({
@@ -214,6 +262,38 @@ export const emailBankLinkRepository: EmailBankLinkRepository = {
   },
 }
 
+type MethodKey = Pick<EmailBankLink, "userId" | "bankProvider" | "mailboxId">
+
+async function claimMethod(
+  db: Prisma.TransactionClient,
+  key: MethodKey,
+  method: ConnectionMethod
+) {
+  // ON CONFLICT evita abortar la transacción cuando el destino ya tiene otro vínculo.
+  const { count } = await db.bankConnectionMethod.createMany({
+    data: [{ ...key, method }],
+    skipDuplicates: true,
+  })
+  if (count) return
+  const existing = await db.bankConnectionMethod.findUnique({
+    where: { userId_bankProvider_mailboxId: key },
+  })
+  if (existing?.method !== method) throw new ConnectionMethodConflictError()
+}
+
+async function releaseIfUnused(
+  db: Prisma.TransactionClient,
+  key: MethodKey,
+  method: ConnectionMethod
+) {
+  const remaining = await db.emailBankLink.findFirst({
+    where: key,
+    select: { id: true },
+  })
+  if (!remaining)
+    await db.bankConnectionMethod.deleteMany({ where: { ...key, method } })
+}
+
 export const connectionMethodRepository: ConnectionMethodRepository = {
   async activeMethod(userId, bankProvider, mailboxId) {
     const row = await prisma.bankConnectionMethod.findUnique({
@@ -224,34 +304,123 @@ export const connectionMethodRepository: ConnectionMethodRepository = {
     return (row?.method as ConnectionMethod) ?? null
   },
   async claim(userId, bankProvider, mailboxId, method) {
-    const key = { userId, bankProvider, mailboxId }
-    const existing = await prisma.bankConnectionMethod.findUnique({
-      where: { userId_bankProvider_mailboxId: key },
-    })
-    if (existing) {
-      if (existing.method === method) return // ya reclamado por el mismo método (idempotente)
-      throw new ConnectionMethodConflictError()
-    }
-    try {
-      await prisma.bankConnectionMethod.create({ data: { ...key, method } })
-    } catch (e) {
-      // Carrera: otro proceso reclamó primero (índice único). Releer y decidir.
-      const row = await prisma.bankConnectionMethod.findUnique({
-        where: { userId_bankProvider_mailboxId: key },
-      })
-      if (row && row.method !== method)
-        throw new ConnectionMethodConflictError()
-      if (!row) throw e
-    }
+    await claimMethod(prisma, { userId, bankProvider, mailboxId }, method)
   },
   async release(userId, bankProvider, mailboxId, method) {
-    await prisma.bankConnectionMethod.deleteMany({
-      where: { userId, bankProvider, mailboxId, method },
-    })
+    await releaseIfUnused(prisma, { userId, bankProvider, mailboxId }, method)
   },
 }
 
+function activeSource(userId: string, id: string, mailboxId: string) {
+  return {
+    id,
+    userId,
+    mailboxId,
+    mailbox: { userId },
+    status: "active",
+    bankId: { not: null },
+    bank: { userId },
+  }
+}
+
+async function readSourceForUpdate(
+  db: Prisma.TransactionClient,
+  userId: string,
+  linkId: string,
+  mailboxId: string
+) {
+  // Las sugerencias llegan después de la sincronización, fuera de lockBank.
+  // Serializa su fecha con otras sugerencias y con el cambio que la consume.
+  await db.$queryRaw`
+    SELECT id FROM email_bank_link
+    WHERE id = ${linkId} AND "userId" = ${userId} AND "mailboxId" = ${mailboxId}
+    FOR UPDATE`
+  return db.emailBankLink.findFirst({
+    where: activeSource(userId, linkId, mailboxId),
+    select: {
+      bankProvider: true,
+      sourceChangedAt: true,
+      suggestedMailboxId: true,
+      suggestedSince: true,
+    },
+  })
+}
+
+export function makeEmailSourceStore(client = prisma): EmailSourceStore {
+  return {
+    async move(userId, { linkId, fromMailboxId, toMailboxId }) {
+      await client.$transaction(async (db) => {
+        await lockBank(db, userId)
+        const link = await readSourceForUpdate(db, userId, linkId, fromMailboxId)
+        if (!link) throw new EmailConnectionNotFoundError()
+        if (fromMailboxId === toMailboxId)
+          throw new EmailSetupStateError("Elige otro correo de destino.")
+
+        // El estado del buzón puede cambiar fuera de lockBank durante una reconexión.
+        const [destination] = await db.$queryRaw<{ id: string }[]>`
+          SELECT id FROM email_mailbox
+          WHERE id = ${toMailboxId} AND "userId" = ${userId} AND status = 'active'
+          FOR SHARE`
+        if (!destination) throw new EmailConnectionNotFoundError()
+
+        const { bankProvider } = link
+        const target = { userId, bankProvider, mailboxId: toMailboxId }
+        await claimMethod(db, target, "email")
+        await db.emailBankLink.deleteMany({
+          where: { ...target, status: "pending_setup", bankId: null },
+        })
+        await db.emailBankLink.update({
+          where: { id: linkId, userId, mailboxId: fromMailboxId },
+          data: {
+            mailboxId: toMailboxId,
+            sourceChangedAt: new Date(),
+            replaySince:
+              (link.suggestedMailboxId === toMailboxId ? link.suggestedSince : null) ??
+              new Date(Date.now() - 30 * 86_400_000),
+            suggestedMailboxId: null,
+            suggestedSince: null,
+          },
+        })
+        await releaseIfUnused(
+          db,
+          { userId, bankProvider, mailboxId: fromMailboxId },
+          "email"
+        )
+      })
+    },
+    async suggest(userId, linkId, fromMailboxId, toMailboxId, since) {
+      if (fromMailboxId === toMailboxId) return
+      // El primer reintento guarda la sugerencia antes de avanzar el cursor y reactivar el buzón.
+      const destination = await client.emailMailbox.findFirst({
+        where: { id: toMailboxId, userId, status: { in: ["active", "error"] } },
+        select: { id: true },
+      })
+      if (!destination) return
+      await client.$transaction(async (db) => {
+        const link = await readSourceForUpdate(db, userId, linkId, fromMailboxId)
+        if (!link) return
+        const previous = link.suggestedMailboxId === toMailboxId ? link.suggestedSince : null
+        const earliest = previous && previous < since ? previous : since
+        const suggestedSince =
+          link.sourceChangedAt && earliest < link.sourceChangedAt ? link.sourceChangedAt : earliest
+        await db.emailBankLink.updateMany({
+          where: activeSource(userId, linkId, fromMailboxId),
+          data: { suggestedMailboxId: toMailboxId, suggestedSince },
+        })
+      })
+    },
+  }
+}
+
+export const emailSourceStore = makeEmailSourceStore()
+
 // --- Store del setup/sync ---
+
+function instruments(accounts: { externalId: string | null }[]) {
+  return accounts
+    .map(({ externalId }) => instrumentFromExternalId(externalId))
+    .filter((instrument) => instrument !== null)
+}
 
 function refDigits(externalId: string): string {
   return externalId.replace(/\D/g, "")
@@ -272,7 +441,7 @@ function toStoredBucket(row: any): EmailStoredBucket {
   }
 }
 
-function makeStore(tx?: Prisma.TransactionClient): EmailSetupStore {
+export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupStore {
   const client = tx ?? prisma
   const atomic = (run: (db: Prisma.TransactionClient) => Promise<void>) =>
     tx ? run(tx) : prisma.$transaction(run)
@@ -283,6 +452,18 @@ function makeStore(tx?: Prisma.TransactionClient): EmailSetupStore {
       return prisma.$transaction(
         async (db) => {
           await lockBank(db, input.userId)
+          const existing = await db.financialAccount.findMany({
+            where: {
+              userId: input.userId,
+              bank: {
+                userId: input.userId,
+                provider: input.bankProvider,
+                connectionMethod: "email",
+              },
+            },
+            select: { externalId: true },
+          })
+          assertNewInstruments(instruments(input.accounts), instruments(existing))
           const now = new Date()
           const bank = await db.bank.create({
             data: {
@@ -421,6 +602,49 @@ function makeStore(tx?: Prisma.TransactionClient): EmailSetupStore {
         },
         { timeout: 60_000 }
       )
+    },
+
+    async listActiveLinks(userId) {
+      const rows = await client.emailBankLink.findMany({
+        where: { userId, status: "active", bankId: { not: null } },
+        orderBy: { createdAt: "asc" },
+      })
+      return rows.map(toLink)
+    },
+
+    async priorNotices(accountId, date, changedAt) {
+      const day = date.toISOString().slice(0, 10)
+      // La fecha de la cartola puede alejarse del aviso. Buscar el día exacto
+      // incluso bajo varias correcciones, sin traer el historial de la cuenta.
+      type Row = Pick<Transaction, keyof PriorNotice | "transactionDate" | "reconciliation">
+      const rows = await client.$queryRaw<Row[]>`
+        SELECT "externalId", "bankReceivedAt", description, amount, currency, direction,
+               "transactionDate", reconciliation
+        FROM "transaction"
+        WHERE "accountId" = ${accountId} AND "createdAt" < ${changedAt}
+          AND "externalId" LIKE 'email:%'
+          AND ("transactionDate" = ${day}::date
+            OR jsonb_path_query_first(reconciliation, '$.original.**.date') = to_jsonb(${day}::text))`
+      const notices: PriorNotice[] = []
+      for (const row of rows) {
+        const add = ({ description, amount, currency, direction }: Row | BankMovementKey) =>
+          notices.push({
+            externalId: row.externalId, bankReceivedAt: row.bankReceivedAt,
+            description, currency, direction,
+            amount: Money.of(amount.toString(), currency as CurrencyCode).toDecimalString(),
+          })
+        if (row.transactionDate.toISOString().slice(0, 10) === day) add(row)
+        const original = originalBankMovement(row.reconciliation)
+        if (original?.date === day) add(original)
+      }
+      return notices
+    },
+
+    async clearReplay(linkId, mailboxId, since) {
+      await client.emailBankLink.updateMany({
+        where: { id: linkId, mailboxId, replaySince: since },
+        data: { replaySince: null },
+      })
     },
 
     async listInstruments(bankId) {
@@ -662,6 +886,30 @@ function makeStore(tx?: Prisma.TransactionClient): EmailSetupStore {
       }
     },
 
+    async disconnectLink(userId, linkId, mailboxId, pendingOnly) {
+      await atomic(async (db) => {
+        await lockBank(db, userId)
+        const where = { id: linkId, userId, mailboxId, mailbox: { userId } }
+        const link = await db.emailBankLink.findFirst({
+          where,
+          select: { bankId: true, bankProvider: true, status: true },
+        })
+        if (!link) throw new EmailConnectionNotFoundError()
+        if (pendingOnly && (link.status !== "pending_setup" || link.bankId !== null))
+          throw new EmailSetupStateError(
+            "El banco ya no está pendiente. Actualiza la lista de correos antes de desconectarlo."
+          )
+        await db.emailBankLink.delete({ where })
+        if (link.bankId)
+          await db.bank.delete({ where: { id: link.bankId, userId } })
+        await releaseIfUnused(
+          db,
+          { userId, mailboxId, bankProvider: link.bankProvider },
+          "email"
+        )
+      })
+    },
+
     async deleteBank(bankId) {
       // FK ON DELETE CASCADE: borra cuentas y, con ellas, tarjetas, buckets, movimientos y lo que el
       // usuario colgó de esas cuentas (recurrentes, planes de cuotas). Por eso la UI lo
@@ -670,17 +918,18 @@ function makeStore(tx?: Prisma.TransactionClient): EmailSetupStore {
     },
   }
 }
-export const emailSetupStore = makeStore()
+export const emailSetupStore = makeEmailSetupStore()
 
 // Deps completas de los use-cases de correo, listas para inyectar desde las rutas.
 export function makeEmailConnectionDeps(): EmailConnectionDeps {
   return {
     withBankLock: (userId, work) => prisma.$transaction(async db => {
       await lockBank(db,userId)
-      return work(makeStore(db))
+      return work(makeEmailSetupStore(db))
     },{timeout:120000}),
     mailboxes: emailMailboxRepository,
     links: emailBankLinkRepository,
+    sources: emailSourceStore,
     methods: connectionMethodRepository,
     mail: makeEmailMailRouter(),
     store: emailSetupStore,

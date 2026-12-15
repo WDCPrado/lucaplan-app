@@ -1,5 +1,5 @@
-// Recuperación manual del correo (Outlook); no se programa sondeo periódico.
-// Ejecuta el delta de Microsoft Graph: importa idempotente, proyecta buckets y categoriza los
+// Recuperación manual del correo (Outlook o Gmail); no se programa sondeo periódico.
+// Ejecuta el delta del proveedor: importa idempotente, proyecta buckets y categoriza los
 // movimientos nuevos. Mismo efecto que "Sincronizar" en la app; alternativa local al
 // webhook, que exige una URL HTTPS pública (ver docs/email-connection-outlook.md).
 //
@@ -16,7 +16,7 @@ async function resolveUserId(): Promise<string> {
   })
   if (mailbox) return mailbox.userId
   throw new Error(
-    "No hay un correo Outlook conectado. Conéctate en la app o configura OUTLOOK_USER_ID."
+    "No hay un correo conectado. Conéctate en la app o configura OUTLOOK_USER_ID."
   )
 }
 

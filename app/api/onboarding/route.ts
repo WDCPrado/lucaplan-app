@@ -1,7 +1,7 @@
 import { withUser } from "@/arch/v1/presentation/finance/finance-http"
 import { getOnboardingStatusFor } from "@/arch/v1/infrastructure/database/prisma/onboarding-deps"
 
-// Estado del onboarding: si ya se terminó y qué ofrece el servidor (IA, Outlook).
+// Estado del onboarding: si ya se terminó y qué ofrece el servidor (IA y correo).
 export async function GET(req: Request) {
   return withUser(req, (userId) => getOnboardingStatusFor(userId))
 }

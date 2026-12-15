@@ -2,6 +2,7 @@
 // Repo en memoria (la tabla app_setting) y el cifrado real de la instalación.
 // Corre con: node --test arch/v1/application/integration-use-cases/integrations.test.ts
 import { test } from "node:test"
+import { isDeepStrictEqual } from "node:util"
 import assert from "node:assert/strict"
 import { getIntegrations } from "./get-integrations-use-case.ts"
 import { updateIntegrations } from "./update-integrations-use-case.ts"
@@ -10,6 +11,7 @@ import { getOnboardingStatus } from "../onboarding-use-cases/get-onboarding-stat
 import { openaiConfig, openaiConfigured } from "../../infrastructure/http/ai/openai-config.ts"
 import { integrationCipher } from "../../infrastructure/crypto/integration-cipher.ts"
 import { domainErrorStatus } from "../domain-error-status.ts"
+import { gmailRedirectUri } from "../../domain/integrations/integrations.domain.ts"
 import {
   INTEGRATION_KEYS,
   integrationsStatus,
@@ -84,7 +86,69 @@ async function captureConsole<T>(t: { mock: typeof test.mock }, fn: () => Promis
 
 // --- Ver ---------------------------------------------------------------------------------------
 
-test("ADMIN ve las 7 claves, cada una con su origen: entorno, Ajustes o nada; con la variable de entorno puesta manda el entorno", async () => {
+// Tabla de decisión: cada proveedor necesita su propio par de credenciales.
+const mailboxes = [
+  { gmail: "id", outlook: false, expected: [false, false] },
+  { gmail: "secret", outlook: true, expected: [false, true] },
+  { gmail: "both", outlook: false, expected: [true, false] },
+  { gmail: "both", outlook: true, expected: [true, true] },
+] as const
+
+function restriccionesCorreo(
+  [gmail, outlook]: readonly [boolean, boolean],
+  actual: { gmailAvailable?: boolean; outlookAvailable: boolean }
+) {
+  const errors = []
+  if (actual.gmailAvailable !== gmail) errors.push("Disponibilidad de Gmail incorrecta")
+  if (actual.outlookAvailable !== outlook) errors.push("Disponibilidad de Outlook incorrecta")
+  return errors
+}
+
+test("Modelo · Gmail y Outlook se habilitan por separado", () => {
+  const gmail = { gmailAvailable: true, outlookAvailable: false }
+  if (!isDeepStrictEqual(restriccionesCorreo(mailboxes[2].expected, gmail), []))
+    throw new Error("Se puede configurar solo Gmail")
+  const both = { gmailAvailable: true, outlookAvailable: true }
+  if (!isDeepStrictEqual(restriccionesCorreo(mailboxes[1].expected, both), ["Disponibilidad de Gmail incorrecta"]))
+    throw new Error("El secreto de Gmail no basta para conectarlo")
+})
+
+test("ADMIN configura Gmail con el secreto protegido y el onboarding lo ofrece solo o junto a Outlook", async () => {
+  const onboarding = { async completedAt() { return null }, async markCompleted() {} }
+  for (const { gmail, outlook, expected } of mailboxes) {
+    const s = store()
+    const d = deps(s, outlook ? { OUTLOOK_CLIENT_ID: "id", OUTLOOK_CLIENT_SECRET: "secret" } : {})
+    const values = {
+      ...(gmail !== "secret" && { GMAIL_CLIENT_ID: "app-123" }),
+      ...(gmail !== "id" && { GMAIL_CLIENT_SECRET: SECRET }),
+    }
+    await assert.rejects(updateIntegrations(d, user, { values }), (e) => domainErrorStatus(e) === 403)
+    const saved = await updateIntegrations(d, admin, { values })
+    if (gmail !== "id") {
+      assert.equal(entry(saved, "GMAIL_CLIENT_SECRET").display, "••••abcd")
+      assert.ok(!s.rows.get("GMAIL_CLIENT_SECRET")!.value.includes(SECRET))
+      assert.equal(await resolveIntegration(d, "GMAIL_CLIENT_SECRET"), SECRET)
+    }
+    const status = await getOnboardingStatus({ onboarding, integrations: d }, "u1")
+    assert.deepEqual(restriccionesCorreo(expected, status), [], JSON.stringify({ gmail, outlook }))
+  }
+  const d = deps(store(), { GMAIL_CLIENT_ID: "env-123", GMAIL_CLIENT_SECRET: "env-secret9876" })
+  const settings = await getIntegrations(d, admin)
+  assert.equal(entry(settings, "GMAIL_CLIENT_ID").source, "env")
+  assert.equal(entry(settings, "GMAIL_CLIENT_SECRET").display, "••••9876")
+  await assert.rejects(
+    updateIntegrations(d, admin, { values: { GMAIL_CLIENT_SECRET: null } }),
+    (e) => domainErrorStatus(e) === 409
+  )
+  const env = { BETTER_AUTH_URL: "https://app.example.com/" }
+  assert.equal(gmailRedirectUri(env), "https://app.example.com/api/email-connection/callback")
+  assert.equal(
+    gmailRedirectUri({ ...env, GMAIL_REDIRECT_URI: "https://correo.example.com/callback" }),
+    "https://correo.example.com/callback"
+  )
+})
+
+test("ADMIN ve las 9 claves, cada una con su origen: entorno, Ajustes o nada; con la variable de entorno puesta manda el entorno", async () => {
   const s = store()
   // Se guardó en Ajustes cuando aún no estaba la variable; después se puso en el entorno.
   await updateIntegrations(deps(s), admin, { values: { OUTLOOK_CLIENT_ID: "app-123", OPENAI_MODEL: "gpt-x" } })
@@ -92,7 +156,7 @@ test("ADMIN ve las 7 claves, cada una con su origen: entorno, Ajustes o nada; co
   const status = await getIntegrations(d, admin)
   integrationsStatus.parse(status)
   assert.deepEqual(status.entries.map((e) => e.key).sort(), Object.keys(INTEGRATION_KEYS).sort())
-  assert.equal(status.entries.length, 7)
+  assert.equal(status.entries.length, 9)
   // Entorno: manda aunque haya algo guardado en Ajustes, y no tiene fecha.
   assert.deepEqual(entry(status, "OPENAI_MODEL"), {
     key: "OPENAI_MODEL",

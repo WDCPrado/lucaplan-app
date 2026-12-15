@@ -29,7 +29,7 @@ export async function handleEmailWebhook(req: Request, deps: WebhookDeps): Promi
     for (const n of body.value) {
       if (!n || typeof n.subscriptionId !== "string" || typeof n.clientState !== "string" || typeof n.resourceData?.id !== "string") continue
       const mailbox = await deps.mailboxes.findBySubscriptionId(n.subscriptionId)
-      if (!mailbox || !sameSecret(deps.clientState(mailbox.id), n.clientState)) continue
+      if (!mailbox || mailbox.emailProvider === "gmail" || !sameSecret(deps.clientState(mailbox.id), n.clientState)) continue
       const entry = grouped.get(mailbox.id) ?? { mailbox, ids: [] }
       entry.ids.push(n.resourceData.id)
       grouped.set(mailbox.id, entry)

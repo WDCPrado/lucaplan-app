@@ -5,7 +5,7 @@ import {
   type OnboardingRepository,
 } from "../../domain/onboarding/onboarding.domain.ts"
 import type { IntegrationDeps } from "../../domain/integrations/integrations.domain.ts"
-import { resolveIntegration } from "../integration-use-cases/resolve-integration-use-case.ts"
+import { isGmailConfigured, resolveIntegration } from "../integration-use-cases/resolve-integration-use-case.ts"
 
 export type OnboardingDeps = {
   onboarding: OnboardingRepository
@@ -22,6 +22,7 @@ export async function getOnboardingStatus(
     completed: (await deps.onboarding.completedAt(userId)) !== null,
     aiAvailable: await has("OPENAI_API_KEY"),
     outlookAvailable: (await has("OUTLOOK_CLIENT_ID")) && (await has("OUTLOOK_CLIENT_SECRET")),
+    gmailAvailable: await isGmailConfigured(deps.integrations),
   }
 }
 

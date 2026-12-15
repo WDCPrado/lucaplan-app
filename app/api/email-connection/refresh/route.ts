@@ -3,7 +3,7 @@
 // movimientos nuevos posteriores al snapshot y renueva la suscripción si está por expirar.
 // Serializado por usuario.
 //
-// Con `since` en el cuerpo relee el buzón desde esa fecha en vez de avanzar el delta: recupera
+// Con `since` relee desde esa fecha. En Gmail también avanza el historial pendiente. Recupera
 // correos que ya pasaron por el cursor sin dejar movimiento, como los que llegaron con una
 // plantilla que el parser todavía no reconocía. Releer no duplica —la importación es idempotente
 // por externalId— pero sí es caro, así que la fecha acota cuánto se relee y nunca es todo el buzón.

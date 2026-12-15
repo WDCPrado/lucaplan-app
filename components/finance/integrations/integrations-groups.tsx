@@ -40,7 +40,8 @@ const ROW =
 const README_OUTLOOK =
   "https://github.com/WDCPrado/lucaplan-app#-conectar-outlook-banco-de-chile-paso-a-paso"
 
-export type IntegrationGroup = "openai" | "outlook" | "resend"
+export type IntegrationGroup = (typeof INTEGRATION_KEYS)[IntegrationKey]["group"]
+export type RedirectUris = { outlook: string; gmail: string }
 
 const GROUPS: {
   id: IntegrationGroup
@@ -74,6 +75,23 @@ const GROUPS: {
         href: "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
       },
       { label: "Guía paso a paso", href: README_OUTLOOK },
+    ],
+  },
+  {
+    id: "gmail",
+    name: "Gmail",
+    purpose: "Importa los avisos de tu banco que llegan a Gmail.",
+    icon: Mail,
+    keys: ["GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET"],
+    links: [
+      {
+        label: "Configurar el acceso en Google Cloud",
+        href: "https://console.cloud.google.com/auth/clients",
+      },
+      {
+        label: "Guía de Gmail y avisos automáticos",
+        href: "https://github.com/WDCPrado/lucaplan-app/blob/main/docs/email-connection-gmail.md",
+      },
     ],
   },
   {
@@ -134,7 +152,7 @@ export function LoadError({
 
 // Los datos se piden en el cliente (GET /api/integrations); en el servidor no hay sesión que
 // reenviar, así que hasta hidratar se ve el esqueleto.
-export function IntegrationsGroups({ redirectUri }: { redirectUri: string }) {
+export function IntegrationsGroups({ redirectUris }: { redirectUris: RedirectUris }) {
   const hydrated = useSyncExternalStore(
     noop,
     () => true,
@@ -150,7 +168,7 @@ export function IntegrationsGroups({ redirectUri }: { redirectUri: string }) {
     <Suspense fallback={<GroupsSkeleton />}>
       <Loaded
         request={request}
-        redirectUri={redirectUri}
+        redirectUris={redirectUris}
         onRetry={() => setRequest(catchLoad(getIntegrations()))}
       />
     </Suspense>
@@ -160,7 +178,7 @@ export function IntegrationsGroups({ redirectUri }: { redirectUri: string }) {
 function GroupsSkeleton() {
   return (
     <div className="@container" aria-busy>
-      <div className="grid gap-3 @3xl:grid-cols-3">
+      <div className="grid gap-3 @xl:grid-cols-2 @5xl:grid-cols-4">
         {GROUPS.map((g) => (
           <Skeleton key={g.id} className="h-56 rounded-lg" />
         ))}
@@ -171,25 +189,25 @@ function GroupsSkeleton() {
 
 function Loaded({
   request,
-  redirectUri,
+  redirectUris,
   onRetry,
 }: {
   request: Promise<IntegrationsStatus | LoadFailure>
-  redirectUri: string
+  redirectUris: RedirectUris
   onRetry: () => void
 }) {
   const result = use(request)
   if (isLoadFailure(result))
     return <LoadError message={result.loadError} onRetry={onRetry} />
-  return <LoadedList initial={result} redirectUri={redirectUri} />
+  return <LoadedList initial={result} redirectUris={redirectUris} />
 }
 
 function LoadedList({
   initial,
-  redirectUri,
+  redirectUris,
 }: {
   initial: IntegrationsStatus
-  redirectUri: string
+  redirectUris: RedirectUris
 }) {
   const [status, setStatus] = useState(initial)
   return (
@@ -197,7 +215,7 @@ function LoadedList({
       status={status}
       onStatus={setStatus}
       save={updateIntegrations}
-      redirectUri={redirectUri}
+      redirectUris={redirectUris}
     />
   )
 }
@@ -208,25 +226,27 @@ export function IntegrationsList({
   status,
   onStatus,
   save,
-  redirectUri,
+  redirectUris,
   groups,
 }: {
   status: IntegrationsStatus
   onStatus: (status: IntegrationsStatus) => void
   save: SaveIntegrations
-  redirectUri: string
+  redirectUris: Partial<Record<IntegrationGroup, string>>
   groups?: IntegrationGroup[]
 }) {
   const [editing, setEditing] = useState<IntegrationKey | null>(null)
   const [guide, setGuide] = useState<IntegrationGroup | null>(null)
   const byKey = new Map(status.entries.map((e) => [e.key, e]))
+  const visibleGroups = GROUPS.filter((g) => !groups || groups.includes(g.id)).map(
+    (g) => ({ ...g, redirectUri: redirectUris[g.id] })
+  )
 
   return (
     <div className="@container">
-      {/* Tres proveedores lado a lado solo si el contenedor da (Ajustes ancho); si no, uno bajo otro. */}
-      <div className="grid items-start gap-6 @3xl:grid-cols-3">
-      {GROUPS.filter((g) => !groups || groups.includes(g.id)).map((group) => (
-        <div key={group.id} className={GROUP}>
+      <div className="grid items-start gap-6 @xl:grid-cols-2 @5xl:grid-cols-4">
+      {visibleGroups.map((group) => (
+        <div key={group.id} role="group" aria-label={group.name} className={GROUP}>
           <div className="mb-1 flex items-center gap-3">
             <IconTile>
               <group.icon />
@@ -265,7 +285,9 @@ export function IntegrationsList({
               />
             )
           })}
-          {group.id === "outlook" && <RedirectUriRow uri={redirectUri} />}
+          {group.redirectUri && (
+            <RedirectUriRow uri={group.redirectUri} provider={group.name} />
+          )}
           {group.links.map((link) => (
             <a
               key={link.href}
@@ -282,9 +304,8 @@ export function IntegrationsList({
       ))}
       </div>
       <IntegrationGuideModal
-        group={GROUPS.find((g) => g.id === guide) ?? null}
+        group={visibleGroups.find((g) => g.id === guide) ?? null}
         onOpenChange={(open) => !open && setGuide(null)}
-        redirectUri={redirectUri}
       />
       <IntegrationModal
         entry={editing ? (byKey.get(editing) ?? null) : null}
@@ -375,7 +396,7 @@ function KeyRow({
   )
 }
 
-function RedirectUriRow({ uri }: { uri: string }) {
+function RedirectUriRow({ uri, provider }: { uri: string; provider: string }) {
   const [copied, setCopied] = useState(false)
 
   async function copy() {
@@ -404,7 +425,7 @@ function RedirectUriRow({ uri }: { uri: string }) {
         variant="ghost"
         size="icon"
         onClick={copy}
-        aria-label={copied ? "Redirect URI copiada" : "Copiar Redirect URI"}
+        aria-label={copied ? `Redirect URI de ${provider} copiada` : `Copiar Redirect URI de ${provider}`}
         className="size-11 shrink-0 text-primary hover:bg-primary-soft hover:text-primary"
       >
         {copied ? <Check aria-hidden /> : <Copy aria-hidden />}

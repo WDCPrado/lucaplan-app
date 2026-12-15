@@ -1,9 +1,10 @@
+import { isDeepStrictEqual } from "node:util"
 import assert from "node:assert/strict"
 import test from "node:test"
 import { LockBusyError } from "../../../shared/mutex.ts"
-import type { EmailMailbox, EmailMailboxPatch } from "../../domain/finance/email-connection.domain.ts"
+import { EmailConnectionNotFoundError, type EmailMailbox, type EmailMailboxPatch } from "../../domain/finance/email-connection.domain.ts"
 import type { PushMessage } from "../../domain/notifications/push.domain.ts"
-import { markSyncError, renewMailboxSubscriptions, syncWebhookMessages, type EmailConnectionDeps } from "./email-connection-use-cases.ts"
+import { connectMailbox, markSyncError, renewMailboxSubscriptions, syncWebhookMessages, type EmailConnectionDeps } from "./email-connection-use-cases.ts"
 
 function setup() {
   let row: EmailMailbox = {
@@ -44,7 +45,7 @@ test("un incidente transitorio notifica una vez incluso con fallos concurrentes 
   await markSyncError(deps, row(), error)
   assert.equal(row().status, "error")
   assert.equal(notices.length, 1)
-  assert.equal(notices[0].url, "/settings")
+  assert.equal(notices[0].url, "/dashboard")
   assert.doesNotMatch(JSON.stringify([row().lastError, notices]), /SECRET|privado|cuerpo/)
   assert.doesNotMatch(notices[0].body, /reconecta/i)
 })
@@ -150,4 +151,54 @@ test("autorización revocada durante fetch no se limpia al releer el buzón para
   assert.match(row().lastError!, /Reconecta/)
   assert.equal(notices.length, 1)
   assert.equal(row().lastSyncedAt, null)
+})
+
+function restriccionesCambio({ mailbox }: Awaited<ReturnType<typeof connectMailbox>>) {
+  return mailbox.deltaLink || mailbox.subscriptionId || mailbox.subscriptionExpiresAt ? ["Quedan datos de Outlook"] : []
+}
+
+test("Modelo · cambiar de proveedor invalida el seguimiento del anterior", () => {
+  const { row, patch } = setup()
+  if (!isDeepStrictEqual(restriccionesCambio({ mailbox: row(), reconnected: true }), ["Quedan datos de Outlook"])) throw new Error("Falta detectar el estado ajeno")
+  patch({ subscriptionId: null, subscriptionExpiresAt: null })
+  if (!isDeepStrictEqual(restriccionesCambio({ mailbox: row(), reconnected: true }), [])) throw new Error("Sin estado anterior")
+})
+
+test("Al autorizar la misma dirección con Gmail se descartan el cursor y la suscripción de Outlook", async () => {
+  const { deps, patch, row } = setup()
+  patch({ deltaLink: "graph" })
+  const result = await connectMailbox(deps, "user", {
+    emailProvider: "gmail", refreshToken: "fake", emailAddress: row().emailAddress,
+  })
+  assert.deepEqual(restriccionesCambio(result), [])
+})
+
+function restriccionesReautorizacion({ mailbox }: Awaited<ReturnType<typeof connectMailbox>>) {
+  const errores = []
+  if (mailbox.deltaLink !== "42") errores.push("Se perdió el historial")
+  if (mailbox.subscriptionExpiresAt !== null) errores.push("No se renovarán los avisos")
+  if (mailbox.status !== "active") errores.push("El buzón sigue desactivado")
+  return errores
+}
+
+test("Modelo · Gmail conserva el cursor y solicita una suscripción nueva", () => {
+  const { row, patch } = setup()
+  patch({ deltaLink: "42", emailProvider: "gmail" })
+  if (!isDeepStrictEqual(restriccionesReautorizacion({ mailbox: row(), reconnected: true }), ["No se renovarán los avisos"]))
+    throw new Error("Suscripción anterior")
+  patch({ subscriptionExpiresAt: null })
+  if (!isDeepStrictEqual(restriccionesReautorizacion({ mailbox: row(), reconnected: true }), []))
+    throw new Error("Reautorización válida")
+})
+
+test("Al reautorizar Gmail se conserva el historial y se renuevan los avisos aunque la fecha guardada siga vigente", async () => {
+  const { deps, patch, row } = setup()
+  patch({ emailProvider: "gmail", deltaLink: "42", status: "reauth_required" })
+  const result = await connectMailbox(deps, "user", {
+    emailProvider: "gmail", refreshToken: "fake", emailAddress: row().emailAddress,
+  })
+  assert.deepEqual(restriccionesReautorizacion(result), [])
+  // La lectura que arrancó con la credencial anterior ya no encuentra su autorización.
+  await markSyncError(deps, result.mailbox, new EmailConnectionNotFoundError())
+  assert.equal(row().status, "active")
 })

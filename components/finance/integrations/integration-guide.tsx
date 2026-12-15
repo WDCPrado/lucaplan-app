@@ -47,6 +47,33 @@ function steps(group: string, redirectUri: string): ReactNode[] {
         , por ejemplo <Mono>gpt-4.1-mini</Mono>.
       </>,
     ]
+  if (group === "gmail")
+    return [
+      <>
+        En Google Cloud elige o crea un proyecto y habilita la{" "}
+        <strong>API de Gmail</strong>.
+      </>,
+      <>
+        Configura la pantalla de consentimiento en{" "}
+        <strong>Google Auth Platform</strong>. Si la app está en pruebas,
+        agrega las cuentas que vas a conectar como usuarios de prueba.
+      </>,
+      <>
+        En <strong>Acceso a los datos</strong> agrega solo el permiso de lectura{" "}
+        <Mono>https://www.googleapis.com/auth/gmail.readonly</Mono>.
+      </>,
+      <>
+        En <strong>Clientes</strong> crea un cliente OAuth de tipo{" "}
+        <strong>Aplicación web</strong>. En la lista de direcciones de
+        redireccionamiento autorizadas pega{" "}
+        <Mono>{redirectUri}</Mono>.
+      </>,
+      <>
+        Copia el ID de cliente en <strong>Client ID</strong> y el secreto en{" "}
+        <strong>Client secret</strong>. Guarda cada uno en el grupo Gmail de
+        Integraciones.
+      </>,
+    ]
   if (group === "outlook")
     return [
       <>
@@ -107,11 +134,9 @@ function steps(group: string, redirectUri: string): ReactNode[] {
 export function IntegrationGuideModal({
   group,
   onOpenChange,
-  redirectUri,
 }: {
-  group: { id: string; name: string; links: GuideLink[] } | null
+  group: { id: string; name: string; links: GuideLink[]; redirectUri?: string } | null
   onOpenChange: (open: boolean) => void
-  redirectUri: string
 }) {
   return (
     <ResponsiveModal
@@ -123,7 +148,7 @@ export function IntegrationGuideModal({
       {group && (
         <div className="flex flex-col gap-6">
           <ol className="flex flex-col gap-4">
-            {steps(group.id, redirectUri).map((step, i) => (
+            {steps(group.id, group.redirectUri ?? "").map((step, i) => (
               <li key={i} className="flex gap-3 text-body text-pretty">
                 <span
                   aria-hidden
@@ -135,6 +160,22 @@ export function IntegrationGuideModal({
               </li>
             ))}
           </ol>
+          {group.id === "gmail" && (
+            <div className="flex min-w-0 flex-col gap-2 rounded-lg bg-secondary p-4 text-callout text-pretty text-ink-2">
+              <p className="font-semibold text-foreground">Avisos automáticos opcionales</p>
+              <p>
+                Puedes usar «Sincronizar» sin configurar un webhook. Para recibir
+                avisos automáticos, crea un tema y una suscripción push autenticada
+                en Google Cloud Pub/Sub.
+              </p>
+              <p>
+                Define <Mono>GMAIL_PUBSUB_TOPIC</Mono>,{" "}
+                <Mono>GMAIL_PUBSUB_SUBSCRIPTION</Mono> y{" "}
+                <Mono>GMAIL_PUSH_SERVICE_ACCOUNT</Mono> en el servidor. Usa la
+                URL HTTPS pública de tu webhook en <Mono>GMAIL_WEBHOOK_URL</Mono>.
+              </p>
+            </div>
+          )}
           {group.id === "outlook" && (
             <div className="flex items-start gap-3 rounded-lg bg-secondary p-4">
               <Globe aria-hidden className="mt-0.5 size-5 shrink-0 text-primary" />

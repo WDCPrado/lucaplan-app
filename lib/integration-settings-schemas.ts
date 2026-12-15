@@ -3,7 +3,7 @@ import { z } from "zod"
 // Contrato de las claves de terceros en Ajustes → Integraciones (WDC-181). Lo usan la API
 // (app/api/integrations/route.ts) y la pantalla. Se congela al lanzar: si falta algo se agrega.
 //
-// Son de la INSTALACIÓN, no de cada persona: la app de Outlook (Entra) y la cuenta de OpenAI o
+// Son de la INSTALACIÓN, no de cada persona: las apps de Outlook y Gmail y la cuenta de OpenAI o
 // Resend sirven a todos los usuarios del servidor. Solo ADMIN las lee o cambia (permiso nuevo
 // `integrations: ["read", "update"]`). La primera cuenta creada en una instalación sin ADMIN queda
 // como ADMIN.
@@ -32,6 +32,8 @@ export const INTEGRATION_KEYS = {
   OUTLOOK_CLIENT_ID: { group: "outlook", secret: false },
   OUTLOOK_CLIENT_SECRET: { group: "outlook", secret: true },
   OUTLOOK_TENANT: { group: "outlook", secret: false },
+  GMAIL_CLIENT_ID: { group: "gmail", secret: false },
+  GMAIL_CLIENT_SECRET: { group: "gmail", secret: true },
   RESEND_API_KEY: { group: "resend", secret: true },
   RESEND_FROM: { group: "resend", secret: false },
 } as const

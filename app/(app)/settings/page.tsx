@@ -2,6 +2,7 @@ import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 
 import { auth } from "@/arch/v1/infrastructure/auth/auth"
+import { gmailRedirectUri } from "@/arch/v1/domain/integrations/integrations.domain"
 import { listBudgetAlerts } from "@/arch/v1/application/notification-use-cases/budget-alert-use-cases"
 import { getDueDays } from "@/arch/v1/application/notification-use-cases/due-reminder-use-cases"
 import { getPaceFrequency } from "@/arch/v1/application/finance-use-cases/pace-use-cases"
@@ -35,11 +36,15 @@ export default async function SettingsPage() {
       dueDays={dueDays}
       paceFrequency={paceFrequency}
       vapidPublicKey={process.env.VAPID_PUBLIC_KEY ?? ""}
-      isAdmin={session.user.role === "ADMIN"}
-      // La misma que arma outlook-oauth.ts: la que hay que registrar en Microsoft Entra.
-      outlookRedirectUri={
-        process.env.OUTLOOK_REDIRECT_URI ||
-        `${process.env.BETTER_AUTH_URL ?? "http://localhost:3000"}/api/email-connection/callback`
+      redirectUris={
+        session.user.role === "ADMIN"
+          ? {
+              outlook:
+                process.env.OUTLOOK_REDIRECT_URI ||
+                `${process.env.BETTER_AUTH_URL ?? "http://localhost:3000"}/api/email-connection/callback`,
+              gmail: gmailRedirectUri(process.env),
+            }
+          : null
       }
     />
   )

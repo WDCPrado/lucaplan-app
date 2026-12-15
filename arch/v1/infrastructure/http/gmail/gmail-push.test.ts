@@ -1,4 +1,4 @@
-import test, { mock } from "node:test"
+import test from "node:test"
 import assert from "node:assert/strict"
 import { isDeepStrictEqual } from "node:util"
 import { generateKeyPair, SignJWT } from "jose"
@@ -9,8 +9,6 @@ const issuer = "https://accounts.google.com"
 const subscription = "projects/demo/subscriptions/gmail"
 const { publicKey, privateKey } = await generateKeyPair("RS256")
 const now = Date.parse("2026-12-10T12:00:00Z")
-mock.timers.enable({ apis: ["Date"], now })
-test.after(() => mock.timers.reset())
 const claims = {
   email: account,
   email_verified: true,
@@ -93,7 +91,8 @@ async function deliver(
 }
 
 for (const [name, overrides, expected] of cases) {
-  test("Gmail · " + name, async () => {
+  test("Gmail · " + name, async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now })
     const result = await deliver(overrides)
     const { status, reads } = result
     assert.deepEqual(restriccionesPush(result), [])
@@ -101,7 +100,8 @@ for (const [name, overrides, expected] of cases) {
     assert.deepEqual(reads, expected === 204 ? ["demo@example.test"] : [])
   })
 }
-test("Gmail · otra firma y otra suscripción no consultan correos", async () => {
+test("Gmail · otra firma y otra suscripción no consultan correos", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now })
   assert.deepEqual(await deliver({}, { invalidSignature: true }), {
     status: 401,
     reads: [],
@@ -111,7 +111,8 @@ test("Gmail · otra firma y otra suscripción no consultan correos", async () =>
     reads: [],
   })
 })
-test("Gmail · si el procesamiento falla se pide reintento a Pub/Sub", async () => {
+test("Gmail · si el procesamiento falla se pide reintento a Pub/Sub", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now })
   assert.deepEqual(await deliver({}, { fail: true }), {
     status: 503,
     reads: [],

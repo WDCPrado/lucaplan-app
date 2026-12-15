@@ -82,3 +82,39 @@ test("la proyección existente de caja positiva sigue usando la línea por el ex
   const real = saldosCLP(next);
   assert.deepEqual(real, esperado, "cargo de 10.000 CLP sobre 5.000 CLP");
 });
+
+// Variables: giro nuevo, caja y deuda. Conservación + complementariedad caja/giro.
+// El modelo no decide el giro: verifica la salida recibida. Enteros CLP, sin objetivo.
+function restriccionesCaja(antes: typeof inicial, movimiento: number, despues: typeof inicial) {
+  const errores: string[] = []
+  const giro = despues.usado - antes.usado
+  if (despues.caja - antes.caja - giro !== movimiento) errores.push("Caja menos giro conserva el movimiento")
+  if (despues.cupo !== antes.cupo || despues.disponible + despues.usado !== antes.cupo)
+    errores.push("La línea conserva su cupo y separa deuda de disponible")
+  if (giro < 0) errores.push("Un movimiento interno no amortiza la línea")
+  if ((movimiento >= 0 || antes.caja < 0) && giro !== 0) errores.push("No se gira por abonos ni por caja ya negativa")
+  if (movimiento < 0 && antes.caja >= 0 && (despues.caja < 0 || giro * despues.caja !== 0))
+    errores.push("Se consume la caja antes de girar solo el exceso")
+  return errores
+}
+
+test("Modelo · conservación de caja y línea en cada paso", () => {
+  const antes = { caja: 300, cupo: 1000, usado: 100, disponible: 900 }
+  if (!isDeepStrictEqual(restriccionesCaja(antes, -500, { caja: 0, cupo: 1000, usado: 300, disponible: 700 }), []))
+    throw new Error("Giro de 200 CLP válido rechazado")
+  if (!isDeepStrictEqual(restriccionesCaja(antes, -500, { caja: 1, cupo: 1000, usado: 300, disponible: 700 }),
+    ["Caja menos giro conserva el movimiento", "Se consume la caja antes de girar solo el exceso"]))
+    throw new Error("Caja inventada no detectada")
+})
+
+test("La caja cruza cero peso a peso y cada paso conserva separada la deuda de línea", () => {
+  for (const saldo of [-501, -1, 0, 1, 499, 500, 501]) {
+    let estado: ReturnType<typeof applyDebitToCash> = { cash: { ...cash, available: clp(saldo) }, overdraft }
+    for (const movimiento of [-500, 1, 499, -501, 502]) {
+      const antes = saldosCLP(estado)
+      estado = (movimiento < 0 ? applyDebitToCash : applyInternalCredit)(estado.cash, estado.overdraft, clp(Math.abs(movimiento)))
+      const real = saldosCLP(estado)
+      assert.deepEqual(restriccionesCaja(antes, movimiento, real), [], JSON.stringify({ saldo, movimiento, antes }))
+    }
+  }
+})

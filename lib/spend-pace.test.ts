@@ -1,6 +1,7 @@
 // Corre con: node --test lib/spend-pace.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { isDeepStrictEqual } from "node:util"
 import { spendPace } from "./spend-pace.ts"
 
 // En pesos enteros, la desviación se redondea una sola vez al final.
@@ -50,8 +51,57 @@ test("en un mes cerrado compara el total contra el presupuesto", () => {
 })
 
 test("un período que aún no empieza no tiene curva", () => {
+  assert.deepEqual(spendPace([], 0, -1), { ideal: [0], cumulative: [0], diff: 0 })
   const esperado = diferenciaCLP(0, 100_000, 2, 0)
   const real = spendPace([1000, 2000], 100000, -1)
   assert.deepEqual(real.cumulative, [0])
   assert.equal(real.diff, esperado)
+})
+
+type Periodo = { gastos: number[]; meta: number; hoy: number }
+
+function restriccionesCurva(
+  { gastos, meta, hoy }: Periodo,
+  { ideal, cumulative, diff }: ReturnType<typeof spendPace>
+) {
+  const dias = gastos.length
+  const errores: string[] = []
+  if (ideal.length !== dias + 1 || ideal[0] !== 0 || ideal[dias] !== meta)
+    errores.push("La meta debe ir desde cero hasta el presupuesto")
+  // La línea ideal aún no se redondea a pesos. Cada punto conserva la proporción del mes.
+  if (ideal.some((punto, i) => !(Math.abs(punto * dias - meta * i) < 0.000001)))
+    errores.push("La meta diaria perdió la proporción del período")
+  if (cumulative.length !== hoy + 2 || cumulative[0] !== 0)
+    errores.push("El acumulado debe ir desde cero hasta hoy")
+  for (let i = 0; i <= hoy; i++) {
+    if (cumulative[i + 1] - cumulative[i] !== gastos[i])
+      errores.push(`El gasto del día ${i + 1} no coincide`)
+  }
+  const gastado = gastos.slice(0, hoy + 1).reduce((a, b) => a + b, 0)
+  if (diff !== diferenciaCLP(gastado, meta, dias, hoy + 1))
+    errores.push("La diferencia de hoy no cuadra en pesos")
+  return errores
+}
+
+test("Modelo · la curva conserva el día de cada gasto además del total", () => {
+  const mes = { gastos: [2, 5], meta: 9, hoy: 1 }
+  const curva = { ideal: [0, 4.5, 9], cumulative: [0, 2, 7], diff: -2 }
+  const valida = restriccionesCurva(mes, curva)
+  if (!isDeepStrictEqual(valida, [])) throw new Error(valida.join(", "))
+  const invertida = restriccionesCurva(mes, { ...curva, cumulative: [0, 5, 7] })
+  if (!isDeepStrictEqual(invertida, ["El gasto del día 1 no coincide", "El gasto del día 2 no coincide"]))
+    throw new Error(`Los gastos se intercambiaron y el modelo devolvió ${JSON.stringify(invertida)}`)
+})
+
+test("Cada día mantiene su gasto y la curva ideal llega al tope sin anticipar compras", () => {
+  for (const dias of [1, 2, 7, 28, 29, 30, 31]) {
+    const gastos = Array.from({ length: dias }, (_, i) => (i * 137) % 503)
+    for (const meta of [0, 1, 999, 100_001]) {
+      for (let hoy = -1; hoy < dias; hoy++) {
+        const real = spendPace(gastos, meta, hoy)
+        const periodo = { gastos, meta, hoy }
+        assert.deepEqual(restriccionesCurva(periodo, real), [], JSON.stringify(periodo))
+      }
+    }
+  }
 })

@@ -60,6 +60,69 @@ function cupoEnPesos(cupo: ResolvedBucket | null) {
   }
 }
 
+// El banco ya autorizó el cupo. La lectura puede omitir un dato, pero cero es un dato.
+type Lectura = {
+  moneda: CurrencyCode
+  cupo: number
+  disponible: number | null
+  usado: number | null
+}
+
+function restriccionesCupo(
+  entrada: Lectura,
+  salida: { moneda: CurrencyCode; cupo: number; disponible: number; usado: number } | null
+) {
+  if (entrada.disponible === null && entrada.usado === null)
+    return salida === null ? [] : ["Se inventó un saldo sin lectura"]
+  if (!salida) return ["Se ignoró una lectura suficiente"]
+  const errores: string[] = []
+  if (salida.moneda !== entrada.moneda || salida.cupo !== entrada.cupo)
+    errores.push("Cambió el cupo autorizado o su moneda")
+  if (salida.usado + salida.disponible !== entrada.cupo)
+    errores.push("El uso y el disponible no completan el cupo")
+  if (entrada.disponible !== null ? salida.disponible !== entrada.disponible : salida.usado !== entrada.usado)
+    errores.push("Se perdió el dato prioritario del banco")
+  return errores
+}
+
+test("Modelo · el disponible manda incluso si es cero y el usado informado discrepa", () => {
+  const lectura: Lectura = { moneda: "CLP", cupo: 101, disponible: 0, usado: 1 }
+  const valida = restriccionesCupo(lectura, { moneda: "CLP", cupo: 101, disponible: 0, usado: 101 })
+  if (!isDeepStrictEqual(valida, [])) throw new Error(valida.join(", "))
+  const incorrecta = restriccionesCupo(lectura, { moneda: "CLP", cupo: 101, disponible: 100, usado: 1 })
+  if (!isDeepStrictEqual(incorrecta, ["Se perdió el dato prioritario del banco"]))
+    throw new Error(`Se ignoró el cero y el modelo devolvió ${JSON.stringify(incorrecta)}`)
+})
+
+function enUnidadesMinimas(saldo: ResolvedBucket | null) {
+  if (!saldo) return null
+  assert.equal(saldo.available.currency, saldo.limitAmount.currency)
+  assert.equal(saldo.used.currency, saldo.limitAmount.currency)
+  return {
+    moneda: saldo.limitAmount.currency,
+    cupo: Number(saldo.limitAmount.minor),
+    disponible: Number(saldo.available.minor),
+    usado: Number(saldo.used.minor),
+  }
+}
+
+test("El cupo guardado cuadra con lecturas parciales o contradictorias en pesos y en centavos", () => {
+  for (const moneda of ["CLP", "USD"] as const) {
+    const mayor = (n: number | null) => n === null ? null : n / (moneda === "USD" ? 100 : 1)
+    for (const cupo of [1, 101, 3_007, 25_031, 999_999]) {
+      const montos = [null, 0, 1, cupo - 1, cupo]
+      for (const disponible of montos) {
+        for (const usado of montos) {
+          const entrada = { moneda, cupo, disponible, usado }
+          const lectura = { limit: mayor(cupo + 1), available: mayor(disponible), used: mayor(usado) }
+          const real = enUnidadesMinimas(resolveBucket(lectura, Money.fromMinor(cupo, moneda), moneda))
+          assert.deepEqual(restriccionesCupo(entrada, real), [], JSON.stringify({ entrada, real }))
+        }
+      }
+    }
+  }
+})
+
 // Caso real de la tarjeta Signature: la app del banco solo muestra el disponible.
 test("solo disponible ⇒ usado = cupo guardado − disponible", () => {
   const guardado = 3_000_000

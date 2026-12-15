@@ -3,6 +3,7 @@
 // Corre con: node --test arch/v1/application/finance-use-cases/follow-income.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { isDeepStrictEqual } from "node:util"
 import { Money } from "../../domain/finance/money.ts"
 import type { MonthlyBudget, Transaction } from "../../domain/finance/finance.domain.ts"
 import type { PeriodMode } from "../../../shared/billing-cycle.ts"
@@ -33,6 +34,7 @@ function fixture(budgets: Seed[], extra: Transaction[] = []) {
     followsIncome: b.follows, mode: b.mode ?? "calendar",
   }))
   const writes: Array<{ mode: PeriodMode; year: number; month: number; limit: number }> = []
+  const attempts: typeof writes = []
   const find = (mode: PeriodMode, year: number, month: number) =>
     stored.findIndex((b) => b.mode === mode && b.year === year && b.month === month)
   const categories = [
@@ -53,6 +55,7 @@ function fixture(budgets: Seed[], extra: Transaction[] = []) {
     },
     // Igual que el repo real: nunca pisa una fila sin la marca.
     async setFollowingIncome(input: { mode: PeriodMode; userId: string; year: number; month: number; globalLimit: Money }) {
+      attempts.push({ mode: input.mode, year: input.year, month: input.month, limit: input.globalLimit.toMajor() })
       const i = find(input.mode, input.year, input.month)
       if (i >= 0 && !stored[i].followsIncome) return false
       const row: Row = { id: `w${writes.length}`, userId: input.userId, year: input.year, month: input.month,
@@ -80,7 +83,7 @@ function fixture(budgets: Seed[], extra: Transaction[] = []) {
   const add = (t: Transaction) => async () => { txs.push(t) }
   const abono = (date: string, amount: number) => add(tx(`abono-${date}-${amount}`, date, amount))
   const row = (year: number, month: number, mode: PeriodMode = "calendar") => stored[find(mode, year, month)]
-  return { writes, run, add, abono, row, stored, monthlyBudgets, deps }
+  return { writes, attempts, run, add, abono, row, stored, monthlyBudgets, deps }
 }
 
 // Pesos CLP enteros. Del saldo anterior solo se arrastra la parte negativa.
@@ -104,6 +107,27 @@ test("Fórmula · el tope automático descuenta el déficit anterior y conserva 
   if (agotado !== 350) throw new Error(`Con reparto cero debía conservar 350 CLP, dio ${agotado}`)
   const superavit = formulaTope([500], null, { anterior: { ingreso: 800, gasto: 700 } })
   if (superavit !== 500) throw new Error(`Sin déficit solo contaban los 500 CLP actuales, dio ${superavit}`)
+})
+
+// Decisiones: conservar o escribir el tope. La igualdad de balance es una fórmula cerrada;
+// las guardas de escritura forman una tabla de decisión independiente, sin objetivo.
+function restriccionesTope(entrada: { vigente: number; manual: boolean; reparto: number }, salida: { globalLimit: Pick<Money, "minor"> }, escrituras: number) {
+  const errores: string[] = []
+  if (entrada.manual || entrada.reparto <= 0 || entrada.vigente === entrada.reparto) {
+    if (escrituras !== 0) errores.push("No se escribe un tope manual, agotado o ya actualizado")
+    if (Number(salida.globalLimit.minor) !== entrada.vigente) errores.push("Se conserva el tope vigente")
+  } else {
+    if (escrituras !== 1) errores.push("El nuevo reparto positivo actualiza una vez el tope automático")
+    if (Number(salida.globalLimit.minor) !== entrada.reparto) errores.push("El tope automático conserva el balance ingreso menos déficit")
+  }
+  return errores
+}
+
+test("Modelo · guardas del seguimiento del tope", () => {
+  const entrada = { vigente: 350, manual: true, reparto: 400 }
+  if (!isDeepStrictEqual(restriccionesTope(entrada, { globalLimit: { minor: BigInt(350) } }, 0), [])) throw new Error("Tope manual válido rechazado")
+  if (!isDeepStrictEqual(restriccionesTope(entrada, { globalLimit: { minor: BigInt(350) } }, 1),
+    ["No se escribe un tope manual, agotado o ya actualizado"])) throw new Error("Escritura manual no detectada")
 })
 
 test("tope con la marca + abono nuevo → sigue al nuevo total", async () => {
@@ -134,6 +158,7 @@ test("tope sin la marca (fijado a mano) → no se toca", async () => {
   assert.equal(real, esperado, "tope manual con abono de 200.000 CLP")
   assert.deepEqual(f.writes, [])
   assert.deepEqual(seed, { seeded: false, total: esperado })
+  assert.deepEqual(f.attempts, [], "El tope ya manual no debe llegar al repositorio")
 })
 
 test("desactivar el ajuste congela el tope; reactivarlo aplica el ingreso menos déficit sin modificar ingresos", async () => {
@@ -266,6 +291,8 @@ test("si el otro modo falla, el resultado del modo de la vista se devuelve igual
   console.error = () => {}
   try {
     const { seed } = await f.run(f.abono("2026-10-12", 200_000))
+    assert.deepEqual(restriccionesTope({ vigente: 1_000_000, manual: false, reparto: 1_200_000 },
+      f.row(2026, 10), f.attempts.length), [])
     assert.deepEqual(seed, { seeded: true, total: 1_200_000 })
   } finally {
     console.error = original
@@ -333,4 +360,16 @@ test("cron al empezar el período: sigue el tope con la marca; el manual y el qu
   assert.equal(limit("manual", 10), manual)
   assert.ok(!rows.some((r) => r.userId === "sin"))
   assert.ok(!rows.some((r) => r.mode === "card_cycle")) // el otro modo sin tope no recibe uno
+})
+
+test("El déficit realizado cruza cero sin trasladar superávit ni modificar topes manuales", async () => {
+  for (const gasto of [0, 999_999, 1_000_000, 1_000_001, 1_999_999, 2_000_000, 2_000_001])
+    for (const manual of [false, true]) {
+      const f = fixture([{ year: 2026, month: 10, limit: 777_001, follows: !manual }],
+        [tx("septiembre", "2026-09-20", gasto, { direction: "debit", categoryId: null })])
+      await f.run(async () => {})
+      const deficit = gasto > SUELDO_CLP ? gasto - SUELDO_CLP : 0
+      assert.deepEqual(restriccionesTope({ vigente: 777_001, manual, reparto: SUELDO_CLP - deficit },
+        f.row(2026, 10), f.attempts.length), [], JSON.stringify({ gasto, manual }))
+    }
 })

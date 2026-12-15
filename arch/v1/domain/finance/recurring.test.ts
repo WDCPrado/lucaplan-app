@@ -1,5 +1,6 @@
 // Corre con: node --test arch/v1/domain/finance/recurring.test.ts
 import { test } from "node:test"
+import { isDeepStrictEqual } from "node:util"
 import assert from "node:assert/strict"
 import { Money } from "./money.ts"
 import type { Transaction } from "./finance.domain.ts"
@@ -10,6 +11,7 @@ import {
   matchesTemplate,
   periodKeyFor,
   pickTemplateFor,
+  rankTemplatesFor,
   toleranceRange,
   type RecurringTemplate,
   canReactivate,
@@ -229,47 +231,102 @@ test("match: plantilla inactiva nunca matchea", () => {
 
 type OpcionClp = { id: string; base: number; porcentaje: number }
 
-function formulaRecurrente(cobro: number, opciones: OpcionClp[]) {
-  // Sobre glosas equivalentes en CLP, gana la banda más estrecha y luego la base más cercana.
+// Misma glosa, moneda y dirección. Una mejor candidata no puede quedar detrás
+// de otra peor. Cuando ambos criterios empatan, cualquier orden es válido.
+function restriccionesOrden(cobro: number, opciones: OpcionClp[], orden: string[]) {
   const candidatas = opciones.filter(({ base, porcentaje }) =>
     formulaAdmiteMonto(cobro, base, porcentaje)
   )
+  const ids = candidatas.map((opcion) => opcion.id)
+  if (orden.length !== ids.length || ids.some((id) => !orden.includes(id)))
+    return ["Faltan o sobran recurrentes para el cobro"]
+
   const margen = ({ base, porcentaje }: OpcionClp) =>
     formulaLimite(base, porcentaje, "max") - BigInt(base)
-  return candidatas.find((a) => candidatas.every((b) =>
-    margen(a) < margen(b) ||
-    (margen(a) === margen(b) && Math.abs(cobro - a.base) <= Math.abs(cobro - b.base))
-  ))?.id ?? null
+  const distancia = ({ base }: OpcionClp) => Math.abs(base - cobro)
+  for (const a of candidatas) {
+    for (const b of candidatas) {
+      if (orden.indexOf(a.id) >= orden.indexOf(b.id)) continue
+      if (margen(a) > margen(b)) return ["Se adelantó una recurrente de rango más amplio"]
+      if (margen(a) === margen(b) && distancia(a) > distancia(b))
+        return ["Se adelantó la base más lejana en un empate de rangos"]
+    }
+  }
+  return []
 }
 
-test("Fórmula · entre los rangos que incluyen el cargo gana el más estrecho", () => {
+test("Modelo · entre los rangos que incluyen el cargo gana el más estrecho y después la base más cercana", () => {
   const opciones = [
     { id: "amplia", base: 1000, porcentaje: 10 },
     { id: "precisa", base: 1000, porcentaje: 5 },
   ]
-  const ambas = formulaRecurrente(1050, opciones)
-  if (ambas !== "precisa")
-    throw new Error(`1050 CLP caben en ambos rangos, esperaba precisa y dio ${ambas}`)
-  const unica = formulaRecurrente(1051, opciones)
-  if (unica !== "amplia")
-    throw new Error(`1051 CLP superan el 5 %, esperaba amplia y dio ${unica}`)
-  const ninguna = formulaRecurrente(1101, opciones)
-  if (ninguna !== null)
-    throw new Error(`1101 CLP superan el 10 %, esperaba null y dio ${ninguna}`)
+  const ambas = restriccionesOrden(1050, opciones, ["precisa", "amplia"])
+  if (!isDeepStrictEqual(ambas, [])) throw new Error(ambas.join(", "))
+  const unica = restriccionesOrden(1051, opciones, ["amplia"])
+  if (!isDeepStrictEqual(unica, [])) throw new Error(unica.join(", "))
+  const ninguna = restriccionesOrden(1101, opciones, [])
+  if (!isDeepStrictEqual(ninguna, [])) throw new Error(ninguna.join(", "))
+  const invertido = restriccionesOrden(1050, opciones, ["amplia", "precisa"])
+  if (!isDeepStrictEqual(invertido, ["Se adelantó una recurrente de rango más amplio"]))
+    throw new Error(`Se invirtió la prioridad y el modelo devolvió ${JSON.stringify(invertido)}`)
+
+  // 5 % de 1009 son 50,45 pesos. Ambos rangos admiten 50 pesos a cada lado.
+  const iguales = [opciones[1], { id: "cercana", base: 1009, porcentaje: 5 }]
+  const empate = restriccionesOrden(1008, iguales, ["precisa", "cercana"])
+  if (!isDeepStrictEqual(empate, ["Se adelantó la base más lejana en un empate de rangos"]))
+    throw new Error(`El desempate incorrecto dio ${JSON.stringify(empate)}`)
 })
 
 function plantillaClp({ id, base, porcentaje }: OpcionClp) {
   return template({ id, baseAmount: Money.of(base, "CLP"), tolerancePct: porcentaje })
 }
 
+function elegida(cobro: number, opciones: OpcionClp[]) {
+  return pickTemplateFor(movement(cobro), opciones.map(plantillaClp))?.id ?? null
+}
+
+test("Un cobro de $1.008 prefiere la base de $1.009 a la de $1.000 si ambas admiten $50 de diferencia", () => {
+  const opciones = [
+    { id: "primera", base: 1000, porcentaje: 5 },
+    { id: "cercana", base: 1009, porcentaje: 5 },
+  ]
+  assert.equal(elegida(1008, opciones), "cercana")
+})
+
+test("Prima el rango más estrecho en pesos aunque el porcentaje sea mayor y la base esté más lejos", () => {
+  const opciones = [
+    { id: "cien", base: 1_000, porcentaje: 10 },
+    { id: "cientoTres", base: 1_150, porcentaje: 9 },
+  ]
+  for (const lista of [opciones, [...opciones].reverse()]) {
+    assert.equal(elegida(1_090, lista), "cien")
+  }
+})
+
+test("Cada alternativa para un cargo respeta los bordes y la prioridad aunque cambie el orden de entrada", () => {
+  const opciones = [
+    { id: "amplia", base: 1000, porcentaje: 10 },
+    { id: "precisa", base: 1000, porcentaje: 5 },
+    { id: "vecina", base: 1009, porcentaje: 5 },
+    { id: "exacta", base: 1003, porcentaje: 0 },
+  ]
+  for (const lista of [opciones, [...opciones].reverse()]) {
+    const plantillas = lista.map(plantillaClp)
+    for (let cobro = 899; cobro <= 1101; cobro++) {
+      const orden = rankTemplatesFor(movement(cobro), plantillas).map((t) => t.id)
+      const caso = JSON.stringify({ cobro, lista, orden })
+      assert.deepEqual(restriccionesOrden(cobro, lista, orden), [], caso)
+      assert.equal(elegida(cobro, lista), orden[0] ?? null, caso)
+    }
+  }
+})
+
 test("mismo comercio, dos plantillas: gana la del rango del monto", () => {
   const opciones = [
     { id: "arriendo", base: 350_000, porcentaje: 10 },
     { id: "gastoComun", base: 90_000, porcentaje: 10 },
   ]
-  const esperado = formulaRecurrente(92_000, opciones)
-  const real = pickTemplateFor(movement(92_000), opciones.map(plantillaClp))
-  assert.equal(real?.id, esperado, "92.000 CLP frente a 350.000 y 90.000 al 10 %")
+  assert.equal(elegida(92_000, opciones), "gastoComun")
 })
 
 test("empate de rangos: gana la de rango más estrecho", () => {
@@ -277,16 +334,13 @@ test("empate de rangos: gana la de rango más estrecho", () => {
     { id: "ancha", base: 350_000, porcentaje: 30 },
     { id: "estrecha", base: 350_000, porcentaje: 5 },
   ]
-  const esperado = formulaRecurrente(352_000, opciones)
-  const real = pickTemplateFor(movement(352_000), opciones.map(plantillaClp))
-  assert.equal(real?.id, esperado, "352.000 CLP con base 350.000 al 30 % y al 5 %")
+  assert.equal(elegida(352_000, opciones), "estrecha")
 })
 
 test("sin candidatas devuelve null", () => {
   const opciones = [{ id: "t1", base: 350_000, porcentaje: 10 }]
-  const esperado = formulaRecurrente(9_999, opciones)
   const real = pickTemplateFor(movement(9_999), opciones.map(plantillaClp))
-  assert.equal(real, esperado, "9999 CLP con base 350.000 al 10 %")
+  assert.equal(real, null, "9999 CLP con base 350.000 al 10 %")
 })
 
 test("periodKey mensual, anual y quincenal", () => {

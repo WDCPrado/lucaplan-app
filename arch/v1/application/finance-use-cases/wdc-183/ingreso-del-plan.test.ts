@@ -10,7 +10,7 @@ import type { MonthlyBudget, Transaction } from "../../../domain/finance/finance
 import type { PeriodMode, PeriodRange } from "../../../../shared/billing-cycle.ts"
 import { incomeOfPeriod } from "../budget-formulas.ts"
 import { changeCreditKind } from "../credit-kind-use-cases.ts"
-import { getBudgetView } from "../finance-read.ts"
+import { getBudgetView, getPreviousMonthDebt } from "../finance-read.ts"
 import type { FollowIncomeDeps } from "../follow-income.ts"
 
 const tx = (
@@ -181,4 +181,55 @@ test("pasar un abono de ingreso a reembolso lo saca del ingreso del plan y el to
       `debía rechazar ${id}`
     )
   assert.equal(f.tope(), sinTransferencia, "tope CLP tras los rechazos")
+})
+
+// Fórmula cerrada: cada enlace resta su importe una vez a la compra y al ingreso.
+// CLP enteros; no modifica el banco, el período ni el tope de categoría.
+function netoReembolsado(bruto: number, reembolso: number) { return bruto - reembolso }
+
+test("Fórmula · un reembolso parcial conserva el resto del abono y reduce el gasto original", () => {
+  const gasto = netoReembolsado(90001, 20001)
+  if (gasto !== 70000) throw new Error("La compra neta debía quedar en 70000 CLP")
+  const abono = netoReembolsado(30002, 20001)
+  if (abono !== 10001) throw new Error("El resto de ingreso debía quedar en 10001 CLP")
+})
+
+test("Un reembolso posterior reduce el déficit de la compra y solo el resto del abono es ingreso", async () => {
+  for (const reembolso of [1, 20000, 20001, 30001, 30002]) {
+    const compra = tx("compra", "2026-11-06", 90001, { direction: "debit", creditKind: null, categoryId: "gasto" })
+    const deposito = tx("deposito", "2026-12-01", 30002)
+    const { deps } = fixture([compra, deposito], [])
+    const tope = { id: "tope", categoryId: "gasto", year: 2026, month: 11, limit: Money.of(50003, "CLP") }
+    const conReembolso = { ...deps,
+      categories: { ...deps.categories, async listLimitsByUser() { return [tope] } },
+      reimbursements: {
+        async listForTransactions(userId: string, ids: string[]) {
+          return userId === "u1" && ids.some(id => id === "compra" || id === "deposito")
+            ? [{ expenseId: "compra", creditId: "deposito", amount: reembolso }]
+            : []
+        },
+      },
+    }
+    const gasto = netoReembolsado(90001, reembolso)
+    const ingreso = netoReembolsado(30002, reembolso)
+    const noviembre = await getBudgetView(conReembolso, "u1", 2026, 11, { today: "2026-12-02" })
+    const diciembre = await getBudgetView(conReembolso, "u1", 2026, 12, { today: "2026-12-02" })
+    const deuda = await getPreviousMonthDebt(conReembolso, "u1", 2026, 12, "2026-12-02")
+    assert.equal(deuda, gasto)
+    assert.equal(noviembre.spent, gasto)
+    assert.equal(diciembre.income, ingreso)
+    assert.equal(noviembre.income, 0)
+    assert.equal(diciembre.spent, 0)
+    assert.equal(noviembre.categories.find(c => c.id === "gasto")?.limit, 50003)
+    assert.equal(diciembre.categories.find(c => c.id === "gasto")?.limit, 50003)
+    assert.equal(compra.amount.toMajor(), 90001)
+    assert.equal(deposito.amount.toMajor(), 30002)
+    const lookup = conReembolso.reimbursements.listForTransactions
+    assert.deepEqual(await lookup("u1", []), [])
+    assert.deepEqual(await lookup("u1", ["ajeno"]), [])
+    assert.deepEqual(await lookup("otro", ["compra", "deposito"]), [])
+    for (const id of ["compra", "deposito"]) {
+      assert.deepEqual(await lookup("u1", [id]), [{ expenseId: "compra", creditId: "deposito", amount: reembolso }])
+    }
+  }
 })

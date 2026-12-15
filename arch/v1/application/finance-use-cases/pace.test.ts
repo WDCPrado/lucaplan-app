@@ -4,6 +4,7 @@
 // Referencia de calendario: enero 2026 empieza jueves 1; el primer lunes es el 5; termina sábado 31.
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { isDeepStrictEqual } from "node:util"
 import { Money } from "../../domain/finance/money.ts"
 import type { Transaction } from "../../domain/finance/finance.domain.ts"
 import {
@@ -11,7 +12,7 @@ import {
   pacePeriod,
   paceStatus,
 } from "./budget-formulas.ts"
-import { periodRange } from "../../../shared/billing-cycle.ts"
+import { periodRange, type PeriodRange } from "../../../shared/billing-cycle.ts"
 
 const clp = (n: number) => Money.of(n, "CLP")
 
@@ -35,23 +36,55 @@ const ENERO = periodRange(2026, 1, "calendar", {})
 
 // --- pacePeriod ---
 
+// Una semana comienza el lunes o el día de apertura del ciclo. Solo los extremos
+// del período pueden recortarla. Verificamos los límites sin calcular el tramo.
+function restriccionesSemana(
+  hoy: string,
+  periodo: PeriodRange,
+  porCiclo: boolean,
+  semana: PeriodRange
+) {
+  const errores: string[] = []
+  const { start, end } = semana
+  if (start > hoy || end < hoy) errores.push("La semana no incluye hoy")
+  if (start < periodo.start || end > periodo.end) errores.push("Se mezclaron períodos")
+  if (Date.parse(end) - Date.parse(start) >= 7 * 86_400_000)
+    errores.push("La semana supera siete días")
+  const primerDia = porCiclo ? new Date(periodo.start).getUTCDay() : 1
+  if (start !== periodo.start && new Date(start).getUTCDay() !== primerDia)
+    errores.push("El inicio no coincide con el corte semanal")
+  if (end !== periodo.end && (new Date(end).getUTCDay() + 1) % 7 !== primerDia)
+    errores.push("El fin no coincide con el corte semanal")
+  return errores
+}
+
+test("Modelo · los cortes semanales respetan el inicio y el cierre del período", () => {
+  const ciclo = { start: "2026-10-23", end: "2026-11-20" }
+  const tramo = { start: "2026-10-23", end: "2026-10-29" }
+  const valida = restriccionesSemana("2026-10-24", ciclo, true, tramo)
+  if (!isDeepStrictEqual(valida, [])) throw new Error(valida.join(", "))
+  const recortada = restriccionesSemana("2026-10-24", ciclo, false, tramo)
+  if (!isDeepStrictEqual(recortada, ["El fin no coincide con el corte semanal"]))
+    throw new Error(`Una semana calendario no termina en jueves, dio ${JSON.stringify(recortada)}`)
+})
+
 test("pacePeriod daily: el período es solo hoy", () => {
-  assert.deepEqual(pacePeriod(jan(7), "daily", ENERO), { start: jan(7), end: jan(7) })
+  assert.deepEqual(pacePeriod(jan(7), "daily", ENERO), { start: "2026-01-07", end: "2026-01-07" })
 })
 
 test("pacePeriod weekly: semana calendario lunes–domingo", () => {
   // Miércoles 7 → su semana es lunes 5 a domingo 11.
-  assert.deepEqual(pacePeriod(jan(7), "weekly", ENERO), { start: jan(5), end: jan(11) })
+  assert.deepEqual(pacePeriod(jan(7), "weekly", ENERO), { start: "2026-01-05", end: "2026-01-11" })
 })
 
 test("pacePeriod weekly recorta la semana al inicio del mes", () => {
   // Viernes 2: su lunes es el 29 de diciembre → dentro de enero la semana va del 1 al 4.
-  assert.deepEqual(pacePeriod(jan(2), "weekly", ENERO), { start: jan(1), end: jan(4) })
+  assert.deepEqual(pacePeriod(jan(2), "weekly", ENERO), { start: "2026-01-01", end: "2026-01-04" })
 })
 
 test("pacePeriod weekly recorta la semana al final del mes", () => {
   // Viernes 30: lunes 26; el domingo real (1 feb) queda fuera → hasta el sábado 31.
-  assert.deepEqual(pacePeriod(jan(30), "weekly", ENERO), { start: jan(26), end: jan(31) })
+  assert.deepEqual(pacePeriod(jan(30), "weekly", ENERO), { start: "2026-01-26", end: "2026-01-31" })
 })
 
 test("pacePeriod weekly en modo tarjeta: recorta la semana al inicio del ciclo", () => {
@@ -62,6 +95,24 @@ test("pacePeriod weekly en modo tarjeta: recorta la semana al inicio del ciclo",
     start: "2026-09-23",
     end: "2026-09-27",
   })
+})
+
+test("Cada fecha pertenece a su semana, tanto por calendario como desde el inicio del ciclo", () => {
+  const fecha = (dia: number) => new Date(Date.UTC(2028, 1, dia)).toISOString().slice(0, 10)
+  for (let inicio = 1; inicio <= 7; inicio++) {
+    const periodo = { start: fecha(inicio), end: fecha(inicio + 29) }
+    for (const porCiclo of [false, true]) {
+      for (let i = 0; i < 30; i++) {
+        const hoy = fecha(inicio + i)
+        const real = pacePeriod(hoy, "weekly", periodo, porCiclo)
+        assert.deepEqual(
+          restriccionesSemana(hoy, periodo, porCiclo, real),
+          [],
+          JSON.stringify({ hoy, periodo, porCiclo, real })
+        )
+      }
+    }
+  }
 })
 
 // --- computeCategoryPace ---

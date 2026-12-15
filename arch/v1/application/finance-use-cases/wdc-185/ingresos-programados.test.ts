@@ -3,6 +3,7 @@
 // Corre con: node --test arch/v1/application/finance-use-cases/wdc-185/ingresos-programados.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { isDeepStrictEqual } from "node:util"
 import { Money, type CurrencyCode } from "../../../domain/finance/money.ts"
 import type { Transaction } from "../../../domain/finance/finance.domain.ts"
 import { NotOwnerError } from "../../../domain/finance/finance.domain.ts"
@@ -84,6 +85,81 @@ test("Fórmula · cada fuente aporta el mayor monto hasta el cierre y después s
   if (abierto !== 165_000) throw new Error(`100.000 + 60.000 + 5.000 debían dar 165.000 CLP, dio ${abierto}`)
   const cerrado = ingreso(fuentes, 5_000, true)
   if (cerrado !== 85_000) throw new Error(`20.000 + 60.000 + 5.000 debían dar 85.000 CLP, dio ${cerrado}`)
+})
+
+// Variables: aporte y pendiente por fuente; totales por moneda. Sin objetivo.
+// Enteros CLP o centavos USD. Las cotas y complementariedad caracterizan el aporte
+// abierto sin ejecutar el algoritmo max del producto ni llamar funciones de producción.
+type ImporteVerificable = Pick<Money, "minor" | "currency">
+function restriccionesIngresos(
+  entrada: { fuentes: { esperado: number; recibido: number }[]; sueltos: number; moneda: CurrencyCode; hoy: string; fin: string },
+  salida: {
+    total: ImporteVerificable; received: ImporteVerificable; expected: ImporteVerificable; pending: ImporteVerificable; closed: boolean
+    sources: { contribution: ImporteVerificable; pending: ImporteVerificable; expected: ImporteVerificable; received: ImporteVerificable }[]
+  }
+) {
+  const aportes = salida.sources.map(s => Number(s.contribution.minor))
+  const pendientes = salida.sources.map(s => Number(s.pending.minor))
+  const errores: string[] = []
+  if (aportes.length !== entrada.fuentes.length || pendientes.length !== entrada.fuentes.length)
+    return ["Cada fuente conserva su aporte y pendiente"]
+  entrada.fuentes.forEach((f, i) => {
+    const aporte = aportes[i], pendiente = pendientes[i]
+    if (entrada.hoy > entrada.fin) {
+      if (aporte !== f.recibido) errores.push(`Fuente ${i}: al cierre solo cuenta lo abonado`)
+    } else if (aporte < f.esperado || aporte < f.recibido || (aporte - f.esperado) * (aporte - f.recibido) !== 0)
+      errores.push(`Fuente ${i}: abierta cubre esperado y recibido sin inventar ingreso`)
+    if (pendiente < 0 || pendiente < f.esperado - f.recibido || pendiente * (pendiente - f.esperado + f.recibido) !== 0)
+      errores.push(`Fuente ${i}: pendiente cubre solo lo que falta sin ser negativo`)
+  })
+  if (Number(salida.pending.minor) !== pendientes.reduce((a, b) => a + b, 0))
+    errores.push("El pendiente total conserva lo que falta de cada fuente")
+  const importes = [salida.total, salida.received, salida.expected, salida.pending,
+    ...salida.sources.flatMap(f => [f.contribution, f.pending, f.expected, f.received])]
+  if (importes.some(importe => importe.currency !== entrada.moneda)) errores.push("Todos los importes conservan la moneda consultada")
+  if (salida.closed !== (entrada.hoy > entrada.fin)) errores.push("El período cierra solo después de su último día")
+  if (Number(salida.total.minor) !== aportes.reduce((a, b) => a + b, entrada.sueltos)) errores.push("Los sueltos se suman una sola vez al aporte de las fuentes")
+  if (Number(salida.received.minor) !== entrada.fuentes.reduce((a, f) => a + f.recibido, entrada.sueltos)) errores.push("Recibido conserva todos los abonos reales de su moneda")
+  if (Number(salida.expected.minor) !== entrada.fuentes.reduce((a, f) => a + f.esperado, 0)) errores.push("Los sueltos no estaban programados")
+  return errores
+}
+
+test("Modelo · ingresos abiertos y cerrados por fuente", () => {
+  const entrada = {
+    fuentes: [{ esperado: 100000, recibido: 20000 }, { esperado: 50000, recibido: 60000 }],
+    sueltos: 5000, moneda: "CLP" as const, hoy: "2026-11-30", fin: "2026-11-30",
+  }
+  const manual: Parameters<typeof restriccionesIngresos>[1] = {
+    sources: [
+      { contribution: { minor: BigInt(100000), currency: "CLP" }, pending: { minor: BigInt(80000), currency: "CLP" },
+        expected: { minor: BigInt(100000), currency: "CLP" }, received: { minor: BigInt(20000), currency: "CLP" } },
+      { contribution: { minor: BigInt(60000), currency: "CLP" }, pending: { minor: BigInt(0), currency: "CLP" },
+        expected: { minor: BigInt(50000), currency: "CLP" }, received: { minor: BigInt(60000), currency: "CLP" } },
+    ],
+    total: { minor: BigInt(165000), currency: "CLP" }, received: { minor: BigInt(85000), currency: "CLP" },
+    expected: { minor: BigInt(150000), currency: "CLP" }, pending: { minor: BigInt(80000), currency: "CLP" }, closed: false,
+  }
+  if (!isDeepStrictEqual(restriccionesIngresos(entrada, manual), [])) throw new Error("Ingreso abierto manual rechazado")
+  const inventado: typeof manual = {
+    ...manual,
+    sources: [{ ...manual.sources[0], contribution: { minor: BigInt(100001), currency: "CLP" } }, manual.sources[1]],
+    total: { minor: BigInt(165001), currency: "CLP" },
+  }
+  if (!isDeepStrictEqual(restriccionesIngresos(entrada, inventado),
+    ["Fuente 0: abierta cubre esperado y recibido sin inventar ingreso"])) throw new Error("Ingreso inventado no detectado")
+  const cerrado: typeof manual = {
+    ...manual,
+    sources: [{ ...manual.sources[0], contribution: { minor: BigInt(20000), currency: "CLP" } }, manual.sources[1]],
+    total: { minor: BigInt(85000), currency: "CLP" }, closed: true,
+  }
+  if (!isDeepStrictEqual(restriccionesIngresos({ ...entrada, hoy: "2026-12-01" }, cerrado), []))
+    throw new Error("Cierre manual rechazado")
+  if (!isDeepStrictEqual(restriccionesIngresos(entrada, { ...manual, pending: { minor: BigInt(0), currency: "CLP" } }),
+    ["El pendiente total conserva lo que falta de cada fuente"])) throw new Error("Pendiente agregado perdido no detectado")
+  if (!isDeepStrictEqual(restriccionesIngresos(entrada, { ...manual, pending: { minor: BigInt(80000), currency: "USD" } }),
+    ["Todos los importes conservan la moneda consultada"])) throw new Error("Moneda equivocada no detectada")
+  if (!isDeepStrictEqual(restriccionesIngresos(entrada, { ...manual, closed: true }),
+    ["El período cierra solo después de su último día"])) throw new Error("Cierre anticipado no detectado")
 })
 
 test("ingreso del plan: el programado aporta al menos lo esperado en el período abierto y los sueltos suman aparte", () => {
@@ -373,6 +449,25 @@ test("Fórmula · el tope limita cuánto del exceso de otra fuente queda para ga
   if (sinTope !== -100_001) throw new Error(`Sin tope debían quedar -100.001 CLP, dio ${sinTope}`)
 })
 
+// Disponible: conserva el balance y respeta la fórmula cerrada ya validada arriba.
+// La igualdad de balance conserva todos los gastos, incluidos los sin categoría.
+function restriccionesDisponible(entrada: { ingreso: number; tope: number; gasto: number }, salida: { spendable: { amount: number; margin: number } }) {
+  const errores: string[] = []
+  const { amount, margin } = salida.spendable
+  if (margin + entrada.gasto !== entrada.ingreso) errores.push("El margen conserva ingreso menos todo el gasto")
+  if (amount !== disponibleCLP(entrada.ingreso, entrada.tope, entrada.gasto))
+    errores.push("El disponible alcanza la menor cota de margen y topes, aunque sea negativa")
+  return errores
+}
+
+test("Modelo · disponible limitado por margen y topes", () => {
+  const entrada = { ingreso: 240000, tope: 220000, gasto: 30000 }
+  if (!isDeepStrictEqual(restriccionesDisponible(entrada, { spendable: { amount: 190000, margin: 210000 } }), []))
+    throw new Error("Disponible manual válido rechazado")
+  if (!isDeepStrictEqual(restriccionesDisponible(entrada, { spendable: { amount: 210000, margin: 210000 } }),
+    ["El disponible alcanza la menor cota de margen y topes, aunque sea negativa"])) throw new Error("Exceso sobre tope no detectado")
+})
+
 test("El exceso de una fuente aumenta el disponible hasta el tope sin cubrir lo pendiente de la otra", async (t) => {
   const abonos = [1, 60_000, 99_999, 100_000, 100_001, 140_000]
   const fuentes = [sueldoProgramado(), source("bono", { amount: Money.of(100_000, "CLP") })]
@@ -391,6 +486,7 @@ test("El exceso de una fuente aumenta el disponible hasta el tope sin cubrir lo 
           const real = await getBudgetView(deps, "u1", 2026, 11, TODAY)
           const caso = JSON.stringify({ a, b, tope, gasto })
           assert.equal(real.spendable.amount, esperado, caso)
+          assert.deepEqual(restriccionesDisponible({ ingreso: total, tope, gasto }, real), [], caso)
           assert.equal(real.income, total, caso)
           assert.deepEqual(real.incomeProgress, { expected: 200_000, received: a + b, pending: porRecibir }, caso)
           casos++
@@ -527,8 +623,22 @@ const doc = (amount: number, description = "TRANSF DE ACME SPA"): StatementDocum
   rows: [{ date: "2026-11-07", description, amount, currency: "CLP", direction: "credit", kind: "income" }],
 })
 
+// Tabla por clases: cero o varios candidatos requieren decisión humana; uno puede sugerirse.
+function restriccionesVinculo(candidatos: string[], propuesta: { reconcileInput: { additions: { incomeSourceId?: string | null }[] } }) {
+  const vinculo = propuesta.reconcileInput.additions[0].incomeSourceId
+  if (candidatos.length !== 1) return vinculo === undefined ? [] : ["Sin candidato único no se vincula automáticamente"]
+  return vinculo === candidatos[0] ? [] : ["Se sugiere el único programado compatible"]
+}
+
+test("Modelo · propuesta de vínculo sin ambigüedad", () => {
+  if (!isDeepStrictEqual(restriccionesVinculo(["sueldo"], { reconcileInput: { additions: [{ incomeSourceId: "sueldo" }] } }), [])) throw new Error("Candidato único rechazado")
+  if (!isDeepStrictEqual(restriccionesVinculo(["a", "b"], { reconcileInput: { additions: [{ incomeSourceId: "a" }] } }), ["Sin candidato único no se vincula automáticamente"]))
+    throw new Error("Ambigüedad no detectada")
+})
+
 test("propuesta: un alta de ingreso sugiere el ÚNICO programado de su moneda con ocurrencia a ±5 días e importe ±15%; con dos candidatos no vincula", () => {
   const uno = proposeReconciliation(checking([reconSource("sueldo")]), "corriente", doc(1_400_000))
+  assert.deepEqual(restriccionesVinculo(["sueldo"], uno), [])
   assert.equal(uno.reconcileInput.additions[0].incomeSourceId, "sueldo")
   // Fuera del ±15%, sin categoría aprendida: no sugiere.
   const lejos = proposeReconciliation(checking([reconSource("sueldo")]), "corriente", doc(900_000))
@@ -614,4 +724,53 @@ test("Un anticipo de 20.000 cubre solo esa parte del gasto de 90.000 al cerrar",
   }
   const deuda = Math.max(0, 90_000 - ingreso([[100_000, 20_000]], 0, true))
   assert.equal(await getPreviousMonthDebt(deps, "u1", 2026, 12, "2026-12-01"), deuda)
+})
+
+test("Cada fuente conserva sus anticipos, exceso y pendiente al cerrar, con monedas separadas", () => {
+  let casos = 0
+  for (const moneda of ["CLP", "USD"] as const)
+    for (const a of [0, 1, 9999, 10000, 10001, 14003])
+      for (const b of [0, 1, 9999, 10000, 10001, 14003])
+        for (const hoy of ["2026-11-29", nov.end, "2026-12-01"]) {
+          const sources = [source("a", { currency: moneda, amount: Money.fromMinor(10000, moneda) }),
+            source("b", { currency: moneda, amount: Money.fromMinor(10000, moneda) })]
+          const txs = [credit("a1", nov.start, 0, { amount: Money.fromMinor(a, moneda), incomeSourceId: "a" }),
+            credit("b1", nov.end, 0, { amount: Money.fromMinor(b, moneda), incomeSourceId: "b" }),
+            credit("suelto", nov.start, 0, { amount: Money.fromMinor(17, moneda) }),
+            credit("otra-moneda", nov.start, 500, { amount: Money.of(500, moneda === "CLP" ? "USD" : "CLP") }),
+            credit("reembolso", nov.start, 900, { amount: Money.fromMinor(900, moneda), creditKind: "reimbursement" })]
+          const real = planIncome(txs, nov, moneda, sources, hoy)
+          const entrada = { fuentes: [{ esperado: 10000, recibido: a }, { esperado: 10000, recibido: b }], sueltos: 17, moneda, hoy, fin: nov.end }
+          assert.deepEqual(restriccionesIngresos(entrada, real), [], JSON.stringify({ moneda, a, b, hoy }))
+          assert.deepEqual(real.loose.map(t => t.id), ["suelto"])
+          assert.deepEqual(real.sources.map(s => s.credits.map(t => t.id)), [["a1"], ["b1"]])
+          casos++
+        }
+  assert.equal(casos, 216)
+})
+
+test("La sugerencia respeta cada borde de cinco días y quince por ciento, sin resolver ambigüedad", () => {
+  for (const [fecha, cerca] of [["2026-11-01", false], ["2026-11-02", true], ["2026-11-07", true], ["2026-11-12", true], ["2026-11-13", false]] as const)
+    for (const [monto, compatible] of [[849999, false], [850000, true], [850001, true], [1149999, true], [1150000, true], [1150001, false]] as const)
+      for (const cantidad of [0, 1, 2]) {
+        const sources = Array.from({ length: cantidad }, (_, i) => reconSource(`s${i}`, { amount: 1000000, dayOfMonth: 7 }))
+        const documento = doc(monto)
+        documento.snapshotAt = "2026-11-20T18:00:00-03:00"
+        documento.rows[0].date = fecha
+        const real = proposeReconciliation(checking(sources), "corriente", documento)
+        const candidatos = cerca && compatible ? sources.map(s => s.id) : []
+        assert.deepEqual(restriccionesVinculo(candidatos, real), [], JSON.stringify({ fecha, monto, cantidad }))
+      }
+})
+
+test("Un gasto sin categoría consume el margen y los topes incluso cuando deja disponible negativo", async () => {
+  for (const tope of [0, 99999, 100000, 100001]) {
+    const compra = credit("sin-categoria", "2026-11-06", 100001, {
+      direction: "debit", creditKind: null, categoryId: null,
+    })
+    const { deps } = fixture([compra], [sueldoProgramado()], tope)
+    const real = await getBudgetView(deps, "u1", 2026, 11, TODAY)
+    assert.deepEqual(restriccionesDisponible({ ingreso: 100000, tope, gasto: 100001 }, real), [])
+    assert.equal(real.spendable.margin, -1)
+  }
 })

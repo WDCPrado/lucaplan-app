@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import { isDeepStrictEqual } from "node:util"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { require as requireTsx } from "tsx/cjs/api"
@@ -23,13 +24,21 @@ test("Fórmula · el margen descuenta del ingreso el reembolso aplicado, los gas
   if (negativo !== 80) throw new Error(`Un ajuste negativo no aumenta los 80 CLP libres, dio ${negativo}`)
 })
 
+// Filas según el plan, columnas según la posición de las cuentas.
+const estados = {
+  sano:       { libre: "sano",      justa: "al_limite", negativa: "en_deficit" },
+  al_limite:  { libre: "al_limite", justa: "al_limite", negativa: "en_deficit" },
+  en_deficit: { libre: "en_deficit", justa: "en_deficit", negativa: "en_deficit" },
+} as const
+
 function formulaEstado(plan: Plan & { cash?: number; overdraftDebt?: number }) {
   const margen = formulaMargen(plan)
+  const situacion = margen < 0 ? "en_deficit"
+    : plan.income > 0 && 10 * margen <= plan.income ? "al_limite" : "sano"
   const deuda = plan.overdraftDebt ?? 0
-  if (margen < 0 || (plan.cash !== undefined && plan.cash < deuda)) return "en_deficit"
-  // Queda a lo sumo un décimo del ingreso, o la caja está en cero o usa la línea.
-  if (plan.income > 0 && 10 * margen <= plan.income) return "al_limite"
-  return plan.cash === 0 || deuda > 0 ? "al_limite" : "sano"
+  const caja = plan.cash === undefined ? "libre" : plan.cash < deuda ? "negativa"
+    : plan.cash === 0 || deuda > 0 ? "justa" : "libre"
+  return estados[situacion][caja]
 }
 
 test("Fórmula · el estado considera cuánto ingreso queda libre y si la caja cubre la deuda", () => {
@@ -45,6 +54,54 @@ test("Fórmula · el estado considera cuánto ingreso queda libre y si la caja c
   if (conLinea !== "al_limite") throw new Error(`Con línea usada y caja positiva esperaba al_limite, dio ${conLinea}`)
   const conDeuda = formulaEstado({ income: 1_000, spent: 100, cash: 80, overdraftDebt: 200 })
   if (conDeuda !== "en_deficit") throw new Error(`Con caja neta de −120 CLP esperaba en_deficit, dio ${conDeuda}`)
+})
+
+type Resumen = Pick<ReturnType<typeof calculateFinancialOverview>, "planStatus" | "status" | "balance"> & {
+  liquidity: { netPosition: number; status: string }
+}
+
+function restriccionesResumen(
+  entrada: Parameters<typeof calculateFinancialOverview>[0],
+  salida: Resumen
+) {
+  const { cash, overdraftDebt, ...plan } = entrada
+  const errores: string[] = []
+  if (salida.balance !== formulaMargen(plan)) errores.push("El margen del plan no cuadra")
+  if (salida.planStatus !== formulaEstado(plan)) errores.push("La caja alteró el estado del plan")
+  if (salida.status !== formulaEstado(entrada))
+    errores.push("El estado conjunto no refleja el plan y la caja")
+  if (salida.liquidity.netPosition + overdraftDebt !== cash)
+    errores.push("La posición neta más la deuda debe recuperar la caja")
+  const signo = cash === overdraftDebt ? "zero" : cash > overdraftDebt ? "positive" : "negative"
+  if (salida.liquidity.status !== signo) errores.push("El signo de la posición neta es incorrecto")
+  return errores
+}
+
+test("Modelo · la deuda puede empeorar el estado general sin restarse del margen del plan", () => {
+  const entrada = { income: 1_000, spent: 899, cash: 99, overdraftDebt: 100 }
+  const salida: Resumen = {
+    planStatus: "sano", status: "en_deficit", balance: 101,
+    liquidity: { netPosition: -1, status: "negative" },
+  }
+  const valida = restriccionesResumen(entrada, salida)
+  if (!isDeepStrictEqual(valida, [])) throw new Error(valida.join(", "))
+  const doble = restriccionesResumen(entrada, { ...salida, balance: 1 })
+  if (!isDeepStrictEqual(doble, ["El margen del plan no cuadra"]))
+    throw new Error(`La deuda se descontó de nuevo y el modelo devolvió ${JSON.stringify(doble)}`)
+})
+
+test("El estado combina el margen del plan con caja negativa, justa o libre sin mezclar los saldos", () => {
+  for (const income of [0, 1, 999, 1_000, 1_001]) {
+    for (const spent of [0, 1, 899, 900, 901, 999, 1_000, 1_001]) {
+      for (const [cash, overdraftDebt] of [[-1, 0], [0, 0], [1, 0], [99, 100], [100, 100], [101, 100]]) {
+        for (const committed of [0, 1, 99]) {
+          const entrada = { income, spent, committed, cash, overdraftDebt }
+          const real = calculateFinancialOverview(entrada)
+          assert.deepEqual(restriccionesResumen(entrada, real), [], JSON.stringify(entrada))
+        }
+      }
+    }
+  }
 })
 
 test("sano, al límite y en déficit usan todos los ingresos y gastos del plan", () => {
@@ -235,12 +292,12 @@ test("pres-plan-vacio: sin ingresos ni gastos el plan queda «sano», no «Plan 
 test("Cuentas muestra el saldo neto de hoy con su signo aunque el plan tenga margen", () => {
   const { NetBalanceButton }: typeof import("../components/finance/liquidity-detail-modal") =
     requireTsx("../components/finance/liquidity-detail-modal.tsx", import.meta.url)
-  for (const [netPosition, expected] of [[-120000, "-$120.000"], [0, "$0"], [80000, "$80.000"]] as const) {
+  const etiquetas = [-120_000, 0, 80_000].map((netPosition) => {
     const summary = { activeCash: 80_000, overdraftDebt: 80_000 - netPosition, netPosition }
     const html = renderToStaticMarkup(createElement(NetBalanceButton, { summary, onClick() {} }))
-    const text = html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()
-    assert.equal(text, `Saldo neto hoy ${expected}`)
-  }
+    return html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()
+  })
+  assert.deepEqual(etiquetas, ["Saldo neto hoy -$120.000", "Saldo neto hoy $0", "Saldo neto hoy $80.000"])
 })
 
 test("Sin topes, el lector de pantalla explica solo el margen del período", () => {
@@ -250,6 +307,6 @@ test("Sin topes, el lector de pantalla explica solo el margen del período", () 
     income: 100_000, spent: 20_000, committed: 10_000,
     spendable: { amount: 70_000, margin: 70_000, plannedLeft: 0, limitedBy: "margin" },
   }))
-  assert.match(html, /margen de tus ingresos/)
+  assert.equal(html.includes("margen de tus ingresos"), true)
   assert.doesNotMatch(html, /topes|categorías/)
 })

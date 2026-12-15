@@ -2,6 +2,7 @@
 // Corre con: node --test arch/v1/application/finance-use-cases/finance-read.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { isDeepStrictEqual } from "node:util"
 import { Money } from "../../domain/finance/money.ts"
 import type {
   Account,
@@ -117,9 +118,390 @@ function makeDeps(rows: Transaction[], accounts: Account[]) {
   }
 }
 
+// Modelos del contrato: CLP enteros; la salida es una decisión candidata, nunca se llama
+// al producto desde una restricción. No hay optimización en lecturas ni clasificación.
+// Cada posición de la página debe corresponder a la misma posición en la lectura ordenada.
+// La normalización se expresa por clases: entero positivo / fuera de dominio.
+function restriccionesPagina(
+  entrada: { ids: string[]; page: number; size: number },
+  salida: { items: { id: string }[]; total: number; page: number; pageSize: number }
+) {
+  const errores: string[] = []
+  const paginaValida = Number.isInteger(entrada.page) && entrada.page >= 1
+  const tamanoValido = Number.isInteger(entrada.size) && entrada.size >= 1 && entrada.size <= 100
+  if (salida.page !== (paginaValida ? entrada.page : 1)) errores.push("Página fuera de contrato")
+  if (salida.pageSize !== (tamanoValido ? entrada.size : 20))
+    errores.push("Tamaño fuera de contrato")
+  if (salida.total !== entrada.ids.length) errores.push("El total debe incluir todas las filas")
+  const inicio = (salida.page - 1) * salida.pageSize
+  const posiciones = entrada.ids
+    .map((id, i) => ({ id, i }))
+    .filter(({ i }) => i >= inicio && i < inicio + salida.pageSize)
+  if (
+    !isDeepStrictEqual(
+      salida.items.map((t) => t.id),
+      posiciones.map((t) => t.id)
+    )
+  )
+    errores.push("La página salta, repite o desordena filas")
+  return errores
+}
+
+test("Modelo · paginación conserva posiciones y total", () => {
+  if (
+    !isDeepStrictEqual(
+      restriccionesPagina(
+        { ids: ["a", "b", "c"], page: 2, size: 2 },
+        { items: [{ id: "c" }], total: 3, page: 2, pageSize: 2 }
+      ),
+      []
+    )
+  )
+    throw new Error("Segunda página válida rechazada")
+  if (
+    !isDeepStrictEqual(
+      restriccionesPagina(
+        { ids: ["a", "b", "c"], page: 2, size: 2 },
+        { items: [{ id: "b" }], total: 3, page: 2, pageSize: 2 }
+      ),
+      ["La página salta, repite o desordena filas"]
+    )
+  )
+    throw new Error("Repetición no detectada")
+})
+
+function restriccionesTriage(
+  ids: string[],
+  salida: { transactions: { id: string }[]; hasMore: boolean }
+) {
+  const errores: string[] = []
+  if (salida.hasMore !== (ids.length > 50))
+    errores.push("Hay más solo si quedan filas después de las primeras 50")
+  if (
+    !isDeepStrictEqual(
+      salida.transactions.map((t) => t.id),
+      ids.filter((_, i) => i < 50)
+    )
+  )
+    errores.push("El triage debe conservar las primeras 50 filas")
+  return errores
+}
+
+test("Modelo · triage conserva orden y señala filas restantes", () => {
+  if (
+    !isDeepStrictEqual(
+      restriccionesTriage(["a"], { transactions: [{ id: "a" }], hasMore: false }),
+      []
+    )
+  )
+    throw new Error("Triage válido rechazado")
+  if (
+    !isDeepStrictEqual(restriccionesTriage(["a"], { transactions: [{ id: "a" }], hasMore: true }), [
+      "Hay más solo si quedan filas después de las primeras 50",
+    ])
+  )
+    throw new Error("Aviso falso aceptado")
+})
+
+type PartidaCategoria = { id: string; limit: number; used: number; committed: number }
+type FilaPlan = PartidaCategoria & { available: number; free: number }
+
+// La entrada declara todas las categorías y sus importes. Conservar sumas no basta:
+// cada peso y cada compromiso deben permanecer en la categoría que los originó.
+function restriccionesCategoria(
+  entrada: PartidaCategoria[],
+  salida: FilaPlan | { categories: FilaPlan[] }
+) {
+  const errores: string[] = []
+  const filas = "categories" in salida ? salida.categories : [salida]
+  const ids = filas.map((fila) => fila.id)
+  if (
+    filas.length !== entrada.length ||
+    new Set(ids).size !== ids.length ||
+    entrada.some((esperada) => !ids.includes(esperada.id))
+  ) {
+    errores.push("El plan debe mostrar cada categoría esperada una sola vez")
+  }
+  for (const fila of filas) {
+    const esperada = entrada.find((partida) => partida.id === fila.id)
+    if (esperada) {
+      if (fila.limit !== esperada.limit) errores.push(`Tope incorrecto en ${fila.id}`)
+      if (fila.used !== esperada.used) errores.push(`Gasto incorrecto en ${fila.id}`)
+      if (fila.committed !== esperada.committed) errores.push(`Compromiso incorrecto en ${fila.id}`)
+    }
+    if (fila.available + fila.used !== fila.limit) {
+      errores.push("Disponible más gastado debe conservar el tope")
+    }
+    if (fila.free + fila.committed !== fila.available) {
+      errores.push("Lo libre debe reservar todos los compromisos")
+    }
+  }
+  return errores
+}
+
+test("Modelo · la categoría conserva su identidad, tope y reserva compromisos", () => {
+  const entrada = [
+    { id: "hogar", limit: 100, used: 30, committed: 20 },
+    { id: "regalos", limit: 80, used: 7, committed: 3 },
+  ]
+  const valido = restriccionesCategoria(entrada, {
+    categories: [
+      { id: "hogar", limit: 100, used: 30, committed: 20, available: 70, free: 50 },
+      { id: "regalos", limit: 80, used: 7, committed: 3, available: 73, free: 70 },
+    ],
+  })
+  if (!isDeepStrictEqual(valido, [])) throw new Error(`Reserva válida rechazada: ${valido}`)
+  const sinReserva = restriccionesCategoria(
+    [{ id: "hogar", limit: 100, used: 30, committed: 20 }],
+    { id: "hogar", limit: 100, used: 30, committed: 20, available: 70, free: 70 }
+  )
+  if (!isDeepStrictEqual(sinReserva, ["Lo libre debe reservar todos los compromisos"])) {
+    throw new Error(`Compromiso ignorado: ${sinReserva}`)
+  }
+  const vacio = restriccionesCategoria(entrada, { categories: [] })
+  if (!isDeepStrictEqual(vacio, ["El plan debe mostrar cada categoría esperada una sola vez"])) {
+    throw new Error(`Categorías omitidas aceptadas: ${vacio}`)
+  }
+  const duplicado = restriccionesCategoria(entrada, {
+    categories: [
+      { id: "hogar", limit: 100, used: 30, committed: 20, available: 70, free: 50 },
+      { id: "hogar", limit: 100, used: 30, committed: 20, available: 70, free: 50 },
+    ],
+  })
+  if (
+    !isDeepStrictEqual(duplicado, ["El plan debe mostrar cada categoría esperada una sola vez"])
+  ) {
+    throw new Error(`Categoría duplicada aceptada: ${duplicado}`)
+  }
+  // El total sigue siendo 37 y cada fila conserva su tope; solo cambió el dueño del gasto.
+  const trasladado = restriccionesCategoria(entrada, {
+    categories: [
+      { id: "hogar", limit: 100, used: 37, committed: 20, available: 63, free: 43 },
+      { id: "regalos", limit: 80, used: 0, committed: 3, available: 80, free: 77 },
+    ],
+  })
+  if (
+    !isDeepStrictEqual(trasladado, ["Gasto incorrecto en hogar", "Gasto incorrecto en regalos"])
+  ) {
+    throw new Error(`Gasto trasladado aceptado: ${trasladado}`)
+  }
+})
+
+// Decisión de gasto disponible: maximizar x sujeto a dos cotas. La igualdad con
+// alguna cota certifica optimalidad sin reproducir el algoritmo que elige la menor.
+function restriccionesDisponible(
+  entrada: { ingreso: number; topes: number | null; gasto: number; pendiente: number },
+  salida: {
+    spendable: { amount: number; margin: number; plannedLeft: number; limitedBy: string }
+    spent: number
+    committed: number
+    income: number
+  }
+) {
+  const errores: string[] = []
+  const { amount, margin, plannedLeft, limitedBy } = salida.spendable
+  if (
+    salida.income !== entrada.ingreso ||
+    salida.spent !== entrada.gasto ||
+    salida.committed !== entrada.pendiente
+  )
+    errores.push("El plan debe incluir todos los ingresos, gastos y compromisos")
+  if (margin + entrada.gasto + entrada.pendiente !== entrada.ingreso)
+    errores.push("El margen no conserva los ingresos")
+  if (plannedLeft + entrada.gasto + entrada.pendiente !== (entrada.topes ?? 0))
+    errores.push("El remanente no conserva los topes")
+  if (amount > margin || (entrada.topes !== null && amount > plannedLeft))
+    errores.push("El disponible supera una de sus cotas")
+  if (entrada.topes === null ? amount !== margin : amount !== margin && amount !== plannedLeft)
+    errores.push("El disponible no alcanza ninguna cota activa")
+  const mandaPlan = entrada.topes !== null && plannedLeft <= margin
+  if (limitedBy !== (mandaPlan ? "plan" : "margin"))
+    errores.push("El indicador debe nombrar la cota activa; empate favorece al plan")
+  return errores
+}
+
+test("Modelo · el disponible es factible y máximo con o sin topes", () => {
+  if (
+    !isDeepStrictEqual(
+      restriccionesDisponible(
+        { ingreso: 100, topes: 80, gasto: 20, pendiente: 10 },
+        {
+          income: 100,
+          spent: 20,
+          committed: 10,
+          spendable: { amount: 50, margin: 70, plannedLeft: 50, limitedBy: "plan" },
+        }
+      ),
+      []
+    )
+  )
+    throw new Error("Disponible válido rechazado")
+  if (
+    !isDeepStrictEqual(
+      restriccionesDisponible(
+        { ingreso: 100, topes: 80, gasto: 20, pendiente: 10 },
+        {
+          income: 100,
+          spent: 20,
+          committed: 10,
+          spendable: { amount: 49, margin: 70, plannedLeft: 50, limitedBy: "plan" },
+        }
+      ),
+      ["El disponible no alcanza ninguna cota activa"]
+    )
+  )
+    throw new Error("Disponible subóptimo aceptado")
+  if (
+    !isDeepStrictEqual(
+      restriccionesDisponible(
+        { ingreso: 10, topes: null, gasto: 20, pendiente: 0 },
+        {
+          income: 10,
+          spent: 20,
+          committed: 0,
+          spendable: { amount: -10, margin: -10, plannedLeft: -20, limitedBy: "margin" },
+        }
+      ),
+      []
+    )
+  )
+    throw new Error("Margen negativo válido rechazado")
+})
+
+// Decisiones de presentación de ritmo: presencia, siguiente reinicio y prioridad.
+// La recencia se recibe como orden de lectura; no se ordena la salida para validarla.
+function restriccionesRitmo(
+  entrada: { activos: string[]; recencia: string[]; reinicio?: string },
+  salida: { categories: { id: string; pace?: { nextResetDate: string } | null }[] }
+) {
+  const errores: string[] = []
+  for (const fila of salida.categories) {
+    if (Boolean(fila.pace) !== entrada.activos.includes(fila.id))
+      errores.push(`Ritmo incorrecto en ${fila.id}`)
+    if (fila.pace && entrada.reinicio && fila.pace.nextResetDate !== entrada.reinicio)
+      errores.push(`Reinicio incorrecto en ${fila.id}`)
+  }
+  for (let i = 0; i < salida.categories.length; i++)
+    for (let j = i + 1; j < salida.categories.length; j++) {
+      const a = salida.categories[i],
+        b = salida.categories[j]
+      if (!a.pace && b.pace) errores.push("Las categorías con ritmo deben ir primero")
+      if (
+        Boolean(a.pace) === Boolean(b.pace) &&
+        entrada.recencia.indexOf(a.id) > entrada.recencia.indexOf(b.id)
+      )
+        errores.push("La recencia debe ordenar cada grupo")
+    }
+  return errores
+}
+
+test("Modelo · ritmo activo primero y reinicio dentro de la ventana acordada", () => {
+  if (
+    !isDeepStrictEqual(
+      restriccionesRitmo(
+        { activos: ["a"], recencia: ["b", "a"], reinicio: "2026-08-17" },
+        {
+          categories: [
+            { id: "a", pace: { nextResetDate: "2026-08-17" } },
+            { id: "b", pace: null },
+          ],
+        }
+      ),
+      []
+    )
+  )
+    throw new Error("Orden válido rechazado")
+  if (
+    !isDeepStrictEqual(
+      restriccionesRitmo(
+        { activos: ["a"], recencia: ["a"], reinicio: "2026-08-17" },
+        { categories: [{ id: "a", pace: { nextResetDate: "2026-08-18" } }] }
+      ),
+      ["Reinicio incorrecto en a"]
+    )
+  )
+    throw new Error("Reinicio tardío aceptado")
+})
+
+function restriccionesLiquidez(
+  entrada: { caja: number; sobregiro: number },
+  salida: { activeCash: number; overdraftDebt: number; netPosition: number }
+) {
+  const errores: string[] = []
+  if (salida.activeCash !== entrada.caja) errores.push("Solo caja en CLP es efectivo disponible")
+  if (salida.overdraftDebt !== entrada.sobregiro) errores.push("El sobregiro sigue siendo deuda")
+  if (salida.netPosition + entrada.sobregiro !== entrada.caja)
+    errores.push("La posición neta debe conservar caja menos deuda")
+  return errores
+}
+
+test("Modelo · el cupo no aumenta el efectivo ni mezcla USD", () => {
+  if (
+    !isDeepStrictEqual(
+      restriccionesLiquidez(
+        { caja: 80, sobregiro: 200 },
+        { activeCash: 80, overdraftDebt: 200, netPosition: -120 }
+      ),
+      []
+    )
+  )
+    throw new Error("Liquidez válida rechazada")
+  if (
+    !isDeepStrictEqual(
+      restriccionesLiquidez(
+        { caja: 80, sobregiro: 200 },
+        { activeCash: 880, overdraftDebt: 200, netPosition: -120 }
+      ),
+      ["Solo caja en CLP es efectivo disponible"]
+    )
+  )
+    throw new Error("Cupo contado como efectivo")
+})
+
+// Ritmo: cada día conserva el gasto variable de categorías activas; recurrentes,
+// cuotas, internos y pendientes no pueden aparecer en la curva.
+function restriccionesCurva(
+  entrada: { dias: number; gastoHoy: number; base: number },
+  salida: { globalPace: { daily: number[]; budget: number } }
+) {
+  const errores: string[] = []
+  if (salida.globalPace.daily.length !== entrada.dias)
+    errores.push("La curva debe cubrir todos los días del período")
+  for (let i = 0; i < salida.globalPace.daily.length; i++) {
+    if (salida.globalPace.daily[i] !== (i === 1 ? entrada.gastoHoy : 0))
+      errores.push(`Gasto de ritmo incorrecto en día ${i + 1}`)
+  }
+  if (salida.globalPace.budget !== entrada.base)
+    errores.push("La meta debe reservar compromisos sin moverse al pagarlos")
+  return errores
+}
+
+test("Modelo · la curva conserva solo gasto variable y su meta", () => {
+  if (
+    !isDeepStrictEqual(
+      restriccionesCurva(
+        { dias: 3, gastoHoy: 7, base: 100 },
+        { globalPace: { daily: [0, 7, 0], budget: 100 } }
+      ),
+      []
+    )
+  )
+    throw new Error("Curva válida rechazada")
+  if (
+    !isDeepStrictEqual(
+      restriccionesCurva(
+        { dias: 3, gastoHoy: 7, base: 100 },
+        { globalPace: { daily: [0, 8, 0], budget: 100 } }
+      ),
+      ["Gasto de ritmo incorrecto en día 2"]
+    )
+  )
+    throw new Error("Compromiso incluido en curva")
+})
+
 test("searchTransactions: pide solo movimientos ocurridos (sin las recurrentes por cobrar)", async () => {
   const { deps, filters } = makeDeps([mov("t1")], [account("a1", "bancochile")])
-  await searchTransactions(
+  const real = await searchTransactions(
     {
       ...deps,
       categories: {
@@ -136,6 +518,7 @@ test("searchTransactions: pide solo movimientos ocurridos (sin las recurrentes p
     "u1",
     { query: "jumbo", limit: 20 }
   )
+  assert.deepEqual(real.map(t => t.id), ["t1"])
   assert.equal(filters()?.settledOnly, true)
   assert.equal(filters()?.query, "jumbo") // el resto del filtro llega intacto
 })
@@ -172,6 +555,11 @@ test("searchTransactionsPage: total real, páginas sin repetir ni saltar filas y
   const p2 = await searchTransactionsPage(deps, "u1", {}, 2, 2)
   assert.equal(filters()?.offset, 2)
   const p3 = await searchTransactionsPage(deps, "u1", {}, 3, 2)
+  for (const p of [p1, p2, p3])
+    assert.deepEqual(
+      restriccionesPagina({ ids: rows.map((t) => t.id), page: p.page, size: 2 }, p),
+      []
+    )
   assert.deepEqual(
     [p1, p2, p3].map((p) => ({
       total: p.total,
@@ -193,6 +581,7 @@ test("searchTransactionsPage: total real, páginas sin repetir ni saltar filas y
 test("searchTransactionsPage: página pasada del final devuelve vacío con el total", async () => {
   const { deps } = searchDeps([mov("t1"), mov("t2")])
   const p = await searchTransactionsPage(deps, "u1", {}, 9, 20)
+  assert.deepEqual(restriccionesPagina({ ids: ["t1", "t2"], page: 9, size: 20 }, p), [])
   assert.deepEqual(p.items, [])
   assert.equal(p.total, 2)
   assert.equal(p.page, 9)
@@ -207,6 +596,7 @@ test("searchTransactionsPage: page y pageSize inválidos caen a 1 y 20", async (
     [Number.NaN, Number.NaN],
   ]) {
     const p = await searchTransactionsPage(deps, "u1", {}, page, size)
+    assert.deepEqual(restriccionesPagina({ ids: ["t1"], page, size }, p), [])
     assert.equal(p.page, 1)
     assert.equal(p.pageSize, 20)
     assert.equal(filters()?.offset, 0)
@@ -216,7 +606,8 @@ test("searchTransactionsPage: page y pageSize inválidos caen a 1 y 20", async (
 
 test("listUncategorized: acota al mes (from/to), delega el criterio y pide limit+1 (51)", async () => {
   const { deps, filters } = makeDeps([mov("t1")], [account("a1", "bancochile")])
-  await listUncategorized(deps, "u1", 2026, 7)
+  const real = await listUncategorized(deps, "u1", 2026, 7)
+  assert.deepEqual(restriccionesTriage(["t1"], real), [])
   assert.equal(filters()?.uncategorized, true)
   assert.equal(filters()?.limit, 51)
   // Ventana del mes en vista: [1 jul, 31 jul].
@@ -228,6 +619,7 @@ test("listUncategorized: con más filas que el tope devuelve 50 y hasMore", asyn
   const rows = Array.from({ length: 60 }, (_, i) => mov(`t${i}`))
   const { deps } = makeDeps(rows, [account("a1", "bancochile")])
   const result = await listUncategorized(deps, "u1", 2026, 7)
+  assert.deepEqual(restriccionesTriage(rows.map(t => t.id), result), [])
   assert.equal(result.transactions.length, 50)
   assert.equal(result.hasMore, true)
 })
@@ -238,6 +630,7 @@ test("listUncategorized: bajo el tope devuelve todas sin hasMore, con DTO mapead
     [account("a1", "manual"), account("a2", "bancochile")]
   )
   const result = await listUncategorized(deps, "u1", 2026, 7)
+  assert.deepEqual(restriccionesTriage(["t1", "t2"], result), [])
   assert.equal(result.transactions.length, 2)
   assert.equal(result.hasMore, false)
   assert.equal(result.transactions[0].amount, 1000)
@@ -442,6 +835,12 @@ test("getBudgetView: el DTO de la categoría excedida conserva sus cifras", asyn
     8
   )
   const super_ = view.categories.find((c) => c.id === "c-super")!
+  assert.deepEqual(restriccionesCategoria([
+    { id: "c-super", limit: 100000, used: 130000, committed: 40000 },
+    { id: "c-comida", limit: 50000, used: 20000, committed: 0 },
+    { id: "c-transfer", limit: 0, used: 200000, committed: 0 },
+    { id: "c-sueldo", limit: 1400000, used: 1400000, committed: 0 },
+  ], view), [])
   assert.equal(super_.limit, 100000)
   assert.equal(super_.used, 130000) // el interno no suma
   assert.equal(super_.committed, 40000) // el pending vive en su propia capa
@@ -715,6 +1114,17 @@ for (const scenario of [
     const view = await getBudgetView(deps, "u1", 2026, scenario.month, {
       frequency: scenario.frequency, today: scenario.today,
     })
+    assert.deepEqual(
+      restriccionesRitmo(
+        {
+          activos: ["c-super", "c-comida"],
+          recencia: ["c-super", "c-comida", "c-transfer", "c-sueldo"],
+          reinicio: scenario.nextResetDate,
+        },
+        view
+      ),
+      []
+    )
     assert.equal(view.categories.find((c) => c.id === "c-super")!.pace?.nextResetDate, scenario.nextResetDate)
   })
 }
@@ -733,7 +1143,21 @@ test("el ritmo semanal usa el modo capturado aunque cambie la configuración", a
   const pace = { frequency: "weekly" as const, today: "2026-08-15" }
   const expected = await getBudgetView(scoped, "u1", 2026, 8, pace)
   mode = "calendar"
-  assert.deepEqual(await getBudgetView(scoped, "u1", 2026, 8, pace), expected)
+  const actual = await getBudgetView(scoped, "u1", 2026, 8, pace)
+  // A mano: ciclo desde viernes 24/07; semanas 24–30, 31–6, 7–13 y 14–20.
+  // El sábado 15/08 cae en 14–20: reinicia el viernes 21/08.
+  assert.deepEqual(
+    restriccionesRitmo(
+      {
+        activos: ["c-super", "c-comida"],
+        recencia: ["c-super", "c-comida", "c-transfer", "c-sueldo"],
+        reinicio: "2026-08-21",
+      },
+      actual
+    ),
+    []
+  )
+  assert.deepEqual(actual, expected)
   assert.equal(reads, 1)
 })
 
@@ -755,6 +1179,7 @@ test("getBudgetView: el ritmo se omite en la categoría que lo tiene apagado", a
     "la que lo tiene activo sigue trayendo su ritmo"
   )
   assert.equal(view.categories.find((c) => c.id === "c-comida")!.pace, null)
+  assert.deepEqual(restriccionesRitmo({ activos: ["c-super"], recencia: ["c-super", "c-comida"] }, view), [])
 })
 
 test("getBudgetView: apagar el ritmo no toca las cifras del presupuesto", async () => {
@@ -771,6 +1196,20 @@ test("getBudgetView: apagar el ritmo no toca las cifras del presupuesto", async 
   const off = await getBudgetView(budgetDeps(globalBudget(300000), apagada), "u1", 2026, 8, hoy)
   const on = await getBudgetView(budgetDeps(globalBudget(300000), encendida), "u1", 2026, 8, hoy)
 
+  assert.deepEqual(
+    restriccionesCategoria(
+      [{ id: "c-super", limit: 100000, used: 130000, committed: 40000 }],
+      off
+    ),
+    []
+  )
+  assert.deepEqual(
+    restriccionesCategoria(
+      [{ id: "c-super", limit: 100000, used: 130000, committed: 40000 }],
+      on
+    ),
+    []
+  )
   const a = off.categories[0]
   const b = on.categories[0]
   assert.deepEqual(
@@ -800,6 +1239,7 @@ test("getBudgetView: las categorías con ritmo van primero, y dentro de cada gru
     view.categories.map((c) => c.id),
     ["c-comida", "c-super"]
   )
+  assert.deepEqual(restriccionesRitmo({ activos: ["c-comida"], recencia: ["c-super", "c-comida"] }, view), [])
 })
 
 test("getBudgetView: sin ritmo en ninguna, el orden es el de siempre (recencia)", async () => {
@@ -821,6 +1261,7 @@ test("getBudgetView: sin ritmo en ninguna, el orden es el de siempre (recencia)"
     view.categories.map((c) => c.id),
     ["c-super", "c-comida"]
   )
+  assert.deepEqual(restriccionesRitmo({ activos: [], recencia: ["c-super", "c-comida"] }, view), [])
 })
 
 // --- Modo tarjeta: el mes del presupuesto es el ciclo de facturación ---
@@ -839,6 +1280,14 @@ const spentIn = async (
 
 test("modo tarjeta: un gasto después del cierre cuenta en el mes siguiente", async () => {
   const txs = [budgetTx({ id: "k1", categoryId: "c-super", date: day("2026-09-25") })]
+  const lecturas = await Promise.all([
+    spentIn(txs, "card_cycle", 10),
+    spentIn(txs, "card_cycle", 9),
+  ])
+  assert.deepEqual(
+    lecturas.map((fila) => ({ used: fila.used, committed: fila.committed })),
+    [{ used: 1000, committed: 0 }, { used: 0, committed: 0 }]
+  )
   assert.equal((await spentIn(txs, "card_cycle", 10)).used, 1000)
   assert.equal((await spentIn(txs, "card_cycle", 9)).used, 0)
   // Mismo gasto, modo débito: septiembre, como antes de este cambio.
@@ -848,6 +1297,14 @@ test("modo tarjeta: un gasto después del cierre cuenta en el mes siguiente", as
 
 test("modo tarjeta: el gasto del día del cierre cuenta en ese mes", async () => {
   const txs = [budgetTx({ id: "k2", categoryId: "c-super", date: day("2026-09-22") })]
+  const lecturas = await Promise.all([
+    spentIn(txs, "card_cycle", 9),
+    spentIn(txs, "card_cycle", 10),
+  ])
+  assert.deepEqual(
+    lecturas.map((fila) => ({ used: fila.used, committed: fila.committed })),
+    [{ used: 1000, committed: 0 }, { used: 0, committed: 0 }]
+  )
   assert.equal((await spentIn(txs, "card_cycle", 9)).used, 1000)
   assert.equal((await spentIn(txs, "card_cycle", 10)).used, 0)
 })
@@ -862,6 +1319,14 @@ test("modo tarjeta: la recurrente que vence el 25/09 es comprometido de octubre"
       amount: Money.of(15000, "CLP"),
     }),
   ]
+  const lecturas = await Promise.all([
+    spentIn(txs, "card_cycle", 10),
+    spentIn(txs, "card_cycle", 9),
+  ])
+  assert.deepEqual(
+    lecturas.map((fila) => ({ used: fila.used, committed: fila.committed })),
+    [{ used: 0, committed: 15000 }, { used: 0, committed: 0 }]
+  )
   assert.equal((await spentIn(txs, "card_cycle", 10)).committed, 15000)
   assert.equal((await spentIn(txs, "card_cycle", 9)).committed, 0)
   assert.equal((await spentIn(txs, "calendar", 9)).committed, 15000)
@@ -1059,6 +1524,7 @@ test("resumen y plan usan los mismos buckets aunque el saldo legado esté desact
     { accountId: "card", kind: "credit_international", currency: "USD", used: Money.of(125, "USD"), available: Money.of(875, "USD") },
   ] } as unknown as NonNullable<typeof deps.balanceBuckets>
   const result = await getMonthlySummary(deps, "u1", 2026, 8)
+  assert.deepEqual(restriccionesLiquidez({ caja: 80000, sobregiro: 200000 }, result), [])
   assert.equal(result.activeCash, 80000)
   assert.equal(result.overdraftDebt, 200000)
   assert.equal(result.netPosition, -120000)
@@ -1086,6 +1552,10 @@ test("Un traspaso propio mantiene el saldo neto y el disponible del plan", async
     ]
     const summary = await getMonthlySummary(deps, "u1", 2026, 8)
     const plan = await getBudgetView(deps, "u1", 2026, 8)
+    assert.deepEqual(
+      restriccionesLiquidez({ caja: 80000 - transfer, sobregiro: 200000 - transfer }, summary),
+      []
+    )
     assert.equal(summary.activeCash, 80_000 - transfer)
     assert.equal(summary.overdraftDebt, 200_000 - transfer)
     assert.equal(summary.netPosition, -120_000)
@@ -1203,6 +1673,10 @@ test("pres-pagar-recurrente: pagar el arriendo y la cuota no pinta el ritmo ni m
     plans: [cuota(true)],
   })
   const hoy = await hogarOf(pagados())
+  assert.deepEqual(
+    restriccionesCategoria([{ id: "c-hogar", limit: 450000, used: 420000, committed: 0 }], hoy),
+    []
+  )
   assert.equal(hoy.used, 420000, "lo pagado sí es usado de la categoría")
   assert.equal(hoy.committed, 0, "y deja de estar comprometido")
   assert.equal(quedan(hoy), quedan(pendientes), "lo que queda no cambia al pagar por su monto")
@@ -1236,6 +1710,13 @@ test("pres-gastado-todo: el gastado del Inicio suma todo gasto real en CLP, con 
       novTx({ id: "sueldo", categoryId: "c-sueldo", amount: Money.of(1000000, "CLP"), direction: "credit" }),
     ],
   }), "u1", 2026, 11, NOV_TODAY)
+  assert.deepEqual(
+    restriccionesDisponible(
+      { ingreso: 1000000, topes: 450000, gasto: 180000, pendiente: 50000 },
+      view
+    ),
+    []
+  )
   assert.equal(view.spent, 180000, "100.000 + 50.000 + 30.000; ni el interno, ni los pendientes, ni el sueldo")
   assert.equal(view.committed, 50000, "el comprometido también cuenta la recurrente pendiente sin tope")
   assert.equal(view.categories.find((c) => c.id === "c-regalos")!.pace, null, "sin tope no hay ritmo")
@@ -1252,6 +1733,13 @@ test("pres-banda-y-titular: con tope de gasto 500.000, ingreso 1.000.000 y gasta
     ],
   })
   const view = await getBudgetView(mes(150000), "u1", 2026, 11)
+  assert.deepEqual(
+    restriccionesDisponible(
+      { ingreso: 1000000, topes: 450000, gasto: 600000, pendiente: 0 },
+      view
+    ),
+    []
+  )
   assert.equal(view.spent, 600000)
   assert.equal(view.monthOverspend, 100000, "la banda mide el tope de gasto global")
   const titular = calculateFinancialOverview({
@@ -1274,6 +1762,8 @@ test("pres-banda-y-titular: con tope de gasto 500.000, ingreso 1.000.000 y gasta
 test("pres-aviso-plugin: el aviso del plan en el plugin ya no dice que solo cuentan gastos de categorías con tope", () => {
   const tools = readFileSync(join(import.meta.dirname, "../../infrastructure/plugin/finance-tools.ts"), "utf8")
   const schema = readFileSync(join(import.meta.dirname, "../../../../lib/schemas/plugin.ts"), "utf8")
+  assert.equal(tools.includes("solo cuentan gastos de categorías presupuestadas"), false)
+  assert.equal(schema.includes("gastos confirmados de categorías con tope >0"), false)
   // includes y no match: el mensaje de un match fallido vuelca el archivo entero.
   assert.ok(!tools.includes("solo cuentan gastos de categorías presupuestadas"), "finance-tools.ts: notice de lucaplan_medidor_financiero")
   assert.ok(!schema.includes("gastos confirmados de categorías con tope >0"), "lib/schemas/plugin.ts: descripción de lucaplan_medidor_financiero")
@@ -1381,6 +1871,13 @@ test("pres-detalle-cuadra: el detalle de Hogar dice el mismo comprometido y «li
   const fila = await hogarOf(deps)
   const detalle = await getCategoryDetail(deps, "u1", "c-hogar", 2026, 11)
   assert.equal(fila.committed, 420000, "arriendo 400.000 + cuota 20.000")
+  assert.deepEqual(
+    restriccionesCategoria(
+      [{ id: "c-hogar", limit: 450000, used: 10000, committed: 420000 }],
+      detalle
+    ),
+    []
+  )
   assert.equal(detalle.committed, fila.committed)
   assert.equal(detalle.free, fila.free)
   assert.equal(detalle.used, fila.used)
@@ -1585,6 +2082,7 @@ test("ritmo-sin-tope-global: el tope de gasto global ya no fija la meta de la cu
   }))
   const sinTope = await mes([])
   const conTope = await mes([{ id: "mb-nov", userId: "u1", year: 2026, month: 11, globalLimit: Money.of(100000, "CLP") }])
+  assert.deepEqual(restriccionesCurva({ dias: 30, gastoHoy: 20000, base: 450000 }, sinTope), [])
   assert.equal(sinTope.globalPace.budget, 450000)
   assert.equal(conTope.globalPace.budget, 450000)
   assert.deepEqual(conTope.spendable, sinTope.spendable)
@@ -1604,6 +2102,13 @@ test("disp-modo-tarjeta: en el ciclo 23-sep a 22-oct, un regalo del 25-sep cuent
 
   const ciclo = await viewOf(deps("card_cycle"), today, 10)
   const dias = daysOf({ start: "2026-09-23", end: "2026-10-22" })
+  assert.deepEqual(
+    restriccionesDisponible(
+      { ingreso: 1000000, topes: 450000, gasto: 30000, pendiente: 0 },
+      ciclo
+    ),
+    []
+  )
   assert.equal(ciclo.globalPace.daily.length, dias.length)
   assert.equal(ciclo.globalPace.daily[dias.indexOf("2026-09-25")], 30000)
   assert.equal(sum(ciclo.globalPace.daily), 30000, "el 25-oct es del ciclo siguiente")
@@ -1695,4 +2200,262 @@ test("ritmo-meta-estable-margen: con topes por encima de los ingresos manda el m
   assert.equal(despues.spendable.amount, esperado)
   assert.equal(despues.globalPace.daily[NOV_2], 20000)
   assert.equal(despues.globalPace.budget, antes.globalPace.budget)
+})
+
+// Enumeración exhaustiva pequeña: tamaño 1/100, límites 0/1/49/50/51/100/101,
+// páginas vacías y extremos de normalización. Se verifica cada posición, no solo el total.
+test("lecturas: todas las páginas conservan filas en bordes de tamaño y total", async () => {
+  for (const total of [0, 1, 49, 50, 51, 100, 101]) {
+    const rows = Array.from({ length: total }, (_, i) => mov(`fila-${i}`))
+    for (const size of [0, 1, 2, 20, 100, 101, Infinity]) {
+      for (const page of [0, 1, 2, 3, 101, Infinity]) {
+        const { deps } = searchDeps(rows)
+        const real = await searchTransactionsPage(deps, "u1", {}, page, size)
+        assert.deepEqual(
+          restriccionesPagina({ ids: rows.map((t) => t.id), page, size }, real),
+          [],
+          JSON.stringify({ total, size, page })
+        )
+      }
+    }
+    const { deps } = makeDeps(rows, [account("a1", "manual")])
+    const real = await listUncategorized(deps, "u1", 2026, 7)
+    assert.deepEqual(
+      restriccionesTriage(
+        rows.map((t) => t.id),
+        real
+      ),
+      [],
+      `total=${total}`
+    )
+  }
+})
+
+test("disponible: combina ingresos, topes, gastos sin categoría y compromisos con semilla fija", async () => {
+  let semilla = 212
+  const siguiente = () => {
+    semilla = (Math.imul(semilla, 1664525) + 1013904223) >>> 0
+    return semilla
+  }
+  for (let i = 0; i < 400; i++) {
+    // 0, 1 y vecinos de 80 se fuerzan; el empate se cubre en la enumeración posterior.
+    const ingreso = i < 8 ? [0, 1, 79, 80, 81, 99, 100, 101][i] : siguiente() % 100001
+    const tope = i % 3 === 0 ? null : i < 8 ? 80 : i % 11 === 0 ? 0 : 1 + (siguiente() % 100003)
+    const segundoTope = i >= 8 && i % 5 === 0 ? siguiente() % 100019 : 0
+    const totalTopes = (tope ?? 0) + segundoTope
+    const gasto = i < 8 ? i : siguiente() % 100007
+    const pendiente = i < 8 ? 1 : siguiente() % 100009
+    const categoria = ["c-hogar", "c-regalos", null][i % 3]
+    const hogarActivo = i % 2 === 0
+    const regalosActivo = Math.floor(i / 2) % 2 === 0
+    const cats = HOGAR_REGALOS.map((c) => ({
+      ...c,
+      paceEnabled: c.id === "c-hogar" ? hogarActivo : regalosActivo,
+    }))
+    const deps = wdc171Deps({
+      cats,
+      limits: [
+        ...(tope === null ? [] : [limitOf("c-hogar", tope)]),
+        ...(segundoTope ? [limitOf("c-regalos", segundoTope)] : []),
+      ],
+      txs: [
+        sueldo(ingreso),
+        novTx({ id: "compra", categoryId: categoria, amount: Money.of(gasto, "CLP") }),
+        novTx({
+          id: "por-cobrar",
+          categoryId: categoria,
+          status: "pending",
+          recurringTemplateId: "rec",
+          amount: Money.of(pendiente, "CLP"),
+        }),
+        novTx({
+          id: "interno",
+          categoryId: "c-hogar",
+          isInternal: true,
+          amount: Money.of(99991, "CLP"),
+        }),
+        novTx({
+          id: "reversado",
+          categoryId: "c-hogar",
+          status: "reversed",
+          amount: Money.of(99989, "CLP"),
+        }),
+      ],
+    })
+    const real = await viewOf(deps)
+    const entrada = { ingreso, topes: totalTopes > 0 ? totalTopes : null, gasto, pendiente }
+    assert.deepEqual(
+      restriccionesDisponible(entrada, real),
+      [],
+      JSON.stringify({ i, ...entrada, categoria, hogarActivo, regalosActivo })
+    )
+    const partidas = [
+      { id: "c-hogar", limit: tope ?? 0 },
+      { id: "c-regalos", limit: segundoTope },
+    ].map((partida) => ({
+      ...partida,
+      used: categoria === partida.id ? gasto : 0,
+      committed: categoria === partida.id ? pendiente : 0,
+    }))
+    partidas.push({ id: "c-sueldo", limit: ingreso, used: ingreso, committed: 0 })
+    assert.deepEqual(restriccionesCategoria(partidas, real), [], JSON.stringify(entrada))
+    const categoriaActiva =
+      categoria === "c-hogar" ? hogarActivo : categoria === "c-regalos" && regalosActivo
+    const gastoDeRitmo = categoriaActiva ? gasto : 0
+    assert.deepEqual(
+      restriccionesCurva(
+        {
+          dias: 30,
+          gastoHoy: gastoDeRitmo,
+          base: disponible(ingreso, entrada.topes, gasto, pendiente) + gastoDeRitmo,
+        },
+        real
+      ),
+      [],
+      JSON.stringify({ i, categoria, hogarActivo, regalosActivo, gasto })
+    )
+  }
+})
+
+test("disponible y ritmo: pagar recurrente y cuota conserva reservas en todas las combinaciones", async () => {
+  for (const arriendoPagado of [false, true])
+    for (const cuotaPagada of [false, true]) {
+      for (const variable of [0, 1, 29999, 30000, 30001]) {
+        const gasto = variable + (arriendoPagado ? 400000 : 0) + (cuotaPagada ? 20000 : 0)
+        const pendiente = (arriendoPagado ? 0 : 400000) + (cuotaPagada ? 0 : 20000)
+        const real = await viewOf(
+          wdc171Deps({
+            cats: HOGAR_REGALOS,
+            plans: [cuota(cuotaPagada)],
+            txs: [
+              sueldo(1000000),
+              novTx({
+                id: "arriendo",
+                categoryId: "c-hogar",
+                recurringTemplateId: "rec",
+                status: arriendoPagado ? "confirmed" : "pending",
+                amount: Money.of(400000, "CLP"),
+              }),
+              ...(cuotaPagada
+                ? [
+                    novTx({
+                      id: "t-cuota",
+                      categoryId: "c-hogar",
+                      installmentItemId: "item-nov",
+                      amount: Money.of(20000, "CLP"),
+                    }),
+                  ]
+                : []),
+              novTx({ id: "pan", categoryId: "c-hogar", amount: Money.of(variable, "CLP") }),
+            ],
+          })
+        )
+        const caso = JSON.stringify({ arriendoPagado, cuotaPagada, variable })
+        assert.deepEqual(
+          restriccionesDisponible({ ingreso: 1000000, topes: 450000, gasto, pendiente }, real),
+          [],
+          caso
+        )
+        assert.deepEqual(
+          restriccionesCurva({ dias: 30, gastoHoy: variable, base: 30000 }, real),
+          [],
+          caso
+        )
+      }
+    }
+})
+
+test("disponible: igualdad de ingreso y topes favorece al plan, sin topes manda el margen", async () => {
+  for (const ingreso of [0, 1, 79, 80, 81]) {
+    for (const tope of [null, 0, 1, 80, 81]) {
+      for (const gasto of [0, 1, 83]) {
+        for (const pendiente of [0, 1, 89]) {
+          const real = await viewOf(
+            wdc171Deps({
+              cats: HOGAR_REGALOS,
+              limits: tope === null ? [] : [limitOf("c-hogar", tope)],
+              txs: [
+                sueldo(ingreso),
+                novTx({ id: "compra", categoryId: null, amount: Money.of(gasto, "CLP") }),
+                novTx({
+                  id: "pendiente",
+                  categoryId: "c-regalos",
+                  status: "pending",
+                  recurringTemplateId: "rec",
+                  amount: Money.of(pendiente, "CLP"),
+                }),
+              ],
+            })
+          )
+          const entrada = { ingreso, topes: tope === 0 ? null : tope, gasto, pendiente }
+          assert.deepEqual(restriccionesDisponible(entrada, real), [], JSON.stringify(entrada))
+        }
+      }
+    }
+  }
+})
+
+// Ambos gastos ocurren el 2/11. El esperado de la curva sale de la entrada y de
+// qué categoría está activa; apagar una no puede habilitar el gasto de la otra.
+test("ritmo: Hogar y Regalos gastan simultáneamente con estados independientes", async () => {
+  for (const hogarActivo of [false, true]) {
+    for (const regalosActivo of [false, true]) {
+      for (const [gastoHogar, gastoRegalos] of [
+        [0, 1],
+        [37, 101],
+        [201, 503],
+      ]) {
+        const partidas = [
+          { id: "c-hogar", limit: 200, used: gastoHogar, committed: 11 },
+          { id: "c-regalos", limit: 300, used: gastoRegalos, committed: 13 },
+          { id: "c-sueldo", limit: 1000, used: 1000, committed: 0 },
+        ]
+        const gasto = gastoHogar + gastoRegalos
+        const gastoActivo = (hogarActivo ? gastoHogar : 0) + (regalosActivo ? gastoRegalos : 0)
+        const real = await viewOf(
+          wdc171Deps({
+            cats: HOGAR_REGALOS.map((c) => ({
+              ...c,
+              paceEnabled: c.id === "c-hogar" ? hogarActivo : regalosActivo,
+            })),
+            limits: [limitOf("c-hogar", 200), limitOf("c-regalos", 300)],
+            txs: [
+              sueldo(1000),
+              ...partidas
+                .filter((p) => p.id !== "c-sueldo")
+                .flatMap((p) => [
+                  novTx({ id: `gasto-${p.id}`, categoryId: p.id, amount: Money.of(p.used, "CLP") }),
+                  novTx({
+                    id: `pendiente-${p.id}`,
+                    categoryId: p.id,
+                    status: "pending",
+                    recurringTemplateId: `rec-${p.id}`,
+                    amount: Money.of(p.committed, "CLP"),
+                  }),
+                ]),
+            ],
+          })
+        )
+        const caso = JSON.stringify({ hogarActivo, regalosActivo, gastoHogar, gastoRegalos })
+        assert.deepEqual(restriccionesCategoria(partidas, real), [], caso)
+        assert.deepEqual(
+          restriccionesDisponible({ ingreso: 1000, topes: 500, gasto, pendiente: 24 }, real),
+          [],
+          caso
+        )
+        assert.deepEqual(
+          restriccionesCurva(
+            {
+              dias: 30,
+              gastoHoy: gastoActivo,
+              base: disponible(1000, 500, gasto, 24) + gastoActivo,
+            },
+            real
+          ),
+          [],
+          caso
+        )
+      }
+    }
+  }
 })

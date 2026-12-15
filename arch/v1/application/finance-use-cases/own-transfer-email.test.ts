@@ -116,3 +116,19 @@ test("La compra MACH legacy conserva el formato Visa Débito, usa el monto CLP y
   assert.equal(parsed.event.externalId, "email:txn:20800003")
   assert.equal(parsed.event.destination, undefined)
 })
+
+test("El comprobante MACH con celdas en negrita identifica el banco y el número de destino", () => {
+  const result = parseMachbankEmail({ ...mach, htmlBody: [
+    "Acabas de hacer una transferencia desde tu **cuenta principal MACHBANK**",
+    "RUT | **11.111.111-1**", "Banco destino | **Banco de Chile**",
+    "Cuenta destino | **98765432**", "Monto | **$12.500**",
+  ].join("\n") })
+  assert.ok(result.ok)
+  assert.deepEqual(result.event.destination, {bankKey:"bancochile",accountNumber:"98765432",rut:"11111111-1"})
+})
+
+test("El aviso de BICE identifica a MACHBANK aunque separe las marcas con guion", () => {
+  const result = parseBiceEmail({...bice,htmlBody:bice.htmlBody.replace("Banco de Chile-Edwards-Credichile","Banco BCI - MACHBANK")})
+  assert.ok(result.ok)
+  assert.equal(result.event.destination?.bankKey, "machbank")
+})

@@ -49,7 +49,9 @@ aviso del banco → Outlook → adaptador del banco → movimiento → IA catego
    público) o traes lo nuevo con el botón **Sincronizar**. Solo lee, con el permiso `Mail.Read`.
 3. **Un adaptador por banco lee el aviso.** Se enruta por remitente y de cada correo se extrae
    cuánto, cuándo, a qué cuenta o tarjeta y qué efecto tiene. Si falta algo, el correo se omite:
-   nunca se adivina. Del correo salen **gastos** y pagos internos de tarjeta o línea de crédito.
+   nunca se adivina. Del correo salen **gastos** y ajustes internos de tarjeta, línea o cuentas propias.
+   En **Cuentas → Traspasos propios** puedes confirmar tus destinos y revisar gastos anteriores.
+   El comprobante saliente basta para reconocer el traspaso por banco y número de cuenta.
    En **Ingresos** declaras lo que esperas recibir. Los abonos se registran al conciliar la cartola.
 4. **Se crea el movimiento.** Se guarda el movimiento y su referencia para evitar duplicados. El cuerpo del correo se
    procesa en memoria y se descarta.

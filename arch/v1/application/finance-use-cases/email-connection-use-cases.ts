@@ -90,6 +90,8 @@ export type EmailAccountDef = {
 }
 
 export type EmailMovementDef = {
+  destination?: EmailEvent["destination"]
+  bankReceivedAt?: Date
   accountKey: string // referencia a EmailAccountDef.key
   bucketKind: BucketKind | null
   externalId: string
@@ -133,6 +135,7 @@ export type EmailStoredBucket = {
 }
 
 export type ResolvedEmailMovement = {
+  destination?: EmailEvent["destination"]
   bankReceivedAt?: Date
   accountId: string
   bucketId: string | null
@@ -172,7 +175,7 @@ export interface EmailSetupStore {
   upsertMovements(
     userId: string,
     movements: ResolvedEmailMovement[]
-  ): Promise<{ createdExternalIds: string[]; ambiguousExternalIds: string[] }>
+  ): Promise<{ createdExternalIds: string[]; ambiguousExternalIds: string[]; ownExternalIds?: string[] }>
   updateBucketAmounts(
     bucketId: string,
     amounts: BucketAmounts & { asOf: Date; reconciledAt?: Date }
@@ -184,7 +187,7 @@ export interface EmailSetupStore {
 }
 
 export type EmailConnectionDeps = {
-  withBankLock?: <T>(userId: string, work: () => Promise<T>) => Promise<T>
+  withBankLock?: <T>(userId: string, work: (store?: EmailSetupStore) => Promise<T>) => Promise<T>
   mailboxes: EmailMailboxRepository
   links: EmailBankLinkRepository
   methods: ConnectionMethodRepository
@@ -585,6 +588,36 @@ export async function scanEmailCandidates(
   }
 }
 
+// Un mensaje puede llegar por más de una página del delta. Una identidad
+// contradictoria no autoriza elegir una de dos cuentas ni proyectar importes.
+function uniqueEmailEvents(parsed: ParsedEmail[]): EmailEvent[] {
+  const byId = new Map<string, EmailEvent | null>()
+  for (const result of parsed) {
+    if (!result.ok) continue
+    const e = result.event
+    const previous = byId.get(e.externalId)
+    if (previous === null) continue
+    if (
+      previous &&
+      (previous.source !== e.source ||
+        previous.amount.toString() !== e.amount.toString() ||
+        JSON.stringify(previous.instrument) !== JSON.stringify(e.instrument) ||
+        JSON.stringify(previous.destination) !==
+          JSON.stringify(e.destination) ||
+        previous.cashLeg?.ref !== e.cashLeg?.ref ||
+        previous.cashLeg?.amount.toString() !== e.cashLeg?.amount.toString())
+    ) {
+      byId.set(e.externalId, null)
+      continue
+    }
+    if (!previous || previous.receivedAt > e.receivedAt)
+      byId.set(e.externalId, e)
+  }
+  return [...byId.values()]
+    .filter((e): e is EmailEvent => !!e)
+    .sort((a, b) => a.receivedAt.getTime() - b.receivedAt.getTime())
+}
+
 // --- Confirmación: crear instrumentos + snapshot + importar el mes (atómico) ---
 
 export type EmailSnapshotInput = {
@@ -723,10 +756,7 @@ export async function confirmEmailSetup(
   const stored = toStoredForMapping(accounts)
   const movements: EmailMovementDef[] = []
   let skipped = 0
-  const events = parsed
-    .filter((p): p is Extract<ParsedEmail, { ok: true }> => p.ok)
-    .map((p) => p.event)
-    .sort((a, b) => a.receivedAt.getTime() - b.receivedAt.getTime())
+  const events = uniqueEmailEvents(parsed)
   skipped += parsed.length - events.length
 
   const projected = new Map<string, EmailBucketDef>() // key: accountKey + kind
@@ -764,6 +794,7 @@ export async function confirmEmailSetup(
       accountKey: target.accountId, // en el mapeo temporal, accountId === key
       bucketKind: target.bucketId as BucketKind | null, // y bucketId === kind
       externalId: debtExternalId,
+      ...(event.destination && { destination: event.destination, bankReceivedAt: event.receivedAt }),
       date: event.date,
       description: event.description,
       amount: event.amount,
@@ -1058,22 +1089,47 @@ export async function syncMailbox(
     else byLink.set(link.id, [message])
   }
 
+  // Ordenar después de deduplicar por banco. Una compra anterior al abono
+  // puede haber usado la línea, que el traspaso posterior no amortiza.
+  const omissions = new Map<EmailBankLink, number>()
+  const timeline = links.flatMap((link) => {
+    const batch = byLink.get(link.id)
+    if (!batch) return []
+    const bank = bankByKey(link.bankProvider, registryOf(deps))
+    const events = uniqueEmailEvents(batch.map(bank.parse))
+    omissions.set(link, batch.length - events.length)
+    return events.map((event) => ({ link, event }))
+  })
+  if (timeline.some(({ event }) => event.destination)) {
+    timeline.sort((a, b) => a.event.receivedAt.getTime() - b.event.receivedAt.getTime())
+  }
+  const groups: { link: EmailBankLink; events: EmailEvent[] }[] = []
+  for (const { link, event } of timeline) {
+    const last = groups.at(-1)
+    // Al acreditar otra cuenta del mismo banco, primero guardar los cargos anteriores.
+    if (last?.link === link && event.destination?.bankKey !== link.bankProvider)
+      last.events.push(event)
+    else groups.push({ link, events: [event] })
+  }
+
   let imported = 0
   let skipped = 0
   const created: string[] = []
   const notifiable: NotifiableMovement[] = []
-  for (const link of links) {
-    const own = byLink.get(link.id)
-    if (!own || own.length === 0) continue
-    const run = () => importIntoLink(deps, link, own, now)
-    const res = deps.withBankLock ? await deps.withBankLock(link.userId, run) : await run()
-    imported += res.imported
-    skipped += res.skipped
-    created.push(...res.created)
-    notifiable.push(...res.notifiable)
-    await deps.links.update(link.id, {
-      skippedCount: link.skippedCount + res.skipped,
-    })
+  const run = async (store = deps.store) => {
+    for (const { link, events } of groups) {
+      const res = await importIntoLink({ ...deps, store }, link, events, now)
+      imported += res.imported
+      omissions.set(link, (omissions.get(link) ?? 0) + res.skipped)
+      created.push(...res.created)
+      notifiable.push(...res.notifiable)
+    }
+  }
+  if (groups.length && deps.withBankLock) await deps.withBankLock(mailbox.userId, run)
+  else await run()
+  for (const [link, count] of omissions) {
+    skipped += count
+    await deps.links.update(link.id, { skippedCount: link.skippedCount + count })
   }
 
   // La importación ya terminada se conserva aunque falle la renovación del webhook.
@@ -1158,7 +1214,7 @@ export async function syncUserMailboxes(
 async function importIntoLink(
   deps: EmailConnectionDeps,
   link: EmailBankLink,
-  messages: BankEmailMessage[],
+  events: EmailEvent[],
   now: Date
 ): Promise<{
   imported: number
@@ -1166,14 +1222,7 @@ async function importIntoLink(
   created: string[]
   notifiable: NotifiableMovement[]
 }> {
-  const bank = bankByKey(link.bankProvider, registryOf(deps))
-  const parsed = messages.map(bank.parse)
-  const events = parsed
-    .filter((p): p is Extract<ParsedEmail, { ok: true }> => p.ok)
-    .map((p) => p.event)
-    .sort((a, b) => a.receivedAt.getTime() - b.receivedAt.getTime())
-  let skipped = parsed.length - events.length
-
+  let skipped = 0
   const { accounts, buckets } = await deps.store.listInstruments(link.bankId!)
   const resolved: ResolvedEmailMovement[] = []
   const byExternalId = new Map<string, EmailEvent>()
@@ -1199,6 +1248,7 @@ async function importIntoLink(
       accountId: target.accountId,
       bucketId: target.bucketId,
       externalId: debtExternalId,
+      ...(event.destination && { destination: event.destination, bankReceivedAt: event.receivedAt }),
       date: event.date,
       description: event.description,
       amount: event.amount,
@@ -1224,7 +1274,7 @@ async function importIntoLink(
     }
   }
 
-  const { createdExternalIds, ambiguousExternalIds } = await deps.store.upsertMovements(
+  const { createdExternalIds, ambiguousExternalIds, ownExternalIds = [] } = await deps.store.upsertMovements(
     link.userId,
     resolved.map(m => ({ ...m, bankReceivedAt: byExternalId.get(m.externalId)?.receivedAt }))
   )
@@ -1233,7 +1283,12 @@ async function importIntoLink(
   // Proyección: SOLO movimientos nuevos y posteriores al snapshot vigente mueven los buckets
   // (reprocesos por webhook/delta no descuentan dos veces).
   const reconciledAt = link.lastBalanceReconciledAt?.getTime() ?? 0
-  const bucketById = new Map(buckets.map((b) => [b.id, { ...b }]))
+  // Los créditos internos del lote ya se escribieron en esta transacción.
+  // Si el destino también tiene cargos, proyectarlos sobre su caja actual.
+  const current = ownExternalIds.length
+    ? (await deps.store.listInstruments(link.bankId!)).buckets
+    : buckets
+  const bucketById = new Map(current.map((b) => [b.id, { ...b }]))
   const touchedAccounts = new Set<string>()
   const createdSet = new Set(createdExternalIds)
   for (const mov of resolved) {
@@ -1281,7 +1336,7 @@ async function importIntoLink(
   await deps.store.markBankSynced(link.bankId!)
 
   const notifiable: NotifiableMovement[] = resolved
-    .filter((m) => createdSet.has(m.externalId) && !m.isInternal)
+    .filter((m) => createdSet.has(m.externalId) && !m.isInternal && !ownExternalIds.includes(m.externalId))
     .map((m) => ({
       description: m.description,
       amount: m.amount.toMajor(),

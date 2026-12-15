@@ -94,6 +94,8 @@ async function resolveUser(email: string, nombre: string) {
   // banco. Las categorías (y sus límites) las borra la limpieza de más abajo, común a los dos caminos.
   await prisma.emailMailbox.deleteMany({ where: { userId: existing.id } })
   await prisma.bankConnectionMethod.deleteMany({ where: { userId: existing.id } })
+  await prisma.ownTransferTarget.deleteMany({ where: { userId: existing.id } })
+  await prisma.userSetting.deleteMany({ where: { userId: existing.id, key: "own_transfer_rut_hash" } })
   await prisma.bank.deleteMany({ where: { userId: existing.id } })
   await prisma.monthlyBudget.deleteMany({ where: { userId: existing.id } })
   return { id: existing.id, fresh: true }

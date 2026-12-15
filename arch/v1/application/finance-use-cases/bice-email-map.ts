@@ -9,6 +9,10 @@
 import type { BankEmailMessage } from "../../domain/finance/email-connection.domain.ts"
 import {
   cleanupName,
+  destinationSection,
+  parseTransferDestination,
+  transferField,
+  transferName,
   dayOf,
   emailEvent,
   htmlToText,
@@ -78,13 +82,10 @@ function parseBiceDate(text: string, receivedAt: Date): Date {
 }
 
 // Destinatario de una transferencia enviada: el "Nombre" de la sección de destino. Se acota a esa
-// sección porque el saludo del cuerpo trae el nombre del propio titular. RUT, correo y número de
-// cuenta del destinatario NO se extraen.
+// sección porque el saludo del cuerpo trae el nombre del propio titular. La descripción conserva
+// solo el nombre; la identidad del destino se extrae por separado y queda solo en memoria.
 function parseDestinatario(text: string): string | null {
-  const i = text.search(/cuenta de destino/i)
-  if (i === -1) return null
-  const name = labeled(text.slice(i), "nombre")
-  return name ? cleanupName(name) : null
+  return transferName(transferField(destinationSection(text) ?? "", "nombre"))
 }
 
 // Cuenta de cargo del pago de tarjeta: "Medio de pago | Cuenta corriente N° 78497402". Esta
@@ -117,6 +118,7 @@ export function parseBiceEmail(msg: BankEmailMessage): ParsedEmail {
       tefId: null,
       kind: "expense",
       source: "transferencia",
+      destination: parseTransferDestination(destinationSection(text)),
       amount,
       description: destinatario
         ? `Transferencia a ${destinatario}`

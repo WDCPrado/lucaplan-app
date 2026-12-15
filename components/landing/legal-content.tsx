@@ -140,9 +140,9 @@ export const LEGAL = {
         <H>4. Encargados y terceros</H>
         <p>
           (a) Conexión por correo: interviene el proveedor de tu buzón —
-          Microsoft (Microsoft Graph) para cuentas Outlook y, cuando esté
-          disponible, Google para cuentas Gmail —; Luca Plan accede con un
-          permiso delegado de solo lectura y guarda el token de acceso cifrado
+          Microsoft (Microsoft Graph) para cuentas Outlook y
+          Google (Gmail API) para cuentas Gmail —. Luca Plan accede con un
+          permiso delegado de solo lectura y guarda el token de renovación cifrado
           en el servidor. Tus claves bancarias nunca se solicitan ni se
           transmiten. (b) Proveedor de IA: para categorizar, se envían
           descripciones y montos de movimientos, junto a los nombres y

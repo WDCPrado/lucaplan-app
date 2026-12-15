@@ -284,7 +284,7 @@ model BalanceBucket {
 model EmailMailbox {
   id                    String          @id @default(uuid())
   userId                String
-  emailProvider         String          @default("outlook") // proveedor de correo (solo outlook en v1)
+  emailProvider         String          @default("outlook") // proveedor de correo (outlook o gmail)
   emailAddress          String
   status                String          @default("active") // active | reauth_required | error
   refreshTokenEnc       String // ciphertext+tag AES-256-GCM (base64)
@@ -299,7 +299,7 @@ model EmailMailbox {
   updatedAt             DateTime        @updatedAt
   links                 EmailBankLink[]
 
-  @@unique([userId, emailAddress])
+  @@unique([userId, emailProvider, emailAddress])
   @@index([subscriptionId])
   @@map("email_mailbox")
 }
@@ -320,6 +320,8 @@ model EmailBankLink {
   lastBalanceReconciledAt DateTime? // fecha/hora del snapshot manual vigente (la proyección parte aquí)
   createdAt               DateTime     @default(now()) // fija el cierre de la carga inicial de este banco
   sourceChangedAt         DateTime?
+  suggestedSince          DateTime?
+  replaySince             DateTime?
   suggestedMailboxId      String? // sin FK, se valida al leer los buzones del usuario
   updatedAt               DateTime     @updatedAt
 

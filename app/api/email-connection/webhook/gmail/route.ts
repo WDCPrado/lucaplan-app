@@ -1,0 +1,26 @@
+import { withLock } from "@/arch/shared/mutex"
+import { syncMailbox } from "@/arch/v1/application/finance-use-cases/email-connection-use-cases"
+import {
+  makeEmailConnectionDeps,
+  emailMailboxRepository,
+} from "@/arch/v1/infrastructure/database/prisma/email-connection.infrastructure"
+import { handleGmailPush } from "@/arch/v1/infrastructure/http/gmail/gmail-push"
+
+export async function POST(req: Request) {
+  return handleGmailPush(req, {
+    audience: process.env.GMAIL_WEBHOOK_URL ?? "",
+    account: process.env.GMAIL_PUSH_SERVICE_ACCOUNT ?? "",
+    subscription: process.env.GMAIL_PUBSUB_SUBSCRIPTION ?? "",
+    async sync(address) {
+      const deps = makeEmailConnectionDeps()
+      for (const mailbox of await emailMailboxRepository.listGmailByAddress(
+        address
+      )) {
+        if (mailbox.status === "reauth_required") continue
+        await withLock(`email:${mailbox.userId}`, () =>
+          syncMailbox(deps, mailbox.id)
+        )
+      }
+    },
+  })
+}

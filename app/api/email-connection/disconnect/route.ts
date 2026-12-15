@@ -23,12 +23,13 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const body = (await req.json().catch(() => ({}))) as {
     linkId?: string
+    pendingOnly?: boolean
     bankId?: string
     mailboxId?: string
   }
   return withUser(req, async (userId) => {
     const deps = makeEmailConnectionDeps()
-    if (body.linkId) await disconnectBankLink(deps, userId, body.linkId)
+    if (body.linkId) await disconnectBankLink(deps, userId, body.linkId, body.pendingOnly === true)
     else if (body.bankId) await disconnectBankById(deps, userId, body.bankId)
     else if (body.mailboxId)
       await disconnectMailbox(deps, userId, body.mailboxId)

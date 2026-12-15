@@ -1,13 +1,18 @@
-// Claves de terceros de la instalación (WDC-181): OpenAI, Outlook y Resend. Se resuelven del
-// entorno y, si no están ahí, de lo guardado en Ajustes (cifrado si es secreto). Solo tipos y ports.
+// Claves de terceros de la instalación. Se resuelven del entorno y, si no están ahí,
+// de lo guardado en Ajustes (cifrado si es secreto).
 import type { IntegrationKey } from "../../../../lib/integration-settings-schemas.ts"
 
-// Una fila guardada: `value` tal cual quedó en la base (cifrado si la clave es secreta).
+// La guía de Ajustes y la autorización de Google deben usar exactamente la misma URL.
+export const gmailRedirectUri = (env: Record<string, string | undefined>) =>
+  env.GMAIL_REDIRECT_URI?.trim() ||
+  `${(env.BETTER_AUTH_URL?.trim() || "http://localhost:3000").replace(/\/+$/, "")}/api/email-connection/callback`
+
 // Instalación local: development fuera de Railway. Ahí el código de login sale en consola y los
 // secretos se cifran con la llave del archivo de desarrollo.
 export const isLocalInstall = (env: Record<string, string | undefined>) =>
   env.NODE_ENV === "development" && !env.RAILWAY_ENVIRONMENT_NAME
 
+// Una fila guardada: `value` tal cual quedó en la base (cifrado si la clave es secreta).
 export type StoredIntegration = { key: IntegrationKey; value: string; updatedAt: Date }
 
 export interface IntegrationSettingsRepository {

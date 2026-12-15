@@ -18,6 +18,7 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => ({}))) as {
     provider?: string
     bankProvider?: string
+    mailboxOnly?: boolean
     label?: string
   }
   return withUser(req, async (userId) => {
@@ -32,10 +33,10 @@ export async function POST(req: Request) {
     if (!(await provider.oauth.isConfigured()))
       return { ok: false, error: provider.notConfiguredError }
     // Falla acá si el banco no existe, antes de mandar al usuario al proveedor.
-    const bank = bankByKey(body.bankProvider ?? "bancochile")
+    const bank = body.mailboxOnly === true ? null : bankByKey(body.bankProvider ?? "bancochile")
     const state = signOAuthState(userId, {
       provider: provider.key,
-      bankProvider: bank.key,
+      bankProvider: bank?.key,
       label: body.label?.trim() || null,
     })
     const { url, pkceVerifier, secureCookie } =

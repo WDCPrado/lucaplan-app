@@ -4,15 +4,19 @@
 // persiste el BUZÓN con el refresh token cifrado; después vincula a ese buzón el banco que venía
 // firmado en el estado. Nunca expone tokens al navegador: termina con un redirect al dashboard con
 // un flag de resultado.
+import { after } from "next/server"
+import { withLockWaiting } from "@/arch/shared/mutex"
 import { cookies } from "next/headers"
 import { sessionGateway } from "@/arch/v1/infrastructure/auth/session.gateway"
 import { OAuthStateError } from "@/arch/v1/domain/finance/email-connection.domain"
 import {
   addBankLink,
   connectMailbox,
+  syncMailbox,
 } from "@/arch/v1/application/finance-use-cases/email-connection-use-cases"
 import {
   connectionMethodRepository,
+  makeEmailConnectionDeps,
   emailBankLinkRepository,
   emailMailboxRepository,
 } from "@/arch/v1/infrastructure/database/prisma/email-connection.infrastructure"
@@ -81,7 +85,14 @@ export async function GET(req: Request) {
 
     // Reconexión pura (sin banco en el estado): el buzón recupera su autorización y todos sus
     // bancos vuelven a sincronizar sin tocar nada más.
-    if (!intent.bankProvider) return redirectTo(req, { outlook: "reconnected" })
+    if (!intent.bankProvider) {
+      after(async () => {
+        const deps = makeEmailConnectionDeps()
+        await withLockWaiting(`email:${userId}`, () => syncMailbox(deps, mailbox.id))
+          .catch(() => {}) // el estado del buzón indica si hace falta reintentar
+      })
+      return redirectTo(req, { outlook: "reconnected" })
+    }
 
     const existing = await emailBankLinkRepository.listByMailbox(mailbox.id)
     const already = existing.find((l) => l.bankProvider === intent.bankProvider)

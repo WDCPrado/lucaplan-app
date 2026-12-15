@@ -45,7 +45,7 @@ test("un incidente transitorio notifica una vez incluso con fallos concurrentes 
   await markSyncError(deps, row(), error)
   assert.equal(row().status, "error")
   assert.equal(notices.length, 1)
-  assert.equal(notices[0].url, "/settings")
+  assert.equal(notices[0].url, "/dashboard")
   assert.doesNotMatch(JSON.stringify([row().lastError, notices]), /SECRET|privado|cuerpo/)
   assert.doesNotMatch(notices[0].body, /reconecta/i)
 })

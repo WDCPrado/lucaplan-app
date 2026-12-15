@@ -54,7 +54,7 @@ export function ConnectSection() {
         <div data-story>
           <h2 className={styles.title}>Conexión de solo lectura</h2>
           <p className={styles.lead}>
-            Una sola cuenta de Outlook puede recibir avisos de varios bancos.
+            Puedes recibir avisos de varios bancos en Gmail u Outlook.
             El permiso cubre el buzón completo. Luca Plan filtra por remitente,
             importa los avisos bancarios y descarta el cuerpo de los correos.
           </p>
@@ -80,8 +80,7 @@ export function ConnectSection() {
           </ul>
           <p className="mt-4 text-pretty text-ink-2">
             Próximamente podrás conectar{" "}
-            {new Intl.ListFormat("es").format(COMING_SOON_BANKS)}. También
-            llegará el soporte para Gmail.
+            {new Intl.ListFormat("es").format(COMING_SOON_BANKS)}.
           </p>
         </div>
       </div>

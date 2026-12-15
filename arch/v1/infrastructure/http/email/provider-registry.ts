@@ -10,6 +10,8 @@
 import type { BankMailProvider } from "../../../domain/finance/email-connection.domain.ts"
 import { EmailConnectionNotFoundError } from "../../../domain/finance/email-connection.domain.ts"
 import { prisma } from "../../database/prisma/client.ts"
+import { gmailMailProvider } from "../gmail/gmail.provider.ts"
+import { gmailOAuth } from "../gmail/gmail-oauth.ts"
 import { msgraphMailProvider } from "../outlook/msgraph.provider.ts"
 import { outlookOAuth } from "../outlook/outlook-oauth.ts"
 import {
@@ -29,7 +31,15 @@ export const OUTLOOK: EmailProviderDefinition = {
   mail: msgraphMailProvider,
 }
 
-export const EMAIL_PROVIDER_REGISTRY: EmailProviderRegistry = [OUTLOOK]
+export const GMAIL: EmailProviderDefinition = {
+  key: "gmail",
+  name: "Gmail",
+  notConfiguredError: "Gmail requiere GMAIL_CLIENT_ID y GMAIL_CLIENT_SECRET en el servidor",
+  oauth: gmailOAuth,
+  mail: gmailMailProvider,
+}
+
+export const EMAIL_PROVIDER_REGISTRY: EmailProviderRegistry = [OUTLOOK, GMAIL]
 
 // Proveedor por defecto cuando la petición no dice cuál. Sostiene a los buzones creados antes de
 // que la conexión distinguiera proveedores: su columna quedó en "outlook" por el default de la

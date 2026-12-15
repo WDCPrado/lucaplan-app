@@ -9,6 +9,7 @@ import { toast } from "sonner"
 import {
   INTEGRATION_KEYS,
   KEYS_WITH_SPACES,
+  integrationValue,
   valueFor,
   type IntegrationKey,
   type IntegrationsStatus,
@@ -43,6 +44,8 @@ export const KEY_LABEL: Record<IntegrationKey, string> = {
   OUTLOOK_CLIENT_ID: "Client ID",
   OUTLOOK_CLIENT_SECRET: "Client secret",
   OUTLOOK_TENANT: "Tenant",
+  GMAIL_CLIENT_ID: "Client ID",
+  GMAIL_CLIENT_SECRET: "Client secret",
   RESEND_API_KEY: "Clave de API",
   RESEND_FROM: "Remitente",
 }
@@ -54,13 +57,14 @@ export type SaveIntegrations = (
 
 type Entry = IntegrationsStatus["entries"][number]
 
-const GROUP_NAME = { openai: "OpenAI", outlook: "Outlook", resend: "Resend" }
+const GROUP_NAME = { openai: "OpenAI", outlook: "Outlook", gmail: "Gmail", resend: "Resend" }
 
 // Lo que ayuda a pegar el valor correcto; los secretos nunca muestran el actual.
 const PLACEHOLDER: Partial<Record<IntegrationKey, string>> = {
   OPENAI_MODEL: "gpt-4o-mini",
   OUTLOOK_CLIENT_ID: "00000000-0000-0000-0000-000000000000",
   OUTLOOK_TENANT: "consumers",
+  GMAIL_CLIENT_ID: "123456789-abc.apps.googleusercontent.com",
   RESEND_FROM: "Luca Plan <codigos@tudominio.cl>",
 }
 
@@ -178,6 +182,7 @@ function IntegrationForm({
     <>
       <form
         id={formId}
+        noValidate
         onSubmit={form.handleSubmit(({ value }) => send(value))}
         className="flex flex-col gap-6"
       >
@@ -193,6 +198,7 @@ function IntegrationForm({
           <FinanceField
             id={fieldId}
             label={KEY_LABEL[entry.key]}
+            required
             error={errors.value?.message}
             hint={HINT[entry.key]}
           >
@@ -208,7 +214,8 @@ function IntegrationForm({
                     : sanitized((v) => v.replace(/\s/g, ""))
                 )}
                 type={secret && !reveal ? "password" : "text"}
-                maxLength={500}
+                required
+                maxLength={integrationValue.maxLength ?? undefined}
                 autoComplete="off"
                 autoCapitalize="off"
                 autoCorrect="off"

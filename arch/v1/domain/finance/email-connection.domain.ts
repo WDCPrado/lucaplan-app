@@ -57,6 +57,8 @@ export type EmailBankLink = {
   status: EmailLinkStatus
   createdAt: Date // fija el cierre de la carga inicial de este banco
   sourceChangedAt?: Date | null
+  suggestedSince?: Date | null
+  replaySince?: Date | null
   suggestedMailboxId?: string | null // al leer, filtrar por los buzones del usuario
   skippedCount: number // correos de ESTE banco que no pudieron convertirse en movimiento
   lastBalanceReconciledAt: Date | null // snapshot manual vigente; la proyección parte aquí
@@ -148,7 +150,8 @@ export interface EmailMailboxRepository {
   findById(id: string): Promise<EmailMailbox | null>
   findByAddress(
     userId: string,
-    emailAddress: string
+    emailAddress: string,
+    emailProvider: string
   ): Promise<EmailMailbox | null>
   // Webhook: localiza el buzón dueño de la suscripción notificada. Null si no existe.
   findBySubscriptionId(subscriptionId: string): Promise<EmailMailbox | null>
@@ -198,7 +201,8 @@ export interface EmailSourceStore {
     userId: string,
     linkId: string,
     fromMailboxId: string,
-    toMailboxId: string
+    toMailboxId: string,
+    since: Date
   ): Promise<void>
 }
 

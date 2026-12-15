@@ -39,6 +39,7 @@ test("usuario nuevo: el onboarding no está terminado, y dice si hay IA y Outloo
     completed: false,
     aiAvailable: true,
     outlookAvailable: true,
+    gmailAvailable: false,
   })
   // Bordes: clave vacía no cuenta; Outlook necesita las dos variables.
   for (const [env, expected] of [

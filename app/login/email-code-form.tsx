@@ -26,6 +26,70 @@ import { PasskeySignIn } from "./passkey-sign-in"
 const STEP_CLASS =
   "flex flex-col gap-4 animate-in fade-in-0 slide-in-from-right-4 duration-200 motion-reduce:animate-none"
 
+export function LocalDemoSignIn({
+  demo,
+  onChangeEmail,
+}: {
+  demo: { email: string; otp: string }
+  onChangeEmail: () => void
+}) {
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function enter() {
+    if (pending) return
+    setPending(true)
+    setError(null)
+    try {
+      const sent = await authClient.emailOtp.sendVerificationOtp({
+        email: demo.email,
+        type: "sign-in",
+      })
+      if (sent.error) {
+        setError(loginErrorMessage(sent.error.status))
+        return
+      }
+      const session = await authClient.signIn.emailOtp(demo)
+      if (session.error) {
+        setError(loginErrorMessage(session.error.status, true))
+        return
+      }
+      const current = await authClient.getSession()
+      if (current.data?.user.email !== demo.email) {
+        setError("Esta vista no guardó la sesión. Abre la demo en otra pestaña.")
+        return
+      }
+      setError(finishSignIn(session.data))
+    } catch {
+      setError(loginErrorMessage(undefined, true))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3" aria-busy={pending}>
+      <p className="text-center text-ink-2">{demo.email}</p>
+      {error && (
+        <p role="alert" className="text-callout text-destructive">
+          {error}
+        </p>
+      )}
+      <Button type="button" size="lg" disabled={pending} onClick={enter}>
+        {pending ? "Ingresando…" : "Ingresar"}
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        disabled={pending}
+        onClick={onChangeEmail}
+      >
+        Usar otro correo
+      </Button>
+    </div>
+  )
+}
+
 // Con el registro cerrado, un correo nuevo no recibe código: el texto no lo promete.
 // `codeInConsole`: el servidor imprime el código en vez de enviarlo (printsLoginCodeLocally).
 export function EmailCodeForm({

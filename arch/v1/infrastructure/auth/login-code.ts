@@ -55,6 +55,26 @@ export function devLoginCode(
   return local || demoEnvironment(env) ? "000000" : null
 }
 
+export function localDemoLogin(host: string | null, env: DemoEnv = process.env) {
+  if (env.RAILWAY_ENVIRONMENT_NAME || !/^localhost(?::\d+)?$/i.test(host ?? ""))
+    return null
+  const otp = devLoginCode(env)
+  return otp ? { email: DEMO_EMAIL, otp } : null
+}
+
+// La vista integrada de desarrollo tiene un sitio superior distinto a localhost.
+export function localSessionOptions(origin: string | undefined, env: DemoEnv = process.env) {
+  if (!origin || !localDemoLogin(new URL(origin).host, env))
+    return undefined
+  return {
+    cookies: {
+      session_token: {
+        attributes: { sameSite: "none", secure: true, partitioned: true, httpOnly: true },
+      },
+    },
+  } as const
+}
+
 /**
  * Registro abierto: un correo nuevo entra con el mismo código y su cuenta se crea al verificarlo.
  * Solo con `SIGNUP_OPEN=true` exacto, o siempre en `NODE_ENV=development`. Cerrado, un correo

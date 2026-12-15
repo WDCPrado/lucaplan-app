@@ -8,6 +8,8 @@ import {
   assertLoginCodeRequest,
   createLoginCodePlugin,
   devLoginCode,
+  localDemoLogin,
+  localSessionOptions,
   PASSWORD_DISABLED_PATHS,
 } from "./login-code.ts"
 
@@ -52,6 +54,7 @@ function fixture({ verified = true, banned = false, rateLimit = false } = {}) {
   }
   const auth = betterAuth({
     baseURL: "http://localhost:3154",
+    advanced: localSessionOptions("http://localhost:3154", { NODE_ENV: "development" }),
     secret: "wdc154-test-secret-only-not-a-real-secret-123456",
     database: memoryAdapter(db),
     emailAndPassword: { enabled: false },
@@ -91,6 +94,18 @@ function fixture({ verified = true, banned = false, rateLimit = false } = {}) {
     post("/sign-in/email-otp", { email, otp: code })
   return { db, sent, post, send, verify }
 }
+
+test("En la vista integrada de localhost el acceso conserva una sesión aislada por sitio", async () => {
+  const f = fixture()
+  await f.send()
+  const cookie = (await f.verify()).headers.get("set-cookie") ?? ""
+  for (const attr of ["HttpOnly", "SameSite=None", "Secure", "Partitioned"])
+    assert.ok(cookie.includes(attr), attr)
+  const origin = "http://localhost:3154"
+  assert.equal(localSessionOptions(origin, { NODE_ENV: "production" }), undefined)
+  assert.equal(localSessionOptions(origin, { NODE_ENV: "development", RAILWAY_ENVIRONMENT_NAME: "pr-1" }), undefined)
+  assert.equal(localSessionOptions("https://app.example.com", { NODE_ENV: "development" }), undefined)
+})
 
 test("OTP inicia sesión con el mismo usuario, dura 30 días y consume el código", async () => {
   const f = fixture()
@@ -207,6 +222,19 @@ test("rate limit del servidor limita solicitudes aunque se omita el contador UI"
   for (let i = 0; i < 3; i++) assert.equal((await f.send()).status, 200)
   assert.equal((await f.send()).status, 429)
   assert.equal(f.sent.length, 3)
+})
+
+test("Solo el desarrollo local ofrece ingreso directo con la cuenta demo", () => {
+  assert.deepEqual(localDemoLogin("localhost:3154", { NODE_ENV: "development" }), {
+    email: "demo@lucaplan.cl", otp: "000000",
+  })
+  assert.equal(localDemoLogin("localhost:3154", { NODE_ENV: "production" }), null)
+  assert.equal(localDemoLogin("localhost:3154", {}), null)
+  for (const host of [null, "localhost.example.org", "192.168.1.50:3154", "app.example.org"])
+    assert.equal(localDemoLogin(host, { NODE_ENV: "development" }), null)
+  for (const RAILWAY_ENVIRONMENT_NAME of ["development", "production", "pr-17"]) {
+    assert.equal(localDemoLogin("localhost:3154", { NODE_ENV: "development", RAILWAY_ENVIRONMENT_NAME, LUCA_DEMO: "true" }), null)
+  }
 })
 
 test("código fijo 000000 en desarrollo local y en un entorno de PR de Railway; nunca en producción", async () => {

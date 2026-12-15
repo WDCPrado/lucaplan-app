@@ -98,6 +98,7 @@ export function SyncBancoChileButton({
         onOpenChange={setOpen}
         dismissible={!locked}
         title="Bancos y correos"
+        className="wrap-anywhere"
       >
         {loadError ? (
           <div className="flex flex-col items-start gap-2">
@@ -107,6 +108,7 @@ export function SyncBancoChileButton({
             <Button type="button" variant="secondary" onClick={loadStatus}>
               Reintentar
             </Button>
+            <OwnTransfersEntry />
           </div>
         ) : (
           <OutlookBankConnection
@@ -114,9 +116,11 @@ export function SyncBancoChileButton({
             resumeLinkId={resumeLinkId}
             onReload={reloadOutlook}
             onImportingChange={setLocked}
-          />
+          >
+            {/* Conserva el diálogo abierto cuando el escaneo cambia el orden de las filas. */}
+            <OwnTransfersEntry key="own-transfers" />
+          </OutlookBankConnection>
         )}
-        {!locked && <OwnTransfersEntry />}
       </ResponsiveModal>
     </>
   )

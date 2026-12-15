@@ -5,7 +5,22 @@ import { useRouter } from "next/navigation"
 import { Controller, useForm, useWatch } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
-import { ArrowLeftRight, ChevronRight } from "lucide-react"
+import {
+  ArrowLeftRight,
+  ChevronDown,
+  ChevronRight,
+  Landmark,
+  ListChecks,
+  MailSearch,
+  Plus,
+  IdCard,
+  type LucideIcon,
+} from "lucide-react"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -27,6 +42,7 @@ import {
   type OwnTransferAction,
   type OwnTransferView,
 } from "@/lib/own-transfer-schemas"
+import { plural } from "@/lib/bank-setup-guidance"
 import { formatCLP } from "@/lib/finance-format"
 import { FinanceField } from "../finance-form-field"
 import { ownTransfersRequest } from "./http"
@@ -100,14 +116,14 @@ export function OwnTransfersEntry({
       for (const next of actions) setView(await ownTransfersRequest(next))
       setNotice(
         action.action === "scan"
-          ? "Búsqueda terminada. Revisa las sugerencias y los gastos anteriores disponibles."
+          ? "Búsqueda terminada. Puedes revisar los resultados en cada sección."
           : action.action === "rut"
-            ? "RUT guardado. Las sugerencias usarán esta identificación."
+            ? "RUT guardado. Ahora puedes confirmar las cuentas que coincidan con tu RUT."
             : action.action === "review"
               ? action.decision === "apply"
                 ? "Gastos reclasificados como traspasos propios."
                 : "Revisión omitida. Los gastos mantienen su clasificación."
-              : "Destino guardado. Los gastos anteriores solo cambian si los reclasificas abajo."
+              : "Cuenta confirmada. Tus gastos anteriores se mantienen hasta que los revises."
       )
       return true
     } catch (e) {
@@ -137,7 +153,9 @@ export function OwnTransfersEntry({
             Traspasos propios
           </span>
           <span aria-live="polite" className="block text-caption text-ink-2">
-            {pending ? `${pending} por revisar` : "Gestionar mis destinos"}
+            {pending
+              ? `${pending} por revisar`
+              : "Identificar transferencias entre mis cuentas"}
           </span>
         </span>
         <ChevronRight aria-hidden className="size-4 shrink-0 text-ink-3" />
@@ -148,10 +166,13 @@ export function OwnTransfersEntry({
         dismissible={!busy}
         title="Traspasos propios"
       >
-        <div className="flex min-w-0 flex-col gap-6" aria-busy={busy}>
+        <div
+          className="flex min-w-0 flex-col gap-5 wrap-anywhere has-[[data-slot=modal-footer]]:pb-[calc(var(--pad-sheet)+env(safe-area-inset-bottom))]"
+          aria-busy={busy}
+        >
           <p className="text-callout text-ink-2">
-            Identifica las cuentas que son tuyas para reconocer tus traspasos.
-            Confirmar un destino no cambia tus gastos anteriores.
+            Cuando mueves plata entre tus cuentas, Luca Plan puede reconocer el
+            traspaso y evitar que cuente como gasto.
           </p>
           {visibleError && (
             <div role="alert" className="text-callout text-destructive">
@@ -182,68 +203,85 @@ export function OwnTransfersEntry({
           {!view ? (
             <p role="status" className="text-callout text-ink-2">
               {visibleError
-                ? "Puedes volver a intentar cargar tus destinos."
-                : "Cargando destinos…"}
+                ? "Puedes volver a intentar cargar tus cuentas."
+                : "Cargando tus cuentas…"}
             </p>
           ) : (
             <>
-              <RutForm hasRut={view.hasRut} busy={busy} act={act} />
-              {view.hasAmbiguous && (
-                <p role="status" className="text-callout">
-                  Hay cuentas del mismo banco con la misma terminación. Para distinguirlas, registra el número completo de cada cuenta propia.
-                </p>
-              )}
-              <RegisterForm
-                key={accountId ?? "all"}
-                view={view}
-                accountId={accountId}
-                busy={busy}
-                act={act}
-              />
-              <ModalSection title="Destinos confirmados" plain>
-                {view.targets.length === 0 ? (
-                  <p className="text-callout text-ink-2">
-                    Aún no has registrado destinos propios.
-                  </p>
-                ) : (
-                  <ul className="divide-y divide-border">
-                    {view.targets.map((target, index) => (
-                      <li
-                        key={`${target.bankKey}-${target.last4}-${index}`}
-                        className="py-3 text-callout"
-                      >
-                        <p className="font-semibold">
-                          {bankName(target.bankKey)} · •••• {target.last4}
-                        </p>
-                        <p className="text-ink-2">
-                          {view.accounts.find((a) => a.id === target.accountId)
-                            ?.name ??
-                            (target.accountId
-                              ? "Cuenta vinculada"
-                              : "Sin cuenta vinculada")}
-                        </p>
-                        {!target.accountId && (
-                          <p className="text-caption text-ink-3">
-                            Al conectar este banco, ingresa de nuevo el número
-                            bancario arriba y elige la cuenta para vincularla.
-                          </p>
-                        )}
-                      </li>
-                    ))}
+              <ModalSection
+                title="Mis cuentas"
+                className="divide-y divide-border"
+              >
+                {view.targets.length > 0 && (
+                  <ul
+                    aria-label="Cuentas confirmadas"
+                    className="divide-y divide-border"
+                  >
+                    {view.targets.map((target, index) => {
+                      const account = view.accounts.find(
+                        (a) => a.id === target.accountId
+                      )
+                      const bank = bankName(target.bankKey)
+                      return (
+                        <li
+                          key={`${target.bankKey}-${target.last4}-${index}`}
+                          className="flex items-center gap-3 px-4 py-3"
+                        >
+                          <Landmark
+                            aria-hidden
+                            className="size-5 shrink-0 text-ink-2"
+                          />
+                          <div className="min-w-0">
+                            <p className="font-semibold">
+                              {bank} · •••• {target.last4}
+                            </p>
+                            <p className="text-caption text-ink-2">
+                              {target.accountId
+                                ? (account?.name ?? "Cuenta propia confirmada")
+                                : "Cuenta propia sin vincular. Para vincularla, vuelve a registrarla y elige la cuenta conectada."}
+                            </p>
+                          </div>
+                        </li>
+                      )
+                    })}
                   </ul>
                 )}
-              </ModalSection>
-              <ModalSection
-                title={`Sugerencias (${view.suggestions.length})`}
-                plain
-                footer="Solo se proponen destinos cuyo RUT coincide con el tuyo. Confirmar propiedad no reclasifica gastos anteriores."
-              >
-                {!view.suggestions.length ? (
-                  <p className="text-callout text-ink-2">
-                    Sin sugerencias pendientes.
-                  </p>
-                ) : (
-                  view.suggestions.map((s) => (
+                <TransferSection
+                  icon={Plus}
+                  title="Registrar una cuenta"
+                  description="Agrega una cuenta por su número, incluso si el banco no está conectado."
+                >
+                  <RegisterForm
+                    key={accountId ?? "all"}
+                    view={view}
+                    accountId={accountId}
+                    busy={busy}
+                    act={act}
+                  />
+                </TransferSection>
+                <TransferSection
+                  icon={IdCard}
+                  title="Sugerencias por RUT"
+                  count={view.suggestions.length}
+                  description={
+                    view.hasAmbiguous
+                      ? "Hay cuentas con la misma terminación. Registra sus números completos."
+                      : !view.hasRut
+                        ? "Guarda tu RUT para encontrar cuentas a tu nombre. Es opcional."
+                        : view.suggestions.length
+                          ? "Revisa las cuentas que encontramos con tu RUT."
+                          : "Sin sugerencias pendientes. Aquí puedes cambiar tu RUT."
+                  }
+                >
+                  <RutForm hasRut={view.hasRut} busy={busy} act={act} />
+                  {view.hasAmbiguous && (
+                    <p role="status" className="text-ink-2">
+                      Hay cuentas del mismo banco con la misma terminación. En
+                      «Registrar una cuenta», ingresa el número completo de cada
+                      una.
+                    </p>
+                  )}
+                  {view.suggestions.map((s) => (
                     <SuggestionForm
                       key={s.transactionId}
                       suggestion={s}
@@ -251,27 +289,50 @@ export function OwnTransfersEntry({
                       busy={busy}
                       act={act}
                     />
-                  ))
-                )}
+                  ))}
+                </TransferSection>
               </ModalSection>
-              <HistoryReview history={view.history} busy={busy} act={act} />
+
               <ModalSection
-                title="Buscar destinos anteriores"
-                plain
-                footer="Relee los correos de operaciones que ya existen en Luca Plan. Después podrás confirmar destinos y revisar sus gastos."
+                title="Transferencias anteriores"
+                className="divide-y divide-border"
               >
-                <Button
+                <button
                   type="button"
-                  variant="secondary"
                   disabled={busy}
                   onClick={() => void act({ action: "scan" })}
+                  className="flex min-h-11 w-full items-center gap-3 px-4 py-3 text-left hover:bg-surface-3 disabled:opacity-45"
                 >
-                  Buscar en correos anteriores
-                </Button>
-                {!view.hasRut && (
-                  <p className="mt-2 text-caption text-ink-3">
-                    Guarda tu RUT para recibir sugerencias de cuentas sin
-                    registrar.
+                  <MailSearch
+                    aria-hidden
+                    className="size-5 shrink-0 text-primary"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-semibold text-primary">
+                      Buscar en correos
+                    </span>
+                    <span className="mt-1 block text-caption text-ink-2">
+                      Revisa comprobantes ya importados para detectar traspasos.
+                      Tus gastos siguen igual.
+                    </span>
+                  </span>
+                </button>
+                {view.history.length > 0 ? (
+                  <TransferSection
+                    icon={ListChecks}
+                    title="Revisar gastos"
+                    count={view.history.length}
+                    description="Corrige traspasos entre tus cuentas que se registraron como gastos."
+                  >
+                    <HistoryReview
+                      history={view.history}
+                      busy={busy}
+                      act={act}
+                    />
+                  </TransferSection>
+                ) : (
+                  <p className="px-4 py-3 text-callout text-ink-2">
+                    No hay gastos por revisar.
                   </p>
                 )}
               </ModalSection>
@@ -280,6 +341,51 @@ export function OwnTransfersEntry({
         </div>
       </ResponsiveModal>
     </>
+  )
+}
+
+// Cada acción pertenece a su sección. El pie fijo del modal taparía las filas siguientes.
+const sectionActions = "static mx-0 mt-3 bg-transparent px-0 py-0 md:pb-0"
+
+function TransferSection({
+  icon: Icon,
+  title,
+  description,
+  count,
+  children,
+}: {
+  icon: LucideIcon
+  title: string
+  description: string
+  count?: number
+  children: React.ReactNode
+}) {
+  return (
+    <Collapsible>
+      <CollapsibleTrigger className="group flex min-h-11 w-full items-center gap-3 rounded-t-[inherit] px-4 py-3 text-left hover:bg-surface-3 data-[state=closed]:rounded-b-[inherit] data-[state=open]:bg-surface-3">
+        <Icon aria-hidden className="size-5 shrink-0 text-primary" />
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold">
+            {title}
+            {count ? ` (${count})` : ""}
+          </span>
+          <span className="mt-1 block text-caption text-ink-2">
+            {description}
+          </span>
+        </span>
+        <ChevronDown
+          aria-hidden
+          className="size-4 shrink-0 text-ink-2 group-data-[state=open]:rotate-180"
+        />
+      </CollapsibleTrigger>
+      {/* Mantener el formulario montado conserva lo escrito al consultar otra sección. */}
+      <CollapsibleContent
+        forceMount
+        className="flex min-w-0 flex-col gap-3 border-t border-rule-strong p-4 text-callout data-[state=closed]:hidden"
+      >
+        {children}
+      </CollapsibleContent>
+    </Collapsible>
   )
 }
 
@@ -305,21 +411,17 @@ function RutForm({
   const [editing, setEditing] = useState(false)
   if (hasRut && !editing)
     return (
-      <ModalSection title="Mi RUT" plain>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-callout text-ink-2">
-            RUT guardado para identificar sugerencias.
-          </p>
-          <Button
-            type="button"
-            variant="ghost"
-            disabled={busy}
-            onClick={() => setEditing(true)}
-          >
-            Cambiar RUT
-          </Button>
-        </div>
-      </ModalSection>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-callout text-ink-2">RUT guardado.</p>
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={busy}
+          onClick={() => setEditing(true)}
+        >
+          Cambiar RUT
+        </Button>
+      </div>
     )
   return (
     <form
@@ -331,11 +433,7 @@ function RutForm({
         }
       })}
     >
-      <ModalSection
-        title="Mi RUT"
-        plain
-        footer="Lo usamos para reconocer destinos a tu nombre."
-      >
+      <ModalSection plain>
         <Controller
           control={form.control}
           name="rut"
@@ -377,6 +475,7 @@ function RutForm({
         />
       </ModalSection>
       <ModalActions
+        className={sectionActions}
         primary={{
           label: "Guardar RUT",
           form: `${uid}-rut-form`,
@@ -414,12 +513,9 @@ function AccountSelect({
   disabled: boolean
   error?: string
 }) {
+  if (!accounts.length) return null
   return (
-    <FinanceField
-      id={id}
-      label="Vincular a cuenta conectada (opcional)"
-      error={error}
-    >
+    <FinanceField id={id} label="Cuenta conectada (opcional)" error={error}>
       <Select
         value={value ?? "none"}
         onValueChange={(v) => onChange(v === "none" ? null : v)}
@@ -486,9 +582,8 @@ function RegisterForm({
       })}
     >
       <ModalSection
-        title="Registrar una cuenta propia"
         plain
-        footer="Puedes registrar un destino sin conectar ese banco. Para vincular un destino que ya es propio, vuelve a ingresar su número bancario y selecciona la cuenta del mismo banco."
+        footer="Los gastos anteriores se mantienen hasta que los cambies en «Revisar gastos»."
       >
         <div className="grid grid-cols-1 gap-4">
           <Controller
@@ -583,8 +678,9 @@ function RegisterForm({
         </div>
       </ModalSection>
       <ModalActions
+        className={sectionActions}
         primary={{
-          label: "Registrar destino propio",
+          label: "Registrar cuenta",
           form: `${uid}-register`,
           disabled: busy || !form.formState.isDirty,
         }}
@@ -645,7 +741,7 @@ function SuggestionForm({
         type="submit"
         form={`${uid}-confirm`}
         variant="secondary"
-        className="min-h-11 self-start"
+        className="h-auto min-h-11 max-w-full self-start py-2 whitespace-normal"
         disabled={busy}
       >
         Confirmar que es mía
@@ -663,74 +759,67 @@ function HistoryReview({
   busy: boolean
   act: Act
 }) {
-  const uid = useId()
   const total = history.reduce((sum, row) => sum + row.amount, 0)
   return (
-    <ModalSection
-      title="Gastos anteriores por revisar"
-      plain
-      footer="Al reclasificar, salen del gasto del plan. Si la cuenta de destino está conectada, se abona solo lo que falta desde su último saldo confirmado. Omitir mantiene los gastos."
-    >
-      {!history.length ? (
-        <p className="text-callout text-ink-2">
-          No hay gastos anteriores pendientes para destinos confirmados.
-        </p>
-      ) : (
-        <>
-          <p className="mb-3 text-callout font-semibold tabular-nums">
-            {history.length} movimientos · {formatCLP(total)} CLP
-          </p>
-          <ul className="divide-y divide-border">
-            {history.map((row) => (
-              <li
-                key={row.id}
-                className="flex flex-wrap items-start justify-between gap-2 py-3 text-callout"
-              >
-                <div className="min-w-0">
-                  <p className="font-semibold">
-                    {bankName(row.bankKey)} · •••• {row.last4}
-                  </p>
-                  <p className="break-words text-ink-2">{row.source}</p>
-                  <p className="text-caption text-ink-3">
-                    {new Date(row.date).toLocaleDateString("es-CL", {
-                      timeZone: "UTC",
-                    })}
-                  </p>
-                </div>
-                <span className="shrink-0 tabular-nums">
-                  {formatCLP(row.amount)}
-                </span>
-              </li>
-            ))}
-          </ul>
-          <ModalActions
-            cancel={{
-              label: "Omitir revisión",
-              disabled: busy,
-              onClick: () =>
-                void act({
-                  action: "review",
-                  transactionIds: history.map((row) => row.id),
-                  decision: "skip",
-                }),
-            }}
-            primary={{
-              label: "Reclasificar todos",
-              disabled: busy,
-              onClick: () =>
-                void act({
-                  action: "review",
-                  transactionIds: history.map((row) => row.id),
-                  decision: "apply",
-                }),
-            }}
-          />
-          <p id={`${uid}-history-hint`} className="text-caption text-ink-3">
-            Solo se muestran movimientos editables de destinos que ya
-            confirmaste como propios.
-          </p>
-        </>
-      )}
-    </ModalSection>
+    <>
+      <p className="font-semibold tabular-nums">
+        {plural(history.length, "movimiento", "movimientos")} ·{" "}
+        {formatCLP(total)} CLP
+      </p>
+      <p className="text-ink-2">
+        Al marcar estos movimientos como traspasos, dejan de contar como gastos.
+        Si la cuenta está vinculada, se abona solo lo que falta desde el último
+        saldo confirmado. Si omites la revisión, se mantienen como gastos.
+      </p>
+      <ul className="divide-y divide-border">
+        {history.map((row) => (
+          <li
+            key={row.id}
+            className="flex flex-wrap items-start justify-between gap-2 py-3 text-callout"
+          >
+            <div className="min-w-0">
+              <p className="font-semibold">
+                {bankName(row.bankKey)} · •••• {row.last4}
+              </p>
+              <p className="break-words text-ink-2">{row.source}</p>
+              <p className="text-caption text-ink-3">
+                {new Date(row.date).toLocaleDateString("es-CL", {
+                  timeZone: "UTC",
+                })}
+              </p>
+            </div>
+            <span className="shrink-0 tabular-nums">
+              {formatCLP(row.amount)}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <ModalActions
+        className={sectionActions}
+        cancel={{
+          label: "Omitir revisión",
+          disabled: busy,
+          onClick: () =>
+            void act({
+              action: "review",
+              transactionIds: history.map((row) => row.id),
+              decision: "skip",
+            }),
+        }}
+        primary={{
+          label:
+            history.length === 1
+              ? "Marcar como traspaso"
+              : "Marcar todos como traspasos",
+          disabled: busy,
+          onClick: () =>
+            void act({
+              action: "review",
+              transactionIds: history.map((row) => row.id),
+              decision: "apply",
+            }),
+        }}
+      />
+    </>
   )
 }

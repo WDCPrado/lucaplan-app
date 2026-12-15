@@ -8,12 +8,21 @@ guardan hasheados en `verification`; no hay migración de esquema.
 El registro lo controla `SIGNUP_OPEN` (desde WDC-181): con `SIGNUP_OPEN=true` exacto, o siempre
 en local (`NODE_ENV=development` sin `RAILWAY_ENVIRONMENT_NAME`), un correo nuevo recibe su
 código y la cuenta se crea al verificarlo con las categorías iniciales.
-Con el registro cerrado, un correo desconocido recibe
-la misma respuesta de envío que una cuenta existente, pero no se envía ni crea una cuenta.
+Con el registro público cerrado, `WHITELIST_REGISTER=ana@example.com,luis@example.org` permite
+registrarse solo a esas direcciones. La lista es privada del servidor. Se ignoran las mayúsculas,
+los espacios alrededor de cada entrada y las entradas vacías. La dirección debe coincidir completa,
+incluido cualquier alias con `+`. No se admiten comodines.
+
+Aplica los cambios con un nuevo despliegue. El permiso se comprueba tanto al solicitar como al
+canjear el código. Quitar una dirección antes del alta impide usar el código pendiente. Las cuentas
+existentes conservan el acceso y la primera cuenta de una instalación sigue requiriendo `/setup`.
+Si la lista está vacía o ausente no se permiten altas con el registro cerrado. Un correo nuevo
+sin permiso recibe la misma respuesta de envío que uno autorizado, pero no se envía el código
+ni se crea una cuenta.
 Las cuentas bloqueadas siguen sin poder entrar. Los endpoints de contraseña, alta pública,
 recuperación y cambio de contraseña están deshabilitados; `/reset-password` lleva al login.
 `NEXT_PUBLIC_LANDING_ONLY=true` muestra el aviso open source y redirige a la portada a quien
-intenta abrir una página protegida sin sesión. El registro sigue dependiendo de `SIGNUP_OPEN`.
+intenta abrir una página protegida sin sesión. El acceso por lista no se anuncia en la portada.
 
 ## Envío con Resend
 
@@ -30,8 +39,9 @@ envío falla.
 El envío corre fuera de la respuesta HTTP para no distinguir cuentas por latencia. Una
 respuesta de envío correcta no garantiza entrega: si falla Resend, el servidor registra
 `[login-code] No se pudo enviar el correo de acceso.` sin destinatario, código ni cuerpo del
-proveedor. El formulario ofrece reenviar o cambiar el correo y muestra los errores de red,
-los límites de intentos y los códigos inválidos/vencidos.
+proveedor. El formulario permite reenviar o cambiar el correo. Los códigos erróneos, vencidos
+o con intentos agotados devuelven el mismo error público (`400 INVALID_OTP`) para no revelar
+si la dirección recibió un código. El límite de tres intentos sigue vigente.
 
 En la instalación con [Docker y Cloudflare Tunnel](self-hosting.md#preparación), comprueba
 la configuración de Resend en el archivo de entorno externo del contenedor antes de actualizar

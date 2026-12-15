@@ -9,7 +9,7 @@ web
 ## Users
 
 Hoy: Willy y un círculo cercano de dos o tres personas, en uso real y diario. El repo es público:
-cualquiera puede levantar su propia instancia, y en cada una el registro se abre con `SIGNUP_OPEN`.
+cualquiera puede levantar su propia instancia, y en cada una se puede autorizar una lista de correos con `WHITELIST_REGISTER` o abrir el registro con `SIGNUP_OPEN=true`.
 
 El usuario que el producto persigue es una persona en Chile que administra sus finanzas
 personales sobre todo desde el teléfono, recibe las notificaciones de compra de su banco por

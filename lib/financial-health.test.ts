@@ -5,107 +5,202 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { require as requireTsx } from "tsx/cjs/api"
 import { calculateFinancialHealth, calculateFinancialOverview } from "./financial-health.ts"
 
+type Plan = Parameters<typeof calculateFinancialHealth>[0]
+
+function formulaMargen({ income, spent, committed = 0, reimbursementAdjustment = 0 }: Plan) {
+  // Todo en pesos enteros. La parte del abono que financia una compra deja de ser ingreso libre.
+  const ingresoLibre = income - Math.max(0, reimbursementAdjustment)
+  return ingresoLibre - spent - committed
+}
+
+test("Fórmula · el margen descuenta del ingreso el reembolso aplicado, los gastos y las reservas", () => {
+  const plan = { income: 1_000, spent: 800, reimbursementAdjustment: 50 }
+  const antes = formulaMargen(plan)
+  if (antes !== 150) throw new Error(`1.000 − 50 − 800 debían dejar 150 CLP, dio ${antes}`)
+  const despues = formulaMargen({ ...plan, committed: 200 })
+  if (despues !== -50) throw new Error(`150 − 200 debían dejar −50 CLP, dio ${despues}`)
+  const negativo = formulaMargen({ income: 100, spent: 20, reimbursementAdjustment: -5 })
+  if (negativo !== 80) throw new Error(`Un ajuste negativo no aumenta los 80 CLP libres, dio ${negativo}`)
+})
+
+function formulaEstado(plan: Plan & { cash?: number; overdraftDebt?: number }) {
+  const margen = formulaMargen(plan)
+  const deuda = plan.overdraftDebt ?? 0
+  if (margen < 0 || (plan.cash !== undefined && plan.cash < deuda)) return "en_deficit"
+  // Queda a lo sumo un décimo del ingreso, o la caja está en cero o usa la línea.
+  if (plan.income > 0 && 10 * margen <= plan.income) return "al_limite"
+  return plan.cash === 0 || deuda > 0 ? "al_limite" : "sano"
+}
+
+test("Fórmula · el estado considera cuánto ingreso queda libre y si la caja cubre la deuda", () => {
+  const vacio = formulaEstado({ income: 0, spent: 0 })
+  if (vacio !== "sano") throw new Error(`Plan vacío debía estar sano, dio ${vacio}`)
+  const holgado = formulaEstado({ income: 1_000, spent: 899 })
+  if (holgado !== "sano") throw new Error(`Con 101 de 1.000 CLP libres esperaba sano, dio ${holgado}`)
+  const justo = formulaEstado({ income: 1_000, spent: 900 })
+  if (justo !== "al_limite") throw new Error(`Con 100 de 1.000 CLP libres esperaba al_limite, dio ${justo}`)
+  const sinMargen = formulaEstado({ income: 1_000, spent: 1_001 })
+  if (sinMargen !== "en_deficit") throw new Error(`Con −1 CLP de margen esperaba en_deficit, dio ${sinMargen}`)
+  const conLinea = formulaEstado({ income: 1_000, spent: 100, cash: 200, overdraftDebt: 100 })
+  if (conLinea !== "al_limite") throw new Error(`Con línea usada y caja positiva esperaba al_limite, dio ${conLinea}`)
+  const conDeuda = formulaEstado({ income: 1_000, spent: 100, cash: 80, overdraftDebt: 200 })
+  if (conDeuda !== "en_deficit") throw new Error(`Con caja neta de −120 CLP esperaba en_deficit, dio ${conDeuda}`)
+})
+
 test("sano, al límite y en déficit usan todos los ingresos y gastos del plan", () => {
-  assert.equal(calculateFinancialHealth({ income: 1000, spent: 899 }).status, "sano")
-  assert.equal(calculateFinancialHealth({ income: 1000, spent: 900 }).status, "al_limite")
-  assert.equal(calculateFinancialHealth({ income: 1000, spent: 1000 }).status, "al_limite")
-  assert.equal(calculateFinancialHealth({ income: 1000, spent: 1001 }).status, "en_deficit")
+  for (const spent of [899, 900, 1000, 1001]) {
+    const input = { income: 1000, spent }
+    const esperado = formulaEstado(input)
+    const real = calculateFinancialHealth(input)
+    assert.equal(real.status, esperado, `${spent} de 1.000 CLP`)
+  }
 })
 
 test("compromisos cuentan en el medidor y no se duplican", () => {
-  const health = calculateFinancialHealth({ income: 1000, spent: 800, committed: 250 })
-  assert.equal(health.balance, -50)
-  assert.equal(health.projectedBalance, -50)
-  assert.equal(health.status, "en_deficit")
-  assert.equal(health.projectedStatus, "en_deficit")
-  assert.equal(health.remainingBeforeCommitments, 200)
+  const input = { income: 1000, spent: 800, committed: 250 }
+  const esperado = formulaMargen(input)
+  const antesDeReservas = formulaMargen({ ...input, committed: 0 })
+  const estado = formulaEstado(input)
+  const real = calculateFinancialHealth(input)
+  assert.equal(real.balance, esperado)
+  assert.equal(real.projectedBalance, esperado)
+  assert.equal(real.status, estado)
+  assert.equal(real.projectedStatus, estado)
+  assert.equal(real.remainingBeforeCommitments, antesDeReservas)
 })
 
 test("sin ingresos no se divide por cero", () => {
   // WDC-171: sin ingresos ni gastos el plan queda «sano» (ver pres-plan-vacio).
-  assert.equal(calculateFinancialHealth({ income: 0, spent: 50 }).utilization, null)
-  assert.equal(calculateFinancialHealth({ income: 0, spent: 50 }).status, "en_deficit")
+  const input = { income: 0, spent: 50 }
+  const esperado = formulaEstado(input)
+  const real = calculateFinancialHealth(input)
+  assert.equal(real.utilization, null)
+  assert.equal(real.status, esperado)
 })
 
 test("al confirmar un compromiso se reemplaza por gasto, sin contar dos veces", () => {
-  const pendiente = calculateFinancialHealth({ income: 1000, spent: 700, committed: 250 })
-  const confirmado = calculateFinancialHealth({ income: 1000, spent: 950, committed: 0 })
+  const antes = { income: 1000, spent: 700, committed: 250 }
+  const despues = { income: 1000, spent: 950, committed: 0 }
+  const esperado = formulaMargen(antes)
+  const sinReserva = formulaMargen({ ...antes, committed: 0 })
+  const pendiente = calculateFinancialHealth(antes)
+  assert.equal(pendiente.balance, esperado)
+  assert.equal(pendiente.remainingBeforeCommitments, sinReserva)
+
+  const pagado = formulaMargen(despues)
+  const confirmado = calculateFinancialHealth(despues)
+  assert.equal(confirmado.balance, pagado)
+  assert.equal(confirmado.remainingBeforeCommitments, pagado)
   assert.equal(pendiente.balance, confirmado.balance)
   assert.equal(pendiente.utilization, confirmado.utilization)
   assert.equal(pendiente.status, confirmado.status)
-  assert.equal(pendiente.remainingBeforeCommitments, 300)
-  assert.equal(confirmado.remainingBeforeCommitments, 50)
 })
 
 test("al eliminar un compromiso pendiente desaparece del indicador", () => {
-  const antes = calculateFinancialHealth({ income: 1000, spent: 700, committed: 250 })
-  const despues = calculateFinancialHealth({ income: 1000, spent: 700, committed: 0 })
-  assert.equal(antes.status, "al_limite")
-  assert.equal(despues.status, "sano")
+  for (const committed of [250, 0]) {
+    const input = { income: 1000, spent: 700, committed }
+    const esperado = formulaEstado(input)
+    const real = calculateFinancialHealth(input)
+    assert.equal(real.status, esperado, `${committed} CLP comprometidos`)
+  }
 })
 
 test("gastos confirmados siguen contando tras eliminar la recurrente", () => {
-  const resultado = calculateFinancialHealth({ income: 1000, spent: 1100, committed: 0 })
-  assert.equal(resultado.status, "en_deficit")
-  assert.equal(resultado.balance, -100)
+  const input = { income: 1000, spent: 1100, committed: 0 }
+  const esperado = formulaMargen(input)
+  const estado = formulaEstado(input)
+  const real = calculateFinancialHealth(input)
+  assert.equal(real.status, estado)
+  assert.equal(real.balance, esperado)
 })
-
 
 test("reembolso planificado financia el gasto una sola vez", () => {
-  const health = calculateFinancialHealth({ income: 1040000, spent: 20000, committed: 0, reimbursementAdjustment: 40000 })
-  assert.equal(health.balance, 980000)
-  assert.equal(health.remainingBeforeCommitments, 980000)
-  assert.equal(health.projectedSpent, 60000)
-  assert.equal(calculateFinancialHealth({ income: 100, spent: 20, reimbursementAdjustment: -5 }).balance, 80)
+  const input = { income: 1040000, spent: 20000, committed: 0, reimbursementAdjustment: 40000 }
+  const esperado = formulaMargen(input)
+  const gastoProyectado = input.income - esperado
+  const real = calculateFinancialHealth(input)
+  assert.equal(real.balance, esperado)
+  assert.equal(real.remainingBeforeCommitments, esperado)
+  assert.equal(real.projectedSpent, gastoProyectado)
+
+  const ajusteNegativo = { income: 100, spent: 20, reimbursementAdjustment: -5 }
+  const sinAjuste = formulaMargen(ajusteNegativo)
+  const negativo = calculateFinancialHealth(ajusteNegativo)
+  assert.equal(negativo.balance, sinAjuste)
 })
 
-test("plan cubierto no oculta corriente negativa ni descuenta la deuda dos veces", async () => {
-  const { calculateFinancialOverview } = await import("./financial-health.ts")
-  const health = calculateFinancialOverview({ income: 1000000, spent: 200000, committed: 300000, cash: 80000, overdraftDebt: 200000 })
-  assert.equal(health.planStatus, "sano")
-  assert.equal(health.status, "en_deficit")
-  assert.equal(health.projectedStatus, "en_deficit")
-  assert.equal(health.balance, 500000)
-  assert.equal(health.remainingBeforeCommitments, 800000)
-  assert.equal(health.liquidity.netPosition, -120000)
-  assert.equal(health.liquidity.basis, "latest_recorded_balances")
+test("plan cubierto no oculta corriente negativa ni descuenta la deuda dos veces", () => {
+  const plan = { income: 1000000, spent: 200000, committed: 300000 }
+  const input = { ...plan, cash: 80000, overdraftDebt: 200000 }
+  const esperado = formulaMargen(plan)
+  const antesDeReservas = formulaMargen({ ...plan, committed: 0 })
+  const estadoPlan = formulaEstado(plan)
+  const estado = formulaEstado(input)
+  const neto = input.cash - input.overdraftDebt
+  const real = calculateFinancialOverview(input)
+  assert.equal(real.planStatus, estadoPlan)
+  assert.equal(real.status, estado)
+  assert.equal(real.projectedStatus, estado)
+  assert.equal(real.balance, esperado)
+  assert.equal(real.remainingBeforeCommitments, antesDeReservas)
+  assert.equal(real.liquidity.netPosition, neto)
+  assert.equal(real.liquidity.basis, "latest_recorded_balances")
 })
 
 test("Quedan usa todos los ingresos planificados menos gasto real, antes de reservas", () => {
   const input = { income: 2321762, spent: 405276, reimbursementAdjustment: 103853, committed: 1508533 }
-  const health = calculateFinancialHealth(input)
-  assert.equal(health.remainingBeforeCommitments, 1812633)
-  assert.equal(health.projectedBalance, 304100)
-  assert.equal(health.balance, 304100)
-  assert.equal(health.status, "sano")
-  assert.equal(calculateFinancialHealth({ ...input, committed: 0 }).remainingBeforeCommitments, 1812633)
+  const sinReservas = { ...input, committed: 0 }
+  const esperado = formulaMargen(input)
+  const antesDeReservas = formulaMargen(sinReservas)
+  const estado = formulaEstado(input)
+  const real = calculateFinancialHealth(input)
+  assert.equal(real.remainingBeforeCommitments, antesDeReservas)
+  assert.equal(real.projectedBalance, esperado)
+  assert.equal(real.balance, esperado)
+  assert.equal(real.status, estado)
+  const sinCompromisos = calculateFinancialHealth(sinReservas)
+  assert.equal(sinCompromisos.remainingBeforeCommitments, antesDeReservas)
 })
 
 test("el restante antes de compromisos conserva cero y déficit reales", () => {
-  assert.equal(calculateFinancialHealth({ income: 0, spent: 0, committed: 100 }).remainingBeforeCommitments, 0)
-  assert.equal(calculateFinancialHealth({ income: 100, spent: 100 }).remainingBeforeCommitments, 0)
-  assert.equal(calculateFinancialHealth({ income: 100, spent: 120, committed: 50 }).remainingBeforeCommitments, -20)
-  assert.equal(calculateFinancialHealth({ income: 0, spent: 50 }).remainingBeforeCommitments, -50)
+  for (const input of [
+    { income: 0, spent: 0, committed: 100 },
+    { income: 100, spent: 100 },
+    { income: 100, spent: 120, committed: 50 },
+    { income: 0, spent: 50 },
+  ]) {
+    const esperado = formulaMargen({ ...input, committed: 0 })
+    const real = calculateFinancialHealth(input)
+    assert.equal(real.remainingBeforeCommitments, esperado, JSON.stringify(input))
+  }
 })
 
-test("caja cero o línea utilizada impiden sano aunque el plan esté cubierto", async () => {
-  const { calculateFinancialOverview } = await import("./financial-health.ts")
+test("caja cero o línea utilizada impiden sano aunque el plan esté cubierto", () => {
   const base = { income: 1000, spent: 100, cash: 0, overdraftDebt: 0 }
-  assert.equal(calculateFinancialOverview(base).status, "al_limite")
-  assert.equal(calculateFinancialOverview({ ...base, cash: 200, overdraftDebt: 100 }).status, "al_limite")
-  assert.equal(calculateFinancialOverview({ ...base, cash: 200 }).status, "sano")
-  assert.equal(calculateFinancialOverview({ ...base, cash: 200, spent: 1001 }).status, "en_deficit")
+  for (const input of [
+    base,
+    { ...base, cash: 200, overdraftDebt: 100 },
+    { ...base, cash: 200 },
+    { ...base, cash: 200, spent: 1001 },
+  ]) {
+    const esperado = formulaEstado(input)
+    const real = calculateFinancialOverview(input)
+    assert.equal(real.status, esperado, JSON.stringify(input))
+  }
 })
 
 test("disp-titular-margen: el margen del titular sigue siendo ingresos − gastado − comprometido, pero la cifra grande del Inicio es el disponible para gastar que manda el servidor", () => {
-  const titular = (spent: number, committed: number, reimbursementAdjustment = 0) =>
-    calculateFinancialOverview({ income: 1000000, spent, committed, reimbursementAdjustment, cash: 500000, overdraftDebt: 0 }).balance
-  assert.equal(titular(300000, 400000), 300000, "1.000.000 − 300.000 gastado − 400.000 comprometido")
-  // Bordes: justo en cero sigue siendo «Disponible» ($0); un peso más es «Faltan $1».
-  assert.equal(titular(600000, 400000), 0)
-  assert.equal(titular(600001, 400000), -1)
-  // El reembolso legado se descuenta una sola vez.
-  assert.equal(titular(300000, 400000, 50000), 250000)
+  const base = { income: 1000000, spent: 300000, committed: 400000, reimbursementAdjustment: 0, cash: 500000, overdraftDebt: 0 }
+  for (const input of [
+    base,
+    { ...base, spent: 600000 },
+    { ...base, spent: 600001 },
+    { ...base, reimbursementAdjustment: 50000 },
+  ]) {
+    const esperado = formulaMargen(input)
+    const real = calculateFinancialOverview(input)
+    assert.equal(real.balance, esperado, JSON.stringify(input))
+  }
   // Quedan $300.000 de los ingresos, pero las categorías solo permiten gastar $120.000.
   const { PeriodSummary }: typeof import("../components/finance/month-status") =
     requireTsx("../components/finance/month-status.tsx", import.meta.url)
@@ -126,11 +221,15 @@ test("disp-titular-margen: el margen del titular sigue siendo ingresos − gasta
 })
 
 test("pres-plan-vacio: sin ingresos ni gastos el plan queda «sano», no «Plan al límite»", () => {
-  assert.equal(calculateFinancialHealth({ income: 0, spent: 0 }).status, "sano")
-  assert.equal(calculateFinancialOverview({ income: 0, spent: 0, cash: 100000, overdraftDebt: 0 }).planStatus, "sano")
-  // Bordes: un peso gastado o comprometido sin ingresos sí es déficit.
-  assert.equal(calculateFinancialHealth({ income: 0, spent: 1 }).status, "en_deficit")
-  assert.equal(calculateFinancialHealth({ income: 0, spent: 0, committed: 1 }).status, "en_deficit")
+  const vacio = { income: 0, spent: 0 }
+  const esperado = formulaEstado(vacio)
+  const real = calculateFinancialOverview({ ...vacio, cash: 100000, overdraftDebt: 0 })
+  assert.equal(real.planStatus, esperado)
+  for (const input of [vacio, { ...vacio, spent: 1 }, { ...vacio, committed: 1 }]) {
+    const estado = formulaEstado(input)
+    const plan = calculateFinancialHealth(input)
+    assert.equal(plan.status, estado, JSON.stringify(input))
+  }
 })
 
 test("Cuentas muestra el saldo neto de hoy con su signo aunque el plan tenga margen", () => {

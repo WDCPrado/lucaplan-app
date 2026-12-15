@@ -66,41 +66,78 @@ test("pacePeriod weekly en modo tarjeta: recorta la semana al inicio del ciclo",
 
 // --- computeCategoryPace ---
 
+// Solo los cargos confirmados de la categoría dentro del tramo, elegidos a mano en cada caso.
+function formulaGastado(...cargosCLP: number[]) {
+  return cargosCLP.reduce((total, cargo) => total + cargo, 0)
+}
+
+test("Fórmula · el gasto del tramo suma solo los cargos que cuentan para el ritmo", () => {
+  const obtenido = formulaGastado(10_000, 6_000)
+  if (obtenido !== 16_000) throw new Error(`10.000 + 6.000 debían sumar 16.000 CLP, dio ${obtenido}`)
+  const vacio = formulaGastado()
+  if (vacio !== 0) throw new Error(`Sin cargos esperaba 0 CLP, dio ${vacio}`)
+})
+
+function formulaPresupuesto(saldoInicialCLP: number, diasHastaCierre: number, diasDelTramo: number) {
+  // Se descarta el resto en pesos por día antes de sumar los días del tramo.
+  const diario = BigInt(Math.max(0, saldoInicialCLP)) / BigInt(diasHastaCierre)
+  return Number(diario * BigInt(diasDelTramo))
+}
+
+test("Fórmula · el presupuesto reparte el saldo inicial en pesos enteros por día", () => {
+  const diario = formulaPresupuesto(250_000, 25, 1)
+  if (diario !== 10_000) throw new Error(`250.000 en 25 días debían dar 10.000 CLP, dio ${diario}`)
+  const semana = formulaPresupuesto(290_000, 27, 7)
+  if (semana !== 75_180) throw new Error(`7 días a 10.740 debían dar 75.180 CLP, dio ${semana}`)
+  const sinMargen = formulaPresupuesto(-5_000, 25, 1)
+  if (sinMargen !== 0) throw new Error(`Con saldo negativo esperaba 0 CLP, dio ${sinMargen}`)
+})
+
+function formulaEstado(gastadoCLP: number, presupuestoCLP: number) {
+  if (gastadoCLP > presupuestoCLP) return "excedido"
+  return gastadoCLP > 0 && 5 * gastadoCLP >= 4 * presupuestoCLP ? "alerta" : "ok"
+}
+
+test("Fórmula · el ritmo avisa desde cuatro quintos y se excede al pasar el presupuesto", () => {
+  const sinGasto = formulaEstado(0, 0)
+  if (sinGasto !== "ok") throw new Error(`Sin gasto ni presupuesto esperaba ok, dio ${sinGasto}`)
+  const bajo = formulaEstado(7_999, 10_000)
+  if (bajo !== "ok") throw new Error(`7.999 de 10.000 CLP debían dar ok, dio ${bajo}`)
+  const alerta = formulaEstado(4, 5)
+  if (alerta !== "alerta") throw new Error(`4 de 5 CLP debían dar alerta, dio ${alerta}`)
+  const justo = formulaEstado(5, 5)
+  if (justo !== "alerta") throw new Error(`5 de 5 CLP debían dar alerta, dio ${justo}`)
+  const exceso = formulaEstado(1, 0)
+  if (exceso !== "excedido") throw new Error(`1 CLP sin presupuesto debía dar excedido, dio ${exceso}`)
+})
+
 test("daily: gastado de hoy vs presupuesto del día (disponible al inicio ÷ días restantes)", () => {
   // Límite 310.000; gastado: 60.000 el día 3 + 16.000 hoy (día 7) → available 234.000.
   const txs = [tx(3, 60000), tx(7, 10000), tx(7, 6000)]
-  const { spent, budget } = computeCategoryPace(
-    "c1",
-    clp(234000),
-    txs,
-    jan(7),
-    "daily",
-    ENERO
-  )
-  // Al empezar el día había 250.000 para 25 días (7..31) → 10.000 diarios.
-  assert.equal(spent.toMajor(), 16000)
-  assert.equal(budget.toMajor(), 10000)
-  assert.equal(paceStatus(spent, budget), "excedido")
+  const gastado = formulaGastado(10_000, 6_000)
+  const esperado = formulaPresupuesto(310_000 - 60_000, 25, 1)
+  const estado = formulaEstado(gastado, esperado)
+  const real = computeCategoryPace("c1", clp(234000), txs, jan(7), "daily", ENERO)
+  assert.equal(real.spent.toMajor(), gastado)
+  assert.equal(real.budget.toMajor(), esperado)
+  assert.equal(paceStatus(real.spent, real.budget), estado)
 })
 
 test("weekly: acumula desde el lunes y excluye lo anterior a la semana", () => {
   // Límite 350.000; gastos: día 3 (fuera de la semana 5–11), lunes 5 y miércoles 7.
   const txs = [tx(3, 60000), tx(5, 20000), tx(7, 30000)]
-  const { spent, budget } = computeCategoryPace(
-    "c1",
-    clp(240000),
-    txs,
-    jan(7),
-    "weekly",
-    ENERO
-  )
-  // Al inicio de la semana había 290.000 para 27 días (5..31) → 10.740 diarios × 7 días.
-  assert.equal(spent.toMajor(), 50000)
-  assert.equal(budget.toMajor(), 75180)
-  assert.equal(paceStatus(spent, budget), "ok")
+  const gastado = formulaGastado(20_000, 30_000)
+  const esperado = formulaPresupuesto(350_000 - 60_000, 27, 7)
+  const estado = formulaEstado(gastado, esperado)
+  const real = computeCategoryPace("c1", clp(240000), txs, jan(7), "weekly", ENERO)
+  assert.equal(real.spent.toMajor(), gastado)
+  assert.equal(real.budget.toMajor(), esperado)
+  assert.equal(paceStatus(real.spent, real.budget), estado)
 })
 
 test("weekly: registrar un gasto sube el gastado pero NO mueve el presupuesto", () => {
+  const esperado = formulaPresupuesto(350_000 - 60_000, 27, 7)
+  const gastadoAntes = formulaGastado(20_000, 30_000)
   const before = computeCategoryPace(
     "c1",
     clp(240000),
@@ -109,7 +146,10 @@ test("weekly: registrar un gasto sube el gastado pero NO mueve el presupuesto", 
     "weekly",
     ENERO
   )
+  assert.equal(before.spent.toMajor(), gastadoAntes)
+  assert.equal(before.budget.toMajor(), esperado)
   // Mismo escenario + un gasto nuevo de hoy por 10.000 (available baja a 230.000).
+  const gastadoDespues = formulaGastado(20_000, 30_000, 10_000)
   const after = computeCategoryPace(
     "c1",
     clp(230000),
@@ -118,22 +158,18 @@ test("weekly: registrar un gasto sube el gastado pero NO mueve el presupuesto", 
     "weekly",
     ENERO
   )
-  assert.equal(after.spent.toMajor(), 60000)
+  assert.equal(after.spent.toMajor(), gastadoDespues)
+  assert.equal(after.budget.toMajor(), esperado)
   assert.equal(after.budget.toMajor(), before.budget.toMajor())
 })
 
 test("weekly: la semana recortada al inicio del mes prorratea sus días", () => {
   // Viernes 2 sin gastos: 300.000 para 31 días → 9.677 diarios × 4 días (1..4).
-  const { spent, budget } = computeCategoryPace(
-    "c1",
-    clp(300000),
-    [],
-    jan(2),
-    "weekly",
-    ENERO
-  )
-  assert.equal(spent.toMajor(), 0)
-  assert.equal(budget.toMajor(), 38708)
+  const gastado = formulaGastado()
+  const esperado = formulaPresupuesto(300_000, 31, 4)
+  const real = computeCategoryPace("c1", clp(300000), [], jan(2), "weekly", ENERO)
+  assert.equal(real.spent.toMajor(), gastado)
+  assert.equal(real.budget.toMajor(), esperado)
 })
 
 test("ignora pending, internos, otras categorías y créditos", () => {
@@ -144,34 +180,37 @@ test("ignora pending, internos, otras categorías y créditos", () => {
     tx(7, 99000, { categoryId: "otra" }),
     tx(7, 99000, { direction: "credit" }),
   ]
-  const { spent } = computeCategoryPace("c1", clp(100000), txs, jan(7), "daily", ENERO)
-  assert.equal(spent.toMajor(), 5000)
+  const esperado = formulaGastado(5_000)
+  const real = computeCategoryPace("c1", clp(100000), txs, jan(7), "daily", ENERO)
+  assert.equal(real.spent.toMajor(), esperado)
 })
 
 test("sin margen al inicio del período: presupuesto $0 y excedido solo si se gastó", () => {
   // Categoría ya pasada del tope antes de hoy (available −5.000, nada gastado hoy).
-  const zero = computeCategoryPace("c1", clp(-5000), [], jan(7), "daily", ENERO)
-  assert.equal(zero.budget.toMajor(), 0)
-  assert.equal(paceStatus(zero.spent, zero.budget), "ok")
-  assert.equal(paceStatus(clp(1), clp(0)), "excedido")
+  const esperado = formulaPresupuesto(-5_000, 25, 1)
+  const estado = formulaEstado(0, esperado)
+  const real = computeCategoryPace("c1", clp(-5000), [], jan(7), "daily", ENERO)
+  assert.equal(real.budget.toMajor(), esperado)
+  assert.equal(paceStatus(real.spent, real.budget), estado)
+  const conGasto = formulaEstado(1, 0)
+  assert.equal(paceStatus(clp(1), clp(0)), conGasto)
 })
-
-// --- paceStatus: bordes 80% y 100% ---
 
 test("modo tarjeta: los días que quedan se cuentan hasta el cierre, no hasta fin de mes", () => {
   // Octubre 2026 en modo tarjeta: 23/09 → 22/10. Hoy 28/09 sin gastos: 250.000 para 25 días
   // (28/09 → 22/10) → 10.000 diarios.
   const octubre = periodRange(2026, 10, "card_cycle", {})
-  const { budget } = computeCategoryPace("c1", clp(250000), [], "2026-09-28", "daily", octubre)
-  assert.equal(budget.toMajor(), 10000)
+  const esperado = formulaPresupuesto(250_000, 25, 1)
+  const real = computeCategoryPace("c1", clp(250000), [], "2026-09-28", "daily", octubre)
+  assert.equal(real.budget.toMajor(), esperado)
 })
 
 test("paceStatus: <80% ok, 80–100% alerta, >100% excedido", () => {
-  const budget = clp(10000)
-  assert.equal(paceStatus(clp(7999), budget), "ok")
-  assert.equal(paceStatus(clp(8000), budget), "alerta")
-  assert.equal(paceStatus(clp(10000), budget), "alerta")
-  assert.equal(paceStatus(clp(10001), budget), "excedido")
+  for (const gastado of [7_999, 8_000, 10_000, 10_001]) {
+    const esperado = formulaEstado(gastado, 10_000)
+    const real = paceStatus(clp(gastado), clp(10_000))
+    assert.equal(real, esperado, `${gastado} de 10.000 CLP`)
+  }
 })
 
 test("semana modo crédito comienza en inicio del ciclo, no el lunes calendario", () => {

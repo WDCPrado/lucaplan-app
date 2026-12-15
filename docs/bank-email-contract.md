@@ -11,15 +11,15 @@ banco se soporta cuando sus correos permiten extraer, sin adivinar, cuatro cosas
 El parser es **fail-closed**: solo remitentes y asuntos de la allowlist producen eventos.
 Cualquier otro correo se descarta con un motivo sin contenido sensible.
 
-## Regla universal: del correo solo sale el gasto
+## Gastos y ajustes internos
 
 **Un correo bancario nunca crea una entrada de dinero.** Vale para Banco de Chile y para cualquier
 banco que se integre después. Del correo salen exactamente dos efectos:
 
 - **Gasto** — entra al presupuesto y se categoriza.
 - **Ajuste de saldo interno** — mueve saldo o cupo entre bolsillos propios y nada más: fuera de
-  ingresos, gastos, presupuesto, categorización y notificaciones push. Son los pagos de tarjeta y
-  de línea de crédito, donde la plata no entra ni sale, solo cambia de lugar.
+  ingresos, gastos, presupuesto, categorización y notificaciones push. Incluye pagos de tarjeta,
+  pagos de línea de crédito y traspasos entre cuentas propias.
 
 Los avisos de abono se descartan. Los ingresos esperados se declaran en **Ingresos** y los
 abonos reales se incorporan al conciliar la cartola. El [plan de ingresos](plugin-luca-plan.md#ingresos-para-el-ajuste-del-plan)
@@ -38,6 +38,29 @@ abonos se reconocen solo para descartarlos, con el motivo `abono_ignorado`, que 
 correos que se omiten por estar rotos. En la UI los movimientos internos llevan el badge **"Ajuste
 de saldo"** y no suman en el total del día.
 
+### Traspasos propios
+
+En **Cuentas → Traspasos propios** se registra cada destino una vez. La clave es el banco y el
+número completo de la cuenta CLP, normalizado sin separadores ni ceros iniciales. Una cuenta
+conectada con número completo ya identifica su destino. En MACH la terminación de la tarjeta
+Visa Débito sirve para reconocer las compras, y el número de cuenta se vincula por separado.
+
+- Un comprobante saliente puede aportar el destino. Si corresponde a una sola cuenta propia,
+  el débito queda como ajuste interno. Si el destino está conectado, recibe un único abono interno
+  con la identidad del comprobante y banco de origen. Los saldos respetan sus cortes
+  de conciliación y el saldo informado al conectar. El aviso entrante se sigue descartando.
+- El RUT es opcional. Una coincidencia por sí sola solo sugiere el destino. Si el RUT contradice
+  al registrado, se conserva el gasto. Dos sugerencias indistinguibles por banco y terminación
+  requieren ingresar el número completo. La decisión se toma sin IA.
+- Un destino registrado sin conectar queda fuera del gasto en los próximos traspasos.
+  Al agregar un banco se pueden revisar cargos anteriores, reclasificarlos u omitirlos.
+  Reclasificar conserva el débito y aplica el abono pendiente solo cuando corresponde.
+  La búsqueda explícita relee meses con cargos ya importados, respeta la conciliación
+  y conserva el cursor del buzón. No importa movimientos nuevos.
+- Los datos nuevos del destino guardan banco, terminación y verificadores HMAC por usuario
+  para la cuenta y el RUT. El número completo y el RUT del destinatario no se incluyen en
+  la descripción ni se devuelven en las sugerencias.
+
 ## Catálogo Banco de Chile
 
 Remitentes permitidos (catálogo, clave `bancochile`): `enviodigital@bancochile.cl` (avisos) y
@@ -47,7 +70,7 @@ Remitentes permitidos (catálogo, clave `bancochile`): `enviodigital@bancochile.
 | --- | --- | --- | --- | --- |
 | Cargo en cuenta | `cargo_cuenta` | Gasto | Cuenta corriente | Monto CLP y motivo del cargo. Sin cuenta identificada se omite. |
 | Compra con tarjeta de crédito | `compra_tarjeta` | Gasto | Tarjeta (últimos 4) | Monto CLP o USD y el comercio. |
-| Transferencia a terceros | `transferencia` | Gasto | Cuenta corriente | Monto CLP, destinatario e ID TEF. |
+| Transferencia a terceros | `transferencia` | Gasto o traspaso propio | Cuenta corriente | Monto CLP, destinatario, destino e ID TEF. |
 | Transferencias de fondos a *(comercio)* | `transferencia_fondos` | Gasto | Cuenta corriente | Igual que la anterior; el comercio sale del **asunto**, que es más estable que el cuerpo. |
 | Comprobante pago crédito consumo | `pago_credito_consumo` | Gasto | Cuenta corriente (origen) | Monto pagado, fecha y N° de cuota. Es gasto real: el consumo financiado nunca entró a la app, así que la cuota es la única vez que ese dinero aparece. |
 | Pago de tarjeta de crédito nacional / internacional | `pago_tarjeta` | Interno (dos patas) | Tarjeta + cuenta de origen | Monto de la deuda (CLP o USD) y monto en caja. Baja el utilizado de la tarjeta y descuenta de la cuenta corriente. Ni gasto ni ingreso. |
@@ -84,7 +107,7 @@ el movimiento.
 
 | Asunto | `source` | Efecto | Instrumento | Qué se extrae |
 | --- | --- | --- | --- | --- |
-| Hicimos la transferencia | `transferencia` | Gasto | Cuenta corriente | Monto CLP, cuenta de origen, nombre del destinatario y N° de operación. Del destinatario **solo** el nombre: ni RUT, ni correo, ni su cuenta. |
+| Hicimos la transferencia | `transferencia` | Gasto o traspaso propio | Cuenta corriente | Monto CLP, cuenta de origen, nombre, destino y N° de operación. |
 | Enviamos tu pago a *(comercio)* | `transferencia_fondos` | Gasto | Cuenta corriente | Igual que la anterior; el comercio sale del **asunto**, que es más estable que el cuerpo. |
 | Confirmación del pago de tarjeta de crédito | `pago_tarjeta` | Interno (dos patas) | Tarjeta + cuenta del medio de pago | Nacional e internacional comparten asunto: los distingue la etiqueta `Cupo`. Nacional cobra en pesos; internacional informa la deuda en dólares (`Monto`) y lo cargado en pesos (`Monto pagado`). Sin `Cupo` se omite por `plantilla_desconocida`. |
 | Recibiste una transferencia / Aviso de transferencia de fondos | — | **Descartado** (`abono_ignorado`) | — | Nada. El abono se registra al conciliar la cartola. |
@@ -100,8 +123,8 @@ ejemplos en una revisión de tres meses del buzón, así que hasta tenerlos se o
 ## Catálogo MACHBANK — solo débito
 
 Remitentes permitidos (catálogo, clave `machbank`): `no-reply@mail.machbank.cl` (transferencias),
-`contacto@mail.machbank.cl` (compras y pagos, **también marketing**) y `noreply@somosmach.com`
-(dominio anterior, solo abonos). Que uno de ellos mande promociones no debilita nada: cada plantilla
+`contacto@mail.machbank.cl` (compras y pagos, **también marketing**), `contacto@mail.somosmach.com`
+(compras antiguas) y `noreply@somosmach.com` (abonos antiguos). Que uno de ellos mande promociones no debilita nada: cada plantilla
 exige asunto de la allowlist **y** confirmación en el cuerpo.
 
 MACHBANK se modela como **una cuenta principal CLP con su tarjeta Visa Débito**. No hay tarjeta de
@@ -110,8 +133,8 @@ crédito, cupos, cuotas, pago de tarjeta ni sobregiro: ninguna plantilla los pro
 
 | Asunto | `source` | Efecto | Instrumento | Qué se extrae |
 | --- | --- | --- | --- | --- |
-| Realizaste una transferencia a *(destinatario)* | `transferencia` | Gasto | Cuenta principal | Monto CLP (etiqueta `Monto`), destinatario del **asunto** y `Código de confirmación`. Del destinatario solo el nombre: ni RUT, ni banco, ni su cuenta. |
-| Tu compra con MACHBANK 📲 | `cargo_cuenta` | Gasto | Cuenta corriente (últimos 4 de la Visa Débito) | `Comercio`, `Monto CLP`, últimos 4 e `Identificador Visa`. |
+| Realizaste una transferencia a *(destinatario)* | `transferencia` | Gasto o traspaso propio | Cuenta principal | Monto CLP (etiqueta `Monto`), destinatario del **asunto**, destino y `Código de confirmación`. |
+| Tu compra con MACHBANK 📲 o Tu compra con MACH 📲 | `cargo_cuenta` | Gasto | Cuenta corriente (últimos 4 de la Visa Débito) | `Comercio`, `Monto CLP`, últimos 4 e `Identificador Visa`. |
 | Le pagaste a *(destinatario)* | `transferencia` | Gasto | Cuenta principal | Monto CLP de la frase `Le pagaste <monto> a <destinatario>` y el destinatario del asunto. Sin fecha ni ID propios: recepción y `Message-ID`. |
 | Recibiste una transferencia de *(remitente)* | — | **Descartado** (`abono_ignorado`) | — | Nada. El abono se registra al conciliar la cartola. |
 

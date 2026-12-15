@@ -190,6 +190,10 @@ Reglas:
 
 ### Entrar en local y en el entorno de PR
 
+En desarrollo en `localhost`, pulsa **Ingresar** en el acceso de la demo. **Usar otro correo**
+abre el formulario habitual. La sesión de localhost usa una cookie particionada para que también
+funcione dentro de la vista integrada de Linear. Este acceso directo no aparece en Railway.
+
 En los [entornos con demo](#entornos-de-pr-en-railway-con-datos-falsos) entra con
 `demo@lucaplan.cl` (o el correo configurado en el PR) y el código fijo `000000`, sin correo.
 En el desarrollo compartido, [el acceso](../arch/v1/infrastructure/auth/login-code.ts)

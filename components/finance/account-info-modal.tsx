@@ -24,6 +24,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
 import { AccountCard } from "./account-card"
+import { OwnTransfersEntry } from "./own-transfers/own-transfers-entry"
 import {
   ReconcileStatementModal,
   snapshotLabel,
@@ -158,7 +159,10 @@ export function AccountInfoModal({
               />
             )}
             {account.cardLast4 && (
-              <ModalDataRow label="Tarjeta" value={`•••• ${account.cardLast4}`} />
+              <ModalDataRow
+                label="Tarjeta"
+                value={`•••• ${account.cardLast4}`}
+              />
             )}
             <ModalDataRow
               label="Origen"
@@ -181,6 +185,8 @@ export function AccountInfoModal({
               />
             )}
           </dl>
+
+          <OwnTransfersEntry key={account.id} accountId={account.id} />
 
           {canReconcile && (
             <ModalSection footer="Revisa las diferencias y confirma qué movimientos cambiar.">
@@ -247,4 +253,3 @@ export function AccountInfoModal({
     </ResponsiveModal>
   )
 }
-

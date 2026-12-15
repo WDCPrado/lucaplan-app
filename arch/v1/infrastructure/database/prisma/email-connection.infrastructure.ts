@@ -1,4 +1,5 @@
-import { LockBusyError } from "../../../../shared/mutex.ts"
+import { lockBank, readDirectory } from "./own-transfer.infrastructure.ts"
+import { creditOwnTransfer, transferForEmail } from "./email-transfer.ts"
 // Persistencia Prisma de la conexión por CORREO: repositorios de buzones (tokens cifrados) y de
 // vínculos con bancos, método de conexión exclusivo por (usuario, banco, buzón) y el store del
 // setup/sync (creación atómica de instrumentos + importación idempotente). El dominio nunca ve
@@ -271,293 +272,412 @@ function toStoredBucket(row: any): EmailStoredBucket {
   }
 }
 
-export const emailSetupStore: EmailSetupStore = {
-  // Confirmación ATÓMICA: banco + cuentas + tarjetas + buckets + movimientos del mes en una sola
-  // transacción; si algo falla no queda ninguna entidad creada.
-  async confirmSetup(input: EmailConfirmPersistInput) {
-    return prisma.$transaction(
-      async (db) => {
-        const now = new Date()
-        const bank = await db.bank.create({
-          data: {
-            userId: input.userId,
-            name: input.bankName,
-            provider: input.bankProvider,
-            connectionMethod: "email",
-            lastSyncedAt: now,
-          },
-        })
-        const accountIdByKey = new Map<string, string>()
-        const bucketIdByKey = new Map<string, string>() // `${accountKey}:${kind}`
-        let cards = 0
-        for (const acc of input.accounts) {
-          const account = await db.financialAccount.create({
+function makeStore(tx?: Prisma.TransactionClient): EmailSetupStore {
+  const client = tx ?? prisma
+  const atomic = (run: (db: Prisma.TransactionClient) => Promise<void>) =>
+    tx ? run(tx) : prisma.$transaction(run)
+  return {
+    // Confirmación ATÓMICA: banco + cuentas + tarjetas + buckets + movimientos del mes en una sola
+    // transacción; si algo falla no queda ninguna entidad creada.
+    async confirmSetup(input: EmailConfirmPersistInput) {
+      return prisma.$transaction(
+        async (db) => {
+          await lockBank(db, input.userId)
+          const now = new Date()
+          const bank = await db.bank.create({
             data: {
               userId: input.userId,
-              bankId: bank.id,
-              name: acc.name,
-              accountType: acc.accountType,
-              currency: acc.currency,
-              balance: acc.balance.toDecimalString(),
-              cardLast4: acc.cardLast4,
+              name: input.bankName,
               provider: input.bankProvider,
-              externalId: acc.externalId,
+              connectionMethod: "email",
               lastSyncedAt: now,
             },
           })
-          accountIdByKey.set(acc.key, account.id)
-          let cardId: string | null = null
-          if (acc.card) {
-            const card = await db.card.create({
+          const accountIdByKey = new Map<string, string>()
+          const bucketIdByKey = new Map<string, string>() // `${accountKey}:${kind}`
+          let cards = 0
+          for (const acc of input.accounts) {
+            const account = await db.financialAccount.create({
               data: {
                 userId: input.userId,
-                accountId: account.id,
-                cardType: acc.card.cardType,
+                bankId: bank.id,
+                name: acc.name,
+                accountType: acc.accountType,
+                currency: acc.currency,
+                balance: acc.balance.toDecimalString(),
                 cardLast4: acc.cardLast4,
-                brand: acc.card.brand,
                 provider: input.bankProvider,
                 externalId: acc.externalId,
+                lastSyncedAt: now,
               },
             })
-            cardId = card.id
-            cards++
+            accountIdByKey.set(acc.key, account.id)
+            let cardId: string | null = null
+            if (acc.card) {
+              const card = await db.card.create({
+                data: {
+                  userId: input.userId,
+                  accountId: account.id,
+                  cardType: acc.card.cardType,
+                  cardLast4: acc.cardLast4,
+                  brand: acc.card.brand,
+                  provider: input.bankProvider,
+                  externalId: acc.externalId,
+                },
+              })
+              cardId = card.id
+              cards++
+            }
+            for (const b of acc.buckets) {
+              const bucket = await db.balanceBucket.create({
+                data: {
+                  userId: input.userId,
+                  accountId: account.id,
+                  cardId,
+                  kind: b.kind,
+                  currency: b.currency,
+                  limitAmount: b.limitAmount.toDecimalString(),
+                  used: b.used.toDecimalString(),
+                  available: b.available.toDecimalString(),
+                  asOf: input.snapshotAt,
+                },
+              })
+              bucketIdByKey.set(`${acc.key}:${b.kind}`, bucket.id)
+            }
           }
-          for (const b of acc.buckets) {
-            const bucket = await db.balanceBucket.create({
-              data: {
-                userId: input.userId,
-                accountId: account.id,
-                cardId,
-                kind: b.kind,
-                currency: b.currency,
-                limitAmount: b.limitAmount.toDecimalString(),
-                used: b.used.toDecimalString(),
-                available: b.available.toDecimalString(),
-                asOf: input.snapshotAt,
-              },
-            })
-            bucketIdByKey.set(`${acc.key}:${b.kind}`, bucket.id)
-          }
-        }
-        let movements = 0
-        for (const m of input.movements) {
-          const accountId = accountIdByKey.get(m.accountKey)
-          if (!accountId) continue // movimiento de un instrumento no confirmado: no se importa
-          await db.transaction.upsert({
+          // El vínculo adopta su banco dentro de la MISMA transacción: si algo falla, no queda un
+          // vínculo apuntando a un banco a medio crear.
+          await db.emailBankLink.update({
             where: {
-              accountId_externalId: { accountId, externalId: m.externalId },
-            },
-            create: {
+              id: input.linkId,
               userId: input.userId,
+              AND: { bankId: null },
+            },
+            data: {
+              bankId: bank.id,
+              status: "active",
+              lastBalanceReconciledAt: input.snapshotAt,
+            },
+          })
+          const directory = input.movements.some((m) => m.destination)
+            ? await readDirectory(db, input.userId)
+            : null
+          let movements = 0
+          for (const m of input.movements) {
+            const accountId = accountIdByKey.get(m.accountKey)
+            if (!accountId) continue // movimiento de un instrumento no confirmado: no se importa
+            const transfer = transferForEmail(
+              input.userId,
+              directory,
               accountId,
-              bucketId: m.bucketKind
-                ? (bucketIdByKey.get(`${m.accountKey}:${m.bucketKind}`) ?? null)
-                : null,
-              externalId: m.externalId,
+              m
+            )
+            await db.transaction.upsert({
+              where: {
+                accountId_externalId: { accountId, externalId: m.externalId },
+              },
+              create: {
+                userId: input.userId,
+                accountId,
+                bucketId: m.bucketKind
+                  ? (bucketIdByKey.get(`${m.accountKey}:${m.bucketKind}`) ??
+                    null)
+                  : null,
+                externalId: m.externalId,
+                transactionDate: m.date,
+                description: m.description,
+                amount: m.amount.toDecimalString(),
+                currency: m.amount.currency,
+                direction: m.direction,
+                status: m.status,
+                pending: false,
+                isInternal: m.isInternal,
+                ...emailKinds(m),
+                ...transfer?.fields,
+                bankReceivedAt: m.bankReceivedAt,
+                ...(transfer?.kind === "own" && {
+                  isInternal: true,
+                  internalKind: "own_transfer",
+                }),
+              },
+              update: {}, // ya existía (no debería en la primera confirmación): se conserva intacto
+            })
+            if (transfer?.accountId)
+              await creditOwnTransfer(
+                db,
+                input.userId,
+                transfer.accountId,
+                input.bankProvider,
+                m
+              )
+            movements++
+          }
+          return {
+            bankId: bank.id,
+            accounts: input.accounts.length,
+            cards,
+            movements,
+          }
+        },
+        { timeout: 60_000 }
+      )
+    },
+
+    async listInstruments(bankId) {
+      const accountRows = await client.financialAccount.findMany({
+        where: { bankId },
+      })
+      const accounts: EmailStoredAccount[] = accountRows.map((a) => ({
+        id: a.id,
+        accountType: a.accountType,
+        currency: a.currency as CurrencyCode,
+        externalRef: refDigits(a.externalId ?? ""),
+        cardLast4: a.cardLast4 ?? null,
+      }))
+      const buckets = (
+        await client.balanceBucket.findMany({
+          where: { accountId: { in: accountRows.map((a) => a.id) } },
+        })
+      ).map(toStoredBucket)
+      return { accounts, buckets }
+    },
+
+    // Upsert idempotente por (accountId, externalId); el update NO toca categoryId (categoría
+    // preservada). Devuelve los externalId creados de verdad (para proyectar los buckets una sola
+    // vez) y los ambiguos contra altas conciliadas, que no se escriben y quedan para revisión.
+    async upsertMovements(userId, movements: ResolvedEmailMovement[]) {
+      const directory = movements.some((m) => m.destination)
+        ? await readDirectory(client, userId)
+        : null
+      const own = new Set<string>()
+      const created = new Set<string>()
+      const ambiguous = new Set<string>()
+      // Los créditos de un lote pueden ir a la misma cuenta. Se aplican en orden
+      // para que cada proyección lea el saldo que dejó la anterior.
+      const size = directory ? 1 : CHUNK
+      for (let i = 0; i < movements.length; i += size) {
+        await Promise.all(
+          movements.slice(i, i + size).map((m) => {
+            const transfer = transferForEmail(userId, directory, m.accountId, m)
+            const fields = {
+              bankReceivedAt: m.bankReceivedAt,
+              bucketId: m.bucketId,
               transactionDate: m.date,
               description: m.description,
               amount: m.amount.toDecimalString(),
               currency: m.amount.currency,
               direction: m.direction,
-              status: m.status,
+              status: "confirmed",
               pending: false,
               isInternal: m.isInternal,
-              ...emailKinds(m),
-            },
-            update: {}, // ya existía (no debería en la primera confirmación): se conserva intacto
-          })
-          movements++
-        }
-        // El vínculo adopta su banco dentro de la MISMA transacción: si algo falla, no queda un
-        // vínculo apuntando a un banco a medio crear.
-        await db.emailBankLink.update({
-          where: { id: input.linkId },
-          data: {
-            bankId: bank.id,
-            status: "active",
-            lastBalanceReconciledAt: input.snapshotAt,
-          },
-        })
-        return {
-          bankId: bank.id,
-          accounts: input.accounts.length,
-          cards,
-          movements,
-        }
-      },
-      { timeout: 60_000 }
-    )
-  },
-
-  async listInstruments(bankId) {
-    const accountRows = await prisma.financialAccount.findMany({
-      where: { bankId },
-    })
-    const accounts: EmailStoredAccount[] = accountRows.map((a) => ({
-      id: a.id,
-      accountType: a.accountType,
-      currency: a.currency as CurrencyCode,
-      externalRef: refDigits(a.externalId ?? ""),
-      cardLast4: a.cardLast4 ?? null,
-    }))
-    const buckets = (
-      await prisma.balanceBucket.findMany({
-        where: { accountId: { in: accountRows.map((a) => a.id) } },
-      })
-    ).map(toStoredBucket)
-    return { accounts, buckets }
-  },
-
-  // Upsert idempotente por (accountId, externalId); el update NO toca categoryId (categoría
-  // preservada). Devuelve los externalId creados de verdad (para proyectar los buckets una sola
-  // vez) y los ambiguos contra altas conciliadas, que no se escriben y quedan para revisión.
-  async upsertMovements(userId, movements: ResolvedEmailMovement[]) {
-    const created = new Set<string>()
-    const ambiguous = new Set<string>()
-    for (let i = 0; i < movements.length; i += CHUNK) {
-      await Promise.all(
-        movements.slice(i, i + CHUNK).map((m) => {
-          const fields = {
-            bankReceivedAt: m.bankReceivedAt,
-            bucketId: m.bucketId,
-            transactionDate: m.date,
-            description: m.description,
-            amount: m.amount.toDecimalString(),
-            currency: m.amount.currency,
-            direction: m.direction,
-            status: "confirmed",
-            pending: false,
-            isInternal: m.isInternal,
-          }
-          return prisma.$transaction(async db => {
-            const previous = await db.transaction.findUnique({ where: { accountId_externalId: { accountId: m.accountId, externalId: m.externalId } } })
-            const key = (date: Date, amount: number, currency: string, description: string) =>
-              ({ date: date.toISOString().slice(0, 10), direction: m.direction, amount, currency, description })
-            // Un alta conciliada sin externalId puede recibir su aviso después.
-            let nearby: Parameters<typeof decideEmailNotice>[2] = []
-            if (!previous) {
-              const start = new Date(m.date); start.setUTCDate(start.getUTCDate() - STATEMENT_PAIR_DAYS)
-              const end = new Date(m.date); end.setUTCDate(end.getUTCDate() + STATEMENT_PAIR_DAYS)
-              const rows = await db.transaction.findMany({ where: { userId, accountId: m.accountId, externalId: null, reconciliation: { not: Prisma.DbNull }, transactionDate: { gte: start, lte: end }, direction: m.direction } })
-              nearby = rows.map((c) => ({ id: c.id, ...key(c.transactionDate, Number(c.amount), c.currency, c.description) }))
             }
-            const decision = decideEmailNotice(
-              key(m.date, m.amount.toMajor(), m.amount.currency, m.description),
-              previous && { reconciled: !!previous.reconciliation },
-              nearby
-            )
-            if (decision.kind === "keep") return
-            if (decision.kind === "link") {
-              await db.transaction.update({ where: { id: decision.id, userId }, data: { externalId: m.externalId, bankReceivedAt: m.bankReceivedAt } })
-              return
-            }
-            if (decision.kind === "ambiguous") {
-              ambiguous.add(m.externalId)
-              return
-            }
-            await db.transaction.upsert({
-              where: {
-                accountId_externalId: {
+            return atomic(async (db) => {
+              const previous = await db.transaction.findUnique({
+                where: {
+                  accountId_externalId: {
+                    accountId: m.accountId,
+                    externalId: m.externalId,
+                  },
+                },
+              })
+              const key = (
+                date: Date,
+                amount: number,
+                currency: string,
+                description: string
+              ) => ({
+                date: date.toISOString().slice(0, 10),
+                direction: m.direction,
+                amount,
+                currency,
+                description,
+              })
+              // Un alta conciliada sin externalId puede recibir su aviso después.
+              let nearby: Parameters<typeof decideEmailNotice>[2] = []
+              if (!previous) {
+                const start = new Date(m.date)
+                start.setUTCDate(start.getUTCDate() - STATEMENT_PAIR_DAYS)
+                const end = new Date(m.date)
+                end.setUTCDate(end.getUTCDate() + STATEMENT_PAIR_DAYS)
+                const rows = await db.transaction.findMany({
+                  where: {
+                    userId,
+                    accountId: m.accountId,
+                    externalId: null,
+                    reconciliation: { not: Prisma.DbNull },
+                    transactionDate: { gte: start, lte: end },
+                    direction: m.direction,
+                  },
+                })
+                nearby = rows.map((c) => ({
+                  id: c.id,
+                  ...key(
+                    c.transactionDate,
+                    Number(c.amount),
+                    c.currency,
+                    c.description
+                  ),
+                }))
+              }
+              const decision = decideEmailNotice(
+                key(
+                  m.date,
+                  m.amount.toMajor(),
+                  m.amount.currency,
+                  m.description
+                ),
+                previous && { reconciled: !!previous.reconciliation },
+                nearby
+              )
+              if (decision.kind === "keep") return
+              if (decision.kind === "link") {
+                await db.transaction.update({
+                  where: { id: decision.id, userId },
+                  data: {
+                    externalId: m.externalId,
+                    bankReceivedAt: m.bankReceivedAt,
+                  },
+                })
+                return
+              }
+              if (decision.kind === "ambiguous") {
+                ambiguous.add(m.externalId)
+                return
+              }
+              const isOwn =
+                decision.kind === "create" && transfer?.kind === "own"
+              await db.transaction.upsert({
+                where: {
+                  accountId_externalId: {
+                    accountId: m.accountId,
+                    externalId: m.externalId,
+                  },
+                },
+                create: {
+                  userId,
                   accountId: m.accountId,
                   externalId: m.externalId,
+                  ...fields,
+                  ...emailKinds(m),
+                  ...transfer?.fields,
+                  ...(isOwn && {
+                    isInternal: true,
+                    internalKind: "own_transfer",
+                  }),
                 },
-              },
-              create: {
-                userId,
-                accountId: m.accountId,
-                externalId: m.externalId,
-                ...fields,
-                ...emailKinds(m),
-              },
-              // categoryId intacto → categoría preservada. isInternal nunca baja de true a false:
-              // una compra neutralizada al pasarla a cuotas volvería a contar entera al reprocesar.
-              update: { ...fields, isInternal: m.isInternal || (previous?.isInternal ?? false) },
+                // categoryId intacto → categoría preservada. isInternal nunca baja de true a false:
+                // una compra neutralizada al pasarla a cuotas volvería a contar entera al reprocesar.
+                update: {
+                  ...fields,
+                  isInternal: m.isInternal || (previous?.isInternal ?? false),
+                  ...(!previous?.destinationHash && transfer?.fields),
+                },
+              })
+              if (decision.kind === "create") created.add(m.externalId)
+              if (isOwn) {
+                own.add(m.externalId)
+                if (transfer.accountId) {
+                  const source = directory?.accounts.find(
+                    (a) => a.id === m.accountId
+                  )
+                  if (!source) throw new Error("Falta el origen del traspaso")
+                  await creditOwnTransfer(
+                    db,
+                    userId,
+                    transfer.accountId,
+                    source.bankKey,
+                    m
+                  )
+                }
+              }
             })
-            if (decision.kind === "create") created.add(m.externalId)
           })
-        })
-      )
-    }
-    // En el orden de entrada: las escrituras del lote terminan en cualquier orden.
-    const ids = movements.map((m) => m.externalId)
-    return {
-      createdExternalIds: ids.filter((id) => created.has(id)),
-      ambiguousExternalIds: ids.filter((id) => ambiguous.has(id)),
-    }
-  },
-
-  async updateBucketAmounts(bucketId, amounts) {
-    await prisma.balanceBucket.update({
-      where: { id: bucketId },
-      data: {
-        limitAmount: amounts.limitAmount.toDecimalString(),
-        used: amounts.used.toDecimalString(),
-        available: amounts.available.toDecimalString(),
-        asOf: amounts.asOf,
-        ...(amounts.reconciledAt ? { reconciledAt: amounts.reconciledAt } : {}),
-      },
-    })
-  },
-
-  async setAccountBalance(accountId, amount) {
-    await prisma.financialAccount.update({
-      where: { id: accountId },
-      data: { balance: amount.toDecimalString() },
-    })
-  },
-
-  async markBankSynced(bankId) {
-    await prisma.bank.update({
-      where: { id: bankId },
-      data: { lastSyncedAt: new Date() },
-    })
-  },
-
-  // Lo que el borrado del banco arrastra en cascada desde sus cuentas. Se cuenta ANTES de ejecutar
-  // para que la UI pueda decir qué se pierde: son datos que el usuario creó a mano.
-  async countBankDependents(bankId) {
-    const accountIds = (
-      await prisma.financialAccount.findMany({
-        where: { bankId },
-        select: { id: true },
-      })
-    ).map((a) => a.id)
-    if (accountIds.length === 0)
-      return {
-        accounts: 0,
-        movements: 0,
-        recurring: 0,
-        installments: 0,
+        )
       }
-    const where = { accountId: { in: accountIds } }
-    const [movements, recurring, installments] = await Promise.all([
-      prisma.transaction.count({ where }),
-      prisma.recurringTemplate.count({ where }),
-      prisma.installmentPlan.count({ where }),
-    ])
-    return {
-      accounts: accountIds.length,
-      movements,
-      recurring,
-      installments,
-    }
-  },
+      // En el orden de entrada: las escrituras del lote terminan en cualquier orden.
+      const ids = movements.map((m) => m.externalId)
+      return {
+        ownExternalIds: [...own],
+        createdExternalIds: ids.filter((id) => created.has(id)),
+        ambiguousExternalIds: ids.filter((id) => ambiguous.has(id)),
+      }
+    },
 
-  async deleteBank(bankId) {
-    // FK ON DELETE CASCADE: borra cuentas y, con ellas, tarjetas, buckets, movimientos y lo que el
-    // usuario colgó de esas cuentas (recurrentes, planes de cuotas). Por eso la UI lo
-    // enumera antes: ver countBankDependents.
-    await prisma.bank.delete({ where: { id: bankId } })
-  },
+    async updateBucketAmounts(bucketId, amounts) {
+      await client.balanceBucket.update({
+        where: { id: bucketId },
+        data: {
+          limitAmount: amounts.limitAmount.toDecimalString(),
+          used: amounts.used.toDecimalString(),
+          available: amounts.available.toDecimalString(),
+          asOf: amounts.asOf,
+          ...(amounts.reconciledAt
+            ? { reconciledAt: amounts.reconciledAt }
+            : {}),
+        },
+      })
+    },
+
+    async setAccountBalance(accountId, amount) {
+      await client.financialAccount.update({
+        where: { id: accountId },
+        data: { balance: amount.toDecimalString() },
+      })
+    },
+
+    async markBankSynced(bankId) {
+      await client.bank.update({
+        where: { id: bankId },
+        data: { lastSyncedAt: new Date() },
+      })
+    },
+
+    // Lo que el borrado del banco arrastra en cascada desde sus cuentas. Se cuenta ANTES de ejecutar
+    // para que la UI pueda decir qué se pierde: son datos que el usuario creó a mano.
+    async countBankDependents(bankId) {
+      const accountIds = (
+        await client.financialAccount.findMany({
+          where: { bankId },
+          select: { id: true },
+        })
+      ).map((a) => a.id)
+      if (accountIds.length === 0)
+        return {
+          accounts: 0,
+          movements: 0,
+          recurring: 0,
+          installments: 0,
+        }
+      const where = { accountId: { in: accountIds } }
+      const [movements, recurring, installments] = await Promise.all([
+        client.transaction.count({ where }),
+        client.recurringTemplate.count({ where }),
+        client.installmentPlan.count({ where }),
+      ])
+      return {
+        accounts: accountIds.length,
+        movements,
+        recurring,
+        installments,
+      }
+    },
+
+    async deleteBank(bankId) {
+      // FK ON DELETE CASCADE: borra cuentas y, con ellas, tarjetas, buckets, movimientos y lo que el
+      // usuario colgó de esas cuentas (recurrentes, planes de cuotas). Por eso la UI lo
+      // enumera antes: ver countBankDependents.
+      await client.bank.delete({ where: { id: bankId } })
+    },
+  }
 }
+export const emailSetupStore = makeStore()
 
 // Deps completas de los use-cases de correo, listas para inyectar desde las rutas.
 export function makeEmailConnectionDeps(): EmailConnectionDeps {
   return {
     withBankLock: (userId, work) => prisma.$transaction(async db => {
-      const [lock] = await db.$queryRaw<{locked:boolean}[]>`SELECT pg_try_advisory_xact_lock(hashtext(${userId})) AS locked`
-      if (!lock.locked) throw new LockBusyError("Hay una sincronización o conciliación en curso")
-      return work()
+      await lockBank(db,userId)
+      return work(makeStore(db))
     },{timeout:120000}),
     mailboxes: emailMailboxRepository,
     links: emailBankLinkRepository,

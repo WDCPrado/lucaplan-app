@@ -3,6 +3,7 @@
 // (Entra exige registrar la redirect URI y cada PR estrena subdominio), así que se siembran. El
 // refresh token es basura CIFRADA a propósito: sincronizar o reconectar desde acá falla.
 import { encryptSecret, EMAIL_PURPOSE } from "../../../../arch/v1/infrastructure/crypto/secret-crypto.ts"
+import { destinationFields } from "../../../../arch/v1/infrastructure/database/prisma/transfer-identifiers.ts"
 import type { DemoContext } from "../1-base/cuenta-demo.ts"
 
 function tokenFalso() {
@@ -10,11 +11,39 @@ function tokenFalso() {
   return { refreshTokenEnc: enc, refreshTokenIv: iv }
 }
 
-export async function seed({ prisma, userId }: DemoContext) {
+export async function seed({ prisma, userId, checkingId }: DemoContext) {
   const bank = await prisma.bank.findFirstOrThrow({ where: { userId } })
   await prisma.bank.update({
     where: { id: bank.id },
     data: { provider: "bancochile", connectionMethod: "email", lastSyncedAt: new Date() },
+  })
+  // El número de transferencia es distinto de la terminación de la tarjeta.
+  await prisma.financialAccount.update({
+    where: { id: checkingId, userId },
+    data: { provider: "bancochile", externalId: "email:bancochile:acct:12345001" },
+  })
+  const cash = await prisma.balanceBucket.findFirstOrThrow({
+    where: { userId, accountId: checkingId, kind: "cash" },
+  })
+  const demoTransfers = [
+    { amount: 12000, accountNumber: "98765432", rut: "11111111-1" },
+    { amount: 8000, accountNumber: "98765432", rut: "11111111-1" },
+    { amount: 3500, accountNumber: "45675432", rut: "6000000-K" },
+  ]
+  await prisma.transaction.createMany({
+    data: demoTransfers.map(({ amount, accountNumber, rut }, i) => ({
+      userId,
+      accountId: checkingId,
+      bucketId: cash.id,
+      externalId: "email:txn:DEMO-TRANSFER-" + i,
+      origin: "email",
+      description: "Transferencia a cuenta MACH",
+      transactionDate: new Date(),
+      direction: "debit",
+      amount,
+      currency: "CLP",
+      ...destinationFields(userId, { bankKey: "machbank", accountNumber, rut }),
+    })),
   })
   const activo = await prisma.emailMailbox.create({
     data: { userId, emailProvider: "outlook", emailAddress: "finanzas.demo@outlook.com", status: "active", ...tokenFalso(), lastSyncedAt: new Date() },

@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { ResponsiveModal } from "@/components/ui/responsive-modal"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { LEGAL, type LegalKey } from "@/components/landing/legal-content"
-import { EmailCodeForm } from "./email-code-form"
+import { EmailCodeForm, LocalDemoSignIn } from "./email-code-form"
 
 const LANDING_ONLY = process.env.NEXT_PUBLIC_LANDING_ONLY === "true"
 const GITHUB_URL = "https://github.com/WDCPrado/lucaplan-app"
@@ -103,13 +103,16 @@ function OpenSourceNotice() {
 }
 
 export function LoginForm({
+  localDemo,
   signupOpen,
   codeInConsole,
 }: {
+  localDemo: { email: string; otp: string } | null
   signupOpen: boolean
   codeInConsole: boolean
 }) {
   const [legal, setLegal] = useState<LegalKey | null>(null)
+  const [useDemo, setUseDemo] = useState(!!localDemo)
   return (
     <main className="relative flex min-h-dvh flex-col items-center bg-background px-4 pt-16 pb-10 md:justify-center md:py-16">
       <ThemeToggle />
@@ -122,11 +125,25 @@ export function LoginForm({
         </div>
 
         <h1 className="mt-8 text-screen-title font-semibold text-balance">
-          {signupOpen ? "Entra o crea tu cuenta" : "Entra a tu plan"}
+          {useDemo
+            ? "Entra a la demo"
+            : signupOpen
+              ? "Entra o crea tu cuenta"
+              : "Entra a tu plan"}
         </h1>
 
         <div className="mt-4 rounded-xl bg-card p-(--pad-card)">
-          <EmailCodeForm signupOpen={signupOpen} codeInConsole={codeInConsole} />
+          {useDemo && localDemo ? (
+            <LocalDemoSignIn
+              demo={localDemo}
+              onChangeEmail={() => setUseDemo(false)}
+            />
+          ) : (
+            <EmailCodeForm
+              signupOpen={signupOpen}
+              codeInConsole={codeInConsole}
+            />
+          )}
         </div>
         {LANDING_ONLY && <OpenSourceNotice />}
 

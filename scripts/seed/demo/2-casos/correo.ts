@@ -48,8 +48,11 @@ export async function seed({ prisma, userId, checkingId }: DemoContext) {
   const activo = await prisma.emailMailbox.create({
     data: { userId, emailProvider: "outlook", emailAddress: "finanzas.demo@outlook.com", status: "active", ...tokenFalso(), lastSyncedAt: new Date() },
   })
+  const gmail = await prisma.emailMailbox.create({
+    data: { userId, emailProvider: "gmail", emailAddress: "avisos.demo@gmail.com", status: "active", ...tokenFalso() },
+  })
   await prisma.emailBankLink.create({
-    data: { mailboxId: activo.id, userId, bankProvider: "bancochile", bankId: bank.id, status: "active", lastBalanceReconciledAt: new Date() },
+    data: { mailboxId: activo.id, suggestedMailboxId: gmail.id, userId, bankProvider: "bancochile", bankId: bank.id, status: "active", lastBalanceReconciledAt: new Date() },
   })
   await prisma.bankConnectionMethod.create({
     data: { userId, bankProvider: "bancochile", mailboxId: activo.id, method: "email" },

@@ -28,7 +28,7 @@ export function Steps({ signupOpen }: { signupOpen: boolean }) {
       body: "Cuenta dónde compras, cómo te mueves o qué pagas cada mes. La IA propone categorías y tú las ajustas.",
     },
     {
-      title: "Conecta Outlook",
+      title: "Conecta tu correo",
       body: `Si conectas tu correo, Luca Plan importa los avisos del banco de los últimos ${SCAN_LOOKBACK_MONTHS} meses. Puedes saltarte este paso.`,
     },
     {

@@ -46,11 +46,11 @@ import { getSetupStatus, saveSetupIntegrations, verifySetupCode } from "./http"
 const STEPS = ["code", "email", "openai", "outlook", "done"] as const
 type Step = (typeof STEPS)[number]
 
-const GROUP_KEYS: Record<IntegrationGroup, IntegrationKey[]> = {
+const GROUP_KEYS = {
   resend: ["RESEND_API_KEY", "RESEND_FROM"],
   openai: ["OPENAI_API_KEY", "OPENAI_MODEL"],
   outlook: ["OUTLOOK_CLIENT_ID", "OUTLOOK_CLIENT_SECRET", "OUTLOOK_TENANT"],
-}
+} satisfies Partial<Record<IntegrationGroup, IntegrationKey[]>>
 
 const noop = () => () => {}
 
@@ -149,12 +149,12 @@ function Flow({
   // Lo mínimo para entrar que sigue sin valor, según lo último que respondió el servidor.
   const missing = setup.missingRequired.filter((k) => !configured(k))
 
-  const list = (group: IntegrationGroup) => (
+  const list = (group: keyof typeof GROUP_KEYS) => (
     <IntegrationsList
       status={integrations}
       onStatus={setIntegrations}
       save={saveSetupIntegrations}
-      redirectUri={redirectUri}
+      redirectUris={{ outlook: redirectUri }}
       groups={[group]}
     />
   )

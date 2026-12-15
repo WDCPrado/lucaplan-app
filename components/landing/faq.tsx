@@ -13,7 +13,7 @@ const faqs = [
   },
   {
     q: "¿Qué bancos y correos funcionan?",
-    a: `Hoy, Banco de Chile, Banco BICE y MACHBANK (solo débito), con los avisos llegando a un buzón de Outlook. Un mismo correo puede alimentar varios bancos. Próximamente: ${list(COMING_SOON_BANKS)}, y Gmail.`,
+    a: `Hoy, Banco de Chile, Banco BICE y MACHBANK (solo débito), con los avisos llegando a un buzón de Gmail u Outlook. Un mismo correo puede alimentar varios bancos. Próximamente: ${list(COMING_SOON_BANKS)}.`,
   },
   {
     q: "¿Lee todo mi correo?",
@@ -29,7 +29,7 @@ const faqs = [
   },
   {
     q: "¿Puedo desconectarme cuando quiera?",
-    a: "Sí. Al desconectar un banco se borran sus cuentas y movimientos importados. Si usas ese correo para otros bancos, la conexión sigue activa. El acceso se elimina al desconectar el buzón o su último banco. También puedes revocar el permiso en Outlook.",
+    a: "Sí. Al desconectar un banco se borran sus cuentas y movimientos importados. Si usas ese correo para otros bancos, la conexión sigue activa. El acceso se elimina al desconectar el buzón o su último banco. También puedes revocar el permiso en Google o Microsoft.",
   },
   {
     q: "¿Puedo instalarlo en mi propio servidor?",

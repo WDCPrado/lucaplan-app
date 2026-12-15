@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import { isDeepStrictEqual } from "node:util"
 import { Money } from "../../domain/finance/money.ts"
 import type {
   BankEmailMessage,
@@ -877,6 +878,7 @@ test("confirmación vincula al bucket y no redescuenta movimientos anteriores al
   assert.equal(saved.linkId, "link-confirm")
   assert.equal(saved.movements.length, 2)
   assert.equal(saved.movements[0].bucketKind, "cash")
+  assert.deepEqual(saved.movements.map(m => m.bankReceivedAt), confirmMessages.map(m => m.receivedAt))
   assert.equal(
     saved.accounts[0].buckets
       .find((bucket) => bucket.kind === "cash")
@@ -1676,7 +1678,20 @@ test("sin correos del banco en los 3 meses, la ventana es la misma y viene vací
   assert.equal(viejo.candidates.length, 0)
 })
 
-test("la confirmación importa la misma ventana que mostró el escaneo", async () => {
+function restriccionesAlta(coincidencias: number, movimientos: unknown[]) {
+  return coincidencias !== 1 && movimientos.length > 0
+    ? ["Se asignó un aviso sin cuenta inequívoca"]
+    : []
+}
+
+test("Modelo · el alta solo asigna cargos a una cuenta inequívoca", () => {
+  if (!isDeepStrictEqual(restriccionesAlta(2, []), []))
+    throw new Error("Se rechazó omitir un cargo ambiguo")
+  if (!isDeepStrictEqual(restriccionesAlta(2, ["cargo"]), ["Se asignó un aviso sin cuenta inequívoca"]))
+    throw new Error("Se aceptó un cargo ambiguo")
+})
+
+async function confirmarVentana(otraCuenta?: string) {
   const messages = [
     cargo("jun-1", "2026-06-20T10:00:00Z"),
     cargo("jun-2", "2026-06-25T10:00:00Z"),
@@ -1699,7 +1714,13 @@ test("la confirmación importa la misma ventana que mostró el escaneo", async (
             movements: input.movements.length,
           }
         },
-        listInstruments: async () => ({ accounts: [], buckets: [] }),
+        listActiveLinks: async () => otraCuenta
+          ? [link({ id: "otro", mailboxId: "otro", bankId: "banco", status: "active" })]
+          : [],
+        listInstruments: async () => ({
+          accounts: [{ id: "cuenta", accountType: "checking", externalRef: otraCuenta!, currency: "CLP", cardLast4: null }],
+          buckets: [],
+        }),
         upsertMovements: async () => ({ createdExternalIds: [], ambiguousExternalIds: [] }),
         updateBucketAmounts: async () => {},
         setAccountBalance: async () => {},
@@ -1712,16 +1733,25 @@ test("la confirmación importa la misma ventana que mostró el escaneo", async (
     "link-1",
     {
       snapshotAt: new Date("2026-08-14T11:00:00Z"),
-      checking: { ref: "2345", cash: Money.of(50000, "CLP"), overdraft: null },
+      checking: { ref: "87652345", cash: Money.of(50000, "CLP"), overdraft: null },
       cards: [],
     },
     { now: CONNECTED_AT }
   )
   const saved = persisted as EmailConfirmPersistInput | null
   assert.ok(saved)
-  // Los dos cargos de junio, ni más ni menos: el mismo rango que revisó el usuario.
   assert.equal(scanned.expenseCount, 2)
-  assert.equal(saved!.movements.length, 2)
+  return saved.movements
+}
+
+test("Al conectar otra cuenta con igual terminación se omiten los cargos que solo traen cuatro dígitos", async () => {
+  assert.deepEqual(restriccionesAlta(2, await confirmarVentana("12342345")), [])
+})
+
+test("la confirmación importa la misma ventana que mostró el escaneo", async () => {
+  const movimientos = await confirmarVentana()
+  // Los dos cargos de junio, ni más ni menos: el mismo rango que revisó el usuario.
+  assert.equal(movimientos.length, 2)
 })
 
 test("el escaneo le pide al proveedor solo los correos del banco, no el mes entero", async () => {

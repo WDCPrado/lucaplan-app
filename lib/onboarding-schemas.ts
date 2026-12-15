@@ -74,6 +74,7 @@ export const onboardingStatus = z.object({
   completed: z.boolean(),
   aiAvailable: z.boolean(), // hay OPENAI_API_KEY
   outlookAvailable: z.boolean(), // hay OUTLOOK_CLIENT_ID y OUTLOOK_CLIENT_SECRET
+  gmailAvailable: z.boolean().optional(), // ausente en respuestas anteriores a Gmail
 })
 export type OnboardingStatus = z.infer<typeof onboardingStatus>
 

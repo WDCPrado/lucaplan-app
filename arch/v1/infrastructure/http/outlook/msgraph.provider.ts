@@ -32,30 +32,50 @@ export function graphClientState(mailboxId: string): string {
 
 // --- Access token por buzón (cache en memoria; rotación del refresh token persistida) ---
 
-const tokenCache = new Map<string, { token: string; expiresAt: number }>()
+type Authorization = { refreshTokenEnc: string; refreshTokenIv: string }
+const tokenCache = new Map<string, { token: string; expiresAt: number; iv: string }>()
+const refreshing = new Map<string, Promise<string>>()
 
 async function accessTokenFor(mailboxId: string): Promise<string> {
-  const cached = tokenCache.get(mailboxId)
-  if (cached && cached.expiresAt - Date.now() > 60_000) return cached.token
-
   const row = await prisma.emailMailbox.findUnique({
-    where: { id: mailboxId },
+    where: { id: mailboxId, emailProvider: "outlook" },
+    select: { refreshTokenEnc: true, refreshTokenIv: true },
   })
   if (!row) throw new EmailConnectionNotFoundError()
+  // El IV cambia al reconectar o rotar. Compartir el canje solo entre lecturas
+  // de la misma autorización evita que dos remitentes roten el mismo token.
+  const cached = tokenCache.get(mailboxId)
+  if (cached && cached.iv === row.refreshTokenIv && cached.expiresAt - Date.now() > 60_000)
+    return cached.token
+  const key = `${mailboxId}:${row.refreshTokenIv}`
+  const pending = refreshing.get(key)
+  if (pending) return pending
+  const renewal = renew(mailboxId, row).finally(() => refreshing.delete(key))
+  refreshing.set(key, renewal)
+  return renewal
+}
+
+async function renew(mailboxId: string, row: Authorization): Promise<string> {
   const refreshToken = decryptSecret(
     row.refreshTokenEnc,
     row.refreshTokenIv,
     EMAIL_PURPOSE
   )
   const tokens = await refreshTokens(await outlookConfig(), refreshToken) // EmailReauthRequiredError si fue revocado
+  const where = { id: mailboxId, emailProvider: "outlook", refreshTokenEnc: row.refreshTokenEnc }
+  let authorizationIv = row.refreshTokenIv
   if (tokens.refreshToken && tokens.refreshToken !== refreshToken) {
     const { enc, iv } = encryptSecret(tokens.refreshToken, EMAIL_PURPOSE)
     await prisma.emailMailbox.update({
-      where: { id: mailboxId },
+      where,
       data: { refreshTokenEnc: enc, refreshTokenIv: iv },
     })
+    authorizationIv = iv
+  } else if (!(await prisma.emailMailbox.findUnique({ where, select: { id: true } }))) {
+    throw new EmailConnectionNotFoundError()
   }
   tokenCache.set(mailboxId, {
+    iv: authorizationIv,
     token: tokens.accessToken,
     expiresAt: tokens.expiresAt.getTime(),
   })

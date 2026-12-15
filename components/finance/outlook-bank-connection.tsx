@@ -1,7 +1,15 @@
 "use client"
 
 import { useCallback, useEffect, useId, useRef, useState } from "react"
-import { Check, CircleAlert, Loader, Mail, Plus, RefreshCw, RotateCw } from "lucide-react"
+import {
+  Check,
+  CircleAlert,
+  Loader,
+  Mail,
+  Plus,
+  RefreshCw,
+  RotateCw,
+} from "lucide-react"
 import { toast } from "sonner"
 import { haptic } from "@/lib/haptics"
 import {
@@ -26,6 +34,7 @@ import {
   modalRow,
 } from "@/components/ui/responsive-modal"
 import { DateTimePicker } from "./date-picker"
+import type { EmailSourceChange } from "@/arch/v1/domain/finance/email-connection.domain"
 import type { CurrencyCode } from "@/arch/v1/domain/finance/money"
 import { useMoneyInput } from "@/hooks/use-money-input"
 import type { CardVariant } from "@/lib/bank-cards"
@@ -43,6 +52,18 @@ import { importStep } from "@/lib/import-progress"
 import { cn } from "@/lib/utils"
 import { ImportProgressTimeline } from "./import-progress-timeline"
 import { COMING_SOON_BANKS } from "@/lib/coming-soon-banks"
+import {
+  ChangeSource,
+  ConflictRows,
+  InstrumentList,
+  mailboxLabel,
+  OptionRows,
+  ProviderPicker,
+  ProviderSetupHelp,
+  type Instrument,
+  type Conflict,
+  type SourceActions,
+} from "./email-mailbox-options"
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 // Estado de la conexión en DOS niveles: los correos autorizados y, dentro de cada uno, los bancos
@@ -57,6 +78,8 @@ export type OutlookBankDTO = {
   pendingSetup: boolean
   skippedCount: number
   lastBalanceReconciledAt: string | null
+  instruments?: Instrument[]
+  suggestedMailboxId?: string | null
 }
 
 export type OutlookMailboxDTO = {
@@ -82,6 +105,7 @@ export type OutlookStatus = {
 
 type Scan = {
   candidates: ScanCandidate[]
+  conflicts?: Conflict[]
   totalMessages: number
   expenseCount: number
   internalCount: number
@@ -169,15 +193,22 @@ function snapshotInvalid(checking: CheckingForm | null, cards: CardForm[]) {
 // cientos de correos en cada toque del botón. Para ir más atrás, el endpoint acepta su propia
 // fecha (hasta 90 días).
 const REPROCESO_DIAS = 7
+const FULL_ACCOUNT_MIN = 5
+const FULL_ACCOUNT_MAX = 34
+export const SOURCE_LINK_KEY = "luca-plan:change-email-source"
 
 export function OutlookBankConnection({
   status,
   onReload,
+  onImported,
+  resumeLinkId,
   onImportingChange,
   inline = false,
 }: {
   status: OutlookStatus | null
   onReload: () => Promise<void>
+  onImported?: () => void
+  resumeLinkId?: string | null
   // Aviso al padre de que la importación inicial está en curso (para bloquear el cierre del modal).
   onImportingChange?: (v: boolean) => void
   // Fuera de un modal (onboarding): las acciones van en el flujo, al final del contenido, y no se
@@ -186,17 +217,26 @@ export function OutlookBankConnection({
 }) {
   const actionsClass = inline ? INLINE_ACTIONS_CLASS : ACTIONS_CLASS
   const [busy, setBusy] = useState(false)
-  const [scan, setScan] = useState<Scan | null>(null)
+  const [scan, setScan] = useState<
+    | (Scan & {
+        linkId: string
+        suggestedRef?: string
+      })
+    | null
+  >(null)
+  const [accountCheck, setAccountCheck] = useState<{
+    linkId: string
+    ref: string
+    conflicts: Conflict[]
+  } | null>(null)
   const [snapshotAt, setSnapshotAt] = useState(nowLocal)
   const [checking, setChecking] = useState<CheckingForm | null>(null)
   const [cards, setCards] = useState<CardForm[]>([])
   const [scanError, setScanError] = useState<string | null>(null)
   const [importing, setImporting] = useState(false)
   const [importStepIdx, setImportStepIdx] = useState(0)
-  const automaticScanStarted = useRef(false)
+  const scannedLink = useRef<string | null>(null)
   const invalidSnapshot = snapshotInvalid(checking, cards)
-  // Qué falta para poder confirmar la conexión inicial, que CREA instrumentos.
-  const blockingHint = confirmBlocker(formOf(checking, cards))
 
   const mailboxes = status?.mailboxes ?? []
   // Solo los que el servidor puede autorizar. El nombre se busca en el catálogo completo: un buzón
@@ -210,25 +250,40 @@ export function OutlookBankConnection({
   )
   const pending = banks.find((b) => b.pendingSetup) ?? null
 
-  // Conectar un CORREO nuevo (pasa por OAuth) trayendo consigo el proveedor y el banco elegidos.
-  // Al reconectar un buzón existente se le pasa SU proveedor: la autorización tiene que renovarse
-  // con el mismo con el que se creó, no con el que esté por defecto.
+  // Renovar el permiso o conectar un destino no debe crear otro vínculo bancario.
   async function connect(
-    bankProvider: string,
-    label?: string | null,
-    provider?: string
+    provider: string,
+    bank?: { bankProvider: string; label: string | null },
+    sourceLinkId?: string
   ) {
     setBusy(true)
-    const res = await fetch("/api/email-connection/connect", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ provider, bankProvider, label }),
-    })
-    const data = await res.json().catch(() => ({}))
-    setBusy(false)
-    if (!res.ok || !data.url)
-      return toast.error(data.error ?? "No se pudo iniciar la conexión")
-    window.location.assign(data.url)
+    try {
+      const res = await fetch("/api/email-connection/connect", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ provider, ...(bank ?? { mailboxOnly: true }) }),
+      })
+      const data: { ok?: boolean; url?: string } = await res.json()
+      if (!res.ok || !data.url) {
+        toast.error(
+          data.ok === false
+            ? "Revisa la configuración de correo en Ajustes → Integraciones."
+            : "No se pudo iniciar la conexión. Intenta de nuevo."
+        )
+        return
+      }
+      try {
+        if (sourceLinkId) sessionStorage.setItem(SOURCE_LINK_KEY, sourceLinkId)
+        else sessionStorage.removeItem(SOURCE_LINK_KEY)
+      } catch {
+        // Si el navegador bloquea el almacenamiento, se podrá volver a elegir el banco.
+      }
+      window.location.assign(data.url)
+    } catch {
+      toast.error("No se pudo conectar el correo. Intenta de nuevo.")
+    } finally {
+      setBusy(false)
+    }
   }
 
   // Agregar un banco a un correo YA autorizado: sin OAuth, el buzón conserva su autorización.
@@ -242,14 +297,13 @@ export function OutlookBankConnection({
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ mailboxId, bankProvider, label }),
-    })
-    const data = await res.json().catch(() => ({}))
+    }).catch(() => null)
+    const data = await res?.json().catch(() => ({}))
     setBusy(false)
-    if (!res.ok) {
+    if (!res?.ok) {
       haptic("error")
-      return toast.error(data.error ?? "No se pudo agregar el banco")
+      return toast.error(data?.error ?? "No se pudo agregar el banco")
     }
-    automaticScanStarted.current = false
     await onReload()
   }
 
@@ -268,24 +322,31 @@ export function OutlookBankConnection({
         setScanError(data.error ?? "No se pudo revisar el correo")
         return
       }
-      setScan(data)
-      // Qué cuenta se propone —incluida la vacía cuando el banco no la numera— lo decide
-      // proposedChecking, que se prueba aparte.
-      const propuesta = proposedChecking(data)
+      // Los instrumentos ya reconocidos se revisan por separado. Proponerlos
+      // también para el alta impediría importar los demás.
+      const candidates = data.candidates.filter(
+        (_, index) => !data.conflicts?.some((c) => c.candidateIndex === index)
+      )
+      const propuesta = proposedChecking({ ...data, candidates })
+      const askNumber = data.conflicts?.some(
+        (c) => c.kind === "checking" && c.ambiguous
+      )
+      setAccountCheck(null)
+      setScan({ ...data, linkId, suggestedRef: propuesta?.ref || undefined })
       setChecking(
-        propuesta
+        propuesta || askNumber
           ? {
-              ref: propuesta.ref,
+              ref: propuesta?.ref ?? "",
               cash: 0,
               hasOverdraft: false,
               overdraftLimit: 0,
               overdraftAvailable: 0,
-              movementCount: propuesta.movementCount,
+              movementCount: propuesta?.movementCount,
             }
           : null
       )
       setCards(
-        data.candidates
+        candidates
           .filter(
             (c): c is Extract<ScanCandidate, { kind: "credit_card" }> =>
               c.kind === "credit_card"
@@ -310,11 +371,32 @@ export function OutlookBankConnection({
   }, [])
 
   useEffect(() => {
-    if (pending && !automaticScanStarted.current) {
-      automaticScanStarted.current = true
+    if (pending && scannedLink.current !== pending.id) {
+      scannedLink.current = pending.id
       void detect(pending.id)
     }
   }, [pending, detect])
+
+  async function checkAccount(linkId: string, ref: string) {
+    setBusy(true)
+    try {
+      const res = await fetch("/api/email-connection/candidates", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ linkId, ref }),
+      })
+      const data: { conflicts?: Conflict[]; error?: string } = await res.json()
+      if (!res.ok || !Array.isArray(data.conflicts)) {
+        toast.error(data.error ?? "No se pudo comprobar la cuenta.")
+        return
+      }
+      setAccountCheck({ linkId, ref, conflicts: data.conflicts })
+    } catch {
+      toast.error("No se pudo comprobar la cuenta. Intenta de nuevo.")
+    } finally {
+      setBusy(false)
+    }
+  }
 
   function snapshotBody(linkId: string) {
     return {
@@ -404,7 +486,37 @@ export function OutlookBankConnection({
     haptic("success")
     toast.success("Banco conectado y movimientos importados")
     setScan(null)
-    await onReload()
+    if (onImported) onImported()
+    else await onReload()
+  }
+
+  async function changeSource(change: EmailSourceChange) {
+    setBusy(true)
+    try {
+      const res = await fetch("/api/email-connection/source", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(change),
+      })
+      const data: { ok?: boolean; synced?: boolean; error?: string } =
+        await res.json()
+      if (!res.ok || !data.ok) {
+        return data.error ?? "No se pudo cambiar el correo. Intenta de nuevo."
+      }
+      haptic("success")
+      setScan(null)
+      if (data.synced) toast.success("Correo actualizado y sincronizado")
+      else
+        toast.warning(
+          "Correo actualizado. Pulsa Sincronizar para reintentar la descarga de avisos."
+        )
+      await onReload()
+      return null
+    } catch {
+      return "No se pudo comprobar el cambio. Revisa tus correos conectados."
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function refresh() {
@@ -419,34 +531,48 @@ export function OutlookBankConnection({
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ since }),
-    })
-    const data = await res.json().catch(() => ({}))
+    }).catch(() => null)
+    const data = await res?.json().catch(() => ({}))
     setBusy(false)
-    if (!res.ok) {
+    if (!res?.ok) {
       haptic("error")
-      return toast.error(data.error ?? "No se pudo sincronizar")
+      return toast.error(data?.error ?? "No se pudo sincronizar")
     }
     haptic("success")
-    toast.success(`${data.created ?? 0} movimientos nuevos`)
+    toast.success(`${data?.created ?? 0} movimientos nuevos`)
     await onReload()
   }
 
-  async function disconnect(body: { linkId?: string; mailboxId?: string }) {
+  async function disconnect(body: {
+    linkId?: string
+    mailboxId?: string
+    pendingOnly?: true
+  }) {
     setBusy(true)
     haptic("heavy") // acción destructiva confirmada
     const res = await fetch("/api/email-connection/disconnect", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
-    })
+    }).catch(() => null)
     setBusy(false)
-    if (!res.ok) {
+    if (!res?.ok) {
       haptic("error")
+      if (body.pendingOnly) {
+        toast.error("No se pudo cancelar la conexión. Revisa su estado.")
+        await onReload()
+        return
+      }
       return toast.error("No se pudo desconectar")
     }
-    toast.success(body.linkId ? "Banco desconectado" : "Correo desconectado")
+    toast.success(
+      body.pendingOnly
+        ? "Conexión cancelada"
+        : body.linkId
+          ? "Banco desconectado"
+          : "Correo desconectado"
+    )
     setScan(null)
-    automaticScanStarted.current = false
     await onReload()
   }
 
@@ -466,6 +592,14 @@ export function OutlookBankConnection({
         <span className="sr-only">Cargando la conexión del banco</span>
       </div>
     )
+  const sourceActions: SourceActions = {
+    status,
+    busy,
+    resumeLinkId,
+    onMove: changeSource,
+    onConnect: (provider, linkId) => connect(provider, undefined, linkId),
+  }
+
   // Banco recién agregado: escaneo del mes y snapshot antes de crear nada.
   if (pending) {
     const cancelPending = (
@@ -473,11 +607,12 @@ export function OutlookBankConnection({
         busy={busy}
         label="Cancelar conexión"
         title={`¿Cancelar la conexión de ${pending.bankName}?`}
-        description="Aún no se creó ninguna cuenta ni movimiento."
-        onConfirm={() => disconnect({ linkId: pending.id })}
+        description={`Se cancelará la configuración en ${mailboxLabel(pending.mailbox, status)}. Aún no se creó ninguna cuenta ni movimiento.`}
+        confirmLabel="Cancelar conexión"
+        onConfirm={() => disconnect({ linkId: pending.id, pendingOnly: true })}
       />
     )
-    if (!scan) {
+    if (scan?.linkId !== pending.id) {
       return (
         <div className="flex flex-col gap-6">
           <ModalSection footer="Aún no se creó ninguna cuenta ni movimiento.">
@@ -485,8 +620,8 @@ export function OutlookBankConnection({
               <Check className="size-5 shrink-0 text-success" aria-hidden />
               <div className="min-w-0">
                 <p className="font-semibold">{pending.bankName}</p>
-                <p className="truncate text-callout text-muted-foreground">
-                  {pending.mailbox.emailAddress}
+                <p className="text-callout wrap-anywhere text-muted-foreground">
+                  {mailboxLabel(pending.mailbox, status)}
                 </p>
               </div>
             </div>
@@ -522,17 +657,89 @@ export function OutlookBankConnection({
         </div>
       )
     }
+    // Una cuenta libre propuesta por el escaneo ya se comprobó en el servidor.
+    // Para el número escrito a mano solo vale la respuesta de ese vínculo y número.
+    const askAccountNumber = Boolean(
+      checking &&
+      checking.ref !== scan.suggestedRef &&
+      scan.conflicts?.some((c) => c.kind === "checking" && c.ambiguous)
+    )
+    const checked =
+      askAccountNumber &&
+      accountCheck?.linkId === pending.id &&
+      accountCheck.ref === checking?.ref
+        ? accountCheck
+        : null
+    const needsFullNumber =
+      askAccountNumber && (checking?.ref.length ?? 0) < FULL_ACCOUNT_MIN
+    const blockingHint = needsFullNumber
+      ? "Escribe el número completo de la cuenta corriente."
+      : askAccountNumber && !checked
+        ? "Comprueba la cuenta antes de importar."
+        : checked?.conflicts.length
+          ? "Resuelve la coincidencia o quita la cuenta para importar otras tarjetas."
+          : confirmBlocker(formOf(checking, cards))
+    // Si comprobamos la cuenta y también apareció una tarjeta del mismo vínculo,
+    // basta una confirmación junto al número recién comprobado.
+    const conflicts = scan.conflicts?.filter(
+      (c) =>
+        !checked ||
+        (!c.ambiguous && !checked.conflicts.some((v) => v.linkId === c.linkId))
+    )
     return (
       <div className="flex flex-col gap-6">
         <ScanSummary scan={scan} bankName={pending.bankName} />
-        <ScanGuidance
-          scan={scan}
-          bankName={pending.bankName}
-          checking={checking}
-          cards={cards}
-        />
+        {conflicts?.length ? (
+          <ModalSection
+            title="Avisos de otras conexiones"
+            footer="Puedes seguir abajo para configurar una cuenta o tarjeta distinta."
+          >
+            <ConflictRows
+              conflicts={conflicts}
+              destination={pending.mailbox}
+              actions={sourceActions}
+            />
+          </ModalSection>
+        ) : (
+          !checked && (
+            <ScanGuidance
+              scan={scan}
+              bankName={pending.bankName}
+              checking={checking}
+              cards={cards}
+            />
+          )
+        )}
         <SnapshotForm
           bankName={pending.bankName}
+          accountReview={
+            askAccountNumber &&
+            checking && (
+              <div aria-live="polite">
+                {!checked ? (
+                  <button
+                    type="button"
+                    className={ACTION_ROW}
+                    disabled={busy || needsFullNumber}
+                    onClick={() => checkAccount(pending.id, checking.ref)}
+                  >
+                    {busy ? "Comprobando…" : "Comprobar cuenta"}
+                  </button>
+                ) : checked.conflicts.length ? (
+                  <ConflictRows
+                    conflicts={checked.conflicts}
+                    destination={pending.mailbox}
+                    actions={sourceActions}
+                    checked
+                  />
+                ) : (
+                  <Notice icon={Check}>
+                    Esta cuenta está disponible para importar.
+                  </Notice>
+                )}
+              </div>
+            )
+          }
           snapshotAt={snapshotAt}
           setSnapshotAt={setSnapshotAt}
           checking={checking}
@@ -563,8 +770,8 @@ export function OutlookBankConnection({
     return (
       <div className="flex flex-col gap-6">
         <Notice icon={Mail} boxed>
-          Luca Plan solo leerá notificaciones de tu banco con el permiso
-          Mail.Read. No puede enviar ni borrar correos.
+          Luca Plan necesita acceso de solo lectura a tu correo para importar
+          los avisos del banco. No puede enviar ni borrar correos.
         </Notice>
         {configuredProviders.length === 0 ? (
           <NotConfiguredNotice boxed />
@@ -575,7 +782,9 @@ export function OutlookBankConnection({
             busy={busy}
             actionsClass={actionsClass}
             showComingSoon={!inline}
-            onSubmit={(bank, provider) => connect(bank, null, provider)}
+            onSubmit={(bankProvider, provider) =>
+              connect(provider, { bankProvider, label: null })
+            }
           />
         )}
       </div>
@@ -588,18 +797,13 @@ export function OutlookBankConnection({
         <MailboxSection
           key={mailbox.id}
           mailbox={mailbox}
+          sourceActions={sourceActions}
           providerName={providerName(mailbox.emailProvider)}
           canReconnect={configuredProviders.some(
             (p) => p.key === mailbox.emailProvider
           )}
           busy={busy}
-          onReconnect={() =>
-            connect(
-              mailbox.banks[0]?.bankProvider ?? "",
-              null,
-              mailbox.emailProvider
-            )
-          }
+          onReconnect={() => connect(mailbox.emailProvider)}
           onDisconnectBank={(bank) => disconnect({ linkId: bank.id })}
         />
       ))}
@@ -607,12 +811,14 @@ export function OutlookBankConnection({
       <AddBankSection
         availableBanks={status.availableBanks}
         providers={configuredProviders}
-        mailboxes={mailboxes}
+        status={status}
         allBanks={banks}
         busy={busy}
         showComingSoon={!inline}
         onAdd={addBank}
-        onConnect={connect}
+        onConnect={(bankProvider, label, provider) =>
+          connect(provider, { bankProvider, label })
+        }
       />
 
       {/* Lo destructivo va al final, una fila por correo: nunca junto a la acción principal. */}
@@ -620,10 +826,10 @@ export function OutlookBankConnection({
         <DisconnectButton
           key={mailbox.id}
           busy={busy}
-          label={`Desconectar ${mailbox.emailAddress}`}
+          label={`Desconectar ${mailboxLabel(mailbox, status)}`}
           className="[overflow-wrap:anywhere]"
           title="¿Desconectar el correo?"
-          description={`Se desconectarán todos los bancos de ${mailbox.emailAddress}, con sus cuentas y movimientos importados.`}
+          description={`Se desconectarán todos los bancos de ${mailboxLabel(mailbox, status)}, con sus cuentas y movimientos importados.`}
           onConfirm={() => disconnect({ mailboxId: mailbox.id })}
         />
       ))}
@@ -669,13 +875,10 @@ function BlockingHint({ children }: { children: React.ReactNode }) {
   )
 }
 
-// El servidor no tiene credenciales del proveedor, así que no se puede INICIAR una conexión. Los
-// correos ya conectados se siguen mostrando: rotularlos no necesita credenciales.
 function NotConfiguredNotice({ boxed = false }: { boxed?: boolean }) {
   return (
     <Notice icon={CircleAlert} boxed={boxed}>
-      Outlook aún no está configurado en el servidor (falta OUTLOOK_CLIENT_ID).
-      Revisa la guía en docs/email-connection-outlook.md.
+      <ProviderSetupHelp />
     </Notice>
   )
 }
@@ -687,7 +890,7 @@ function NotConfiguredNotice({ boxed = false }: { boxed?: boolean }) {
 function AddBankSection({
   availableBanks,
   providers,
-  mailboxes,
+  status,
   allBanks,
   busy,
   showComingSoon,
@@ -696,7 +899,7 @@ function AddBankSection({
 }: {
   availableBanks: { key: string; name: string }[]
   providers: { key: string; name: string }[] // solo los configurados en el servidor
-  mailboxes: OutlookMailboxDTO[]
+  status: OutlookStatus
   allBanks: OutlookBankDTO[]
   busy: boolean
   showComingSoon: boolean
@@ -708,25 +911,27 @@ function AddBankSection({
   ) => void
 }) {
   const NEW_MAILBOX = "__new__"
+  const { mailboxes } = status
   const [bank, setBank] = useState(availableBanks[0]?.key ?? "")
   const [target, setTarget] = useState<string>(mailboxes[0]?.id ?? NEW_MAILBOX)
   const [provider, setProvider] = useState(providers[0]?.key ?? "")
   const [label, setLabel] = useState("")
 
-  // El mismo banco no se repite dentro de un correo: el enrutado por remitente no sabría a cuál
-  // vínculo imputar el movimiento.
-  const taken = (mailboxId: string, bankKey: string) =>
-    mailboxes
-      .find((m) => m.id === mailboxId)
-      ?.banks.some((b) => b.bankProvider === bankKey) ?? false
+  // Solo para altas. Un cambio de correo sí admite otro vínculo del mismo banco.
+  function unavailableReason(mailbox: OutlookMailboxDTO) {
+    if (mailbox.status !== "active") return "Sin conexión"
+    if (mailbox.banks.some((b) => b.bankProvider === bank))
+      return "Ya conectado aquí"
+  }
   // Ese banco ya viene de otro correo ⇒ la etiqueta es la que los distingue en toda la app.
   const requiresLabel = allBanks.some((b) => b.bankProvider === bank)
 
   // El correo elegido puede ya tener ese banco (el primero de cada lista suele ser justo la
   // combinación que ya existe, y cambiar de banco puede invalidar el correo elegido antes): en ese
   // caso el destino real es un correo nuevo, sin necesidad de sincronizar estados entre sí.
-  const effectiveTarget = taken(target, bank) ? NEW_MAILBOX : target
-  const targetMailbox = mailboxes.find((m) => m.id === effectiveTarget)
+  const targetMailbox = mailboxes.find(
+    (m) => m.id === target && !unavailableReason(m)
+  )
   const bankName = availableBanks.find((b) => b.key === bank)?.name ?? "banco"
   const pickBank = availableBanks.length > 1
 
@@ -760,13 +965,13 @@ function AddBankSection({
           options={[
             ...mailboxes.map((m) => ({
               value: m.id,
-              label: m.emailAddress,
-              disabled: taken(m.id, bank),
-              hint: taken(m.id, bank) ? "ya conectado aquí" : undefined,
+              label: mailboxLabel(m, status),
+              disabled: Boolean(unavailableReason(m)),
+              hint: unavailableReason(m),
             })),
             { value: NEW_MAILBOX, label: "Conectar un correo nuevo" },
           ]}
-          selected={effectiveTarget}
+          selected={targetMailbox?.id ?? NEW_MAILBOX}
           onSelect={setTarget}
         />
       </ModalSection>
@@ -776,27 +981,25 @@ function AddBankSection({
         <NotConfiguredNotice boxed />
       )}
 
-      {/* De qué proveedor es el correo nuevo. Con uno solo configurado no hay nada que preguntar. */}
-      {!targetMailbox && providers.length > 1 && (
-        <ModalSection title="¿De qué proveedor es el correo nuevo?">
-          <OptionRows
-            options={providers.map((p) => ({ value: p.key, label: p.name }))}
-            selected={provider}
-            onSelect={setProvider}
-          />
-        </ModalSection>
+      {!targetMailbox && providers.length > 0 && (
+        <ProviderPicker
+          providers={providers}
+          selected={provider}
+          onSelect={setProvider}
+        />
       )}
 
       {requiresLabel && (
         <ModalSection
-          title="Etiqueta"
-          footer={`Ya tienes ${bankName} conectado desde otro correo: la etiqueta los distingue en toda la app.`}
+          title="Etiqueta *"
+          footer={`Ya tienes ${bankName} conectado. Usa una etiqueta para distinguir esta conexión.`}
         >
           <Input
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             placeholder="Empresa, Personal…"
             aria-label="Etiqueta"
+            required
             maxLength={24}
             className="h-11 px-4"
           />
@@ -831,54 +1034,11 @@ function AddBankSection({
   )
 }
 
-// Opciones de una lista agrupada (banco, correo destino, proveedor): una fila por opción y la
-// elegida con su check, como en Ajustes. Toque grande, sin desplegables.
-function OptionRows({
-  options,
-  selected,
-  onSelect,
-}: {
-  options: {
-    value: string
-    label: string
-    disabled?: boolean
-    hint?: string
-  }[]
-  selected: string
-  onSelect: (value: string) => void
-}) {
-  return options.map((option) => {
-    const isSelected = selected === option.value && !option.disabled
-    return (
-      <button
-        key={option.value}
-        type="button"
-        disabled={option.disabled}
-        aria-pressed={isSelected}
-        onClick={() => onSelect(option.value)}
-        className={cn(
-          "press flex min-h-11 w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-surface-3 disabled:opacity-45",
-          isSelected && "font-semibold"
-        )}
-      >
-        <span className="min-w-0 flex-1 truncate">{option.label}</span>
-        {option.hint && (
-          <span className="shrink-0 text-caption text-muted-foreground">
-            {option.hint}
-          </span>
-        )}
-        {isSelected && (
-          <Check className="size-5 shrink-0 text-primary" aria-hidden />
-        )}
-      </button>
-    )
-  })
-}
-
 // Un correo conectado con los bancos que alimenta. El estado de la autorización es del correo y sus
 // bancos lo heredan: una sola reconexión los arregla a todos.
 function MailboxSection({
   mailbox,
+  sourceActions,
   providerName,
   canReconnect,
   busy,
@@ -886,6 +1046,7 @@ function MailboxSection({
   onDisconnectBank,
 }: {
   mailbox: OutlookMailboxDTO
+  sourceActions: SourceActions
   providerName: string
   canReconnect: boolean // el servidor tiene credenciales del proveedor de ESTE buzón
   busy: boolean
@@ -900,12 +1061,16 @@ function MailboxSection({
       : "Error de sincronización"
   return (
     <ModalSection
-      title={<span className="block truncate">{mailbox.emailAddress}</span>}
+      title={
+        <span className="block wrap-anywhere">
+          {mailboxLabel(mailbox, sourceActions.status)}
+        </span>
+      }
       footer={`Última sincronización: ${
         mailbox.lastSyncedAt
           ? new Date(mailbox.lastSyncedAt).toLocaleString("es-CL")
           : "pendiente"
-      }. Webhook ${mailbox.webhookActive ? "activo" : "no configurado"}`}
+      }.${mailbox.webhookActive ? " Avisos automáticos activos." : ""}`}
     >
       <div className={ROW}>
         <span
@@ -952,21 +1117,29 @@ function MailboxSection({
         <div key={bank.id} className="px-4 pt-2.5 pb-1">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span className="font-semibold">{bank.bankName}</span>
-            {/* La etiqueta distingue este origen cuando el mismo banco viene de dos correos. */}
-            {bank.label && (
-              <span className="rounded-sm bg-primary-soft px-2 py-0.5 text-caption font-semibold text-primary">
-                {bank.label}
-              </span>
-            )}
           </div>
+          <InstrumentList bank={bank} />
           <p className="text-caption text-ink-3">
             Saldo estimado desde{" "}
             {bank.lastBalanceReconciledAt
               ? new Date(bank.lastBalanceReconciledAt).toLocaleString("es-CL")
               : "sin fecha"}{" "}
-            <span className="inline-block ml-3">{plural(bank.skippedCount, "mensaje omitido", "mensajes omitidos")}</span>
+            <span className="ml-3 inline-block">
+              {plural(
+                bank.skippedCount,
+                "mensaje omitido",
+                "mensajes omitidos"
+              )}
+            </span>
           </p>
           <div className="-mx-3 flex flex-wrap">
+            {bank.bankId && !bank.pendingSetup && (
+              <ChangeSource
+                bank={bank}
+                from={mailbox}
+                actions={sourceActions}
+              />
+            )}
             <DisconnectBankButton
               busy={busy}
               bank={bank}
@@ -979,8 +1152,7 @@ function MailboxSection({
   )
 }
 
-// Primer correo: solo se elige el banco. No hay etiqueta que pedir (no existe todavía otro correo
-// del que distinguirlo) ni destino que elegir.
+// Primer correo: se eligen el banco y el proveedor, sin etiqueta ni destino previo.
 function FirstBankPicker({
   banks,
   providers,
@@ -1019,17 +1191,11 @@ function FirstBankPicker({
           </p>
         )
       )}
-      {/* Con un solo proveedor configurado la acción ya dice cuál es; preguntarlo sería una lista
-          de un elemento. */}
-      {providers.length > 1 && (
-        <ModalSection title="¿De qué proveedor es tu correo?">
-          <OptionRows
-            options={providers.map((p) => ({ value: p.key, label: p.name }))}
-            selected={provider}
-            onSelect={setProvider}
-          />
-        </ModalSection>
-      )}
+      <ProviderPicker
+        providers={providers}
+        selected={provider}
+        onSelect={setProvider}
+      />
       <ModalActions
         primary={{
           label: "Conectar",
@@ -1084,10 +1250,7 @@ function DisconnectBankButton({
           type="button"
           variant="ghost"
           disabled={busy}
-          className={cn(
-            TEXT_BUTTON,
-            "text-destructive hover:text-destructive"
-          )}
+          className={cn(TEXT_BUTTON, "text-destructive hover:text-destructive")}
         >
           Desconectar
         </Button>
@@ -1120,6 +1283,7 @@ function DisconnectButton({
   label,
   title,
   description,
+  confirmLabel = "Desconectar",
   onConfirm,
   className,
 }: {
@@ -1127,6 +1291,7 @@ function DisconnectButton({
   label: string
   title: string
   description: string
+  confirmLabel?: string
   onConfirm: () => void
   className?: string
 }) {
@@ -1143,9 +1308,9 @@ function DisconnectButton({
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancelar</AlertDialogCancel>
+          <AlertDialogCancel>Volver</AlertDialogCancel>
           <AlertDialogAction variant="destructive" onClick={onConfirm}>
-            Desconectar
+            {confirmLabel}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -1155,6 +1320,7 @@ function DisconnectButton({
 
 export function SnapshotForm({
   bankName,
+  accountReview,
   snapshotAt,
   setSnapshotAt,
   checking,
@@ -1163,6 +1329,7 @@ export function SnapshotForm({
   setCards,
 }: {
   bankName: string // el banco que se está configurando: da nombre a cada instrumento
+  accountReview?: React.ReactNode
   snapshotAt: string
   setSnapshotAt: (value: string) => void
   checking: CheckingForm | null
@@ -1171,6 +1338,7 @@ export function SnapshotForm({
   setCards: (value: CardForm[]) => void
 }) {
   const dateId = useId()
+  const askAccountNumber = Boolean(accountReview)
   const updateCard = (id: string, patch: Partial<CardForm>) =>
     setCards(
       cards.map((card) => (card.id === id ? { ...card, ...patch } : card))
@@ -1182,8 +1350,14 @@ export function SnapshotForm({
         footer="Los movimientos previos a este saldo se importan, pero no vuelven a descontarse. CLP y USD se mantienen separados."
       >
         <div className="min-w-0 px-4 py-2">
-          <label htmlFor={dateId} className="sr-only">Fecha y hora del saldo</label>
-          <DateTimePicker id={dateId} value={snapshotAt} onChange={setSnapshotAt} />
+          <label htmlFor={dateId} className="sr-only">
+            Fecha y hora del saldo
+          </label>
+          <DateTimePicker
+            id={dateId}
+            value={snapshotAt}
+            onChange={setSnapshotAt}
+          />
         </div>
       </ModalSection>
       {checking && (
@@ -1195,9 +1369,16 @@ export function SnapshotForm({
           onRemove={() => setChecking(null)}
           refValue={checking.ref}
           onRef={(ref) => setChecking({ ...checking, ref })}
-          refPlaceholder="Cuenta"
-          refLabel="Número de cuenta o últimos 4"
+          refPlaceholder={askAccountNumber ? "Número completo" : "Cuenta"}
+          refLabel={
+            askAccountNumber
+              ? "Número completo de cuenta"
+              : "Número de cuenta o últimos 4"
+          }
+          refMaxLength={askAccountNumber ? FULL_ACCOUNT_MAX : undefined}
+          askAccountNumber={askAccountNumber}
         >
+          {accountReview}
           <MoneyRow label="Saldo actual (CLP)">
             <MoneyField
               currency="CLP"
@@ -1502,6 +1683,7 @@ function CandidateCard({
   refPlaceholder,
   refLabel,
   refMaxLength,
+  askAccountNumber,
   children,
 }: {
   bankName: string
@@ -1514,6 +1696,7 @@ function CandidateCard({
   refPlaceholder: string
   refLabel: string
   refMaxLength?: number
+  askAccountNumber?: boolean
   children: React.ReactNode
 }) {
   // Un instrumento sin sus 4 dígitos no se puede crear, pero la cuenta se propone vacía a
@@ -1521,18 +1704,24 @@ function CandidateCard({
   // se marca recién cuando lo dejó incompleto, y el motivo viaja con él (aria-describedby) porque
   // la acción deshabilitada no recibe foco y su explicación queda fuera del alcance del teclado.
   const [refTouched, setRefTouched] = useState(false)
-  const refInvalid = refTouched && !refComplete(refValue)
+  const refInvalid =
+    refTouched &&
+    (askAccountNumber
+      ? refValue.length < FULL_ACCOUNT_MIN
+      : !refComplete(refValue))
   const refErrorId = useId()
   return (
     <ModalSection title={`${typeLabel} de ${bankName}`}>
       <div>
         <div className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 px-4 py-1.5">
-          <span
-            aria-hidden
-            className="text-body tracking-widest text-muted-foreground"
-          >
-            ••••
-          </span>
+          {!askAccountNumber && (
+            <span
+              aria-hidden
+              className="text-body tracking-widest text-muted-foreground"
+            >
+              ••••
+            </span>
+          )}
           <Input
             inputMode="numeric"
             maxLength={refMaxLength}
@@ -1541,9 +1730,12 @@ function CandidateCard({
             aria-label={refLabel}
             aria-invalid={refInvalid || undefined}
             aria-describedby={refInvalid ? refErrorId : undefined}
-            onChange={(e) => onRef(e.target.value)}
+            onChange={(e) => onRef(e.target.value.replace(/\D/g, ""))}
             onBlur={() => setRefTouched(true)}
-            className="tabular h-11 w-24 rounded-md px-3 text-body tracking-widest md:text-body"
+            className={cn(
+              "tabular h-11 rounded-md px-3 text-body md:text-body",
+              askAccountNumber ? "w-full sm:w-56" : "w-24 tracking-widest"
+            )}
           />
           {movementCount ? (
             <span className="text-callout text-muted-foreground">
@@ -1566,7 +1758,9 @@ function CandidateCard({
             id={refErrorId}
             className="px-4 pb-2.5 text-callout text-destructive"
           >
-            Faltan los últimos 4 dígitos.
+            {askAccountNumber
+              ? "Escribe el número completo de la cuenta."
+              : "Faltan los últimos 4 dígitos."}
           </p>
         )}
       </div>
@@ -1644,7 +1838,9 @@ export function ScanSummary({
         </p>
         <p className="text-callout text-ink-2">
           {plural(scan.internalCount, "ajuste interno", "ajustes internos")}
-          <span className="ml-3 inline-block">{plural(scan.skippedCount, "omitido", "omitidos")}</span>
+          <span className="ml-3 inline-block">
+            {plural(scan.skippedCount, "omitido", "omitidos")}
+          </span>
         </p>
       </div>
     </ModalSection>

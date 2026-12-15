@@ -38,7 +38,7 @@ Dos mecanismos que un producto vecino no podría copiar diciendo lo mismo:
 - El uso principal es móvil, con la app añadida a la pantalla de inicio — condición de las
   notificaciones push en iOS 16.4+. El escritorio es el segundo lugar donde se consulta.
 - Los datos entran solos desde las notificaciones de correo del banco (Banco de Chile, Banco
-  BICE y MACHBANK —solo débito— vía Outlook / Microsoft Graph). Un mismo correo puede alimentar
+  BICE y MACHBANK —solo débito— vía Outlook o Gmail). Un mismo correo puede alimentar
   varios bancos.
 - Lo que el correo no avisa (saldos, cupos y cargos que el banco no notificó) se corrige desde el
   plugin MCP (WDC-148).
@@ -86,7 +86,7 @@ Constraints del sistema:
   asignarles una categoría manualmente.
 - Push es Web Push estándar (VAPID), sin tienda ni SDK de terceros: Android, Windows e iOS 16.4+
   instalada.
-- Gmail todavía no está soportado; la conexión ya se enruta por proveedor para admitirlo.
+- Cada cuenta bancaria conectada y sus tarjetas reciben avisos de un único buzón de Gmail u Outlook. Se puede cambiar sin borrar el historial. Si el aviso aparece en otro buzón conectado, se propone el cambio y se espera confirmación.
 
 Terminología del producto: *cupo nacional* / *cupo internacional*, *por presupuestar*,
 *movimiento*.

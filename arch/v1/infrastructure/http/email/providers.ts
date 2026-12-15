@@ -104,9 +104,9 @@ export function makeMailRouter(
       const mail = await mailFor(mailboxId)
       return mail.startDelta(mailboxId, since)
     },
-    async runDelta(mailboxId, deltaLink) {
+    async runDelta(mailboxId, deltaLink, senders) {
       const mail = await mailFor(mailboxId)
-      return mail.runDelta(mailboxId, deltaLink)
+      return mail.runDelta(mailboxId, deltaLink, senders)
     },
     async fetchMessage(mailboxId, messageId) {
       const mail = await mailFor(mailboxId)

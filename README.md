@@ -41,12 +41,12 @@ categorizado. Nunca conoce tus claves bancarias ni puede mover tu plata.
 Así llega la plata al plan:
 
 ```
-aviso del banco → Outlook → adaptador del banco → movimiento → IA categoriza → plan del mes
+aviso del banco → Outlook o Gmail → adaptador del banco → movimiento → IA categoriza → plan del mes
 ```
 
-1. **El banco avisa.** Cada compra o transferencia llega por correo a tu buzón de Outlook.
-2. **Luca Plan se entera.** Microsoft Graph le avisa por webhook (si tu servidor tiene HTTPS
-   público) o traes lo nuevo con el botón **Sincronizar**. Solo lee, con el permiso `Mail.Read`.
+1. **El banco avisa.** Cada compra o transferencia llega por correo a tu buzón de Outlook o Gmail.
+2. **Luca Plan se entera.** Microsoft Graph o Google Pub/Sub le avisan por webhook (si tu servidor tiene HTTPS
+   público) o traes lo nuevo con el botón **Sincronizar**. El acceso es de solo lectura.
 3. **Un adaptador por banco lee el aviso.** Se enruta por remitente y de cada correo se extrae
    cuánto, cuándo, a qué cuenta o tarjeta y qué efecto tiene. Si falta algo, el correo se omite:
    nunca se adivina. Del correo salen **gastos** y ajustes internos de tarjeta, línea o cuentas propias.
@@ -67,15 +67,14 @@ aviso del banco → Outlook → adaptador del banco → movimiento → IA catego
 
 | Banco | Estado |
 | --- | --- |
-| Banco de Chile, Banco BICE, MACHBANK (solo débito) | Disponible, vía **Outlook** |
+| Banco de Chile, Banco BICE, MACHBANK (solo débito) | Disponible, vía **Outlook o Gmail** |
 | Santander, BCI, Banco Estado, Itaú, Banco Falabella, Scotiabank | Próximamente |
-| Gmail como buzón | Próximamente |
 
 Un mismo buzón puede alimentar varios bancos. Los pendientes están en
 [`lib/coming-soon-banks.ts`](lib/coming-soon-banks.ts); qué debe aportar un banco nuevo, en
 [docs/bank-email-contract.md](docs/bank-email-contract.md).
 
-- **Permiso mínimo.** OAuth 2.0 con PKCE y solo `Mail.Read`: no puede enviar, mover ni borrar
+- **Permiso mínimo.** OAuth 2.0 con PKCE y `Mail.Read` o `gmail.readonly`. Luca Plan no puede enviar, mover ni borrar
   correos.
 - **Alcance del permiso.** Outlook puede enviar el cuerpo de otros mensajes antes de filtrar por
   remitente. Solo se importan avisos de bancos conectados.
@@ -93,7 +92,7 @@ cargos sin aviso) se corrige desde el [asistente MCP](#asistente-mcp).
 Cada pieza, en corto y con su documentación.
 
 - **Onboarding.** Una cuenta nueva cuenta su día a día y OpenAI propone categorías sobre un set
-  predefinido; después conecta el banco por Outlook (se puede omitir), importa los últimos 3 meses
+  predefinido; después conecta el banco por Outlook o Gmail (se puede omitir), importa los últimos 3 meses
   y define sus ingresos. Ver [Onboarding](#onboarding-con-ia).
 - **Plan del mes.** Límite global y por categoría, con lo que queda por gastar. Funciona en **modo
   débito** (mes calendario) o **modo crédito** (ciclo de la tarjeta), cada uno con su plan. Lo
@@ -118,7 +117,7 @@ Cada pieza, en corto y con su documentación.
   pantalla de inicio), sin servicios de terceros. Avisan de movimientos nuevos, umbrales de
   presupuesto que tú defines y pagos por vencer. Ver [docs/push-notifications.md](docs/push-notifications.md).
 - **Asistente MCP.** Ver [Asistente MCP](#asistente-mcp).
-- **Integraciones.** Las claves de OpenAI, Outlook y Resend se cargan desde la app. Ver
+- **Integraciones.** Las claves de OpenAI, Outlook, Gmail y Resend se cargan desde la app. Ver
   [Integraciones](#integraciones-desde-la-app).
 - **/setup.** El asistente de la primera instalación. Ver [Instalación nueva](#instalación-nueva-setup).
 
@@ -162,13 +161,13 @@ Toda cuenta nueva pasa por un onboarding corto:
 
 1. **Cuentas tu día a día** y OpenAI propone categorías a partir de un set predefinido, explicando
    qué agregó o cambió. Sin clave de OpenAI te quedas con el set predefinido.
-2. **Conectas tu banco por Outlook**, la única opción por ahora. Puedes omitir este paso.
+2. **Conectas tu banco por Gmail u Outlook**. Puedes omitir este paso.
 3. Se **importan y categorizan los últimos 3 meses** de avisos del banco.
 4. Revisas lo importado y defines tus ingresos.
 
 ## Integraciones desde la app
 
-Las claves de OpenAI, Outlook y Resend se pueden cargar en **Ajustes → Integraciones**, sin
+Las claves de OpenAI, Outlook, Gmail y Resend se pueden cargar en **Ajustes → Integraciones**, sin
 reiniciar el servidor. Solo las ve y las cambia un **ADMIN**.
 
 ![Ajustes → Integraciones, solo para ADMIN](docs/images/integraciones.png)
@@ -176,6 +175,7 @@ reiniciar el servidor. Solo las ve y las cambia un **ADMIN**.
 | Proveedor | Claves |
 | --- | --- |
 | OpenAI | `OPENAI_API_KEY`, `OPENAI_MODEL` |
+| Gmail | `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET` |
 | Outlook | `OUTLOOK_CLIENT_ID`, `OUTLOOK_CLIENT_SECRET`, `OUTLOOK_TENANT` |
 | Resend | `RESEND_API_KEY`, `RESEND_FROM` |
 
@@ -224,9 +224,9 @@ Las mínimas para partir:
 | --- | --- |
 | `DATABASE_URL` | Conexión a PostgreSQL, p. ej. `postgresql://lucaplan:lucaplan@localhost:5432/lucaplan?schema=public`. |
 | `BETTER_AUTH_SECRET` | Secreto de sesión. Genéralo con `npx @better-auth/cli secret`. |
-| `BETTER_AUTH_URL` | Origen público de la app. En desarrollo, `http://localhost:3005` (el puerto de `pnpm dev`). Se usa para el callback de Outlook y para el recurso MCP. |
+| `BETTER_AUTH_URL` | Origen público de la app. En desarrollo, `http://localhost:3005` (el puerto de `pnpm dev`). Se usa para el callback de correo y para el recurso MCP. |
 
-Opcionales (las de OpenAI, Outlook y Resend también se cargan desde [Ajustes](#integraciones-desde-la-app)):
+Opcionales (las de OpenAI, Outlook, Gmail y Resend también se cargan desde [Ajustes](#integraciones-desde-la-app)):
 
 | Variable | Para qué |
 | --- | --- |
@@ -269,6 +269,12 @@ Abre la app en **http://localhost:3005** (`pnpm dev` aplica las migraciones y co
 - Si la base está vacía: sigue [`/setup`](#instalación-nueva-setup); el código de instalación
   aparece en la terminal de `pnpm dev`.
 
+## Conectar Gmail
+
+Habilita la [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com), crea un cliente OAuth web con el callback de la app y configura **Ajustes → Integraciones → Gmail**. La [guía paso a paso](docs/email-connection-gmail.md) incluye el permiso restringido de lectura, los usuarios de prueba y la suscripción autenticada de Pub/Sub.
+
+Cada conexión bancaria recibe avisos de un solo correo. Puedes tener cuentas distintas del mismo banco en varios buzones. Para conservar los movimientos al cambiar de dirección usa **Cambiar correo** y confirma el destino.
+
 ## Conectar Outlook
 
 Para que Luca Plan lea los avisos de tu banco necesitas una app en **Microsoft Entra** (gratis).
@@ -310,7 +316,7 @@ Luca Plan corre en cualquier host que ejecute Node o un contenedor. Esto es lo q
   pierde en cada deploy y, si cambia, no se pueden leer los secretos ya guardados). Para que llegue el código de acceso,
   Resend (en el entorno o desde [`/setup`](#instalación-nueva-setup)). No dejes
   `NODE_ENV=development`: activaría el código fijo de la cuenta demo.
-- **HTTPS público**, necesario para el webhook de Outlook y para que Claude y ChatGPT web alcancen
+- **HTTPS público**, necesario para el webhook de Outlook o Gmail y para que Claude y ChatGPT web alcancen
   el MCP. Detrás de un proxy, `/setup` limita los intentos por IP usando la que agrega el proxy.
 
 **Con la imagen:**
@@ -348,7 +354,7 @@ Agenda estas llamadas HTTP con el secreto correspondiente en la cabecera
 | --- | --- | --- |
 | Una vez al día | `POST /api/cron/notify-due` con `CRON_SECRET` | Avisa los pagos por vencer. |
 | Una vez al día, pasada la medianoche de Chile | `POST /api/cron/follow-income` con `CRON_SECRET` | Actualiza el [tope que sigue al ingreso](docs/product.md#capabilities-and-constraints) al empezar un período sin movimientos. |
-| Cada 12 horas | `POST /api/email-connection/renew` con `OUTLOOK_RENEW_SECRET` | Renueva las suscripciones de Outlook si usas el webhook. |
+| Cada 12 horas | `POST /api/email-connection/renew` con `OUTLOOK_RENEW_SECRET` | Renueva las suscripciones de Outlook y Gmail si usas el webhook. |
 | Tras la migración inicial y luego cada mes (`0 8 1 * *` UTC) | `POST /api/cron/sync-holidays` con `CRON_SECRET` | Actualiza los feriados nacionales para estimar el cierre de la tarjeta. |
 
 ### Calendario de feriados y cierre de tarjeta
@@ -448,6 +454,7 @@ la fuente canónica primero y luego lo demás. `AGENTS.md` y `CLAUDE.md` solo ap
 | Desarrollo y contribución | [docs/development.md](docs/development.md): flujo de trabajo, Next 16, reglas de UI, seeds y entornos de PR. |
 | Design system | [docs/design/design-system.md](docs/design/design-system.md): tokens, escala, radios, claro y oscuro. La fuente visual es [app/globals.css](app/globals.css). |
 | Acceso por correo | [docs/login-code.md](docs/login-code.md): código de acceso, Resend, registro y biometría. |
+| Gmail y Pub/Sub | [docs/email-connection-gmail.md](docs/email-connection-gmail.md) |
 | Outlook y Microsoft Graph | [docs/email-connection-outlook.md](docs/email-connection-outlook.md): webhook, renovación y recuperación. El paso a paso está [arriba](#conectar-outlook). |
 | Correos bancarios | [docs/bank-email-contract.md](docs/bank-email-contract.md): correos soportados y qué debe aportar un banco nuevo. |
 | Asistente MCP | [docs/plugin-luca-plan.md](docs/plugin-luca-plan.md): autorización, catálogo de operaciones y cómo conectarlo. |

@@ -6,7 +6,7 @@
 // Lo específico de Microsoft termina en `outlookOAuth` (al final del archivo): es lo único que ven
 // las rutas, y su forma es la que el registry de proveedores espera de cualquier proveedor. El
 // estado firmado que viaja hasta el callback es común a todos y vive en `../email/oauth-state.ts`.
-import { createHash, randomBytes } from "node:crypto"
+import { createPkcePair } from "../email/pkce.ts"
 import { EmailReauthRequiredError } from "../../../domain/finance/email-connection.domain.ts"
 import { integrationDeps } from "../../database/prisma/integration-deps.ts"
 import { resolveIntegration } from "../../../application/integration-use-cases/resolve-integration-use-case.ts"
@@ -45,22 +45,6 @@ export async function outlookConfig(): Promise<OutlookConfig> {
 
 export async function isOutlookConfigured(): Promise<boolean> {
   return (await resolveIntegration(integrationDeps, "OUTLOOK_CLIENT_ID")) !== null
-}
-
-function b64url(buf: Buffer): string {
-  return buf
-    .toString("base64")
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "")
-}
-
-// --- PKCE ---
-
-export function createPkcePair(): { verifier: string; challenge: string } {
-  const verifier = b64url(randomBytes(48)) // 64 chars, dentro de [43,128]
-  const challenge = b64url(createHash("sha256").update(verifier).digest())
-  return { verifier, challenge }
 }
 
 // URL de autorización de Microsoft para redirigir al usuario.

@@ -62,3 +62,10 @@ export async function resolveIntegration(
 ): Promise<string | null> {
   return envValue(deps, key) ?? (await storedIntegration(deps, key))?.value ?? null
 }
+
+export async function isGmailConfigured(deps: IntegrationDeps): Promise<boolean> {
+  return (
+    (await resolveIntegration(deps, "GMAIL_CLIENT_ID")) !== null &&
+    (await resolveIntegration(deps, "GMAIL_CLIENT_SECRET")) !== null
+  )
+}

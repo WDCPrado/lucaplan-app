@@ -304,9 +304,8 @@ model EmailMailbox {
   @@map("email_mailbox")
 }
 
-// VÍNCULO entre un buzón y un banco: lo que ese correo alimenta. Un buzón tiene N vínculos (bancos
-// distintos) y un banco puede venir de N buzones (personal/empresa), pero NUNCA dos veces del mismo
-// buzón: el enrutado por remitente no tendría cómo decidir a cuál imputar el movimiento.
+// Un cambio de origen puede reunir varios vínculos activos del mismo banco en un buzón.
+// Un índice único parcial en SQL permite un solo vínculo pendiente por buzón y banco.
 model EmailBankLink {
   id                      String       @id @default(uuid())
   mailboxId               String
@@ -320,9 +319,11 @@ model EmailBankLink {
   skippedCount            Int          @default(0) // correos de ESTE banco que no pudieron convertirse en movimiento
   lastBalanceReconciledAt DateTime? // fecha/hora del snapshot manual vigente (la proyección parte aquí)
   createdAt               DateTime     @default(now()) // fija el cierre de la carga inicial de este banco
+  sourceChangedAt         DateTime?
+  suggestedMailboxId      String? // sin FK, se valida al leer los buzones del usuario
   updatedAt               DateTime     @updatedAt
 
-  @@unique([mailboxId, bankProvider])
+  @@index([mailboxId, bankProvider])
   @@index([userId])
   @@map("email_bank_link")
 }

@@ -1,4 +1,4 @@
-// Dominio de la conexión bancaria por CORREO (Outlook → bancos del catálogo). Puro: tipos + ports +
+// Dominio de la conexión bancaria por CORREO (buzón → bancos del catálogo). Puro: tipos + ports +
 // errores. La conexión lee notificaciones de correo con permiso mínimo de lectura y alimenta el
 // mismo modelo financiero (Bank → FinancialAccount → Card → BalanceBucket → Transaction). Los
 // saldos resultantes son PROYECCIONES desde un snapshot manual, nunca saldos reportados por el
@@ -8,7 +8,7 @@
 // - BUZÓN: la autorización de un correo. Un token, un estado delta y una suscripción, sin importar
 //   cuántos bancos alimente.
 // - VÍNCULO: lo que ese buzón alimenta en un banco concreto (snapshot, omitidos, setup). Un buzón
-//   tiene N vínculos; un banco puede venir de N buzones, pero nunca dos veces del mismo buzón.
+//   puede alimentar varios vínculos activos del mismo banco tras un cambio de origen.
 
 // --- Enums / tipos base ---
 
@@ -18,7 +18,7 @@ export type ConnectionMethod = (typeof CONNECTION_METHODS)[number]
 // Estado de la AUTORIZACIÓN del buzón. El setup de cada banco vive en su vínculo.
 export const EMAIL_MAILBOX_STATUSES = [
   "active", // autorizado; sincronización corriendo
-  "reauth_required", // Microsoft rechazó la renovación del token; se conservan los datos
+  "reauth_required", // el proveedor rechazó la renovación del token; se conservan los datos
   "error", // error operativo (suscripción, delta); el refresco manual puede recuperar
 ] as const
 export type EmailMailboxStatus = (typeof EMAIL_MAILBOX_STATUSES)[number]
@@ -30,7 +30,7 @@ export const EMAIL_LINK_STATUSES = [
 export type EmailLinkStatus = (typeof EMAIL_LINK_STATUSES)[number]
 
 // Buzón persistido. NUNCA expone tokens: el refresh token vive cifrado en la fila y solo la
-// infraestructura lo descifra para hablar con Microsoft.
+// infraestructura lo descifra para hablar con el proveedor.
 export type EmailMailbox = {
   id: string
   userId: string
@@ -56,6 +56,8 @@ export type EmailBankLink = {
   bankId: string | null // banco creado tras validar candidatos; null durante el setup
   status: EmailLinkStatus
   createdAt: Date // fija el cierre de la carga inicial de este banco
+  sourceChangedAt?: Date | null
+  suggestedMailboxId?: string | null // al leer, filtrar por los buzones del usuario
   skippedCount: number // correos de ESTE banco que no pudieron convertirse en movimiento
   lastBalanceReconciledAt: Date | null // snapshot manual vigente; la proyección parte aquí
 }
@@ -76,9 +78,9 @@ export type BankEmailMessage = {
 
 // --- Ports ---
 
-// Proveedor de correo (Microsoft Graph). La infraestructura resuelve tokens internamente por
+// Proveedor de correo. La infraestructura resuelve tokens internamente por
 // mailboxId; la aplicación nunca ve credenciales. Todos los métodos pueden lanzar
-// EmailReauthRequiredError si Microsoft rechaza la renovación del token.
+// EmailReauthRequiredError si el proveedor rechaza la renovación del token.
 export interface BankMailProvider {
   // Mensajes del Inbox desde `since` hasta ahora, o hasta `until` si se acota (paginación interna).
   // Acotar importa cuando la ventana es un mes viejo: sin `until` se traería todo lo posterior, que
@@ -86,8 +88,7 @@ export interface BankMailProvider {
   //
   // `senders` acota a esos remitentes DEL LADO DEL PROVEEDOR. Con él, el setup de un banco baja de
   // "todo el buzón de ese mes, con cuerpos" a "los avisos de ese banco": en un buzón real la
-  // diferencia es de miles de correos a unos pocos. Se omite en la sincronización, donde una pasada
-  // trae todo el correo nuevo para repartirlo entre los bancos del buzón.
+  // diferencia es de miles de correos a unos pocos.
   listMessagesSince(
     mailboxId: string,
     since: Date,
@@ -107,7 +108,8 @@ export interface BankMailProvider {
   // Ejecuta el delta guardado; EmailDeltaExpiredError exige una relectura antes de avanzar.
   runDelta(
     mailboxId: string,
-    deltaLink: string
+    deltaLink: string,
+    senders?: string[]
   ): Promise<{ messages: BankEmailMessage[]; deltaLink: string }>
   // Mensaje puntual (webhook: la notificación solo trae el id). Null si ya no existe.
   fetchMessage(
@@ -184,6 +186,22 @@ export interface EmailBankLinkRepository {
   delete(id: string): Promise<void>
 }
 
+export type EmailSourceChange = {
+  linkId: string
+  fromMailboxId: string
+  toMailboxId: string
+}
+
+export interface EmailSourceStore {
+  move(userId: string, change: EmailSourceChange): Promise<void>
+  suggest(
+    userId: string,
+    linkId: string,
+    fromMailboxId: string,
+    toMailboxId: string
+  ): Promise<void>
+}
+
 // Método de conexión activo por (usuario, banco, buzón). `claim` es atómico: si otro método ya está
 // activo lanza ConnectionMethodConflictError; la unicidad de DB respalda la regla ante carreras.
 export interface ConnectionMethodRepository {
@@ -226,8 +244,7 @@ export class ConnectionMethodConflictError extends Error {
   }
 }
 
-// El banco ya tiene un vínculo en ese mismo buzón: el enrutado por remitente no podría decidir a
-// cuál imputar el movimiento (→ 409). Repetirlo exige otro correo.
+// Se intentó iniciar otra conexión del mismo banco en ese buzón (→ 409).
 export class BankAlreadyLinkedError extends Error {
   constructor(bankName = "Ese banco") {
     super(
@@ -255,12 +272,12 @@ export class EmailConnectionNotFoundError extends Error {
   }
 }
 
-// La autorización de Microsoft fue revocada o expiró: hay que reconectar (→ 422). Los datos
+// La autorización del buzón fue revocada o expiró: hay que reconectar (→ 422). Los datos
 // financieros existentes se conservan.
 export class EmailReauthRequiredError extends Error {
   constructor() {
     super(
-      "La autorización de Outlook expiró o fue revocada. Reconecta tu cuenta."
+      "La autorización del correo expiró o fue revocada. Reconecta tu cuenta."
     )
     this.name = "EmailReauthRequiredError"
   }

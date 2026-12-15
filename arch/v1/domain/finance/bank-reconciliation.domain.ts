@@ -28,6 +28,8 @@ export type ReconciliationMovement = {
   updatedAt: string
   // ponytail: opcionales para no romper fixtures; el adapter los llena siempre.
   origin?: string
+  // El comprobante de salida no acredita que el destino haya amortizado su línea.
+  inferredOwnCredit?: boolean
   creditKind?: CreditKind | null
   internalKind?: InternalKind | null
   incomeSourceId?: string | null // abono income vinculado a un ingreso programado

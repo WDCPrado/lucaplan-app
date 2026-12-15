@@ -460,7 +460,7 @@ export function planBankReconciliation(
             ? applyOverdraftPayment
             : m.direction === "debit"
               ? applyDebitToCash
-              : m.internalKind === "own_transfer"
+              : m.internalKind === "own_transfer" && m.inferredOwnCredit
                 ? applyInternalCredit
                 : applyCreditToCash
       const next = apply(amounts(b), od ? amounts(od) : null, amount)

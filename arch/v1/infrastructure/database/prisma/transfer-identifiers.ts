@@ -1,6 +1,9 @@
 import type { EmailEvent } from "../../../application/finance-use-cases/bank-email-map.ts"
 import { deriveVerifier } from "../../crypto/secret-crypto.ts"
 
+// Identifica el abono creado a partir del comprobante de la cuenta de origen.
+export const OWN_CREDIT_PREFIX = "email:own:"
+
 export const numberHash = (userId: string, number: string) =>
   deriveVerifier("transfer-account-v1", JSON.stringify([userId, number]))
 export const rutHash = (userId: string, rut: string) =>

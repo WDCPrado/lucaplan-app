@@ -375,8 +375,9 @@ evidencia, y la cuenta guarda `reconciledUntil = snapshotAt`: un corte anterior 
 cargo con un reembolso vinculado no se retiene ni se revierte (hay que desvincularlo antes). En
 la corriente se dan de alta internos de una pata: giro de la línea (`overdraft_draw`: caja y
 deuda de la línea suben), pago de la línea (`overdraft_payment`: bajan ambas, la deuda sin pasar
-de 0) y traspaso propio; el pago de tarjeta va por su flujo. Al reproyectar lo posterior al corte,
-todo abono salvo el giro paga primero la línea usada, como el banco.
+de 0) y traspaso propio. El pago de tarjeta va por su flujo. Al reproyectar lo posterior al corte,
+los abonos informados por el destino, salvo el giro, pagan primero la línea usada. Un abono propio
+deducido del comprobante de salida solo aumenta la caja hasta que el destino confirme el saldo.
 
 ### Conciliación que aplica cambios
 

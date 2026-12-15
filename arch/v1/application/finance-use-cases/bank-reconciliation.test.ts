@@ -127,8 +127,9 @@ test("pago posterior reduce deuda y movimiento interno no se convierte en gasto"
   )
 })
 for (const scenario of [
-  { name: "abono propio aumenta caja sin amortizar la línea existente", cash: 10000, direction: "credit", isInternal: true, internalKind: "own_transfer", expectedCash: 30000, expectedUsed: 50000 },
-  { name: "abono propio con caja vacía conserva la línea existente", cash: 0, direction: "credit", isInternal: true, internalKind: "own_transfer", expectedCash: 20000, expectedUsed: 50000 },
+  { name: "abono deducido del comprobante de salida aumenta caja y conserva la línea", cash: 10000, direction: "credit", isInternal: true, internalKind: "own_transfer", inferred: true, expectedCash: 30000, expectedUsed: 50000 },
+  { name: "abono deducido con caja vacía conserva la línea existente", cash: 0, direction: "credit", isInternal: true, internalKind: "own_transfer", inferred: true, expectedCash: 20000, expectedUsed: 50000 },
+  { name: "abono propio informado por el destino paga primero la línea", cash: 10000, direction: "credit", isInternal: true, internalKind: "own_transfer", expectedCash: 10000, expectedUsed: 30000 },
   { name: "cargo propio consume caja y luego sobregiro", cash: 10000, direction: "debit", isInternal: true, internalKind: "own_transfer", expectedCash: 0, expectedUsed: 60000 },
   { name: "abono común sigue amortizando la línea antes de aumentar caja", cash: 10000, direction: "credit", isInternal: false, internalKind: null, expectedCash: 10000, expectedUsed: 30000 },
 ] as const) {
@@ -147,6 +148,8 @@ for (const scenario of [
         bucketId: "cash",
         categoryId: null,
         direction: scenario.direction,
+        origin: "email",
+        inferredOwnCredit: "inferred" in scenario && scenario.inferred,
         isInternal: scenario.isInternal,
         internalKind: scenario.internalKind,
       })],

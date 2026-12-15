@@ -1,4 +1,5 @@
 import { prisma } from "./client.ts"
+import { OWN_CREDIT_PREFIX } from "./transfer-identifiers.ts"
 import { LockBusyError, withLock } from "../../../../shared/mutex.ts"
 import type {
   BankReconciliationStore,
@@ -224,6 +225,7 @@ function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
             bankReceivedAt: m.bankReceivedAt?.toISOString() ?? null,
             ...reconciliationLinks(m),
             origin: m.origin,
+            inferredOwnCredit: m.origin === "email" && !!m.externalId?.startsWith(OWN_CREDIT_PREFIX),
             creditKind: m.creditKind as CreditKind | null,
             internalKind: m.internalKind as InternalKind | null,
             incomeSourceId: m.incomeSourceId,

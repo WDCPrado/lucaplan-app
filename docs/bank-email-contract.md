@@ -48,7 +48,8 @@ Visa Débito sirve para reconocer las compras, y el número de cuenta se vincula
 - Un comprobante saliente puede aportar el destino. Si corresponde a una sola cuenta propia,
   el débito queda como ajuste interno. Si el destino está conectado, recibe un único abono interno
   con la identidad del comprobante y banco de origen. Los saldos respetan sus cortes
-  de conciliación y el saldo informado al conectar. El aviso entrante se sigue descartando.
+  de conciliación y el saldo informado al conectar. Ese abono deducido del comprobante de
+  salida aumenta la caja sin dar por pagada la línea de crédito. El aviso entrante se sigue descartando.
 - El RUT es opcional. Una coincidencia por sí sola solo sugiere el destino. Si el RUT contradice
   al registrado, se conserva el gasto. Dos sugerencias indistinguibles por banco y terminación
   requieren ingresar el número completo. La decisión se toma sin IA.

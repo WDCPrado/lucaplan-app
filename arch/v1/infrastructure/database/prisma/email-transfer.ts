@@ -11,7 +11,7 @@ import {
   type Directory,
 } from "../../../domain/finance/transfer-review.ts"
 import type { Prisma } from "./generated/client.ts"
-import { destinationFields } from "./transfer-identifiers.ts"
+import { destinationFields, OWN_CREDIT_PREFIX } from "./transfer-identifiers.ts"
 
 type Movement = EmailMovementDef | ResolvedEmailMovement
 
@@ -107,7 +107,7 @@ export async function creditOwnTransfers(
         ...m,
         received,
         effect,
-        externalId: `email:own:${m.sourceBank}:${m.externalId}`,
+        externalId: `${OWN_CREDIT_PREFIX}${m.sourceBank}:${m.externalId}`,
       },
     ]
   })

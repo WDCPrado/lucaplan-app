@@ -55,6 +55,26 @@ export function devLoginCode(
   return local || demoEnvironment(env) ? "000000" : null
 }
 
+export function localDemoLogin(host: string | null, env: DemoEnv = process.env) {
+  if (env.RAILWAY_ENVIRONMENT_NAME || !/^localhost(?::\d+)?$/i.test(host ?? ""))
+    return null
+  const otp = devLoginCode(env)
+  return otp ? { email: DEMO_EMAIL, otp } : null
+}
+
+// La vista integrada de desarrollo tiene un sitio superior distinto a localhost.
+export function localSessionOptions(origin: string | undefined, env: DemoEnv = process.env) {
+  if (!origin || !localDemoLogin(new URL(origin).host, env))
+    return undefined
+  return {
+    cookies: {
+      session_token: {
+        attributes: { sameSite: "none", secure: true, partitioned: true, httpOnly: true },
+      },
+    },
+  } as const
+}
+
 /**
  * Registro abierto: un correo nuevo entra con el mismo código y su cuenta se crea al verificarlo.
  * Solo con `SIGNUP_OPEN=true` exacto, o siempre en `NODE_ENV=development`. Cerrado, un correo
@@ -140,6 +160,14 @@ export function createLoginCodePlugin(
     handler: createAuthMiddleware(async (ctx) => {
       const email = String((ctx.body as { email?: unknown } | undefined)?.email ?? "").toLowerCase()
       const reserved = env.RAILWAY_ENVIRONMENT_NAME === "development" && email === demoEmail
+      if (!env.RAILWAY_ENVIRONMENT_NAME && isFixed(email)) {
+        const host = ctx.headers?.get("host") ?? (ctx.request ? new URL(ctx.request.url).host : null)
+        if (!localDemoLogin(host, env)) {
+          if (ctx.path === "/sign-in/email-otp")
+            throw new APIError("BAD_REQUEST", { message: "Invalid OTP", code: "INVALID_OTP" })
+          return ctx.json({ success: true })
+        }
+      }
       if (!email || (!reserved && !setup)) return
       const account = await ctx.context.internalAdapter.findUserByEmail(email)
       // Se comprueba también al canjear el código, por si cambió la cuenta o su rol.

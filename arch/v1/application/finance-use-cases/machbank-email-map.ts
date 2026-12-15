@@ -11,6 +11,8 @@
 import type { BankEmailMessage } from "../../domain/finance/email-connection.domain.ts"
 import {
   cleanupName,
+  parseTransferDestination,
+  transferName,
   emailEvent,
   htmlToText,
   labeled,
@@ -22,14 +24,16 @@ import {
 
 // --- Allowlist ---
 
-// Los tres remitentes reales. `contacto@` manda también marketing: el fail-closed no está en el
+// Remitentes actuales y legacy. `contacto@` manda también marketing: el fail-closed no está en el
 // remitente sino en exigir asunto de la allowlist MÁS confirmación en el cuerpo.
 // `noreply@somosmach.com` (dominio anterior de MACH) solo trae abonos; entra para descartarlos con
-// su motivo propio en vez de que cuenten como correos ajenos al buzón.
+// su motivo propio en vez de que cuenten como correos ajenos al buzón. El legacy `contacto@mail.`
+// también envía compras Visa Débito con asunto "Tu compra con MACH".
 export const MACHBANK_SENDERS = [
   "no-reply@mail.machbank.cl",
   "contacto@mail.machbank.cl",
   "noreply@somosmach.com",
+  "contacto@mail.somosmach.com",
 ]
 
 const SUBJECT_TRANSFERENCIA_PREFIX = "realizaste una transferencia a "
@@ -51,7 +55,7 @@ function idDigits(raw: string | null, min: number): string | null {
 
 // Nombre que sigue al prefijo del asunto, que es más estable que la maqueta del cuerpo.
 function nameAfterPrefix(subject: string, prefixLength: number): string | null {
-  return cleanupName(subject.trim().slice(prefixLength))
+  return transferName(subject.trim().slice(prefixLength))
 }
 
 // --- Parser principal ---
@@ -86,8 +90,9 @@ export function parseMachbankEmail(msg: BankEmailMessage): ParsedEmail {
       tefId: null,
       kind: "expense",
       source: "transferencia",
+      destination: parseTransferDestination(text.slice(0, 4000)),
       amount,
-      // Del destinatario solo el nombre: ni RUT, ni banco, ni su cuenta.
+      // La descripción solo lleva el nombre. El destino se resuelve aparte.
       description: destinatario
         ? `Transferencia a ${destinatario}`
         : "Transferencia a terceros",
@@ -98,7 +103,10 @@ export function parseMachbankEmail(msg: BankEmailMessage): ParsedEmail {
   }
 
   // Compra con la tarjeta Visa Débito: cargo en la cuenta corriente de esa tarjeta.
-  if (subject.startsWith(SUBJECT_COMPRA_PREFIX)) {
+  if (
+    subject.startsWith(SUBJECT_COMPRA_PREFIX) ||
+    /^tu compra con mach(?:\s|$)/.test(subject)
+  ) {
     if (!/visa\s+d[eé]bito/i.test(text))
       return { ok: false, reason: "plantilla_desconocida" }
     // "Monto CLP" es lo cobrado. La plantilla trae antes "Monto (moneda original) $ 1 USD" y al pie

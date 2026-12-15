@@ -126,6 +126,50 @@ test("pago posterior reduce deuda y movimiento interno no se convierte en gasto"
     95
   )
 })
+for (const scenario of [
+  { name: "abono deducido del comprobante de salida aumenta caja y conserva la línea", cash: 10000, direction: "credit", isInternal: true, internalKind: "own_transfer", inferred: true, expectedCash: 30000, expectedUsed: 50000 },
+  { name: "abono deducido con caja vacía conserva la línea existente", cash: 0, direction: "credit", isInternal: true, internalKind: "own_transfer", inferred: true, expectedCash: 20000, expectedUsed: 50000 },
+  { name: "abono propio informado por el destino paga primero la línea", cash: 10000, direction: "credit", isInternal: true, internalKind: "own_transfer", expectedCash: 10000, expectedUsed: 30000 },
+  { name: "cargo propio consume caja y luego sobregiro", cash: 10000, direction: "debit", isInternal: true, internalKind: "own_transfer", expectedCash: 0, expectedUsed: 60000 },
+  { name: "abono común sigue amortizando la línea antes de aumentar caja", cash: 10000, direction: "credit", isInternal: false, internalKind: null, expectedCash: 10000, expectedUsed: 30000 },
+] as const) {
+  test(`reproyección: ${scenario.name}`, () => {
+    const s: ReconciliationState = {
+      accountType: "checking",
+      buckets: [
+        { id: "cash", kind: "cash", currency: "CLP", reconciledAt: null },
+        { id: "od", kind: "overdraft", currency: "CLP", reconciledAt: null },
+      ],
+      categories: [],
+      movements: [movement({
+        id: "after",
+        date: "2026-10-27",
+        amount: 20000,
+        bucketId: "cash",
+        categoryId: null,
+        direction: scenario.direction,
+        origin: "email",
+        inferredOwnCredit: "inferred" in scenario && scenario.inferred,
+        isInternal: scenario.isInternal,
+        internalKind: scenario.internalKind,
+      })],
+    }
+    const i: BankReconciliationInput = {
+      ...input(),
+      accountId: "checking",
+      corrections: [],
+      buckets: [
+        { kind: "cash", currency: "CLP", limit: 0, used: 0, available: scenario.cash },
+        { kind: "overdraft", currency: "CLP", limit: 100000, used: 50000, available: 50000 },
+      ],
+    }
+    const p = planBankReconciliation(s, i, now)
+    assert.equal(p.projectedBuckets[0].available, scenario.expectedCash)
+    assert.equal(p.projectedBuckets[1].used, scenario.expectedUsed)
+    assert.equal(p.projectedBuckets[1].available, 100000 - scenario.expectedUsed)
+    assert.deepEqual(p.replayedIds, ["after"])
+  })
+}
 test("fecha corrida de ingreso conserva vínculo y monto", () => {
   const s = state()
   s.categories = [{ id: "income", type: "income" }]

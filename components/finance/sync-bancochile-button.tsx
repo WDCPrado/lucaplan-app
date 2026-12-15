@@ -6,6 +6,7 @@ import { Plus } from "lucide-react"
 import { toast } from "sonner"
 import { ResponsiveModal } from "@/components/ui/responsive-modal"
 import { Button } from "@/components/ui/button"
+import { OwnTransfersEntry } from "./own-transfers/own-transfers-entry"
 import {
   OutlookBankConnection,
   type OutlookStatus,
@@ -88,6 +89,7 @@ export function SyncBancoChileButton({
             onImportingChange={setLocked}
           />
         </div>
+        {!locked && <OwnTransfersEntry />}
       </ResponsiveModal>
     </>
   )

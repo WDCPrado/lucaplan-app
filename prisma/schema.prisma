@@ -31,6 +31,7 @@ model User {
   oauthAccessToken_userId  OAuthAccessToken[]  @relation("oauthAccessToken_userId")
   oauthConsent_userId      OAuthConsent[]      @relation("oauthConsent_userId")
   settings                 UserSetting[]
+  ownTransferTargets       OwnTransferTarget[]
   passkeys                 Passkey[]
 
   @@unique([email])
@@ -204,6 +205,7 @@ model FinancialAccount {
   createdAt      DateTime            @default(now())
   updatedAt      DateTime            @updatedAt
   transactions   Transaction[]
+  transferTarget OwnTransferTarget?
   cards          Card[]
   buckets        BalanceBucket[]
   recurring      RecurringTemplate[]
@@ -212,6 +214,21 @@ model FinancialAccount {
   @@unique([userId, externalId])
   @@index([userId, bankId])
   @@map("financial_account")
+}
+
+// Destino confirmado aunque todavía no esté conectado. El hash identifica el número
+// bancario completo, nunca los dígitos de la tarjeta.
+model OwnTransferTarget {
+  userId     String
+  user       User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bankKey    String
+  numberHash String
+  last4      String
+  accountId  String?           @unique
+  account    FinancialAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
+
+  @@id([userId, bankKey, numberHash])
+  @@map("own_transfer_target")
 }
 
 // Tarjeta física de una cuenta (débito de la corriente; 1+ crédito de una cuenta de crédito).
@@ -507,6 +524,11 @@ model Transaction {
   account                 FinancialAccount   @relation(fields: [accountId], references: [id], onDelete: Cascade)
   categoryId              String?
   category                Category?          @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  destinationBank         String?
+  destinationHash         String?
+  destinationLast4        String?
+  destinationRutHash      String?
+  transferSkipped         Boolean            @default(false)
   bankReceivedAt          DateTime? // recepción original del aviso, no fecha de importación
   reconciliation          Json? // evidencia bancaria y valores originales; protege del reproceso de correo
   bucketId                String? // bucket/cupo al que corresponde (solo si el banco lo identifica sin ambigüedad)

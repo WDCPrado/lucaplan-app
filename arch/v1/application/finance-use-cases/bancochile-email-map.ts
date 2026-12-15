@@ -7,6 +7,10 @@
 import type { BankEmailMessage } from "../../domain/finance/email-connection.domain.ts"
 import {
   cleanupName,
+  destinationSection,
+  parseTransferDestination,
+  transferField,
+  transferName,
   emailEvent,
   htmlToText,
   normalizeSubject,
@@ -201,7 +205,7 @@ export function parseBancoChileEmail(msg: BankEmailMessage): ParsedEmail {
   ) {
     const amount = parseClp(text)
     if (!amount) return { ok: false, reason: "sin_monto" }
-    const ref = parseAccountRef(text)
+    const ref = parseAccountRef(originSection(text))
     if (!ref) return { ok: false, reason: "sin_instrumento" }
     const tefId = parseTefId(text)
     const isFondos = subject.startsWith(SUBJECT_TRANSFERENCIA_FONDOS_PREFIX)
@@ -211,12 +215,18 @@ export function parseBancoChileEmail(msg: BankEmailMessage): ParsedEmail {
           msg.subject.trim().slice(SUBJECT_TRANSFERENCIA_FONDOS_PREFIX.length)
         )
       : null
-    const recipient = subjectMerchant ?? parseRecipient(text)
+    const destination = destinationSection(text)
+    const recipient = transferName(
+      subjectMerchant ??
+        transferField(destination ?? "", "nombre y apellido") ??
+        parseRecipient(text)
+    )
     return emailEvent({
       date: base.date,
       tefId,
       kind: "expense",
       source: isFondos ? "transferencia_fondos" : "transferencia",
+      destination: parseTransferDestination(destination),
       amount,
       description: recipient
         ? `Transferencia a ${recipient}`
@@ -238,8 +248,7 @@ export function parseBancoChileEmail(msg: BankEmailMessage): ParsedEmail {
       return { ok: false, reason: "plantilla_desconocida" }
     // El sufijo "internacional" viene del asunto en cualquiera de sus dos formas; su ausencia
     // significa nacional, que es como la plantilla vigente titula el caso en pesos.
-    const internacional =
-      (pagoTarjeta[1] ?? pagoTarjeta[2]) === "internacional"
+    const internacional = (pagoTarjeta[1] ?? pagoTarjeta[2]) === "internacional"
     const v2 = PAGO_TARJETA_V2.test(text)
     // Deuda en la moneda de la tarjeta: USD ("Monto pagado") o CLP ("Monto" en la plantilla
     // antigua, "Monto Pagado" en la vigente). "Utilizado" es la deuda previa, no el pago.

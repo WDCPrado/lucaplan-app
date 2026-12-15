@@ -25,6 +25,8 @@ import { materializeUserPeriods } from "@/arch/v1/application/finance-use-cases/
 import { getPaceFrequency } from "@/arch/v1/application/finance-use-cases/pace-use-cases"
 import { getBudgetPeriod } from "@/arch/v1/application/finance-use-cases/budget-period-use-cases"
 import { paceDeps } from "@/arch/v1/infrastructure/database/prisma/pace.infrastructure"
+import { ownTransfers } from "@/arch/v1/application/finance-use-cases/own-transfers"
+import { ownTransferDeps } from "@/arch/v1/infrastructure/database/prisma/own-transfer.infrastructure"
 import { Dashboard } from "@/components/finance/dashboard"
 import { PushPrompt } from "@/components/pwa/push-prompt"
 import { prDemoAccount } from "@/lib/pr-demo"
@@ -85,6 +87,7 @@ export default async function DashboardPage({
     transactions,
     previousMonthDebt,
     onboardingStatus,
+    pendingTransfers,
   ] = await Promise.all([
     getCurrentLiquidity(financePageDeps, userId),
     listAccounts(financePageDeps, userId),
@@ -102,6 +105,9 @@ export default async function DashboardPage({
     // fallo correcto.
     getPreviousMonthDebt(financePageDeps, userId, year, month).catch(() => 0),
     getOnboardingStatusFor(userId),
+    ownTransfers(ownTransferDeps, userId)
+      .then(view => view.suggestions.length + view.history.length + Number(view.hasAmbiguous))
+      .catch(() => 0),
   ])
 
   // El movimiento del aviso puede no estar en el período que se muestra (un cargo que el banco
@@ -132,6 +138,7 @@ export default async function DashboardPage({
         outlookResult={sp.outlook ?? null}
         outlookReason={sp.reason ?? null}
         openTx={openTx}
+        pendingTransfers={pendingTransfers}
         onboardingStatus={onboardingStatus}
       />
     </>

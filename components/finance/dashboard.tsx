@@ -20,6 +20,7 @@ import { MonthNav } from "./month-nav"
 import { MonthStatus, PeriodSummary } from "./month-status"
 import { OverspendBanner } from "./overspend-banner"
 import { PlanSheet } from "./plan-sheet"
+import { OwnTransfersEntry } from "./own-transfers/own-transfers-entry"
 import { AccountWallet } from "./account-wallet"
 import { MovementRow } from "./movement-row"
 import { SpendPaceChart } from "./spend-pace-chart"
@@ -85,6 +86,7 @@ type Props = {
   outlookResult: string | null
   outlookReason: string | null
   // Estado del onboarding (GET /api/onboarding, resuelto en el servidor): sin terminar ⇒ pantalla completa.
+  pendingTransfers: number
   onboardingStatus: OnboardingStatus
   // `?tx=<id>` de la notificación de movimiento, ya resuelto en el servidor (aunque sea de otro
   // período): abre ese modal al entrar.
@@ -147,6 +149,7 @@ export function Dashboard({
   outlookResult,
   outlookReason,
   openTx,
+  pendingTransfers,
   onboardingStatus,
 }: Props) {
   const router = useRouter()
@@ -472,6 +475,7 @@ export function Dashboard({
                   Conecta el correo de tu banco para ver aquí tus cuentas y movimientos.
                 </p>
               )}
+              <OwnTransfersEntry pending={pendingTransfers} />
             </DashboardSection>
           </div>
 

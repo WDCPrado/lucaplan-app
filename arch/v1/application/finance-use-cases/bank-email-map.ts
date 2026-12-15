@@ -6,6 +6,11 @@
 import { Money, type CurrencyCode } from "../../domain/finance/money.ts"
 import type { BankEmailMessage } from "../../domain/finance/email-connection.domain.ts"
 import { todayKey } from "../../../shared/today.ts"
+import {
+  destinationBank,
+  normalizeAccount,
+  normalizeRut,
+} from "../../domain/finance/own-transfer.ts"
 
 // --- Tipos del evento extraído ---
 
@@ -41,6 +46,7 @@ export type EmailEvent = {
   receivedAt: Date // instante de recepción del correo (para comparar contra el snapshot con precisión)
   description: string // sin RUT/cuentas/correos; comercio o destinatario si el correo lo informa
   instrument: EmailInstrumentRef | null // null = el correo no identifica el instrumento
+  destination?: { bankKey: string; accountNumber: string; rut: string | null } // solo en memoria
   // Bucket que ajusta un pago interno inequívoco (pago tarjeta CLP/USD o pago de línea).
   paymentTarget: "credit_national" | "credit_international" | "overdraft" | null
   // Segunda pata del pago de tarjeta: débito CLP en la cuenta corriente de origen. null salvo en el
@@ -136,6 +142,53 @@ export function labeled(text: string, label: string): string | null {
   return m ? m[1].trim() : null
 }
 
+// Una celda como máximo: nunca arrastra RUT/cuenta desde la siguiente columna o fila.
+export function transferField(text: string, label: string): string | null {
+  const match = text.match(
+    new RegExp(
+      `(?:^|[\\n|])[ \\t]*(?:${label})[ \\t]*[:.]?[\\s|]*([^\\n|]{1,160})`,
+      "i"
+    )
+  )
+  return match?.[1].trim().replace(/^\*\*([^*]+)\*\*$/, "$1").trim() || null
+}
+
+export function destinationSection(text: string): string | null {
+  const match = text.match(
+    /(?:^|[\n|])[ \t]*(?:datos de(?:l)? |cuenta de )?(?:destino|destinatario)\b[\s\S]{0,2000}/i
+  )
+  return match?.[0] ?? null
+}
+
+export function parseTransferDestination(
+  text: string | null
+): EmailEvent["destination"] {
+  if (!text) return undefined
+  const bankKey = destinationBank(
+    transferField(text, "banco(?: destino)?") ?? ""
+  )
+  const accountNumber = normalizeAccount(
+    transferField(
+      text,
+      "cuenta destino|(?:n[°ºo]\\.?|n[uú]mero)\\s+de\\s+cuenta"
+    ) ?? ""
+  )
+  if (!bankKey || !accountNumber) return undefined
+  return {
+    bankKey,
+    accountNumber,
+    rut: normalizeRut(transferField(text, "rut") ?? ""),
+  }
+}
+
+export function transferName(raw: string | null): string | null {
+  if (!raw) return null
+  const name = raw.split(/[\n|]/, 1)[0]
+  if (/@|\brut\b|\bcuenta\b/i.test(name) || name.replace(/\D/g, "").length >= 5)
+    return null
+  return cleanupName(name)
+}
+
 // CLP: "$ 1.234.567" (puntos de miles). El lookbehind evita confundir "US$".
 export function parseClp(text: string): Money | null {
   const m = text.match(/(?<![A-Z])\$\s*(\d{1,3}(?:\.\d{3})+|\d+)(?!\d)/)
@@ -204,6 +257,12 @@ export function parseCardLast4(text: string): string | null {
 // Cuenta corriente: número ("Cuenta N° 00-123-45678-09") o últimos 4 ("cuenta terminada en 1234").
 // Devuelve solo dígitos; 4 dígitos ⇒ últimos 4.
 export function parseAccountRef(text: string): string | null {
+  const labeledAccount = transferField(
+    text,
+    "(?:n[°ºo]\\.?|n[uú]mero)\\s+de\\s+cuenta"
+  )
+  if (labeledAccount && /^\d[\d .-]{3,}$/.test(labeledAccount))
+    return labeledAccount.replace(/\D/g, "")
   const last4 = text.match(
     /cuenta[^\d\n]{0,60}terminad[ao]\s+en\s+[*•Xx\s]*(\d{4})(?!\d)/i
   )
@@ -232,12 +291,16 @@ export function cleanupName(raw: string): string | null {
 
 // Sección de "Origen" del comprobante (acota de dónde sale la cuenta de cargo, para no confundirla
 // con la cuenta o tarjeta de destino). Cubre "Datos de Origen … Datos de Destino", "Origen …
-// Destino" y "Cuenta de origen … Cuenta de destino". Sin sección, se busca en todo el texto.
+// Destino", "Cuenta de origen … Cuenta de destino" y "Datos del destinatario". Sin sección,
+// se busca solo antes del destino.
 export function originSection(text: string): string {
-  const m = text.match(
+  // Con o sin origen explícito, el destino nunca puede convertirse en candidato de cargo.
+  const destination = destinationSection(text)
+  const source = destination ? text.slice(0, text.indexOf(destination)) : text
+  const m = source.match(
     /(?:datos de |cuenta de )?origen([\s\S]*?)(?=(?:datos de |cuenta de )?destino|$)/i
   )
-  return m ? m[1] : text
+  return m ? m[1] : source
 }
 
 // Fecha del movimiento en el cuerpo ("dd/mm/yyyy" o "dd-mm-yyyy"); si no viene, la de recepción.
@@ -278,6 +341,7 @@ export function emailEvent(input: {
   date: Date
   description: string
   instrument: EmailInstrumentRef | null
+  destination?: EmailEvent["destination"]
   paymentTarget: EmailEvent["paymentTarget"]
   cashLeg?: { ref: string; amount: Money } | null
   txnId?: string | null
@@ -294,6 +358,7 @@ export function emailEvent(input: {
       receivedAt: input.msg.receivedAt,
       description: input.description,
       instrument: input.instrument,
+      ...(input.destination ? { destination: input.destination } : {}),
       paymentTarget: input.paymentTarget,
       cashLeg: input.cashLeg ?? null,
       tefId: input.tefId,

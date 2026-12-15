@@ -17,6 +17,7 @@ import { prDemoAccount } from "../../../../lib/pr-demo.ts"
 import {
   assertLoginCodeRequest,
   createLoginCodePlugin,
+  localSessionOptions,
   PASSWORD_DISABLED_PATHS,
 } from "./login-code.ts"
 import { createPasskeyPlugin, PASSKEY_DISABLED_PATHS } from "./passkey.ts"
@@ -51,6 +52,7 @@ const pluginScopes = [
 
 export const authOptions = {
   baseURL: demoOrigin ?? canonical?.issuer,
+  advanced: localSessionOptions(canonical?.origin),
   disabledPaths: [
     ...PASSWORD_DISABLED_PATHS,
     ...PASSKEY_DISABLED_PATHS,

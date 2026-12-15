@@ -4,7 +4,10 @@ import { redirect } from "next/navigation"
 import { mustGoToSetup } from "@/arch/v1/application/setup-use-cases/setup-use-cases"
 import { SETUP_COOKIE } from "@/arch/v1/domain/setup/setup.domain"
 import { auth } from "@/arch/v1/infrastructure/auth/auth"
-import { isSignupOpen } from "@/arch/v1/infrastructure/auth/login-code"
+import {
+  isSignupOpen,
+  localDemoLogin,
+} from "@/arch/v1/infrastructure/auth/login-code"
 import {
   isInstallationEmpty,
   setupDeps,
@@ -28,11 +31,13 @@ export default async function LoginPage({
     typeof query.sig === "string" && query.ba_param !== undefined
   // Chequeo de sesión REAL (no la cookie): si ya hay sesión, a la app. Server-side
   // para evitar el bucle con el proxy.
-  const session = await auth.api.getSession({ headers: await headers() })
+  const requestHeaders = await headers()
+  const session = await auth.api.getSession({ headers: requestHeaders })
   if (session && !continuingOAuth) redirect("/dashboard")
 
   return (
     <LoginForm
+      localDemo={empty ? null : localDemoLogin(requestHeaders.get("host"))}
       signupOpen={isSignupOpen()}
       codeInConsole={await printsLoginCodeLocally()}
     />

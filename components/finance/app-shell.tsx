@@ -430,9 +430,9 @@ function Chrome({
         <SidebarInset className="min-w-0 bg-background">
           <div
             style={{ viewTransitionName: "app-topbar" }}
-            className={cn(desktopBar, "sticky top-0 z-10 hidden bg-background md:block")}
+            className="desktop-top-bar sticky top-0 z-10 hidden shrink-0 bg-background md:block"
           >
-            <header className="flex h-full items-center gap-3 px-[max(2rem,calc((100%-var(--page-max))/2+2rem))]">
+            <header className={cn(desktopBar, "flex items-center gap-3 px-[max(2rem,calc((100%-var(--page-max))/2+2rem))]")}>
               <SidebarTrigger className="-ml-2 size-(--ctl) shrink-0 text-ink-2 hover:text-primary" />
               {title && (
                 <h1 className="mr-3 text-title font-semibold tracking-tight max-lg:sr-only">{title}</h1>

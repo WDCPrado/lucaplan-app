@@ -595,8 +595,15 @@
     padding-top: env(safe-area-inset-top);
     padding-bottom: env(safe-area-inset-bottom);
   }
-  /* El de escritorio flota: conserva su margen (p-2 = 0.5rem) cuando no hay safe-area. */
-  [data-slot="sidebar-container"] {
+  /* En escritorio ambas cabeceras empiezan después de la misma área segura. */
+  [data-variant="sidebar"] > [data-slot="sidebar-container"],
+  .desktop-top-bar {
+    padding-top: env(safe-area-inset-top);
+  }
+  [data-variant="sidebar"] > [data-slot="sidebar-container"] {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  :is([data-variant="floating"], [data-variant="inset"]) > [data-slot="sidebar-container"] {
     padding-top: max(env(safe-area-inset-top), 0.5rem);
     padding-bottom: max(env(safe-area-inset-bottom), 0.5rem);
   }

@@ -1886,3 +1886,141 @@ test("WDC-183: el pago de la línea es un cargo y baja a la vez la caja y la lí
   assert.deepEqual(amounts(projected.get("checking:cash")!), [0, 100000])
   assert.deepEqual(amounts(projected.get("checking:overdraft")!), [50000, 450000])
 })
+
+test("El mismo traspaso recibido dos veces en un lote descuenta una vez y no avisa un gasto", async () => {
+  const cash: EmailStoredBucket = {
+    id: "cash",
+    accountId: "source",
+    kind: "cash",
+    currency: "CLP",
+    limitAmount: Money.zero("CLP"),
+    used: Money.zero("CLP"),
+    available: Money.of(20000, "CLP"),
+  }
+  const captured = {
+    seen: new Set<string>(),
+    upserted: [],
+    byId: new Map([[cash.id, cash]]),
+    notified: [],
+  }
+  const deps: EmailConnectionDeps = syncDepsForCardPayment(
+    {
+      accounts: [
+        {
+          id: "source",
+          accountType: "checking",
+          currency: "CLP",
+          externalRef: "12345001",
+          cardLast4: "5001",
+        },
+      ],
+      buckets: [cash],
+    },
+    captured
+  )
+  const upsert = deps.store.upsertMovements
+  deps.store.upsertMovements = async (id, rows) => {
+    assert.equal(rows.length, 1)
+    assert.equal(rows[0].destination?.accountNumber, "98765432")
+    const result = await upsert(id, rows)
+    return { ...result, ownExternalIds: result.createdExternalIds }
+  }
+  const msg: BankEmailMessage = {
+    id: "synthetic",
+    internetMessageId: "synthetic@example.test",
+    receivedAt: new Date("2026-07-15T20:00:00Z"),
+    from: "serviciodetransferencias@bancochile.cl",
+    subject: "Transferencia a terceros",
+    htmlBody:
+      "Origen<br>Nº de Cuenta<br>12345001<br>Destino<br>Nº de Cuenta<br>98765432<br>Banco<br>MACHBANK<br>Monto<br>$12.500",
+  }
+  const result = await syncMailbox(deps, "mbx-1", { messages: [msg, msg] })
+  assert.equal(result.created, 1)
+  assert.equal(cash.available.toMajor(), 7500)
+  assert.deepEqual(captured.notified, [])
+})
+
+test("Un traspaso posterior a una compra no borra el uso previo de la línea", async () => {
+  const cash: EmailStoredBucket = {
+    id: "cash",
+    accountId: "to",
+    kind: "cash",
+    currency: "CLP",
+    limitAmount: Money.zero("CLP"),
+    used: Money.zero("CLP"),
+    available: Money.zero("CLP"),
+  }
+  const line: EmailStoredBucket = {
+    ...cash,
+    id: "line",
+    kind: "overdraft",
+    limitAmount: Money.of(5000, "CLP"),
+    available: Money.of(5000, "CLP"),
+  }
+  const source = {
+    ...cash,
+    id: "origin",
+    accountId: "from",
+    available: Money.of(20000, "CLP"),
+  }
+  const buckets = [cash, line, source]
+  const deps: EmailConnectionDeps = syncDepsForCardPayment(
+    {
+      accounts: [
+        {
+          id: "from",
+          accountType: "checking",
+          currency: "CLP",
+          externalRef: "12345001",
+          cardLast4: "5001",
+        },
+        {
+          id: "to",
+          accountType: "checking",
+          currency: "CLP",
+          externalRef: "98762345",
+          cardLast4: "2345",
+        },
+      ],
+      buckets,
+    },
+    {
+      seen: new Set(),
+      upserted: [],
+      byId: new Map(buckets.map((b) => [b.id, b])),
+    }
+  )
+  const upsert = deps.store.upsertMovements
+  deps.store.upsertMovements = async (id, rows) => {
+    const own = rows.filter((row) => row.destination)
+    for (const row of own) cash.available = cash.available.add(row.amount)
+    return {
+      ...(await upsert(id, rows)),
+      ownExternalIds: own.map((row) => row.externalId),
+    }
+  }
+  const transfer: BankEmailMessage = {
+    id: "a",
+    internetMessageId: "a@example.test",
+    receivedAt: new Date("2026-07-15T20:00:00Z"),
+    from: "serviciodetransferencias@bancochile.cl",
+    subject: "Transferencia a terceros",
+    htmlBody:
+      "Origen<br>Nº de Cuenta<br>12345001<br>Destino<br>Nº de Cuenta<br>98762345<br>Banco<br>Banco de Chile<br>Monto<br>$12.500",
+  }
+  const purchase: BankEmailMessage = {
+    id: "b",
+    internetMessageId: "b@example.test",
+    receivedAt: new Date("2026-07-15T19:00:00Z"),
+    from: "enviodigital@bancochile.cl",
+    subject: "Cargo en Cuenta",
+    htmlBody: "Cargo por $ 1.000 asociado a COMPRA. Cuenta terminada en 2345.",
+  }
+  const result = await syncMailbox(deps, "mbx-1", {
+    messages: [transfer, purchase],
+  })
+  assert.equal(result.created, 2)
+  assert.equal(cash.available.toMajor(), 12500)
+  assert.equal(line.used.toMajor(), 1000)
+  assert.equal(source.available.toMajor(), 7500)
+})

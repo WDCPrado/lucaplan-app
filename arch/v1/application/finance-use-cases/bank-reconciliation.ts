@@ -29,6 +29,7 @@ import {
   applyOverdraftDraw,
   applyOverdraftPayment,
   applyCreditPurchase,
+  applyInternalCredit,
   applyInternalPayment,
 } from "./email-projection.ts"
 
@@ -459,7 +460,9 @@ export function planBankReconciliation(
             ? applyOverdraftPayment
             : m.direction === "debit"
               ? applyDebitToCash
-              : applyCreditToCash // todo abono salvo el giro paga primero la línea, como el banco
+              : m.internalKind === "own_transfer"
+                ? applyInternalCredit
+                : applyCreditToCash
       const next = apply(amounts(b), od ? amounts(od) : null, amount)
       assign(b, next.cash)
       if (od && next.overdraft) assign(od, next.overdraft)

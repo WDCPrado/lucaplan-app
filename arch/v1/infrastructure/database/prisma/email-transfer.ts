@@ -1,4 +1,4 @@
-import { todayKey } from "../../../../shared/today.ts"
+import { BankConnectionError } from "../../../domain/finance/finance.domain.ts"
 import type {
   EmailMovementDef,
   ResolvedEmailMovement,
@@ -7,6 +7,7 @@ import { applyInternalCredit } from "../../../application/finance-use-cases/emai
 import { Money } from "../../../domain/finance/money.ts"
 import {
   classifyTransfer,
+  ownCreditEffect,
   type Directory,
 } from "../../../domain/finance/transfer-review.ts"
 import type { Prisma } from "./generated/client.ts"
@@ -38,6 +39,13 @@ export function transferForEmail(
   return { fields, ...match }
 }
 
+export type OwnCredit = Pick<
+  Movement,
+  "date" | "amount" | "bankReceivedAt" | "externalId"
+> & {
+  sourceBank: string
+}
+
 // Se llama en la misma transacción que el alta o la revisión del débito. Un aviso
 // entrante nunca crea otra fila. Al reconectar cambia el ID local del débito,
 // pero la identidad del aviso y el banco emisor se mantienen.
@@ -47,6 +55,22 @@ export async function creditOwnTransfer(
   accountId: string,
   sourceBank: string,
   m: Pick<Movement, "date" | "amount" | "bankReceivedAt" | "externalId">
+) {
+  return creditOwnTransfers(
+    db,
+    userId,
+    accountId,
+    [{ ...m, sourceBank }],
+    "sync"
+  )
+}
+
+export async function creditOwnTransfers(
+  db: Prisma.TransactionClient,
+  userId: string,
+  accountId: string,
+  movements: OwnCredit[],
+  mode: "sync" | "review"
 ) {
   const account = await db.financialAccount.findFirstOrThrow({
     where: {
@@ -64,41 +88,135 @@ export async function creditOwnTransfer(
           emailBankLink: { select: { lastBalanceReconciledAt: true } },
         },
       },
-      buckets: { where: { userId, kind: "cash", currency: "CLP" } },
+      buckets: {
+        where: { userId, kind: { in: ["cash", "overdraft"] }, currency: "CLP" },
+      },
     },
   })
-  const cash = account.buckets[0]
-  const received = m.bankReceivedAt ?? m.date
-  const day = m.date.toISOString().slice(0, 10)
-  for (const cutoff of [account.reconciledUntil, cash?.reconciledAt]) {
-    if (cutoff && (received <= cutoff || day < todayKey(cutoff))) return
-  }
+  const cash = account.buckets.find((b) => b.kind === "cash")
+  const line = account.buckets.find((b) => b.kind === "overdraft")
+  const cutoffs = [account.reconciledUntil, cash?.reconciledAt]
   const snapshot =
     account.bank.emailBankLink?.lastBalanceReconciledAt ?? account.createdAt
-  const result = await db.transaction.createMany({
+  const credits = movements.flatMap((m) => {
+    const received = m.bankReceivedAt ?? m.date
+    const effect = ownCreditEffect(m.date, received, cutoffs, snapshot)
+    if (effect === "skip") return []
+    return [
+      {
+        ...m,
+        received,
+        effect,
+        externalId: `email:own:${m.sourceBank}:${m.externalId}`,
+      },
+    ]
+  })
+  if (!credits.length) return
+
+  // La cartola puede incluir el abono antes de que llegue el comprobante del
+  // origen. Una coincidencia de día e importe no autoriza una segunda alta.
+  const posted = cutoffs.some(Boolean)
+    ? await db.transaction.findMany({
+        where: {
+          userId,
+          accountId,
+          origin: "statement",
+          isInternal: true,
+          internalKind: "own_transfer",
+          direction: "credit",
+          status: "confirmed",
+          currency: "CLP",
+          transactionDate: { in: credits.map((c) => c.date) },
+          amount: { in: credits.map((c) => c.amount.toDecimalString()) },
+        },
+        select: { transactionDate: true, amount: true },
+      })
+    : []
+  const candidates = credits.filter(
+    (c) =>
+      !posted.some(
+        (p) =>
+          p.transactionDate.toISOString().slice(0, 10) ===
+            c.date.toISOString().slice(0, 10) &&
+          Money.of(p.amount.toString(), "CLP").compare(c.amount) === 0
+      )
+  )
+  if (mode === "review" && candidates.length !== credits.length)
+    throw new BankConnectionError(
+      "Hay un traspaso del mismo importe y día en la cartola de destino. Concilia con un corte posterior antes de reclasificar."
+    )
+  if (!candidates.length) return
+  const created = await db.transaction.createManyAndReturn({
     skipDuplicates: true,
-    data: {
+    select: { externalId: true },
+    data: candidates.map((m) => ({
       userId,
       accountId,
-      externalId: `email:own:${sourceBank}:${m.externalId}`,
+      externalId: m.externalId,
       bucketId: cash?.id,
       origin: "email",
       description: "Traspaso entre cuentas propias",
       transactionDate: m.date,
-      bankReceivedAt: received,
+      bankReceivedAt: m.received,
       amount: m.amount.toDecimalString(),
       currency: "CLP",
       direction: "credit",
       isInternal: true,
       internalKind: "own_transfer",
       reviewed: true,
-    },
+    })),
   })
-  if (!result.count || received <= snapshot || day < todayKey(snapshot)) return
+  const ids = new Set(created.map((row) => row.externalId))
+  const projectedCredits = candidates.filter(
+    (c) => c.effect === "project" && ids.delete(c.externalId)
+  )
+  if (!projectedCredits.length) return
+  // Una caja de $0 puede esconder deuda previa o un cargo que usó la línea.
+  // Sin el saldo anterior no se puede distinguir. Al lanzar se revierte todo el lote.
+  if (mode === "review" && line && Number(line.used) > 0) {
+    const first = projectedCredits.reduce((a, b) =>
+      a.date.getTime() === b.date.getTime()
+        ? a.received <= b.received
+          ? a
+          : b
+        : a.date < b.date
+          ? a
+          : b
+    )
+    const later = await db.transaction.findFirst({
+      where: {
+        userId,
+        accountId,
+        status: "confirmed",
+        direction: "debit",
+        currency: "CLP",
+        bucketId: cash?.id,
+        OR: [
+          { transactionDate: { gt: first.date } },
+          {
+            transactionDate: first.date,
+            OR: [
+              { bankReceivedAt: null },
+              { bankReceivedAt: { gte: first.received } },
+            ],
+          },
+        ],
+      },
+      select: { id: true },
+    })
+    if (later)
+      throw new BankConnectionError(
+        "Concilia la cuenta de destino antes de reclasificar. Hay cargos posteriores que pudieron usar la línea de crédito."
+      )
+  }
+  const total = projectedCredits.reduce(
+    (sum, c) => sum.add(c.amount),
+    Money.zero("CLP")
+  )
   if (!cash) {
     await db.financialAccount.update({
       where: { id: accountId, userId },
-      data: { balance: { increment: m.amount.toDecimalString() } },
+      data: { balance: { increment: total.toDecimalString() } },
     })
     return
   }
@@ -109,7 +227,7 @@ export async function creditOwnTransfer(
       used: Money.of(cash.used.toString(), "CLP"),
     },
     null,
-    m.amount
+    total
   )
   const balance = projected.available.toDecimalString()
   await db.balanceBucket.update({

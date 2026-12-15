@@ -55,6 +55,8 @@ Visa Débito sirve para reconocer las compras, y el número de cuenta se vincula
 - Un destino registrado sin conectar queda fuera del gasto en los próximos traspasos.
   Al agregar un banco se pueden revisar cargos anteriores, reclasificarlos u omitirlos.
   Reclasificar conserva el débito y aplica el abono pendiente solo cuando corresponde.
+  Si la cartola ya contiene un traspaso del mismo día e importe o una compra posterior pudo
+  usar la línea de crédito, se pide conciliar el destino con un corte posterior antes de continuar.
   La búsqueda explícita relee meses con cargos ya importados, respeta la conciliación
   y conserva el cursor del buzón. No importa movimientos nuevos.
 - Los datos nuevos del destino guardan banco, terminación y verificadores HMAC por usuario

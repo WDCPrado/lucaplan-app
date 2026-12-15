@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util"
 import assert from "node:assert/strict"
 import test from "node:test"
 import { LockBusyError } from "../../../shared/mutex.ts"
-import type { EmailMailbox, EmailMailboxPatch } from "../../domain/finance/email-connection.domain.ts"
+import { EmailConnectionNotFoundError, type EmailMailbox, type EmailMailboxPatch } from "../../domain/finance/email-connection.domain.ts"
 import type { PushMessage } from "../../domain/notifications/push.domain.ts"
 import { connectMailbox, markSyncError, renewMailboxSubscriptions, syncWebhookMessages, type EmailConnectionDeps } from "./email-connection-use-cases.ts"
 
@@ -171,4 +171,34 @@ test("Al autorizar la misma dirección con Gmail se descartan el cursor y la sus
     emailProvider: "gmail", refreshToken: "fake", emailAddress: row().emailAddress,
   })
   assert.deepEqual(restriccionesCambio(result), [])
+})
+
+function restriccionesReautorizacion({ mailbox }: Awaited<ReturnType<typeof connectMailbox>>) {
+  const errores = []
+  if (mailbox.deltaLink !== "42") errores.push("Se perdió el historial")
+  if (mailbox.subscriptionExpiresAt !== null) errores.push("No se renovarán los avisos")
+  if (mailbox.status !== "active") errores.push("El buzón sigue desactivado")
+  return errores
+}
+
+test("Modelo · Gmail conserva el cursor y solicita una suscripción nueva", () => {
+  const { row, patch } = setup()
+  patch({ deltaLink: "42", emailProvider: "gmail" })
+  if (!isDeepStrictEqual(restriccionesReautorizacion({ mailbox: row(), reconnected: true }), ["No se renovarán los avisos"]))
+    throw new Error("Suscripción anterior")
+  patch({ subscriptionExpiresAt: null })
+  if (!isDeepStrictEqual(restriccionesReautorizacion({ mailbox: row(), reconnected: true }), []))
+    throw new Error("Reautorización válida")
+})
+
+test("Al reautorizar Gmail se conserva el historial y se renuevan los avisos aunque la fecha guardada siga vigente", async () => {
+  const { deps, patch, row } = setup()
+  patch({ emailProvider: "gmail", deltaLink: "42", status: "reauth_required" })
+  const result = await connectMailbox(deps, "user", {
+    emailProvider: "gmail", refreshToken: "fake", emailAddress: row().emailAddress,
+  })
+  assert.deepEqual(restriccionesReautorizacion(result), [])
+  // La lectura que arrancó con la credencial anterior ya no encuentra su autorización.
+  await markSyncError(deps, result.mailbox, new EmailConnectionNotFoundError())
+  assert.equal(row().status, "active")
 })

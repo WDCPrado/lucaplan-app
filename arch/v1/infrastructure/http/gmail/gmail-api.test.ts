@@ -156,3 +156,14 @@ test("Al activar avisos se solicita a Gmail que publique en el tema configurado"
   await api.watch(topic)
   assert.deepEqual(solicitudes.map((s) => s.topicName), ["projects/demo/topics/avisos"])
 })
+
+test("Cuando el historial supera el límite, Gmail solicita recuperar por remitentes sin descargar mensajes ajenos", async () => {
+  const { createGmailApi } = await import("./gmail-api.ts")
+  const { request, lecturas } = buzon(() => Response.json({
+    history: [{ messagesAdded: Array.from({ length: 2001 }, (_, i) => ({ message: { id: String(i) } })) }],
+    historyId: siguiente,
+  }))
+  await assert.rejects(createGmailApi(request).runDelta(cursor, [banco]), EmailDeltaExpiredError)
+  assert.deepEqual(restriccionesLecturas([], lecturas()), [])
+  assert.equal(lecturas().length, 0)
+})

@@ -8,39 +8,57 @@ import { prisma } from "../../database/prisma/client.ts"
 import { createGmailApi } from "./gmail-api.ts"
 import { gmailFetch, refreshTokens } from "./gmail-oauth.ts"
 
-async function renew(mailboxId: string) {
+type Access = {
+  token: string
+  expiresAt: number
+  credential: { refreshTokenEnc: string; refreshTokenIv: string }
+}
+
+async function authorize(mailboxId: string, cached?: Access, rejected?: Access): Promise<Access> {
   const row = await prisma.emailMailbox.findUnique({
-    where: { id: mailboxId, emailProvider: "gmail" },
+    where: { id: mailboxId, emailProvider: "gmail", ...cached?.credential },
     select: { refreshTokenEnc: true, refreshTokenIv: true },
   })
   if (!row) throw new EmailConnectionNotFoundError()
+  if (cached && cached !== rejected && cached.expiresAt > Date.now() + 60_000) return cached
+
   const refreshToken = decryptSecret(row.refreshTokenEnc, row.refreshTokenIv, EMAIL_PURPOSE)
   const tokens = await refreshTokens(refreshToken)
+  // La baja o reconexión también puede ocurrir durante el canje con Google.
+  const where = { id: mailboxId, emailProvider: "gmail", ...row }
+  let credential = row
   if (tokens.refreshToken && tokens.refreshToken !== refreshToken) {
     const { enc, iv } = encryptSecret(tokens.refreshToken, EMAIL_PURPOSE)
-    // Una reconexión concurrente ya tiene credenciales nuevas.
-    await prisma.emailMailbox.update({
-      where: { id: mailboxId, emailProvider: "gmail", refreshTokenEnc: row.refreshTokenEnc },
-      data: { refreshTokenEnc: enc, refreshTokenIv: iv },
-    })
+    credential = { refreshTokenEnc: enc, refreshTokenIv: iv }
+    const updated = await prisma.emailMailbox.updateMany({ where, data: credential })
+    if (!updated.count) throw new EmailConnectionNotFoundError()
+  } else if (!(await prisma.emailMailbox.findUnique({ where, select: { id: true } }))) {
+    throw new EmailConnectionNotFoundError()
   }
-  return { token: tokens.accessToken, expiresAt: tokens.expiresAt }
+  return { token: tokens.accessToken, expiresAt: tokens.expiresAt, credential }
 }
 
-// El token se comparte entre páginas y lecturas concurrentes de una misma
-// operación. Al reconectar el buzón no queda un token viejo en el proceso.
 function authenticatedRequest(mailboxId: string) {
-  let pending: ReturnType<typeof renew> | undefined
+  let cached: Access | undefined
+  let pending: Promise<Access> | undefined
+
+  // Las lecturas paralelas comparten la consulta en curso. La siguiente
+  // página o lote vuelve a comprobar la credencial aunque el token siga vigente.
+  function access(rejected?: Access) {
+    pending ??= authorize(mailboxId, cached, rejected)
+      .then((current) => {
+        cached = current
+        return current
+      })
+      .finally(() => { pending = undefined })
+    return pending
+  }
+
   return async (path: string, init?: RequestInit) => {
-    let current = (pending ??= renew(mailboxId))
-    if ((await current).expiresAt <= Date.now() + 60_000) {
-      if (current === pending) pending = renew(mailboxId)
-      current = pending
-    }
-    const res = await gmailFetch((await current).token, path, init)
+    const current = await access()
+    const res = await gmailFetch(current.token, path, init)
     if (res.status !== 401) return res
-    if (current === pending) pending = renew(mailboxId)
-    const retry = await gmailFetch((await pending).token, path, init)
+    const retry = await gmailFetch((await access(current)).token, path, init)
     if (retry.status === 401) throw new EmailReauthRequiredError()
     return retry
   }

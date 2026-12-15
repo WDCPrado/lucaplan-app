@@ -46,7 +46,7 @@ function aviso(ref: string): BankEmailMessage {
   }
 }
 
-async function escenario(coinciden: boolean, fallaOrigen: boolean) {
+function preparar(coinciden: boolean, fallaOrigen: boolean) {
   const mailboxes: EmailMailbox[] = ["a", "b"].map((id) => ({
     id,
     emailAddress: id + "@example.test",
@@ -138,6 +138,11 @@ async function escenario(coinciden: boolean, fallaOrigen: boolean) {
       },
     },
   } as unknown as EmailConnectionDeps
+  return { links, deps, output, recuperar: () => { recover = true } }
+}
+
+async function escenario(coinciden: boolean, fallaOrigen: boolean) {
+  const { links, deps, output, recuperar } = preparar(coinciden, fallaOrigen)
   if (fallaOrigen) {
     await assert.rejects(syncUserMailboxes(deps, "u"), /sin conexión/)
     return output
@@ -148,7 +153,7 @@ async function escenario(coinciden: boolean, fallaOrigen: boolean) {
   links[0].replaySince = now
   await assert.rejects(syncMailbox(deps, "b"), /reintentar/)
   assert.equal(links[0].replaySince, now)
-  recover = true
+  recuperar()
   await syncMailbox(deps, "b")
   assert.equal(links[0].replaySince, null)
   return output
@@ -210,4 +215,64 @@ test("Una copia al cambiar de correo se omite y una nueva compra del mismo impor
     possibleCopy({ ...aviso, externalId: "email:txn:123" }, now, [previo]),
     false
   )
+})
+
+async function cargoSinNumero(desfase: number, situacion: "traslado" | "alta" | "compartido" = "traslado") {
+  const { links, deps, output } = preparar(false, false)
+  for (const link of links) link.bankProvider = "machbank"
+  // La cuenta personal dejó el buzón b y ahora b alimenta a la empresa.
+  links[0].sourceChangedAt = new Date(+now - 100)
+  if (situacion === "alta") links[1].createdAt = now
+  else if (situacion === "compartido") links[0].sourceChangedAt = now
+  else links[1].sourceChangedAt = now
+  await syncMailbox(deps, "b", {
+    messages: [{
+      id: "transferencia", internetMessageId: null,
+      from: "no-reply@mail.machbank.cl",
+      subject: "Realizaste una transferencia a Ana Pérez",
+      receivedAt: new Date(+now + desfase),
+      htmlBody: `<p>Acabas de hacer una transferencia desde tu cuenta principal MACHBANK.</p>
+        <table><tr><td>Monto</td><td>$1.000</td></tr>
+        <tr><td>Código de confirmación</td><td>112233445566</td></tr></table>`,
+    }],
+  })
+  return output
+}
+
+test("Al trasladar MACHBANK no se reasignan al nuevo titular los pagos antiguos sin número de cuenta", async () => {
+  assert.deepEqual(restriccionesOrigen([], await cargoSinNumero(-101)), [])
+  assert.deepEqual(restriccionesOrigen([], await cargoSinNumero(0)), [])
+  assert.deepEqual(restriccionesOrigen(["empresa"], await cargoSinNumero(1)), [])
+})
+
+test("Un alta en el correo que dejó otra cuenta MACHBANK tampoco hereda sus pagos sin número", async () => {
+  assert.deepEqual(restriccionesOrigen([], await cargoSinNumero(-101, "alta")), [])
+  assert.deepEqual(restriccionesOrigen(["empresa"], await cargoSinNumero(1, "alta")), [])
+})
+
+async function sincronizarGmailTrasDiezDias() {
+  const { deps, output } = preparar(false, false)
+  const desde = new Date(+now - 7 * 86_400_000)
+  const reciente = aviso("4321")
+  const anterior = { ...reciente, id: "anterior", receivedAt: new Date(+now - 9 * 86_400_000) }
+  deps.mail.runDelta = async () => ({ messages: [anterior, reciente], deltaLink: "nuevo" })
+  deps.mail.listMessagesSince = async () => [reciente]
+  deps.mailboxes.update = async (id, patch) => {
+    output.push("cursor " + patch.deltaLink)
+    return (await deps.mailboxes.findById(id))!
+  }
+  await syncMailbox(deps, "b", { now, reprocessSince: desde })
+  return output
+}
+
+test("Al sincronizar Gmail después de diez días se incluye el historial pendiente sin repetir la última semana", async () => {
+  assert.deepEqual(
+    restriccionesOrigen(["empresa", "empresa", "cursor nuevo"], await sincronizarGmailTrasDiezDias()),
+    []
+  )
+})
+
+test("Al dejar de compartir un buzón MACHBANK no se asignan los pagos ambiguos a la cuenta que se quedó", async () => {
+  assert.deepEqual(restriccionesOrigen([], await cargoSinNumero(-1, "compartido")), [])
+  assert.deepEqual(restriccionesOrigen(["empresa"], await cargoSinNumero(1, "compartido")), [])
 })

@@ -56,6 +56,23 @@ const transferencia: Transaction = {
   status: "confirmed",
 }
 
+// Base y cobro en la misma unidad mínima, pesos CLP o centavos USD.
+function formulaAdmiteMonto(cobro: number, base: number, porcentaje: number) {
+  return Math.abs(cobro - base) * 100 <= base * porcentaje
+}
+
+test("Fórmula · el cargo puede diferir de la base hasta el porcentaje inclusive", () => {
+  const inferior = formulaAdmiteMonto(315_000, 350_000, 10)
+  if (inferior !== true)
+    throw new Error(`315.000 CLP están justo un 10 % bajo 350.000, esperaba true y dio ${inferior}`)
+  const superior = formulaAdmiteMonto(385_000, 350_000, 10)
+  if (superior !== true)
+    throw new Error(`385.000 CLP están justo un 10 % sobre 350.000, esperaba true y dio ${superior}`)
+  const fuera = formulaAdmiteMonto(385_001, 350_000, 10)
+  if (fuera !== false)
+    throw new Error(`385.001 CLP exceden el límite por un peso, esperaba false y dio ${fuera}`)
+})
+
 test("otra glosa se puede proponer solo dentro de los bordes de fecha y monto del período elegido", () => {
   const posible = (fecha: string, monto: number) => isPossibleRecurringPayment(
     { ...transferencia, date: new Date(fecha), amount: Money.of(monto, "CLP") },
@@ -63,13 +80,19 @@ test("otra glosa se puede proponer solo dentro de los bordes de fecha y monto de
     "2026-08",
     new Date("2026-08-20")
   )
-  assert.equal(posible("2026-07-26", 315_000), true)
-  assert.equal(posible("2026-08-15", 385_000), true)
+  for (const [fecha, monto] of [
+    ["2026-07-26", 315_000],
+    ["2026-08-15", 385_000],
+    ["2026-08-05", 314_999],
+    ["2026-08-05", 385_001],
+  ] as const) {
+    const esperado = formulaAdmiteMonto(monto, 350_000, 10)
+    const real = posible(fecha, monto)
+    assert.equal(real, esperado, `${fecha}, ${monto} CLP con base 350.000 al 10 %`)
+  }
   assert.equal(posible("2026-07-25", 350_000), false)
   assert.equal(posible("2026-08-16", 350_000), false)
   assert.equal(posible("2026-09-05", 350_000), false)
-  assert.equal(posible("2026-08-05", 314_999), false)
-  assert.equal(posible("2026-08-05", 385_001), false)
 })
 
 test("el pago con otra glosa excluye texto equivalente, planificadas, abonos y movimientos ajenos", () => {
@@ -91,48 +114,101 @@ test("otra glosa admite el día de hoy, excluye mañana y deja de ofrecerse tras
   assert.equal(isPossibleRecurringPayment(transferencia, template({ endDate: hoy }), "2026-08", new Date("2026-08-06")), false)
 })
 
+function formulaLimite(base: number, porcentaje: number, extremo: "min" | "max") {
+  // El mínimo se redondea hacia arriba y el máximo hacia abajo, en pesos o centavos.
+  const factor = extremo === "min" ? 100 - porcentaje : 100 + porcentaje
+  const centesimas = BigInt(base) * BigInt(factor)
+  return (centesimas + BigInt(extremo === "min" ? 99 : 0)) / BigInt(100)
+}
+
+test("Fórmula · el rango incluye desde el primer peso o centavo admisible hasta el último", () => {
+  const minimo = formulaLimite(501, 61, "min")
+  if (minimo !== BigInt(196))
+    throw new Error(`El 39 % de 501 son 195,39 centavos USD, esperaba 196 y dio ${minimo}`)
+  const maximo = formulaLimite(501, 61, "max")
+  if (maximo !== BigInt(806))
+    throw new Error(`El 161 % de 501 son 806,61 centavos USD, esperaba 806 y dio ${maximo}`)
+  const exacto = formulaLimite(350_000, 10, "max")
+  if (exacto !== BigInt(385_000))
+    throw new Error(`El 110 % de 350.000 CLP debía dar 385.000 y dio ${exacto}`)
+})
+
 test("rango de tolerancia: ±10% del monto base", () => {
-  const { min, max } = toleranceRange(template())
-  assert.equal(min.toMajor(), 315_000)
-  assert.equal(max.toMajor(), 385_000)
+  for (const extremo of ["min", "max"] as const) {
+    const esperado = formulaLimite(350_000, 10, extremo)
+    const real = toleranceRange(template())
+    assert.equal(real[extremo].minor, esperado, `350.000 CLP al 10 %, límite ${extremo}`)
+    assert.equal(real[extremo].toMajor(), Number(esperado))
+  }
+})
+
+function formulaTolerancia(porcentaje: number) {
+  return porcentaje >= 0 && porcentaje <= 100 && porcentaje % 1 === 0
+}
+
+test("Fórmula · la tolerancia se expresa en puntos porcentuales enteros de 0 a 100", () => {
+  const maxima = formulaTolerancia(100)
+  if (maxima !== true)
+    throw new Error(`Una tolerancia del 100 % es válida, dio ${maxima}`)
+  const fraccion = formulaTolerancia(41.5)
+  if (fraccion !== false)
+    throw new Error(`Una tolerancia del 41,5 % no es entera, dio ${fraccion}`)
+  const exceso = formulaTolerancia(101)
+  if (exceso !== false)
+    throw new Error(`Una tolerancia del 101 % supera el máximo, dio ${exceso}`)
 })
 
 test("tolerancia personalizada: acepta enteros de 0 a 100, incluso fuera del slider", () => {
-  for (const valid of [0, 37, 61, 100]) {
-    assert.equal(isValidTolerance(valid), true)
-  }
-  for (const invalid of [-1, 41.5, 101, NaN]) {
-    assert.equal(isValidTolerance(invalid), false)
+  for (const porcentaje of [0, 37, 61, 100, -1, 41.5, 101, NaN]) {
+    const esperado = formulaTolerancia(porcentaje)
+    const real = isValidTolerance(porcentaje)
+    assert.equal(real, esperado, `tolerancia de ${porcentaje} %`)
   }
 })
 
 test("una recurrente de 5100 al 61% reconoce un cobro de 8200", () => {
   const recurring = template({ baseAmount: Money.of(5100, "CLP"), tolerancePct: 61 })
-  const { min, max } = toleranceRange(recurring)
-  assert.equal(min.toMajor(), 1989)
-  assert.equal(max.toMajor(), 8211)
-  assert.equal(matchesTemplate(movement(8200), recurring), true)
-  assert.equal(matchesTemplate(movement(8200), { ...recurring, tolerancePct: 50 }), false)
+  for (const extremo of ["min", "max"] as const) {
+    const esperado = formulaLimite(5100, 61, extremo)
+    const real = toleranceRange(recurring)
+    assert.equal(real[extremo].minor, esperado, `5100 CLP al 61 %, límite ${extremo}`)
+    assert.equal(real[extremo].toMajor(), Number(esperado))
+  }
+  for (const tolerancePct of [61, 50]) {
+    const esperado = formulaAdmiteMonto(8200, 5100, tolerancePct)
+    const real = matchesTemplate(movement(8200), { ...recurring, tolerancePct })
+    assert.equal(real, esperado, `8200 CLP con base 5100 al ${tolerancePct} %`)
+  }
 })
 
 test("el rango personalizado en USD conserva los centavos", () => {
-  const { min, max } = toleranceRange({ baseAmount: Money.of(5.01, "USD"), tolerancePct: 61 })
-  assert.equal(min.toDecimalString(), "1.96")
-  assert.equal(max.toDecimalString(), "8.06")
+  const recurrente = { baseAmount: Money.of(5.01, "USD"), tolerancePct: 61 }
+  for (const extremo of ["min", "max"] as const) {
+    const esperado = formulaLimite(501, 61, extremo)
+    const real = toleranceRange(recurrente)
+    assert.equal(real[extremo].minor, esperado, `5,01 USD al 61 %, límite ${extremo} en centavos`)
+    assert.equal(real[extremo].toDecimalString(), extremo === "min" ? "1.96" : "8.06")
+  }
 })
 
 test("match: monto dentro del rango y texto normalizado igual", () => {
-  assert.equal(matchesTemplate(movement(362_000), template()), true)
+  const esperado = formulaAdmiteMonto(362_000, 350_000, 10)
+  const real = matchesTemplate(movement(362_000), template())
+  assert.equal(real, esperado, "362.000 CLP con base 350.000 al 10 %")
 })
 
 test("match: monto fuera del rango no matchea", () => {
-  assert.equal(matchesTemplate(movement(500_000), template()), false)
+  const esperado = formulaAdmiteMonto(500_000, 350_000, 10)
+  const real = matchesTemplate(movement(500_000), template())
+  assert.equal(real, esperado, "500.000 CLP con base 350.000 al 10 %")
 })
 
 test("match: los bordes del rango entran", () => {
-  assert.equal(matchesTemplate(movement(315_000), template()), true)
-  assert.equal(matchesTemplate(movement(385_000), template()), true)
-  assert.equal(matchesTemplate(movement(314_999), template()), false)
+  for (const monto of [315_000, 385_000, 314_999, 385_001]) {
+    const esperado = formulaAdmiteMonto(monto, 350_000, 10)
+    const real = matchesTemplate(movement(monto), template())
+    assert.equal(real, esperado, `${monto} CLP con base 350.000 al 10 %`)
+  }
 })
 
 test("match: otra descripción no matchea aunque el monto calce", () => {
@@ -151,25 +227,66 @@ test("match: plantilla inactiva nunca matchea", () => {
   assert.equal(matchesTemplate(movement(350_000), template({ isActive: false })), false)
 })
 
+type OpcionClp = { id: string; base: number; porcentaje: number }
+
+function formulaRecurrente(cobro: number, opciones: OpcionClp[]) {
+  // Sobre glosas equivalentes en CLP, gana la banda más estrecha y luego la base más cercana.
+  const candidatas = opciones.filter(({ base, porcentaje }) =>
+    formulaAdmiteMonto(cobro, base, porcentaje)
+  )
+  const margen = ({ base, porcentaje }: OpcionClp) =>
+    formulaLimite(base, porcentaje, "max") - BigInt(base)
+  return candidatas.find((a) => candidatas.every((b) =>
+    margen(a) < margen(b) ||
+    (margen(a) === margen(b) && Math.abs(cobro - a.base) <= Math.abs(cobro - b.base))
+  ))?.id ?? null
+}
+
+test("Fórmula · entre los rangos que incluyen el cargo gana el más estrecho", () => {
+  const opciones = [
+    { id: "amplia", base: 1000, porcentaje: 10 },
+    { id: "precisa", base: 1000, porcentaje: 5 },
+  ]
+  const ambas = formulaRecurrente(1050, opciones)
+  if (ambas !== "precisa")
+    throw new Error(`1050 CLP caben en ambos rangos, esperaba precisa y dio ${ambas}`)
+  const unica = formulaRecurrente(1051, opciones)
+  if (unica !== "amplia")
+    throw new Error(`1051 CLP superan el 5 %, esperaba amplia y dio ${unica}`)
+  const ninguna = formulaRecurrente(1101, opciones)
+  if (ninguna !== null)
+    throw new Error(`1101 CLP superan el 10 %, esperaba null y dio ${ninguna}`)
+})
+
+function plantillaClp({ id, base, porcentaje }: OpcionClp) {
+  return template({ id, baseAmount: Money.of(base, "CLP"), tolerancePct: porcentaje })
+}
+
 test("mismo comercio, dos plantillas: gana la del rango del monto", () => {
-  const arriendo = template({ id: "arriendo" })
-  const gastoComun = template({
-    id: "gastoComun",
-    baseAmount: Money.of(90_000, "CLP"),
-  })
-  const elegida = pickTemplateFor(movement(92_000), [arriendo, gastoComun])
-  assert.equal(elegida?.id, "gastoComun")
+  const opciones = [
+    { id: "arriendo", base: 350_000, porcentaje: 10 },
+    { id: "gastoComun", base: 90_000, porcentaje: 10 },
+  ]
+  const esperado = formulaRecurrente(92_000, opciones)
+  const real = pickTemplateFor(movement(92_000), opciones.map(plantillaClp))
+  assert.equal(real?.id, esperado, "92.000 CLP frente a 350.000 y 90.000 al 10 %")
 })
 
 test("empate de rangos: gana la de rango más estrecho", () => {
-  const ancha = template({ id: "ancha", tolerancePct: 30 })
-  const estrecha = template({ id: "estrecha", tolerancePct: 5 })
-  const elegida = pickTemplateFor(movement(352_000), [ancha, estrecha])
-  assert.equal(elegida?.id, "estrecha")
+  const opciones = [
+    { id: "ancha", base: 350_000, porcentaje: 30 },
+    { id: "estrecha", base: 350_000, porcentaje: 5 },
+  ]
+  const esperado = formulaRecurrente(352_000, opciones)
+  const real = pickTemplateFor(movement(352_000), opciones.map(plantillaClp))
+  assert.equal(real?.id, esperado, "352.000 CLP con base 350.000 al 30 % y al 5 %")
 })
 
 test("sin candidatas devuelve null", () => {
-  assert.equal(pickTemplateFor(movement(9_999), [template()]), null)
+  const opciones = [{ id: "t1", base: 350_000, porcentaje: 10 }]
+  const esperado = formulaRecurrente(9_999, opciones)
+  const real = pickTemplateFor(movement(9_999), opciones.map(plantillaClp))
+  assert.equal(real, esperado, "9999 CLP con base 350.000 al 10 %")
 })
 
 test("periodKey mensual, anual y quincenal", () => {

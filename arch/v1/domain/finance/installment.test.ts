@@ -3,10 +3,12 @@
 // Corre con: node --test arch/v1/domain/finance/installment.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { isDeepStrictEqual } from "node:util"
 import { Money } from "./money.ts"
 import { periodRange } from "../../../shared/billing-cycle.ts"
 import {
   accountAllowsKind,
+  amountDistance,
   committedForMonth,
   isComplete,
   isInstallmentPayable,
@@ -21,12 +23,19 @@ import {
   schedule,
   splitAmount,
   splitMatchesTotal,
+  toleranceRange,
   type InstallmentItem,
   type InstallmentKind,
   type InstallmentPlan,
 } from "./installment.domain.ts"
 
 const clp = (n: number) => Money.fromMinor(n, "CLP")
+
+function pesos(monto: Money) {
+  assert.equal(monto.currency, "CLP")
+  return Number(monto.minor)
+}
+
 // Día civil como llega de un @db.Date: medianoche UTC.
 const day = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 1, d))
 
@@ -127,22 +136,51 @@ test("el cronograma cruza el cambio de año", () => {
 
 // --- Reparto ---
 
+// Todos los importes de las referencias son pesos CLP o centavos USD enteros.
+function formulaReparto(total: number, cantidad: number) {
+  const anteriores = Array<number>(cantidad - 1).fill(Math.floor(total / cantidad))
+  const ultima = anteriores.reduce((pendiente, cuota) => pendiente - cuota, total)
+  return [...anteriores, ultima]
+}
+
+test("Fórmula · cada cuota se trunca a la unidad mínima y la última salda el resto", () => {
+  const exacto = formulaReparto(300_000, 3)
+  if (!isDeepStrictEqual(exacto, [100_000, 100_000, 100_000]))
+    throw new Error(`300.000 CLP en 3 cuotas de 100.000, dio ${exacto}`)
+  const conPeso = formulaReparto(100_000, 3)
+  if (!isDeepStrictEqual(conPeso, [33_333, 33_333, 33_334]))
+    throw new Error(`100.000 CLP en cuotas de 33.333, 33.333 y 33.334, dio ${conPeso}`)
+  const conResto = formulaReparto(1_003, 4)
+  if (!isDeepStrictEqual(conResto, [250, 250, 250, 253]))
+    throw new Error(`1.003 centavos USD en 4 cuotas de 250, 250, 250 y 253, dio ${conResto}`)
+})
+
 test("el reparto por defecto divide el total en partes iguales", () => {
-  const parts = splitAmount(clp(300_000), 3)
-  assert.deepEqual(
-    parts.map((p) => p.toMajor()),
-    [100_000, 100_000, 100_000]
-  )
+  const esperado = formulaReparto(300_000, 3)
+  const cuotas = splitAmount(clp(300_000), 3)
+  const real = cuotas.map((cuota) => Number(cuota.minor))
+  assert.deepEqual(real, esperado, "300.000 CLP en 3 cuotas")
+  assert.ok(cuotas.every((cuota) => cuota.currency === "CLP"))
+  assert.equal(cuotas.reduce((suma, cuota) => suma + cuota.minor, BigInt(0)), BigInt(300_000))
 })
 
 test("el resto de la división queda en la última cuota y la suma es exacta", () => {
-  const total = clp(100_000)
-  const parts = splitAmount(total, 3)
-  assert.deepEqual(
-    parts.map((p) => p.toMajor()),
-    [33_333, 33_333, 33_334]
-  )
-  assert.ok(splitMatchesTotal(total, parts))
+  const repartos = [
+    [100_000, "CLP", 3],
+    [100_001, "CLP", 3],
+    [1_003, "USD", 4],
+  ] as const
+  for (const [monto, moneda, cantidad] of repartos) {
+    const total = Money.fromMinor(monto, moneda)
+    const entrada = `${monto} unidades mínimas de ${moneda} en ${cantidad} cuotas`
+    const esperado = formulaReparto(monto, cantidad)
+    const cuotas = splitAmount(total, cantidad)
+    const real = cuotas.map((cuota) => Number(cuota.minor))
+    assert.deepEqual(real, esperado, entrada)
+    assert.ok(cuotas.every((cuota) => cuota.currency === moneda), entrada)
+    assert.equal(cuotas.reduce((suma, cuota) => suma + cuota.minor, BigInt(0)), total.minor, entrada)
+    assert.ok(splitMatchesTotal(total, cuotas), entrada)
+  }
 })
 
 test("solo card exige que los montos sumen el total", () => {
@@ -150,16 +188,28 @@ test("solo card exige que los montos sumen el total", () => {
   assert.equal(requiresExactSplit("loan"), false)
 })
 
+function formulaCuadra(total: number, cuotas: number[]) {
+  return cuotas.reduce((pendiente, cuota) => pendiente - cuota, total) === 0
+}
+
+test("Fórmula · las cuotas editadas deben cubrir el total exacto en CLP", () => {
+  if (formulaCuadra(300_000, [120_000, 90_000, 90_000]) !== true)
+    throw new Error("120.000 + 90.000 + 90.000 debía cuadrar con 300.000 CLP y no cuadró")
+  if (formulaCuadra(300_000, [120_000, 90_000, 89_999]) !== false)
+    throw new Error("299.999 CLP cuadraron con 300.000 CLP pese a faltar un peso")
+})
+
 test("un monto editado que rompe el total se detecta", () => {
-  const total = clp(300_000)
-  assert.equal(
-    splitMatchesTotal(total, [clp(120_000), clp(100_000), clp(100_000)]),
-    false
-  )
-  assert.equal(
-    splitMatchesTotal(total, [clp(120_000), clp(90_000), clp(90_000)]),
-    true
-  )
+  const ediciones = [
+    [120_000, 100_000, 100_000],
+    [120_000, 90_000, 90_000],
+    [120_000, 90_000, 89_999],
+  ]
+  for (const cuotas of ediciones) {
+    const esperado = formulaCuadra(300_000, cuotas)
+    const real = splitMatchesTotal(clp(300_000), cuotas.map(clp))
+    assert.equal(real, esperado, `300.000 CLP en cuotas de ${cuotas}`)
+  }
 })
 
 // --- Cuenta según el tipo ---
@@ -222,9 +272,91 @@ const payment = (over: Partial<Parameters<typeof pickLoanPlanFor>[0]> = {}) => (
   ...over,
 })
 
+function formulaDiferencia(pago: number, cuota: number) {
+  return Math.abs(pago - cuota)
+}
+
+test("Fórmula · la diferencia en CLP es la misma por encima y por debajo de la cuota", () => {
+  for (const pago of [94_999, 105_001]) {
+    const obtenido = formulaDiferencia(pago, 100_000)
+    if (obtenido !== 5_001)
+      throw new Error(`Entre ${pago} y 100.000 CLP debía haber 5.001 CLP, dio ${obtenido}`)
+  }
+})
+
+test("la distancia entre el pago y la cuota cuenta cada peso en ambos sentidos", () => {
+  for (const pago of [94_999, 100_000, 105_001]) {
+    const esperado = formulaDiferencia(pago, 100_000)
+    const real = Number(amountDistance(clp(pago), clp(100_000)))
+    assert.equal(real, esperado, `pago de ${pago} CLP, cuota de 100.000 CLP`)
+  }
+})
+
+function formulaLimite(cuota: number, porcentaje: number, extremo: "min" | "max") {
+  // El primer y el último importe entero que caben en la banda porcentual.
+  return extremo === "min"
+    ? Math.ceil((cuota * (100 - porcentaje)) / 100)
+    : Math.floor((cuota * (100 + porcentaje)) / 100)
+}
+
+test("Fórmula · la tolerancia nunca admite una fracción de peso de más", () => {
+  const inferior = formulaLimite(100_009, 10, "min")
+  if (inferior !== 90_009)
+    throw new Error(`El 90 % de 100.009 CLP permite desde 90.009 CLP, dio ${inferior}`)
+  const superior = formulaLimite(100_009, 10, "max")
+  if (superior !== 110_009)
+    throw new Error(`El 110 % de 100.009 CLP permite hasta 110.009 CLP, dio ${superior}`)
+})
+
+test("los límites de tolerancia incluyen solo pesos enteros dentro del porcentaje", () => {
+  for (const porcentaje of [0, 10, 100]) {
+    for (const extremo of ["min", "max"] as const) {
+      const esperado = formulaLimite(100_009, porcentaje, extremo)
+      const real = pesos(toleranceRange(clp(100_009), porcentaje)[extremo])
+      assert.equal(real, esperado, `100.009 CLP con ${porcentaje} %, límite ${extremo}`)
+    }
+  }
+})
+
+type CuotaCandidata = { id: string; monto: number; numero: number; tolerancia?: number }
+
+// Solo se comparan montos de cuotas ya identificadas en la misma cuenta, período y moneda.
+function formulaCredito(pago: number, numero: number | null, cuotas: CuotaCandidata[]) {
+  const admitidas = cuotas.filter(({ monto, tolerancia = 10 }) =>
+    formulaDiferencia(pago, monto) * 100 <= monto * tolerancia
+  )
+  const distancia = (cuota: CuotaCandidata) => formulaDiferencia(pago, cuota.monto)
+  // Gana solo si supera a cada alternativa, por cercanía o por número en un empate.
+  return admitidas.find((a) => admitidas.every((b) =>
+    a === b || distancia(a) < distancia(b) ||
+    (distancia(a) === distancia(b) && a.numero === numero && b.numero !== numero)
+  ))?.id
+}
+
+test("Fórmula · gana la cuota más cercana dentro de tolerancia y el número solo desempata", () => {
+  const cuotas = [{ id: "a", monto: 100_000, numero: 2 }, { id: "b", monto: 110_000, numero: 1 }]
+  const cercano = formulaCredito(105_001, 2, cuotas)
+  if (cercano !== "b")
+    throw new Error(`105.001 CLP está a 4.999 de b y a 5.001 de a, ganó ${cercano}`)
+  const empate = formulaCredito(105_000, 2, cuotas)
+  if (empate !== "a")
+    throw new Error(`A 5.000 CLP de ambos, la cuota 2 debía elegir a, ganó ${empate}`)
+  const ambiguo = formulaCredito(105_000, null, cuotas)
+  if (ambiguo !== undefined)
+    throw new Error(`105.000 CLP sin número debía quedar sin asignar, ganó ${ambiguo}`)
+  const fuera = formulaCredito(89_999, 2, cuotas)
+  if (fuera !== undefined)
+    throw new Error(`89.999 CLP está fuera de ambas tolerancias, ganó ${fuera}`)
+  const limite = formulaCredito(90_000, null, cuotas)
+  if (limite !== "a")
+    throw new Error(`90.000 CLP está justo en el límite inferior de a, ganó ${limite}`)
+})
+
 test("con un único plan de la cuenta, ese es", () => {
   const plan = makePlan()
-  assert.equal(pickLoanPlanFor(payment(), [plan])?.id, "p1")
+  const esperado = formulaCredito(100_000, null, [{ id: "p1", monto: 100_000, numero: 1 }])
+  const real = pickLoanPlanFor(payment(), [plan])
+  assert.equal(real?.id, esperado)
 })
 
 test("un pago de otra cuenta no elige ningún plan", () => {
@@ -246,20 +378,26 @@ test("la última cuota fuera de tolerancia queda pendiente aunque el plan sea ú
   const plan = makePlan()
   plan.items[0].transactionId = "t1"
   plan.items[1].transactionId = "t2"
-  const elegido = pickLoanPlanFor(
+  const esperado = formulaCredito(43_120, null, [{ id: "p1", monto: 100_000, numero: 3 }])
+  const real = pickLoanPlanFor(
     payment({ amount: clp(43_120), date: day(2026, 10, 5) }),
     [plan]
   )
-  assert.equal(elegido, null)
+  assert.equal(real?.id, esperado)
+  assert.equal(real, null)
 })
 
 test("si el banco nombra la segunda cuota, la tolerancia se calcula sobre esa cuota", () => {
   const plan = makePlan()
   plan.items[1].amount = clp(150_000)
-  const cargo = (amount: number) =>
-    payment({ date: day(2026, 9, 5), amount: clp(amount), installmentNumber: 2 })
-  assert.equal(pickLoanItemFor(cargo(100_000), [plan]), null)
-  assert.equal(pickLoanItemFor(cargo(165_000), [plan])?.item?.index, 2)
+  for (const monto of [100_000, 134_999, 135_000, 165_000, 165_001]) {
+    const cargo = payment({ date: day(2026, 9, 5), amount: clp(monto), installmentNumber: 2 })
+    const esperado = formulaCredito(monto, 2, [{ id: "p1", monto: 150_000, numero: 2 }])
+    const real = pickLoanItemFor(cargo, [plan])
+    assert.equal(real?.plan.id, esperado, `cuota 2 de 150.000 CLP, pago de ${monto} CLP`)
+    if (esperado === undefined) assert.equal(real, null)
+    else assert.equal(real?.item.index, 2)
+  }
 })
 
 test("un pago fuera del período o con un número inexistente no salda otra cuota", () => {
@@ -286,24 +424,38 @@ test("dos planes de la misma cuenta se desempatan por el N° de cuota del correo
   const a = makePlan({ id: "a" })
   const b = makePlan({ id: "b" })
   b.items[0].transactionId = "t1" // b va una cuota más adelante
-  const elegido = pickLoanPlanFor(
+  const esperado = formulaCredito(100_000, 2, [
+    { id: "a", monto: 100_000, numero: 1 },
+    { id: "b", monto: 100_000, numero: 2 },
+  ])
+  const real = pickLoanPlanFor(
     payment({ date: day(2026, 9, 5), installmentNumber: 2 }),
     [a, b]
   )
-  assert.equal(elegido?.id, "b")
+  assert.equal(real?.id, esperado)
 })
 
 test("sin N° de cuota, dos planes se desempatan por el monto dentro de tolerancia", () => {
   const a = makePlan({ id: "a", totalAmount: clp(300_000) }) // cuotas de 100.000
   const b = makePlan({ id: "b", totalAmount: clp(900_000) }) // cuotas de 300.000
-  const elegido = pickLoanPlanFor(payment({ amount: clp(305_000) }), [a, b])
-  assert.equal(elegido?.id, "b")
+  const esperado = formulaCredito(305_000, null, [
+    { id: "a", monto: 100_000, numero: 1 },
+    { id: "b", monto: 300_000, numero: 1 },
+  ])
+  const real = pickLoanPlanFor(payment({ amount: clp(305_000) }), [a, b])
+  assert.equal(real?.id, esperado)
 })
 
 test("dos planes indistinguibles dejan el gasto suelto", () => {
   const a = makePlan({ id: "a" })
   const b = makePlan({ id: "b" })
-  assert.equal(pickLoanPlanFor(payment(), [a, b]), null)
+  const esperado = formulaCredito(100_000, null, [
+    { id: "a", monto: 100_000, numero: 1 },
+    { id: "b", monto: 100_000, numero: 1 },
+  ])
+  const real = pickLoanPlanFor(payment(), [a, b])
+  assert.equal(real?.id, esperado)
+  assert.equal(real, null)
 })
 
 // WDC-120: con varios créditos en la cuenta manda el monto; el N° de cuota solo desempata.
@@ -323,38 +475,54 @@ function loanPlan(id: string, cuota: number, pagadas: number, start: Date) {
 test("Dado el Crédito Consumo ($254.156, va en la cuota 5) y el Viaje Jo ($53.450, va en la 6), cuando llega un cargo de $265.708 con correo «cuota 6», entonces se registra en el Crédito Consumo", () => {
   const credito = loanPlan("credito", 254_156, 4, day(2026, 3, 5)) // cuota 5 vence 5/7
   const viaje = loanPlan("viaje", 53_450, 5, day(2026, 2, 5)) // cuota 6 vence 5/7
-  const cargo = (installmentNumber: number | null) =>
-    payment({ amount: clp(265_708), date: day(2026, 7, 5), installmentNumber })
-  assert.equal(pickLoanPlanFor(cargo(6), [credito, viaje])?.id, "credito")
-  assert.equal(pickLoanPlanFor(cargo(6), [viaje, credito])?.id, "credito", "el orden no importa")
-  assert.equal(pickLoanPlanFor(cargo(5), [credito, viaje])?.id, "credito")
-  assert.equal(pickLoanPlanFor(cargo(null), [credito, viaje])?.id, "credito")
+  const cuotas = [
+    { id: "credito", monto: 254_156, numero: 5 },
+    { id: "viaje", monto: 53_450, numero: 6 },
+  ]
+  for (const numero of [6, 5, null]) {
+    const cargo = payment({ amount: clp(265_708), date: day(2026, 7, 5), installmentNumber: numero })
+    const esperado = formulaCredito(265_708, numero, cuotas)
+    const real = pickLoanPlanFor(cargo, [credito, viaje])
+    assert.equal(real?.id, esperado, `265.708 CLP, cuota indicada: ${numero}`)
+    assert.equal(pickLoanPlanFor(cargo, [viaje, credito])?.id, esperado, "el orden no importa")
+  }
 })
 
 test("Dado dos créditos con cuotas de $100.000 y $110.000, cuando llega un cargo que calza con los dos, entonces gana el más cercano y el N° de cuota solo desempata cuando están a igual distancia", () => {
   const a = loanPlan("a", 100_000, 1, day(2026, 8, 5)) // pendiente: cuota 2
   const b = loanPlan("b", 110_000, 0, day(2026, 8, 5)) // pendiente: cuota 1
-  const cargo = (monto: number, installmentNumber: number | null) =>
-    payment({ amount: clp(monto), date: day(2026, 9, 5), installmentNumber })
-  // $104.000 está más cerca de A: gana A, diga lo que diga el correo.
-  assert.equal(pickLoanPlanFor(cargo(104_000, null), [a, b])?.id, "a")
-  assert.equal(pickLoanPlanFor(cargo(104_000, 1), [a, b])?.id, "a", "el N° de cuota no le gana al monto")
-  // $105.000 está a igual distancia: decide el N° de cuota; sin número, gasto suelto.
-  assert.equal(pickLoanPlanFor(cargo(105_000, 2), [a, b])?.id, "a")
-  assert.equal(pickLoanPlanFor(cargo(105_000, 1), [a, b])?.id, "b")
-  assert.equal(pickLoanPlanFor(cargo(105_000, null), [a, b]), null)
-  // Un peso más ya está más cerca de B.
-  assert.equal(pickLoanPlanFor(cargo(105_001, 2), [a, b])?.id, "b")
+  const cuotas = [
+    { id: "a", monto: 100_000, numero: 2 },
+    { id: "b", monto: 110_000, numero: 1 },
+  ]
+  const pagos = [
+    [104_000, null], [104_000, 1], // más cerca de a
+    [105_000, 2], [105_000, 1], [105_000, null], // empate
+    [105_001, 2], // un peso más, gana b
+  ] as const
+  for (const [monto, numero] of pagos) {
+    const cargo = payment({ amount: clp(monto), date: day(2026, 9, 5), installmentNumber: numero })
+    const esperado = formulaCredito(monto, numero, cuotas)
+    const real = pickLoanPlanFor(cargo, [a, b])
+    assert.equal(real?.id, esperado, `${monto} CLP, cuota indicada: ${numero}`)
+    if (esperado === undefined) assert.equal(real, null)
+  }
 })
 
 test("si el pago queda fuera de ambas tolerancias, ni la cercanía ni el número eligen un crédito", () => {
   const a = loanPlan("a", 100_000, 1, day(2026, 8, 5)) // pendiente: cuota 2
   const b = loanPlan("b", 400_000, 0, day(2026, 8, 5)) // pendiente: cuota 1
-  const cargo = (monto: number, installmentNumber: number | null) =>
-    payment({ amount: clp(monto), date: day(2026, 9, 5), installmentNumber })
-  assert.equal(pickLoanPlanFor(cargo(150_000, null), [a, b]), null)
-  assert.equal(pickLoanPlanFor(cargo(150_000, 1), [a, b]), null)
-  assert.equal(pickLoanPlanFor(cargo(250_000, null), [a, b]), null)
+  const cuotas = [
+    { id: "a", monto: 100_000, numero: 2 },
+    { id: "b", monto: 400_000, numero: 1 },
+  ]
+  for (const [monto, numero] of [[150_000, null], [150_000, 1], [250_000, null]] as const) {
+    const cargo = payment({ amount: clp(monto), date: day(2026, 9, 5), installmentNumber: numero })
+    const esperado = formulaCredito(monto, numero, cuotas)
+    const real = pickLoanPlanFor(cargo, [a, b])
+    assert.equal(real?.id, esperado, `${monto} CLP, cuota indicada: ${numero}`)
+    assert.equal(real, null)
+  }
 })
 
 test("con varios créditos se valida la cuota que se adoptaría antes de comparar montos", () => {
@@ -362,9 +530,13 @@ test("con varios créditos se valida la cuota que se adoptaría antes de compara
   const b = makePlan({ id: "b", totalAmount: clp(330_000) })
   b.items[1].amount = clp(200_000)
   const cargo = payment({ amount: clp(101_000), installmentNumber: 2 })
-  const elegido = pickLoanItemFor(cargo, [a, b])
-  assert.equal(elegido?.plan.id, "b")
-  assert.equal(elegido?.item?.index, 1)
+  const esperado = formulaCredito(101_000, 2, [
+    { id: "a", monto: 100_000, numero: 1, tolerancia: 0 },
+    { id: "b", monto: 110_000, numero: 1 },
+  ])
+  const real = pickLoanItemFor(cargo, [a, b])
+  assert.equal(real?.plan.id, esperado)
+  assert.equal(real?.item.index, 1)
 })
 
 test("un pago en otra moneda no elige plan", () => {
@@ -450,20 +622,34 @@ function closedWithGeneratedLast() {
   return plan
 }
 
+function formulaReemplazo(pago: number, numero: number | null, generada: CuotaCandidata) {
+  if (numero === null) return formulaCredito(pago, null, [generada])
+  return numero === generada.numero ? generada.id : undefined
+}
+
+test("Fórmula · en un préstamo cerrado solo el número de la cuota generada permite superar la tolerancia", () => {
+  const generada = { id: "cerrado", monto: 100_000, numero: 4 }
+  const identificada = formulaReemplazo(140_000, 4, generada)
+  if (identificada !== "cerrado")
+    throw new Error(`La cuota 4 por 140.000 CLP debía reemplazar la de cerrado, dio ${identificada}`)
+  const sinNumero = formulaReemplazo(140_000, null, generada)
+  if (sinNumero !== undefined)
+    throw new Error(`140.000 CLP sin número supera el máximo de 110.000 CLP, ganó ${sinNumero}`)
+})
+
 test("Dado un crédito cerrado con su última cuota generada a mano, cuando llega sin N° el primer correo de otro crédito con otro monto, entonces no lo toma", () => {
   const plan = closedWithGeneratedLast()
-  assert.equal(
-    pickLoanPlanFor(payment({ amount: clp(254_000), date: day(2026, 11, 6) }), [plan]),
-    null
-  )
+  const esperado = formulaReemplazo(254_000, null, { id: "cerrado", monto: 100_000, numero: 4 })
+  const real = pickLoanPlanFor(payment({ amount: clp(254_000), date: day(2026, 11, 6) }), [plan])
+  assert.equal(real?.id, esperado)
+  assert.equal(real, null)
 })
 
 test("Dado un crédito cerrado con su última cuota generada a mano, cuando llega sin N° un pago de ese monto cerca del vencimiento, entonces lo toma", () => {
   const plan = closedWithGeneratedLast()
-  assert.equal(
-    pickLoanPlanFor(payment({ amount: clp(103_000), date: day(2026, 11, 6) }), [plan])?.id,
-    "cerrado"
-  )
+  const esperado = formulaReemplazo(103_000, null, { id: "cerrado", monto: 100_000, numero: 4 })
+  const real = pickLoanPlanFor(payment({ amount: clp(103_000), date: day(2026, 11, 6) }), [plan])
+  assert.equal(real?.id, esperado)
 })
 
 test("Dado un crédito cerrado con su última cuota generada a mano, cuando llega un pago un año después, con o sin N°, entonces no lo toma", () => {
@@ -475,13 +661,12 @@ test("Dado un crédito cerrado con su última cuota generada a mano, cuando lleg
 
 test("Dado un crédito cerrado con su última cuota generada a mano, cuando llega el correo «cuota 4» dentro del período, entonces lo toma aunque el monto difiera", () => {
   const plan = closedWithGeneratedLast()
-  assert.equal(
-    pickLoanPlanFor(
-      payment({ amount: clp(140_000), date: day(2026, 11, 20), installmentNumber: 4 }),
-      [plan]
-    )?.id,
-    "cerrado"
+  const esperado = formulaReemplazo(140_000, 4, { id: "cerrado", monto: 100_000, numero: 4 })
+  const real = pickLoanPlanFor(
+    payment({ amount: clp(140_000), date: day(2026, 11, 20), installmentNumber: 4 }),
+    [plan]
   )
+  assert.equal(real?.id, esperado)
 })
 
 // --- Estado, avance y saldo ---
@@ -508,31 +693,79 @@ test("el avance cuenta las cuotas saldadas por cualquier vía", () => {
   assert.deepEqual(progress(plan), { settled: 2, total: 3 })
 })
 
+function formulaSaldo(total: number, pagos: number[]) {
+  return total - pagos.reduce((registrado, pago) => registrado + pago, 0)
+}
+
+test("Fórmula · saldo del préstamo en CLP después de los pagos registrados", () => {
+  const saldo = formulaSaldo(4_800_000, [620_000, 620_000])
+  if (saldo !== 3_560_000)
+    throw new Error(`4.800.000 menos 1.240.000 debía dejar 3.560.000 CLP, dio ${saldo}`)
+  const cancelado = formulaSaldo(335_000, [111_666, 111_627, 111_707])
+  if (cancelado !== 0)
+    throw new Error(`Pagos por 335.000 CLP debían cancelar la deuda, quedó ${cancelado}`)
+})
+
 test("el saldo pendiente se calcula sobre lo registrado, no sobre el cronograma", () => {
   const plan = makePlan({ totalAmount: clp(4_800_000), installmentsCount: 48 })
-  const saldo = outstanding(plan, [clp(620_000), clp(620_000)])
-  assert.equal(saldo.toMajor(), 3_560_000)
+  const pagos = [620_000, 620_000]
+  const esperado = formulaSaldo(4_800_000, pagos)
+  const real = pesos(outstanding(plan, pagos.map(clp)))
+  assert.equal(real, esperado, "4.800.000 CLP con dos pagos de 620.000 CLP")
+})
+
+test("cada abono reduce el saldo hasta cancelar el préstamo con el último peso", () => {
+  const plan = makePlan({ totalAmount: clp(335_000) })
+  const abonos = [111_666, 111_627, 111_706, 1]
+  for (let cantidad = 0; cantidad <= abonos.length; cantidad++) {
+    const pagos = abonos.slice(0, cantidad)
+    const esperado = formulaSaldo(335_000, pagos)
+    const real = pesos(outstanding(plan, pagos.map(clp)))
+    assert.equal(real, esperado, `335.000 CLP con pagos de [${pagos}]`)
+  }
 })
 
 const mes = (year: number, month: number) =>
   periodRange(year, month, "calendar", {})
 
+function formulaComprometido(cuotasDelMes: { monto: number; saldada: boolean }[]) {
+  return cuotasDelMes.reduce((total, cuota) => total + (cuota.saldada ? 0 : cuota.monto), 0)
+}
+
+test("Fórmula · el comprometido en CLP suma solo las cuotas del mes que siguen pendientes", () => {
+  const obtenido = formulaComprometido([
+    { monto: 100_000, saldada: true },
+    { monto: 90_000, saldada: false },
+    { monto: 110_001, saldada: false },
+  ])
+  if (obtenido !== 200_001)
+    throw new Error(`90.000 + 110.001 pendientes debían comprometer 200.001 CLP, dio ${obtenido}`)
+})
+
 test("el comprometido del mes es la cuota que vence ese mes y aún no se paga", () => {
   const plan = makePlan() // cuotas en ago, sep, oct de 2026
-  assert.equal(committedForMonth(plan, mes(2026, 8)).toMajor(), 100_000)
-  assert.equal(committedForMonth(plan, mes(2026, 9)).toMajor(), 100_000)
+  for (const mesDePago of [8, 9]) {
+    const esperado = formulaComprometido([{ monto: 100_000, saldada: false }])
+    const real = pesos(committedForMonth(plan, mes(2026, mesDePago)))
+    assert.equal(real, esperado, `mes ${mesDePago} de 2026, cuota de 100.000 CLP`)
+  }
 })
 
 test("una cuota ya pagada no aporta al comprometido de su mes", () => {
   const plan = makePlan()
   plan.items[0].transactionId = "t1"
-  assert.equal(committedForMonth(plan, mes(2026, 8)).toMajor(), 0)
+  const esperado = formulaComprometido([{ monto: 100_000, saldada: true }])
+  const real = pesos(committedForMonth(plan, mes(2026, 8)))
+  assert.equal(real, esperado, "agosto de 2026, cuota de 100.000 CLP ya pagada")
 })
 
 test("un mes sin cuotas no compromete nada", () => {
   const plan = makePlan()
-  assert.equal(committedForMonth(plan, mes(2026, 7)).toMajor(), 0)
-  assert.equal(committedForMonth(plan, mes(2026, 11)).toMajor(), 0)
+  for (const sinCuotas of [7, 11]) {
+    const esperado = formulaComprometido([])
+    const real = pesos(committedForMonth(plan, mes(2026, sinCuotas)))
+    assert.equal(real, esperado, `mes ${sinCuotas} de 2026 sin cuotas`)
+  }
 })
 
 test("el plan se completa cuando todas sus cuotas están saldadas", () => {

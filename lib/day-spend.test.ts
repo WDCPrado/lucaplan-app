@@ -40,8 +40,24 @@ test("daysLeftIn cuenta desde hoy hasta el fin del rango, hoy incluido", () => {
   )
 })
 
+function pesosPorDia(libre: number, dias: number) {
+  if (dias === 0) return 0
+  const pesos = Math.max(0, libre)
+  const resto = pesos % dias
+  return (pesos - resto) / dias + (2 * resto >= dias ? 1 : 0)
+}
+
+test("Fórmula · al repartir el disponible diario se redondea medio peso hacia arriba", () => {
+  const diario = pesosPorDia(101, 2)
+  if (diario !== 51) throw new Error(`101 CLP en dos días debía dar 51 al día, dio ${diario}`)
+  const cerrado = pesosPorDia(100_000, 0)
+  if (cerrado !== 0) throw new Error(`Con el mes cerrado se esperaban 0 CLP, dio ${cerrado}`)
+})
+
 test("dailyAllowance reparte lo libre en los días que quedan y nunca baja de cero", () => {
-  assert.equal(dailyAllowance(673070, 23), 29264)
-  assert.equal(dailyAllowance(-5000, 23), 0) // excedido: lo dice la banda, no este número
-  assert.equal(dailyAllowance(100000, 0), 0) // mes cerrado
+  for (const [libre, dias] of [[673_070, 23], [-5_000, 23], [100_000, 0], [101, 2], [100, 3]]) {
+    const esperado = pesosPorDia(libre, dias)
+    const real = dailyAllowance(libre, dias)
+    assert.equal(real, esperado, `${libre} CLP en ${dias} días`)
+  }
 })

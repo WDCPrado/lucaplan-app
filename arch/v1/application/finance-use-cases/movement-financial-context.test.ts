@@ -32,25 +32,60 @@ test("CLP email is recorded national impact, not proof of final bank currency", 
   assert.equal(result.financialContext.reconciliation.originalBankAmount, null)
 })
 
+function formulaPesos(centavosUsd: number, tasaEnCentesimas: number | null) {
+  if (tasaEnCentesimas === null) return null
+  // El producto está en diezmilésimas de CLP. El medio peso se redondea hacia arriba.
+  return Math.floor((centavosUsd * tasaEnCentesimas + 5_000) / 10_000)
+}
+
+test("Fórmula · el equivalente en CLP redondea al peso final solo si hay dólar observado", () => {
+  const exacto = formulaPesos(1250, 95_000)
+  if (exacto !== 11_875)
+    throw new Error(`12,50 USD a 950 debían dar 11.875 CLP, dio ${exacto}`)
+  const empate = formulaPesos(201, 95_000)
+  if (empate !== 1910)
+    throw new Error(`2,01 USD a 950 dan 1909,50 CLP, esperaba 1910 y dio ${empate}`)
+  const sinTasa = formulaPesos(1250, null)
+  if (sinTasa !== null)
+    throw new Error(`Sin dólar observado esperaba null, dio ${sinTasa}`)
+})
+
 test("USD uses international credit and CLP conversion never changes recorded amount", () => {
-  const result = movementFinancialContext({
+  const centavosUsd = 1250
+  const tasaEnCentesimas = 95_000
+  const esperado = formulaPesos(centavosUsd, tasaEnCentesimas)
+  const real = movementFinancialContext({
     ...input,
-    amount: 12.5,
+    amount: centavosUsd / 100,
     currency: "USD",
-    clpPerUsd: 950,
+    clpPerUsd: tasaEnCentesimas / 100,
     bucket: { kind: "credit_international", currency: "USD" },
   })
-  assert.deepEqual(result.financialContext.recordedAmount, {
+  assert.equal(real.financialContext.budget.grossEquivalent, esperado, "12,50 USD a 950 CLP")
+  assert.deepEqual(real.financialContext.recordedAmount, {
     amount: 12.5,
     currency: "USD",
   })
   assert.equal(
-    result.financialContext.recordedImpact.target,
+    real.financialContext.recordedImpact.target,
     "credit_international"
   )
-  assert.equal(result.financialContext.budget.grossEquivalent, 11875)
-  assert.equal(result.financialContext.budget.conversion, "reference_only")
-  assert.equal(result.affectsCash, false)
+  assert.equal(real.financialContext.budget.conversion, "reference_only")
+  assert.equal(real.affectsCash, false)
+})
+
+test("2,01 USD a 950 pesos por dólar equivalen a 1910 CLP en el presupuesto", () => {
+  const centavosUsd = 201
+  const tasaEnCentesimas = 95_000
+  const esperado = formulaPesos(centavosUsd, tasaEnCentesimas)
+  const real = movementFinancialContext({
+    ...input,
+    amount: centavosUsd / 100,
+    currency: "USD",
+    clpPerUsd: tasaEnCentesimas / 100,
+  })
+  assert.equal(real.financialContext.budget.grossEquivalent, esperado, "2,01 USD a 950 CLP")
+  assert.deepEqual(real.financialContext.recordedAmount, { amount: 2.01, currency: "USD" })
 })
 
 test("mismatched bucket is disclosed instead of silently treated as reconciled", () => {
@@ -62,9 +97,10 @@ test("mismatched bucket is disclosed instead of silently treated as reconciled",
 })
 
 test("missing FX is unknown, never zero or invented rate", () => {
-  const result = movementFinancialContext({ ...input, currency: "USD" })
-  assert.equal(result.financialContext.budget.grossEquivalent, null)
-  assert.equal(result.financialContext.budget.conversion, "unavailable")
+  const esperado = formulaPesos(input.amount * 100, null)
+  const real = movementFinancialContext({ ...input, currency: "USD" })
+  assert.equal(real.financialContext.budget.grossEquivalent, esperado, "10.000 USD sin tasa")
+  assert.equal(real.financialContext.budget.conversion, "unavailable")
 })
 
 for (const override of [

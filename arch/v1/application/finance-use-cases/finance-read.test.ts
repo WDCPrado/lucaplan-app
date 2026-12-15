@@ -24,6 +24,7 @@ import {
   searchTransactionsPage,
 } from "./finance-read.ts"
 import { inRange } from "./budget-formulas.ts"
+import { netBudgetTransactions } from "./net-budget-transactions.ts"
 import { scopeBudgetPeriod } from "./budget-period-use-cases.ts"
 import { calculateFinancialOverview } from "../../../../lib/financial-health.ts"
 import type { InstallmentPlan } from "../../domain/finance/installment.domain.ts"
@@ -381,7 +382,32 @@ const globalBudget = (amount: number): MonthlyBudget[] => [
   },
 ]
 
+function excesoDelMes(presupuesto: number | null, ...gastos: number[]) {
+  if (presupuesto === null) return 0
+  return Math.max(0, gastos.reduce((total, gasto) => total + gasto, 0) - presupuesto)
+}
+
+test("Fórmula · solo hay exceso mensual cuando los gastos confirmados superan un límite fijado", () => {
+  const exceso = excesoDelMes(300_000, 130_000, 20_000, 200_000)
+  if (exceso !== 50_000) throw new Error(`350.000 sobre 300.000 debía dar 50.000 CLP de exceso, dio ${exceso}`)
+  const sinLimite = excesoDelMes(null, 350_000)
+  if (sinLimite !== 0) throw new Error(`Sin límite no hay exceso mensual, dio ${sinLimite}`)
+})
+
+function excesosPorCategoria(...partidas: [tope: number, gastado: number][]) {
+  if (!partidas.some(([tope]) => tope > 0)) return 0
+  return partidas.reduce((total, [tope, gasto]) => total + Math.max(0, gasto - tope), 0)
+}
+
+test("Fórmula · el sobrante de una categoría no compensa el exceso de otra", () => {
+  const exceso = excesosPorCategoria([100_000, 130_000], [50_000, 20_000], [0, 200_000])
+  const sinTopes = excesosPorCategoria([0, 50_000], [0, 0])
+  if (sinTopes !== 0) throw new Error(`Sin ningún tope el exceso debía ser 0 CLP, dio ${sinTopes}`)
+  if (exceso !== 230_000) throw new Error(`30.000 más 200.000 debía dar 230.000 CLP, dio ${exceso}`)
+})
+
 test("getBudgetView: el excedente de topes suma lo confirmado sobre el tope (todo lo usado en una sin tope del plan)", async () => {
+  const esperado = excesosPorCategoria([100_000, 130_000], [50_000, 20_000], [0, 200_000])
   const view = await getBudgetView(
     budgetDeps(globalBudget(300000)),
     "u1",
@@ -390,7 +416,7 @@ test("getBudgetView: el excedente de topes suma lo confirmado sobre el tope (tod
   )
   // Supermercado se pasó 30.000 (130.000 de 100.000) y la sin tope entra al plan con tope 0:
   // sus 200.000 son exceso (WDC-177). Ni el pending de 40.000, ni el interno de 500.000, ni el sueldo.
-  assert.equal(view.capsOverspend, 230000)
+  assert.equal(view.capsOverspend, esperado)
   // WDC-171: el gastado suma todo gasto real, también la categoría sin tope: 130.000 + 20.000 + 200.000.
   assert.equal(view.spent, 350000)
   assert.equal(view.committed, 40000)
@@ -398,12 +424,13 @@ test("getBudgetView: el excedente de topes suma lo confirmado sobre el tope (tod
 })
 
 test("getBudgetView: pasarse del presupuesto global cuenta todo el gasto incluido", async () => {
+  const esperado = excesoDelMes(100_000, 130_000, 20_000, 200_000)
   const view = await getBudgetView(
     budgetDeps(globalBudget(100000)), "u1", 2026, 8
   )
   // WDC-171: incluye los 200.000 de la categoría sin tope.
   assert.equal(view.spent, 350000)
-  assert.equal(view.monthOverspend, 250000)
+  assert.equal(view.monthOverspend, esperado)
   assert.equal(view.capsOverspend, 230000) // 30.000 de Supermercado + 200.000 de la sin tope
 })
 
@@ -423,6 +450,7 @@ test("getBudgetView: el DTO de la categoría excedida conserva sus cifras", asyn
 })
 
 test("getBudgetView: con el gasto bajo el presupuesto solo queda el excedente de topes", async () => {
+  const esperado = excesoDelMes(1_000_000, 130_000, 20_000, 200_000)
   const view = await getBudgetView(
     budgetDeps(globalBudget(1000000)),
     "u1",
@@ -430,17 +458,19 @@ test("getBudgetView: con el gasto bajo el presupuesto solo queda el excedente de
     8
   )
   assert.equal(view.capsOverspend, 230000) // 30.000 de Supermercado + 200.000 de la sin tope
-  assert.equal(view.monthOverspend, 0) // el mes todavía alcanza: son dos cifras independientes
+  assert.equal(view.monthOverspend, esperado) // el mes todavía alcanza: son dos cifras independientes
 })
 
 test("getBudgetView: sin presupuesto del mes el excedente del mes es 0, no el gasto entero", async () => {
+  const esperado = excesoDelMes(null, 130_000, 20_000, 200_000)
   const view = await getBudgetView(budgetDeps([]), "u1", 2026, 8)
   assert.equal(view.globalLimit, null)
   assert.equal(view.capsOverspend, 230000) // 30.000 de Supermercado + 200.000 de la sin tope
-  assert.equal(view.monthOverspend, 0)
+  assert.equal(view.monthOverspend, esperado)
 })
 
 test("getBudgetView: sin categorías pasadas de tope ambos excedentes quedan en 0", async () => {
+  const esperado = excesosPorCategoria([100_000, 40_000])
   const deps = {
     categories: {
       async listByUser() {
@@ -473,7 +503,7 @@ test("getBudgetView: sin categorías pasadas de tope ambos excedentes quedan en 
     },
   } as unknown as Parameters<typeof getBudgetView>[0]
   const view = await getBudgetView(deps, "u1", 2026, 8)
-  assert.equal(view.capsOverspend, 0)
+  assert.equal(view.capsOverspend, esperado)
   assert.equal(view.monthOverspend, 0)
 })
 
@@ -575,29 +605,45 @@ const monthBudget = (
   globalLimit: Money.of(amount, "CLP"),
 })
 
+// En el cierre solo se arrastra el déficit real, sin pendientes ni topes.
+function deficit(gastoConfirmado: number, ingresosCLP: number) {
+  return Math.max(0, gastoConfirmado - ingresosCLP)
+}
+
+test("Fórmula · un cierre con saldo a favor no genera deuda y uno negativo solo arrastra lo que faltó", () => {
+  const falta = deficit(1_100_000, 950_000)
+  if (falta !== 150_000) throw new Error(`Se debían arrastrar 150.000 CLP, dio ${falta}`)
+  const cubierto = deficit(1_100_000, 1_350_000)
+  if (cubierto !== 0) throw new Error(`Con ingresos suficientes la deuda debía ser 0, dio ${cubierto}`)
+})
+
 test("getPreviousMonthDebt: gastos por encima de ingresos generan déficit sin depender del límite global", async () => {
+  const esperado = deficit(1_100_000, 950_000)
   const rows = DEBT_TXS["2026-7"].map(t => t.direction === "credit" ? { ...t, amount: Money.of(950000, "CLP") } : t)
   for (const budgets of [[], [monthBudget(2026, 7, 1500000)], [monthBudget(2026, 7, 500000)]]) {
-    assert.equal(await getPreviousMonthDebt(debtDeps(budgets, rows), "u1", 2026, 8), 150000)
+    assert.equal(await getPreviousMonthDebt(debtDeps(budgets, rows), "u1", 2026, 8), esperado)
   }
 })
 
 test("getPreviousMonthDebt: ingresos que cubren gastos no generan descuento aunque el presupuesto sea menor", async () => {
+  const esperado = deficit(1_100_000, 1_350_000)
   for (const budgets of [[], [monthBudget(2026, 7, 950000)]]) {
-    assert.equal(await getPreviousMonthDebt(debtDeps(budgets), "u1", 2026, 8), 0)
+    assert.equal(await getPreviousMonthDebt(debtDeps(budgets), "u1", 2026, 8), esperado)
   }
 })
 
 test("getPreviousMonthDebt: la deuda es del mes anterior, no del que se está mirando", async () => {
+  const esperado = deficit(1_100_000, 1_350_000)
   const budgets = [monthBudget(2026, 7, 1500000), monthBudget(2026, 8, 50000)]
   // Agosto sí está excedido (100.000 de 50.000)…
   const agosto = await getBudgetView(debtDeps(budgets), "u1", 2026, 8)
   assert.equal(agosto.monthOverspend, 50000)
   // …pero la deuda que hereda mira a julio, que cerró holgado.
-  assert.equal(await getPreviousMonthDebt(debtDeps(budgets), "u1", 2026, 8), 0)
+  assert.equal(await getPreviousMonthDebt(debtDeps(budgets), "u1", 2026, 8), esperado)
 })
 
 test("ingresos del ciclo: cada abono de ingreso cuenta una vez y el USD no se suma al CLP", async () => {
+  const esperado = deficit(2_832_794, 1_800_000 + 1_000_000)
   const rows = [
     budgetTx({ id: "gastos", categoryId: "c-super", date: new Date("2026-10-22"), amount: Money.of(2832794, "CLP") }),
     budgetTx({ id: "sueldo-recibido", categoryId: "c-sueldo", direction: "credit", date: new Date("2026-09-25"), amount: Money.of(1800000, "CLP") }),
@@ -609,21 +655,23 @@ test("ingresos del ciclo: cada abono de ingreso cuenta una vez y el USD no se su
   const view = await getBudgetView(deps, "u1", 2026, 10)
   assert.equal(view.income, 2800000)
   assert.equal(view.spent, 2832794)
-  assert.equal(await getPreviousMonthDebt(deps, "u1", 2026, 11), 32794)
+  assert.equal(await getPreviousMonthDebt(deps, "u1", 2026, 11), esperado)
 })
 
 test("getPreviousMonthDebt: en enero el mes anterior es diciembre del año pasado", async () => {
+  const esperado = deficit(800_000, 0)
   const debt = await getPreviousMonthDebt(
     debtDeps([monthBudget(2025, 12, 600000)]),
     "u1",
     2026,
     1
   )
-  assert.equal(debt, 800000) // diciembre 2025 no tuvo ingresos; su tope no los sustituye
+  assert.equal(debt, esperado) // diciembre 2025 no tuvo ingresos; su tope no los sustituye
 })
 
 for (const mode of ["calendar", "card_cycle"] as const) {
   test(`getPreviousMonthDebt ${mode}: cuenta gastos realizados, no pendientes ni topes`, async () => {
+    const esperado = deficit(90_000, 100_000)
     const rows = [
       budgetTx({ id: "gastado", categoryId: "c-super", date: new Date("2026-10-10"), amount: Money.of(90000, "CLP") }),
       budgetTx({ id: "pendiente", categoryId: "c-super", date: new Date("2026-10-15"), amount: Money.of(30000, "CLP"), status: "pending" }),
@@ -631,16 +679,18 @@ for (const mode of ["calendar", "card_cycle"] as const) {
     ]
     const deps = debtDeps([monthBudget(2026, 10, 100000)], rows, mode)
     assert.equal((await getBudgetView(deps, "u1", 2026, 10)).monthOverspend, 0)
-    assert.equal(await getPreviousMonthDebt(deps, "u1", 2026, 11), 0)
+    assert.equal(await getPreviousMonthDebt(deps, "u1", 2026, 11), esperado)
+    const trasElPago = deficit(90_000 + 30_000, 100_000)
     rows[1].status = "confirmed"
     assert.equal((await getBudgetView(deps, "u1", 2026, 10)).committed, 0)
-    assert.equal(await getPreviousMonthDebt(deps, "u1", 2026, 11), 20000)
+    assert.equal(await getPreviousMonthDebt(deps, "u1", 2026, 11), trasElPago)
   })
 
   test(`getPreviousMonthDebt ${mode}: pendientes solos no generan descuento`, async () => {
+    const esperado = deficit(0, 0)
     const rows = [budgetTx({ id: "pendiente", categoryId: "c-super", date: new Date("2026-10-15"), amount: Money.of(30000, "CLP"), status: "pending" })]
     for (const budgets of [[], [monthBudget(2026, 10, 30000)], [monthBudget(2026, 10, 100000)]]) {
-      assert.equal(await getPreviousMonthDebt(debtDeps(budgets, rows, mode), "u1", 2026, 11), 0)
+      assert.equal(await getPreviousMonthDebt(debtDeps(budgets, rows, mode), "u1", 2026, 11), esperado)
     }
   })
 }
@@ -818,6 +868,7 @@ test("modo tarjeta: la recurrente que vence el 25/09 es comprometido de octubre"
 })
 
 test("modo tarjeta: la deuda del mes anterior mide el ciclo anterior (22/08 → 22/09)", async () => {
+  const esperado = deficit(150_000, 100_000)
   const txs = [
     // Ciclo de agosto (termina el 21/08): no es de septiembre.
     budgetTx({ id: "k4", categoryId: "c-super", date: day("2026-08-21"), amount: Money.of(900000, "CLP") }),
@@ -830,7 +881,7 @@ test("modo tarjeta: la deuda del mes anterior mide el ciclo anterior (22/08 → 
   const budgets = [monthBudget(2026, 9, 100000)]
   assert.equal(
     await getPreviousMonthDebt(debtDeps(budgets, txs, "card_cycle"), "u1", 2026, 10),
-    50000
+    esperado
   )
   // En modo débito septiembre es 1/09 → 30/09: solo entra el del 25/09.
   assert.equal(
@@ -840,6 +891,7 @@ test("modo tarjeta: la deuda del mes anterior mide el ciclo anterior (22/08 → 
 })
 
 test("la deuda del ciclo 23 sep–22 oct no crece con gastos ni pendientes posteriores al cierre", async () => {
+  const esperado = deficit(60_000 + 60_000, 100_000)
   const rows = [
     budgetTx({ id: "inicio", categoryId: "c-super", date: day("2026-09-23"), amount: Money.of(60000, "CLP") }),
     budgetTx({ id: "cierre", categoryId: "c-super", date: day("2026-10-22"), amount: Money.of(60000, "CLP") }),
@@ -848,7 +900,7 @@ test("la deuda del ciclo 23 sep–22 oct no crece con gastos ni pendientes poste
   const budgets = [monthBudget(2026, 10, 100000)]
   const cycle = debtDeps(budgets, rows, "card_cycle")
   const calendar = debtDeps(budgets, rows, "calendar")
-  assert.equal(await getPreviousMonthDebt(cycle, "u1", 2026, 11), 20000)
+  assert.equal(await getPreviousMonthDebt(cycle, "u1", 2026, 11), esperado)
   assert.equal(await getPreviousMonthDebt(calendar, "u1", 2026, 11), 0)
   rows.push(
     budgetTx({ id: "nuevo-gasto", categoryId: "c-super", date: day("2026-10-23"), amount: Money.of(60000, "CLP") }),
@@ -883,11 +935,54 @@ test("modo tarjeta: el triage acota al rango del ciclo", async () => {
 })
 
 
+// Para vínculos válidos, a cada movimiento se le resta solo la parte que le corresponde.
+function importeNeto(bruto: number, ...aplicados: number[]) {
+  return bruto - aplicados.reduce((total, monto) => total + monto, 0)
+}
+
+test("Fórmula · al compartir un abono entre dos compras solo queda libre el remanente", () => {
+  const parcial = importeNeto(30_000, 10_000, 15_000)
+  if (parcial !== 5_000) throw new Error(`De 30.000 CLP debían quedar 5.000, quedan ${parcial}`)
+  const completo = importeNeto(30_000, 20_000, 10_000)
+  if (completo !== 0) throw new Error(`El abono se aplicó completo y quedan ${completo} CLP`)
+})
+
+test("Un abono en septiembre compensa dos compras de agosto sin duplicar ingreso ni cambiar el banco", async () => {
+  const compras = ["a", "b"].map(id => budgetTx({ id, amount: Money.of(20_000, "CLP") }))
+  const abono = budgetTx({
+    id: "c", direction: "credit", creditKind: "income",
+    date: new Date("2026-09-01"), amount: Money.of(30_000, "CLP"),
+  })
+  for (let a = 1_000; a <= 20_000; a += 1_000) {
+    for (let b = 1_000; b <= 20_000 && a + b <= 30_000; b += 1_000) {
+      const enlaces = [
+        { expenseId: "a", creditId: "c", amount: a },
+        { expenseId: "b", creditId: "c", amount: b },
+      ]
+      for (const links of [enlaces, [...enlaces].reverse()]) {
+        const esperado = importeNeto(30_000, a, b)
+        const netos = [importeNeto(20_000, a), importeNeto(20_000, b)]
+        const deps = { reimbursements: { listForTransactions: async () => links } }
+        const agosto = await netBudgetTransactions(deps, "u1", compras)
+        const septiembre = await netBudgetTransactions(deps, "u1", [abono])
+        const caso = JSON.stringify(links)
+        assert.equal(septiembre[0].amount.toMajor(), esperado, caso)
+        assert.equal(septiembre[0].creditKind, esperado === 0 ? "reimbursement" : "income", caso)
+        assert.deepEqual(agosto.map(t => t.amount.toMajor()), netos, caso)
+        assert.deepEqual(compras.map(t => t.amount.toMajor()), [20_000, 20_000], caso)
+        assert.equal(abono.amount.toMajor(), 30_000, caso)
+        assert.equal(abono.creditKind, "income", caso)
+      }
+    }
+  }
+})
+
 for (const scenario of [
   { name: "abono de ingreso", creditKind: "income" as const, expected: 40000 },
   { name: "abono de reembolso", creditKind: "reimbursement" as const, expected: 0 },
 ]) {
   test(`reembolso legado con ${scenario.name}: neutraliza solo lo que el plan cuenta como ingreso`, async () => {
+    const esperado = importeNeto(60_000, 40_000)
     const rows = [
       budgetTx({ id: "expense", categoryId: "c-super", amount: Money.of(60000, "CLP") }),
       budgetTx({ id: "credit", direction: "credit", categoryId: "c-sueldo", creditKind: scenario.creditKind, amount: Money.of(40000, "CLP") }),
@@ -896,7 +991,7 @@ for (const scenario of [
     deps.transactions.listByUserPeriod = async () => rows
     deps.reimbursements = { listForTransactions: async () => [{ expenseId: "expense", creditId: "credit", amount: 40000 }] }
     const result = await getBudgetView(deps, "u1", 2026, 8)
-    assert.equal(result.spent, 20000)
+    assert.equal(result.spent, esperado)
     assert.equal(result.reimbursementAdjustment, 0)
     assert.equal(result.income, 0)
     assert.equal(rows[0].amount.toMajor(), 60000, "no altera el movimiento bancario")
@@ -906,6 +1001,7 @@ for (const scenario of [
 for (const treatment of ["automatic", "manual"] as const) {
   {
     test(`reembolso ${treatment}: gasto neto y sin compensación extra`, async () => {
+      const esperado = importeNeto(60_000, 20_000)
       const deps = budgetDeps(globalBudget(100000))
       deps.categories.listLimitsByUser = async () => [
         { id: "base", categoryId: "c-super", year: 2026, month: 7, limit: Money.of(treatment === "manual" ? 120000 : 100000, "CLP") },
@@ -920,7 +1016,7 @@ for (const treatment of ["automatic", "manual"] as const) {
         effects: [{ mode: "calendar", year: 2026, month: 8, categoryId: "c-super", treatment }] }] }
       const view = await getBudgetView(deps, "u1", 2026, 8)
       assert.equal(view.allocated, 120000)
-      assert.equal(view.spent, 40000)
+      assert.equal(view.spent, esperado)
       assert.equal(view.categories.find(c => c.id === "c-super")?.available, 80000)
       assert.equal(view.income, 0)
       assert.equal(view.reimbursementAdjustment, 0)
@@ -933,6 +1029,7 @@ for (const treatment of ["automatic", "manual"] as const) {
 }
 
 test("mezcla legado y suplemento: netea todos los vínculos", async () => {
+  const esperado = importeNeto(60_000, 20_000, 10_000)
   const deps = budgetDeps(globalBudget(100000))
   deps.transactions.listByUserPeriod = async () => [
     budgetTx({ id: "expense", categoryId: "c-super", amount: Money.of(60000, "CLP") }),
@@ -943,7 +1040,7 @@ test("mezcla legado y suplemento: netea todos los vínculos", async () => {
     { expenseId: "expense", creditId: "credit", amount: 10000 },
   ] }
   const view = await getBudgetView(deps, "u1", 2026, 8)
-  assert.equal(view.spent, 30000)
+  assert.equal(view.spent, esperado)
   assert.equal(view.reimbursementAdjustment, 0)
   assert.equal(view.income, 0)
 })
@@ -1189,18 +1286,57 @@ const withRate = (deps: Parameters<typeof getBudgetView>[0], rate: number | null
   ({ ...deps, exchangeRates: { clpPerUsdAt: async () => rate } }) as unknown as Parameters<typeof getBudgetView>[0]
 const rateFlag = (view: object) => (view as { exchangeRateUnavailable?: boolean }).exchangeRateUnavailable
 
+// En compras positivas se conserva el producto en diezmilésimas de peso hasta el final.
+function gastoEnPesos(pesos: number, centavos: number, tasaEnCentesimas: number | null) {
+  if (tasaEnCentesimas === null) return pesos
+  return pesos + Math.floor((centavos * tasaEnCentesimas + 5_000) / 10_000)
+}
+
+test("Fórmula · al gasto en pesos se agrega la compra extranjera al peso más cercano si hay tasa", () => {
+  const conTasa = gastoEnPesos(100_000, 201, 95_000)
+  if (conTasa !== 101_910) throw new Error(`100.000 CLP y USD 2,01 a 950 debían sumar 101.910, dio ${conTasa}`)
+  const conDecimales = gastoEnPesos(0, 4_375, 85_256)
+  if (conDecimales !== 37_300) throw new Error(`USD 43,75 a 852,56 debían dar 37.300 CLP, dio ${conDecimales}`)
+  const sinTasa = gastoEnPesos(100_000, 201, null)
+  if (sinTasa !== 100_000) throw new Error(`Sin tasa debían quedar 100.000 CLP, dio ${sinTasa}`)
+})
+
+test("Una compra de USD 2,01 a $950 resta $1.910 del disponible sin cambiar el monto bancario", async () => {
+  const esperado = gastoEnPesos(0, 201, 95_000)
+  const compra = novTx({ id: "usd", categoryId: "c-hogar", amount: Money.of("2.01", "USD") })
+  const deps = wdc171Deps({ cats: HOGAR_REGALOS, limits: [], txs: [sueldo(10_000), compra] })
+  const view = await viewOf(withRate(deps, 950))
+  assert.equal(view.spent, esperado)
+  assert.equal(view.spendable.amount, 10_000 - esperado)
+  assert.equal(catOf(view, "c-hogar").used, esperado)
+  assert.equal(view.globalPace.daily[NOV_2], esperado)
+  assert.equal(compra.amount.toDecimalString(), "2.01")
+  assert.equal(compra.amount.currency, "USD")
+})
+
+test("La tasa del día conserva las centésimas al convertir USD 43,75 a $852,56", async () => {
+  const esperado = gastoEnPesos(0, 4_375, 85_256)
+  const compra = novTx({ id: "usd", categoryId: "c-hogar", amount: Money.of("43.75", "USD") })
+  const deps = wdc171Deps({ cats: HOGAR_REGALOS, limits: [], txs: [sueldo(50_000), compra] })
+  const view = await viewOf(withRate(deps, 852.56))
+  assert.equal(view.spent, esperado)
+  assert.equal(view.spendable.amount, 50_000 - esperado)
+})
+
 test("pres-usd-sin-tasa: si el dólar observado no responde, el gasto en USD queda fuera con aviso y no se convierte a una tasa fija", async () => {
   const mes = (txs: Transaction[]) => wdc171Deps({ txs })
   const txs = [
     novTx({ id: "clp", categoryId: "c-hogar", amount: Money.of(100000, "CLP") }),
     novTx({ id: "usd", categoryId: "c-hogar", amount: Money.of(10, "USD") }),
   ]
+  const esperado = gastoEnPesos(100_000, 1_000, 95_000)
   const conTasa = await getBudgetView(withRate(mes(txs), 950), "u1", 2026, 11)
-  assert.equal(conTasa.spent, 109500, "US$10 × 950 del día")
+  assert.equal(conTasa.spent, esperado, "US$10 × 950 del día")
   assert.equal(rateFlag(conTasa), false)
 
+  const soloPesos = gastoEnPesos(100_000, 1_000, null)
   const sinTasa = await getBudgetView(withRate(mes(txs), null), "u1", 2026, 11)
-  assert.equal(sinTasa.spent, 100000, "el USD no entra con una tasa inventada")
+  assert.equal(sinTasa.spent, soloPesos, "el USD no entra con una tasa inventada")
   assert.equal(sinTasa.categories.find((c) => c.id === "c-hogar")!.used, 100000)
   assert.equal(rateFlag(sinTasa), true, "la vista avisa que falta el dólar observado")
 
@@ -1261,7 +1397,22 @@ const catOf = (view: Awaited<ReturnType<typeof getBudgetView>>, id: string) => v
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0)
 const NOV_2 = 1
 
+// Con topes, solo se puede gastar la parte de los ingresos ya repartida.
+function disponible(ingreso: number, topes: number | null, gasto: number, pendiente = 0) {
+  return Math.min(ingreso, topes ?? ingreso) - gasto - pendiente
+}
+
+test("Fórmula · el disponible descuenta gastos y compromisos de la menor base entre ingresos y topes", () => {
+  const plan = disponible(2_000_000, 1_800_000, 300_000, 600_000)
+  if (plan !== 900_000) throw new Error(`El plan debía dejar 900.000 CLP, dio ${plan}`)
+  const margen = disponible(300_000, 450_000, 450_000)
+  if (margen !== -150_000) throw new Error(`El déficit debía ser 150.000 CLP, el disponible fue ${margen}`)
+  const sinTopes = disponible(1_000_000, null, 50_000)
+  if (sinTopes !== 950_000) throw new Error(`Sin topes debían quedar 950.000 CLP, dio ${sinTopes}`)
+})
+
 test("disp-falta-repartir: ingresos 2.000.000, arriendo comprometido 600.000 y supermercado 300.000 gastado de un tope de 1.200.000: el disponible es 900.000, limitado por el plan", async () => {
+  const esperado = disponible(2_000_000, 1_800_000, 300_000, 600_000)
   const mes = (topeSuper: number) => wdc171Deps({
     cats: [cat("c-hogar", "expense", "Hogar"), cat("c-super", "expense", "Supermercado"), cat("c-sueldo", "income", "Sueldo")],
     limits: [limitOf("c-hogar", 600000), limitOf("c-super", topeSuper)],
@@ -1273,6 +1424,7 @@ test("disp-falta-repartir: ingresos 2.000.000, arriendo comprometido 600.000 y s
   })
   const view = await viewOf(mes(1200000))
   // Topes 1.800.000 de 2.000.000: los 200.000 sin repartir no se ofrecen para gastar.
+  assert.equal(view.spendable.amount, esperado)
   assert.deepEqual(view.spendable, { amount: 900000, margin: 1100000, plannedLeft: 900000, limitedBy: "plan" })
   const titular = calculateFinancialOverview({
     cash: 0, overdraftDebt: 0, income: view.income, spent: view.spent,
@@ -1282,6 +1434,7 @@ test("disp-falta-repartir: ingresos 2.000.000, arriendo comprometido 600.000 y s
 })
 
 test("disp-repartio-de-mas: con el mismo mes pero el supermercado con tope 2.500.000, manda el margen: 1.100.000", async () => {
+  const esperado = disponible(2_000_000, 3_100_000, 300_000, 600_000)
   const view = await viewOf(wdc171Deps({
     cats: [cat("c-hogar", "expense", "Hogar"), cat("c-super", "expense", "Supermercado"), cat("c-sueldo", "income", "Sueldo")],
     limits: [limitOf("c-hogar", 600000), limitOf("c-super", 2500000)],
@@ -1291,10 +1444,12 @@ test("disp-repartio-de-mas: con el mismo mes pero el supermercado con tope 2.500
       novTx({ id: "super", categoryId: "c-super", amount: Money.of(300000, "CLP") }),
     ],
   }))
+  assert.equal(view.spendable.amount, esperado)
   assert.deepEqual(view.spendable, { amount: 1100000, margin: 1100000, plannedLeft: 2200000, limitedBy: "margin" })
 })
 
 test("disp-sin-tope-con-gasto: Regalos no tiene tope y se gastan 50.000: entra al plan con tope 0 y el disponible baja de 450.000 a 400.000", async () => {
+  const esperado = disponible(1_000_000, 450_000, 50_000)
   const cats = [...HOGAR_REGALOS, cat("c-viajes", "expense", "Viajes")]
   const sinGasto = await viewOf(wdc171Deps({ cats, txs: [sueldo(1000000)] }))
   assert.equal(sinGasto.spendable.amount, 450000)
@@ -1306,6 +1461,7 @@ test("disp-sin-tope-con-gasto: Regalos no tiene tope y se gastan 50.000: entra a
   assert.equal(regalos.inPlan, true)
   assert.equal(regalos.limit, 0, "entra con tope 0")
   assert.equal(regalos.free, -50000, "todo su gasto es exceso")
+  assert.equal(view.spendable.amount, esperado)
   assert.deepEqual(view.spendable, { amount: 400000, margin: 950000, plannedLeft: 400000, limitedBy: "plan" })
   assert.equal(catOf(view, "c-viajes").inPlan, false, "sin tope y sin movimientos sigue «sin tope»")
   assert.equal(catOf(view, "c-sueldo").inPlan, false, "una categoría de ingreso no es parte del plan de gasto")
@@ -1317,6 +1473,7 @@ test("disp-sin-tope-con-gasto: Regalos no tiene tope y se gastan 50.000: entra a
 })
 
 test("disp-sin-tope-vuelve: solo eliminar el gasto de Regalos recupera el disponible, reclasificarlo lo conserva", async () => {
+  const esperado = disponible(1_000_000, 450_000, 50_000)
   const mes = (regalo: Transaction | null) =>
     viewOf(wdc171Deps({ cats: HOGAR_REGALOS, txs: regalo ? [sueldo(1000000), regalo] : [sueldo(1000000)] }))
   const regalo = (categoryId: string | null) => novTx({ id: "regalo", categoryId, amount: Money.of(50000, "CLP") })
@@ -1327,6 +1484,7 @@ test("disp-sin-tope-vuelve: solo eliminar el gasto de Regalos recupera el dispon
 
   const aHogar = await mes(regalo("c-hogar"))
   assert.equal(catOf(aHogar, "c-regalos").inPlan, false, "recategorizado a Hogar: Regalos queda sin movimientos")
+  assert.equal(aHogar.spendable.amount, esperado)
   assert.equal(aHogar.spendable.plannedLeft, 400000, "ahora lo descuenta el tope de Hogar")
 
   const aSinCategoria = await mes(regalo(null))
@@ -1336,6 +1494,7 @@ test("disp-sin-tope-vuelve: solo eliminar el gasto de Regalos recupera el dispon
 })
 
 test("disp-sin-tope-comprometido: Regalos sin tope solo tiene una recurrente de 30.000 por cobrar: entra al plan y el disponible baja a 420.000", async () => {
+  const esperado = disponible(1_000_000, 450_000, 0, 30_000)
   const view = await viewOf(wdc171Deps({
     cats: HOGAR_REGALOS,
     txs: [sueldo(1000000), novTx({ id: "regalo-rec", categoryId: "c-regalos", amount: Money.of(30000, "CLP"), status: "pending", recurringTemplateId: "rec-regalo" })],
@@ -1343,23 +1502,27 @@ test("disp-sin-tope-comprometido: Regalos sin tope solo tiene una recurrente de 
   const regalos = catOf(view, "c-regalos")
   assert.equal(regalos.inPlan, true)
   assert.equal(regalos.committed, 30000)
+  assert.equal(view.spendable.amount, esperado)
   assert.equal(view.spendable.plannedLeft, 420000)
-  assert.equal(view.spendable.amount, 420000)
 })
 
 test("disp-negativo: el disponible puede quedar bajo cero, por el margen o por el plan, y no se recorta a 0", async () => {
+  const esperado = disponible(300_000, 450_000, 450_000)
   // Por el margen: ingresos 300.000 y Hogar gastó su tope entero de 450.000.
   const sinPlata = await viewOf(wdc171Deps({
     cats: HOGAR_REGALOS,
     txs: [sueldo(300000), novTx({ id: "hogar", categoryId: "c-hogar", amount: Money.of(450000, "CLP") })],
   }))
+  assert.equal(sinPlata.spendable.amount, esperado)
   assert.deepEqual(sinPlata.spendable, { amount: -150000, margin: -150000, plannedLeft: 0, limitedBy: "margin" })
 
   // Por el plan: ingresos 1.000.000, Hogar intacto y Regalos (sin tope) gastó 600.000.
+  const deficitPlan = disponible(1_000_000, 450_000, 600_000)
   const sinPlan = await viewOf(wdc171Deps({
     cats: HOGAR_REGALOS,
     txs: [sueldo(1000000), novTx({ id: "regalos", categoryId: "c-regalos", amount: Money.of(600000, "CLP") })],
   }))
+  assert.equal(sinPlan.spendable.amount, deficitPlan)
   assert.deepEqual(sinPlan.spendable, { amount: -150000, margin: 400000, plannedLeft: -150000, limitedBy: "plan" })
 })
 
@@ -1456,9 +1619,11 @@ test("disp-modo-tarjeta: en el ciclo 23-sep a 22-oct, un regalo del 25-sep cuent
 
 test("disp-usd-sin-tasa: un regalo de US$10 entra convertido con el dólar del día; sin dólar observado queda fuera del plan, del disponible y del ritmo", async () => {
   const deps = wdc171Deps({ cats: HOGAR_REGALOS, txs: [sueldo(1000000), novTx({ id: "usd", categoryId: "c-regalos", amount: Money.of(10, "USD") })] })
+  const esperado = gastoEnPesos(0, 1_000, 95_000)
   const conTasa = await viewOf(withRate(deps, 950))
   assert.equal(catOf(conTasa, "c-regalos").inPlan, true)
-  assert.equal(conTasa.spendable.plannedLeft, 450000 - 9500)
+  assert.equal(conTasa.spent, esperado)
+  assert.equal(conTasa.spendable.plannedLeft, 450000 - esperado)
   assert.equal(conTasa.globalPace.daily[NOV_2], 9500)
 
   const sinTasa = await viewOf(withRate(deps, null))
@@ -1468,6 +1633,7 @@ test("disp-usd-sin-tasa: un regalo de US$10 entra convertido con el dólar del d
 })
 
 test("disp-interno: un movimiento interno de 500.000 en Regalos no la mete al plan ni toca el disponible ni el ritmo", async () => {
+  const esperado = disponible(1_000_000, 450_000, 0)
   const base = await viewOf(wdc171Deps({ cats: HOGAR_REGALOS, txs: [sueldo(1000000)] }))
   const view = await viewOf(wdc171Deps({
     cats: HOGAR_REGALOS,
@@ -1478,25 +1644,30 @@ test("disp-interno: un movimiento interno de 500.000 en Regalos no la mete al pl
     ],
   }))
   assert.equal(catOf(view, "c-regalos").inPlan, false)
+  assert.equal(view.spendable.amount, esperado)
   assert.deepEqual(view.spendable, base.spendable)
   assert.equal(sum(view.globalPace.daily), 0)
   assert.equal(view.globalPace.budget, base.globalPace.budget)
 })
 
 test("disp-sin-ningun-tope: usuario nuevo sin topes con 50.000 en Regalos: el disponible es el margen 950.000 y manda el margen", async () => {
+  const esperado = disponible(1_000_000, null, 50_000)
+  const sinExceso = excesosPorCategoria([0, 50_000], [0, 0])
   const view = await viewOf(wdc171Deps({
     cats: HOGAR_REGALOS,
     limits: [],
     txs: [sueldo(1000000), novTx({ id: "regalo", categoryId: "c-regalos", amount: Money.of(50000, "CLP") })],
   }))
+  assert.equal(view.spendable.amount, esperado)
   assert.deepEqual(view.spendable, { amount: 950000, margin: 950000, plannedLeft: -50000, limitedBy: "margin" })
   assert.equal(view.globalPace.budget, 1000000, "la meta del ritmo es el margen más lo ya gastado")
   // Sin plan ninguna categoría entra: Regalos no se pinta como excedida ni suma exceso.
   assert.equal(view.categories.find((c) => c.id === "c-regalos")?.inPlan, false)
-  assert.equal(view.capsOverspend, 0)
+  assert.equal(view.capsOverspend, sinExceso)
 })
 
 test("caps-sin-tope-en-el-plan: Regalos sin tope con 50.000 gastados cuenta 50.000 de exceso; Viajes sin tope ni gasto no suma", async () => {
+  const esperado = excesosPorCategoria([450_000, 100_000], [0, 50_000])
   const view = await viewOf(wdc171Deps({
     cats: [...HOGAR_REGALOS, cat("c-viajes", "expense", "Viajes")],
     txs: [
@@ -1505,10 +1676,11 @@ test("caps-sin-tope-en-el-plan: Regalos sin tope con 50.000 gastados cuenta 50.0
       novTx({ id: "regalo", categoryId: "c-regalos", amount: Money.of(50000, "CLP") }),
     ],
   }))
-  assert.equal(view.capsOverspend, 50000)
+  assert.equal(view.capsOverspend, esperado)
 })
 
 test("ritmo-meta-estable-margen: con topes por encima de los ingresos manda el margen, y un gasto de 20.000 en Hogar no mueve la meta", async () => {
+  const esperado = disponible(1_000_000, 2_000_000, 20_000)
   const mes = (txs: Transaction[]) => viewOf(wdc171Deps({
     cats: HOGAR_REGALOS,
     limits: [limitOf("c-hogar", 2000000)],
@@ -1520,7 +1692,7 @@ test("ritmo-meta-estable-margen: con topes por encima de los ingresos manda el m
 
   const despues = await mes([novTx({ id: "hoy", categoryId: "c-hogar", amount: Money.of(20000, "CLP") })])
   assert.equal(despues.spendable.limitedBy, "margin")
-  assert.equal(despues.spendable.amount, 980000)
+  assert.equal(despues.spendable.amount, esperado)
   assert.equal(despues.globalPace.daily[NOV_2], 20000)
   assert.equal(despues.globalPace.budget, antes.globalPace.budget)
 })

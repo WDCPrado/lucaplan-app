@@ -10,6 +10,7 @@ import { alignGlobalLimits, followIncome, setMonthlyBudgetFollowing, type Follow
 import type { IncomeSource } from "../../domain/finance/income-source.domain.ts"
 
 const TODAY = "2026-10-15" // calendario: período en curso = octubre 2026
+const SUELDO_CLP = 1_000_000
 
 const tx = (id: string, date: string, amount: number, over: Partial<Transaction> = {}): Transaction => ({
   id, userId: "u1", accountId: "a1", categoryId: "sueldo", date: new Date(`${date}T00:00:00Z`),
@@ -24,7 +25,7 @@ type Seed = { year: number; month: number; limit: number; follows: boolean; mode
 function fixture(budgets: Seed[], extra: Transaction[] = []) {
   const txs = [
     ...Array.from({ length: 12 }, (_, i) =>
-      tx(`sueldo-${i + 1}`, `2026-${String(i + 1).padStart(2, "0")}-05`, 1_000_000)),
+      tx(`sueldo-${i + 1}`, `2026-${String(i + 1).padStart(2, "0")}-05`, SUELDO_CLP)),
     ...extra,
   ]
   const stored: Row[] = budgets.map((b, i) => ({
@@ -82,72 +83,117 @@ function fixture(budgets: Seed[], extra: Transaction[] = []) {
   return { writes, run, add, abono, row, stored, monthlyBudgets, deps }
 }
 
+// Pesos CLP enteros. Del saldo anterior solo se arrastra la parte negativa.
+function formulaTope(
+  ingresos: number[],
+  vigente: number | null,
+  { anterior, manual }: { anterior?: { ingreso: number; gasto: number }; manual?: boolean } = {}
+) {
+  const saldo = anterior ? anterior.ingreso - anterior.gasto : 0
+  const reparto = ingresos.reduce((suma, ingreso) => suma + ingreso, Math.min(0, saldo))
+  return manual || reparto <= 0 ? vigente : reparto
+}
+
+test("Fórmula · el tope automático descuenta el déficit anterior y conserva el límite si no queda dinero o es manual", () => {
+  const anterior = { ingreso: 800, gasto: 1_000 }
+  const automatico = formulaTope([500, 100], 350, { anterior })
+  if (automatico !== 400) throw new Error(`500 + 100 − 200 debían dar 400 CLP, dio ${automatico}`)
+  const manual = formulaTope([500, 100], 350, { anterior, manual: true })
+  if (manual !== 350) throw new Error(`El tope manual debía seguir en 350 CLP, dio ${manual}`)
+  const agotado = formulaTope([200], 350, { anterior })
+  if (agotado !== 350) throw new Error(`Con reparto cero debía conservar 350 CLP, dio ${agotado}`)
+  const superavit = formulaTope([500], null, { anterior: { ingreso: 800, gasto: 700 } })
+  if (superavit !== 500) throw new Error(`Sin déficit solo contaban los 500 CLP actuales, dio ${superavit}`)
+})
+
 test("tope con la marca + abono nuevo → sigue al nuevo total", async () => {
   const f = fixture([{ year: 2026, month: 10, limit: 1_000_000, follows: true }])
+  const esperado = formulaTope([SUELDO_CLP, 200_000], 1_000_000)
   const { seed } = await f.run(f.abono("2026-10-12", 200_000))
-  assert.deepEqual(f.writes, [{ mode: "calendar", year: 2026, month: 10, limit: 1_200_000 }])
-  assert.deepEqual(seed, { seeded: true, total: 1_200_000 })
+  const real = f.row(2026, 10).globalLimit.toMajor()
+  assert.equal(real, esperado, "sueldo y abono de 200.000 CLP")
+  assert.deepEqual(f.writes, [{ mode: "calendar", year: 2026, month: 10, limit: esperado }])
+  assert.deepEqual(seed, { seeded: true, total: esperado })
 })
 
 test("tope con la marca heredado de un mes anterior, aunque no calce con el total de este mes, sigue", async () => {
   // Agosto se igualó a 900.000; octubre ya tenía un extra de 150.000, así que su total era otro.
   const f = fixture([{ year: 2026, month: 8, limit: 900_000, follows: true }], [tx("extra", "2026-10-02", 150_000)])
-  await f.run(f.abono("2026-10-12", 200_000))
-  assert.deepEqual(f.writes, [{ mode: "calendar", year: 2026, month: 10, limit: 1_350_000 }])
+  const esperado = formulaTope([SUELDO_CLP, 150_000, 200_000], 900_000)
+  const real = await f.run(f.abono("2026-10-12", 200_000))
+  assert.equal(real.seed?.total, esperado, "tope heredado de agosto y dos extras en octubre")
+  assert.deepEqual(f.writes, [{ mode: "calendar", year: 2026, month: 10, limit: esperado }])
   assert.equal(f.row(2026, 8).globalLimit.toMajor(), 900_000) // el mes pasado no cambia
 })
 
 test("tope sin la marca (fijado a mano) → no se toca", async () => {
   const f = fixture([{ year: 2026, month: 10, limit: 1_000_000, follows: false }])
+  const esperado = formulaTope([SUELDO_CLP, 200_000], 1_000_000, { manual: true })
   const { seed } = await f.run(f.abono("2026-10-12", 200_000))
+  const real = f.row(2026, 10).globalLimit.toMajor()
+  assert.equal(real, esperado, "tope manual con abono de 200.000 CLP")
   assert.deepEqual(f.writes, [])
-  assert.deepEqual(seed, { seeded: false, total: 1_000_000 })
+  assert.deepEqual(seed, { seeded: false, total: esperado })
 })
 
 test("desactivar el ajuste congela el tope; reactivarlo aplica el ingreso menos déficit sin modificar ingresos", async () => {
+  const anterior = { ingreso: SUELDO_CLP, gasto: 1_100_000 }
   const f = fixture(
     [{ year: 2026, month: 10, limit: 900_000, follows: true }],
-    [tx("gasto-sep", "2026-09-20", 1_100_000, { direction: "debit", categoryId: "gasto" })]
+    [tx("gasto-sep", "2026-09-20", anterior.gasto, { direction: "debit", categoryId: "gasto" })]
   )
   await setMonthlyBudgetFollowing(f.deps, "u1",
     { year: 2026, month: 10, globalLimit: 850_000, followIncome: false }, { today: TODAY })
   assert.equal(f.row(2026, 10).followsIncome, false)
-  await f.run(f.abono("2026-10-12", 200_000))
-  assert.equal(f.row(2026, 10).globalLimit.toMajor(), 850_000)
+  const ingresos = [SUELDO_CLP, 200_000]
+  const esperado = formulaTope(ingresos, 850_000, { anterior, manual: true })
+  const real = await f.run(f.abono("2026-10-12", 200_000))
+  assert.equal(real.seed?.total, esperado, "ajuste desactivado")
+  assert.equal(f.row(2026, 10).globalLimit.toMajor(), esperado)
 
+  const reactivado = formulaTope(ingresos, 850_000, { anterior })
   const saved = await setMonthlyBudgetFollowing(f.deps, "u1",
     { year: 2026, month: 10, globalLimit: 850_000, followIncome: true }, { today: TODAY })
-  assert.equal(saved.globalLimit.toMajor(), 1_100_000) // ingreso 1.200.000 menos déficit 100.000
+  assert.equal(saved.globalLimit.toMajor(), reactivado, "ajuste reactivado con déficit de septiembre")
   assert.equal(f.row(2026, 10).followsIncome, true)
+  const conExtra = formulaTope([...ingresos, 100_000], reactivado, { anterior })
   await f.run(f.abono("2026-10-13", 100_000))
-  assert.equal(f.row(2026, 10).globalLimit.toMajor(), 1_200_000)
+  assert.equal(f.row(2026, 10).globalLimit.toMajor(), conExtra, "segundo abono tras reactivar")
 })
 
 test("sin tope → se fija con el total del plan y queda con la marca", async () => {
   const f = fixture([])
-  const { seed } = await f.run(f.abono("2026-10-12", 200_000))
-  assert.deepEqual(f.writes, [{ mode: "calendar", year: 2026, month: 10, limit: 1_200_000 }])
+  const esperado = formulaTope([SUELDO_CLP, 200_000], null)
+  const real = await f.run(f.abono("2026-10-12", 200_000))
+  assert.equal(real.seed?.total, esperado, "primer tope con abono de 200.000 CLP")
+  assert.deepEqual(f.writes, [{ mode: "calendar", year: 2026, month: 10, limit: esperado }])
   assert.equal(f.row(2026, 10).followsIncome, true)
-  assert.equal(seed?.seeded, true)
+  assert.equal(real.seed?.seeded, true)
 })
 
 test("el total baja a 0 con la marca → no escribe 0, y al volver el ingreso sí sigue", async () => {
   const f = fixture([{ year: 2026, month: 10, limit: 1_000_000, follows: true }])
   // Gasto de 2.500.000 en septiembre: el déficit de 1.500.000 se come el ingreso de octubre.
-  await f.run(f.add(tx("gasto-sep", "2026-09-20", 2_500_000, { direction: "debit", categoryId: "gasto" })))
-  assert.equal(f.row(2026, 10).globalLimit.toMajor(), 1_000_000) // dejarlo en 0 es decisión del usuario
+  const anterior = { ingreso: SUELDO_CLP, gasto: 2_500_000 }
+  const esperado = formulaTope([SUELDO_CLP], 1_000_000, { anterior })
+  const real = await f.run(f.add(tx("gasto-sep", "2026-09-20", anterior.gasto, { direction: "debit", categoryId: "gasto" })))
+  assert.equal(real.seed?.total, esperado, "el déficit supera el sueldo")
+  assert.equal(f.row(2026, 10).globalLimit.toMajor(), esperado)
   assert.equal(f.row(2026, 10).followsIncome, true)
+  assert.equal(f.writes.length, 0)
+  const recuperado = formulaTope([SUELDO_CLP, 2_000_000], esperado, { anterior })
   await f.run(f.abono("2026-10-12", 2_000_000))
-  assert.equal(f.row(2026, 10).globalLimit.toMajor(), 1_500_000)
-  assert.deepEqual(f.writes.map((w) => w.limit), [1_500_000])
+  assert.equal(f.row(2026, 10).globalLimit.toMajor(), recuperado, "el nuevo ingreso cubre el déficit")
+  assert.deepEqual(f.writes.map((w) => w.limit), [recuperado])
 })
 
 test("Igualar con un número viejo: en el período en curso queda el total real; en otro, lo enviado", async () => {
   const f = fixture([], [tx("extra", "2026-10-02", 150_000)])
-  const saved = await setMonthlyBudgetFollowing(f.deps, "u1",
+  const esperado = formulaTope([SUELDO_CLP, 150_000], 1_000_000)
+  const real = await setMonthlyBudgetFollowing(f.deps, "u1",
     { year: 2026, month: 10, globalLimit: 1_000_000, followIncome: true }, { today: TODAY })
-  assert.equal(saved.globalLimit.toMajor(), 1_150_000)
-  assert.equal(f.row(2026, 10).globalLimit.toMajor(), 1_150_000)
+  assert.equal(real.globalLimit.toMajor(), esperado, "octubre ya recibió 150.000 CLP adicionales")
+  assert.equal(f.row(2026, 10).globalLimit.toMajor(), esperado)
   assert.equal(f.row(2026, 10).followsIncome, true)
   await setMonthlyBudgetFollowing(f.deps, "u1",
     { year: 2026, month: 11, globalLimit: 1_000_000, followIncome: true }, { today: TODAY })
@@ -176,24 +222,33 @@ test("un abono de un período pasado no toca el tope de ese período ni el del c
     { year: 2026, month: 10, limit: 1_000_000, follows: true },
   ])
   // Septiembre gana ingreso; sin gastos su déficit sigue en 0, así que octubre no se mueve.
-  await f.run(f.abono("2026-09-10", 300_000))
+  const anterior = { ingreso: SUELDO_CLP + 300_000, gasto: 0 }
+  const esperado = formulaTope([SUELDO_CLP], 1_000_000, { anterior })
+  const real = await f.run(f.abono("2026-09-10", 300_000))
+  assert.equal(real.seed?.total, esperado, "el superávit de septiembre no se suma en octubre")
   assert.deepEqual(f.writes, [])
 })
 
 test("con déficit del período anterior usa ingreso − déficit", async () => {
   // Septiembre: 1.000.000 de ingreso y 1.100.000 de gasto → déficit 100.000.
+  const anterior = { ingreso: SUELDO_CLP, gasto: 1_100_000 }
   const f = fixture(
     [{ year: 2026, month: 10, limit: 900_000, follows: true }],
-    [tx("gasto-sep", "2026-09-20", 1_100_000, { direction: "debit", categoryId: "gasto" })]
+    [tx("gasto-sep", "2026-09-20", anterior.gasto, { direction: "debit", categoryId: "gasto" })]
   )
+  const esperado = formulaTope([SUELDO_CLP, 200_000], 900_000, { anterior })
   const { seed } = await f.run(f.abono("2026-10-12", 200_000))
-  assert.deepEqual(f.writes, [{ mode: "calendar", year: 2026, month: 10, limit: 1_100_000 }])
-  assert.deepEqual(seed, { seeded: true, total: 1_100_000 })
+  const real = f.row(2026, 10).globalLimit.toMajor()
+  assert.equal(real, esperado, "abono de 200.000 CLP y déficit de septiembre")
+  assert.deepEqual(f.writes, [{ mode: "calendar", year: 2026, month: 10, limit: esperado }])
+  assert.deepEqual(seed, { seeded: true, total: esperado })
 })
 
 test("el otro modo sin tope no recibe uno", async () => {
   const f = fixture([])
-  await f.run(f.abono("2026-10-12", 200_000))
+  const esperado = formulaTope([SUELDO_CLP, 200_000], null)
+  const real = await f.run(f.abono("2026-10-12", 200_000))
+  assert.equal(real.seed?.total, esperado, "solo se ajusta el modo calendario")
   assert.ok(f.writes.every((w) => w.mode === "calendar"))
 })
 
@@ -228,13 +283,14 @@ test("un error de la escritura se propaga y no se sigue", async () => {
 // WDC-186 · el cron del inicio de período: noviembre empieza sin movimientos y el plan ya conoce el
 // sueldo programado (1.500.000 esperados el 5), así que el tope que sigue queda en ese total.
 test("cron al empezar el período: sigue el tope con la marca; el manual y el que no tiene tope no se tocan", async () => {
+  const programado = 1_500_000
   const rows: Row[] = [
     { id: "a", userId: "sigue", year: 2026, month: 10, globalLimit: Money.of(1_000_000, "CLP"), followsIncome: true, mode: "calendar" },
     { id: "b", userId: "manual", year: 2026, month: 10, globalLimit: Money.of(800_000, "CLP"), followsIncome: false, mode: "calendar" },
   ]
   const sueldo = (userId: string): IncomeSource => ({
     id: `sueldo-${userId}`, userId, name: "Sueldo", categoryId: "sueldo", currency: "CLP",
-    amount: Money.of(1_500_000, "CLP"), dayOfMonth: 5, startsOn: "2026-01-01", endsOn: null, amounts: [],
+    amount: Money.of(programado, "CLP"), dayOfMonth: 5, startsOn: "2026-01-01", endsOn: null, amounts: [],
   })
   const deps = {
     accounts: { async listByUser() { return [] } },
@@ -265,13 +321,16 @@ test("cron al empezar el período: sigue el tope con la marca; el manual y el qu
   const limit = (userId: string, month: number) =>
     rows.find((r) => r.userId === userId && r.year === 2026 && r.month === month)?.globalLimit.toMajor()
 
+  const esperado = formulaTope([programado], 1_000_000)
+  const manual = formulaTope([programado], 800_000, { manual: true })
   const out = await alignGlobalLimits(deps, ["sigue", "manual", "sin"], { today: "2026-11-01" })
+  const real = limit("sigue", 11)
 
   assert.deepEqual(out, { users: 1, adjusted: 1 })
-  assert.equal(limit("sigue", 11), 1_500_000) // fila propia del período nuevo, con la marca
+  assert.equal(real, esperado, "noviembre sin movimientos y sueldo programado")
   assert.equal(limit("sigue", 10), 1_000_000) // el período anterior no se pisa
   assert.equal(limit("manual", 11), undefined)
-  assert.equal(limit("manual", 10), 800_000)
+  assert.equal(limit("manual", 10), manual)
   assert.ok(!rows.some((r) => r.userId === "sin"))
   assert.ok(!rows.some((r) => r.mode === "card_cycle")) // el otro modo sin tope no recibe uno
 })

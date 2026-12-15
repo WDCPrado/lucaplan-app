@@ -13,9 +13,8 @@ const PUBLIC_ROUTES = [
   "/plugin/consent",
 ]
 
-// Deploy landing-only (ej. Railway como vitrina del proyecto open source):
-// con NEXT_PUBLIC_LANDING_ONLY=true existen la landing y /login (sin registro —
-// auth.ts cierra el sign-up); sin sesión, el resto de rutas vuelve a / en vez de /login.
+// Sin sesión, las rutas protegidas vuelven a la portada en vez de /login.
+// El permiso de registro se comprueba en el plugin de acceso por correo.
 const LANDING_ONLY = process.env.NEXT_PUBLIC_LANDING_ONLY === "true"
 
 export function proxy(request: NextRequest) {

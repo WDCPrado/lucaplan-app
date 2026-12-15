@@ -1,3 +1,4 @@
+import { z } from "zod"
 import { emailOTP } from "better-auth/plugins"
 import { APIError, createAuthMiddleware } from "better-auth/api"
 import { createRateWindow } from "../../../shared/rate-window.ts"
@@ -154,12 +155,17 @@ export function createLoginCodePlugin(
   }
   // Correo sin cuenta y registro cerrado: la misma respuesta que da better-auth con
   // `disableSignUp` (éxito sin código al pedirlo, código inválido al usarlo), sin revelar nada.
+  const emailFormat = z.email()
   const invalidOtp = { message: "Invalid OTP", code: "INVALID_OTP" }
   const gateSignUp = {
     matcher: (ctx: { path?: string }) =>
       ctx.path === "/email-otp/send-verification-otp" || ctx.path === "/sign-in/email-otp",
     handler: createAuthMiddleware(async (ctx) => {
-      const email = String((ctx.body as { email?: unknown } | undefined)?.email ?? "").toLowerCase()
+      // Validar el mismo formato que Better Auth antes de consultar cuentas o permisos.
+      const raw = (ctx.body as { email?: unknown } | undefined)?.email
+      const email = typeof raw === "string" ? raw.toLowerCase() : ""
+      if (!emailFormat.safeParse(email).success)
+        throw new APIError("BAD_REQUEST", { message: "Invalid email", code: "INVALID_EMAIL" })
       const reserved = env.RAILWAY_ENVIRONMENT_NAME === "development" && email === demoEmail
       if (!env.RAILWAY_ENVIRONMENT_NAME && isFixed(email)) {
         const host = ctx.headers?.get("host") ?? (ctx.request ? new URL(ctx.request.url).host : null)
@@ -169,7 +175,6 @@ export function createLoginCodePlugin(
           return ctx.json({ success: true })
         }
       }
-      if (!email) return
       const account = await ctx.context.internalAdapter.findUserByEmail(email)
       // Se comprueba también al canjear el código, por si cambió la cuenta o su rol.
       if (reserved) {

@@ -304,3 +304,14 @@ test("un código erróneo, agotado o vencido no revela si el correo está autori
   assert.equal(f.db.session.length, 0)
   assert.equal(f.db.user.length, 1)
 })
+
+test("un correo mal escrito recibe el mismo rechazo figure o no en la lista", async () => {
+  const f = fixture({ NODE_ENV: "production", WHITELIST_REGISTER: lista }, [demo()])
+  for (const email of [" ana@example.com ", " fuera@example.com ", " demo@lucaplan.cl "]) {
+    const respuesta = await f.send(email)
+    const error = await respuesta.json()
+    assert.deepEqual({ estado: respuesta.status, codigo: error.code }, { estado: 400, codigo: "INVALID_EMAIL" })
+    assert.deepEqual(restriccionesRegistro(decisiones.rechazo, await canjear(f, email)), [])
+  }
+  assert.equal(f.db.verification.length, 0)
+})

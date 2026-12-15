@@ -328,7 +328,7 @@ function CodeStep({
         </p>
       )}
       <p className="text-callout break-words text-ink-2">
-        {signupOpen ? "Te enviamos" : "Si tienes cuenta, te enviamos"} un
+        {signupOpen ? "Te enviamos" : "Si tu correo tiene acceso, te enviamos"} un
         código a{" "}
         <span className="font-semibold text-foreground">{maskEmail(email)}</span>.
         Vale 10 minutos.

@@ -70,7 +70,10 @@ export function ProviderPicker({
   onSelect: (value: string) => void
 }) {
   return (
-    <ModalSection title="Proveedor de correo">
+    <ModalSection
+      title="Proveedor de correo"
+      footer="Al continuar, elige la dirección que recibe los avisos del banco."
+    >
       <OptionRows
         options={providers.map((p) => ({ value: p.key, label: p.name }))}
         selected={selected}
@@ -110,12 +113,14 @@ export function OptionRows({
           isSelected && "font-semibold"
         )}
       >
-        <span className="min-w-0 flex-1 wrap-anywhere">{option.label}</span>
-        {option.hint && (
-          <span className="shrink-0 text-caption text-muted-foreground">
-            {option.hint}
-          </span>
-        )}
+        <span className="flex min-w-0 flex-1 flex-col gap-1 wrap-anywhere sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+          <span className="min-w-0">{option.label}</span>
+          {option.hint && (
+            <span className="text-caption text-muted-foreground sm:shrink-0">
+              {option.hint}
+            </span>
+          )}
+        </span>
         {isSelected && (
           <Check className="size-5 shrink-0 text-primary" aria-hidden />
         )}
@@ -221,8 +226,7 @@ export function ChangeSource({
   const target = others.find(
     (m) => m.id === (destination?.id ?? selected) && m.status === "active"
   )
-  const label =
-    suggested && !destination ? "Revisar cambio de correo" : "Cambiar correo"
+  const label = "Cambiar correo"
 
   async function confirm() {
     if (!target || busy) return
@@ -257,7 +261,10 @@ export function ChangeSource({
           variant="link"
           disabled={busy}
           aria-label={`${label} de ${bank.bankName}`}
-          className={cn("h-11 px-3", destination && "-mx-3")}
+          className={cn(
+            "h-auto min-h-11 max-w-full px-3 whitespace-normal",
+            destination && "-mx-3"
+          )}
         >
           {label}
         </Button>
@@ -266,9 +273,9 @@ export function ChangeSource({
         <AlertDialogHeader>
           <AlertDialogTitle>Cambiar correo de {bank.bankName}</AlertDialogTitle>
           <AlertDialogDescription>
-            El correo actual es {mailboxLabel(from, status)}. El cambio incluye
-            la cuenta y sus tarjetas, conserva el historial y no modifica el
-            correo registrado en el banco.
+            Ahora leemos los avisos en {mailboxLabel(from, status)}. Cambiar el
+            correo aquí conserva tu historial y tus tarjetas. La dirección
+            registrada en el banco seguirá igual.
             {destination &&
               " Se descartarán los cambios de esta configuración pendiente."}
           </AlertDialogDescription>
@@ -284,7 +291,7 @@ export function ChangeSource({
             title="¿Dónde llegan ahora los avisos?"
             footer={
               providers.length
-                ? "Si conectas otro correo, podrás elegirlo al volver."
+                ? "Elige la dirección en Gmail u Outlook. Al volver, selecciónala y confirma el cambio."
                 : undefined
             }
           >

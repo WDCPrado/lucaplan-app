@@ -160,6 +160,14 @@ export function createLoginCodePlugin(
     handler: createAuthMiddleware(async (ctx) => {
       const email = String((ctx.body as { email?: unknown } | undefined)?.email ?? "").toLowerCase()
       const reserved = env.RAILWAY_ENVIRONMENT_NAME === "development" && email === demoEmail
+      if (!env.RAILWAY_ENVIRONMENT_NAME && isFixed(email)) {
+        const host = ctx.headers?.get("host") ?? (ctx.request ? new URL(ctx.request.url).host : null)
+        if (!localDemoLogin(host, env)) {
+          if (ctx.path === "/sign-in/email-otp")
+            throw new APIError("BAD_REQUEST", { message: "Invalid OTP", code: "INVALID_OTP" })
+          return ctx.json({ success: true })
+        }
+      }
       if (!email || (!reserved && !setup)) return
       const account = await ctx.context.internalAdapter.findUserByEmail(email)
       // Se comprueba también al canjear el código, por si cambió la cuenta o su rol.

@@ -226,8 +226,7 @@ export function ChangeSource({
   const target = others.find(
     (m) => m.id === (destination?.id ?? selected) && m.status === "active"
   )
-  const label =
-    suggested && !destination ? "Revisar cambio de correo" : "Cambiar correo"
+  const label = "Cambiar correo"
 
   async function confirm() {
     if (!target || busy) return
@@ -274,9 +273,9 @@ export function ChangeSource({
         <AlertDialogHeader>
           <AlertDialogTitle>Cambiar correo de {bank.bankName}</AlertDialogTitle>
           <AlertDialogDescription>
-            El correo actual es {mailboxLabel(from, status)}. El cambio incluye
-            la cuenta y sus tarjetas, conserva el historial y no modifica el
-            correo registrado en el banco.
+            Ahora leemos los avisos en {mailboxLabel(from, status)}. Cambiar el
+            correo aquí conserva tu historial y tus tarjetas. La dirección
+            registrada en el banco seguirá igual.
             {destination &&
               " Se descartarán los cambios de esta configuración pendiente."}
           </AlertDialogDescription>

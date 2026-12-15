@@ -143,12 +143,16 @@ cuenta; en cuanto se crea la primera, `/setup` deja de existir.
 
 ### Registro de más personas
 
-El registro lo controla `SIGNUP_OPEN`:
+Para permitir el registro de personas concretas, configura estas variables en el servidor y vuelve a desplegar el servicio.
 
-- `SIGNUP_OPEN=true` (exacto): un correo nuevo recibe su código y su cuenta se crea al verificarlo.
-- Cualquier otro valor lo deja cerrado. Una cuenta se crea entonces a mano con
-  `pnpm create:account --db-prod "postgresql://..." --email persona@example.com`.
-- En local (`NODE_ENV=development` sin `RAILWAY_ENVIRONMENT_NAME`) siempre está abierto.
+```dotenv
+SIGNUP_OPEN=false
+WHITELIST_REGISTER=ana@example.com,luis@example.org
+```
+
+Cada persona entra por `/login` y crea su cuenta al verificar el código. Una lista vacía mantiene cerrado el registro. Quitar un correo no suspende una cuenta existente. También puedes crear una cuenta a mano con `pnpm create:account --db-prod "postgresql://..." --email persona@example.com`.
+
+`SIGNUP_OPEN=true` abre el registro a todos, incluso si hay lista. En local (`NODE_ENV=development` sin `RAILWAY_ENVIRONMENT_NAME`) siempre está abierto.
 
 Se entra con un **código de 6 dígitos por correo** (Resend). En local, sin `RESEND_API_KEY`, el
 código sale en la consola del servidor. Detalle en [docs/login-code.md](docs/login-code.md).
@@ -230,7 +234,8 @@ Opcionales (las de OpenAI, Outlook, Gmail y Resend también se cargan desde [Aju
 
 | Variable | Para qué |
 | --- | --- |
-| `SIGNUP_OPEN` | `true` abre el registro. |
+| `SIGNUP_OPEN` | `true` abre el registro a todos. |
+| `WHITELIST_REGISTER` | Correos autorizados para registrarse cuando el registro público está cerrado, separados por comas. |
 | `RESEND_API_KEY`, `RESEND_FROM` | Envío del código de acceso. En producción se requiere la clave. El [remitente](docs/login-code.md#envío-con-resend) es opcional. |
 | `OPENAI_API_KEY`, `OPENAI_MODEL` | Categorización con IA (modelo por defecto: `gpt-4o-mini`). |
 | `OUTLOOK_CLIENT_ID`, `OUTLOOK_CLIENT_SECRET`, `OUTLOOK_TENANT` | Conexión de correo. El tenant por defecto es `consumers`. |

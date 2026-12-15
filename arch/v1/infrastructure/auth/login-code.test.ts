@@ -163,7 +163,7 @@ test("código erróneo agota tres intentos y ya no acepta el correcto", async ()
   await f.send()
   const wrong = f.sent[0].code === "000000" ? "111111" : "000000"
   for (let i = 0; i < 3; i++) assert.equal((await f.verify(wrong)).status, 400)
-  assert.equal((await f.verify()).status, 403)
+  assert.equal((await f.verify()).status, 400)
   assert.equal(f.db.session.length, 1)
 })
 

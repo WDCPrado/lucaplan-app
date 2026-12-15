@@ -127,3 +127,44 @@ for (const [nombre, escenario, decision] of casos) {
     assert.deepEqual(restricciones(decision, movimientos), [])
   })
 }
+
+function restriccionesAvisos(esperado: boolean, activo: boolean) {
+  return esperado === activo ? [] : ["El estado de los avisos no coincide con la suscripción"]
+}
+
+test("Modelo · solo una suscripción vigente y configurada tiene avisos activos", () => {
+  if (!isDeepStrictEqual(restriccionesAvisos(true, true), []))
+    throw new Error("Se ocultó una suscripción activa")
+  if (!isDeepStrictEqual(restriccionesAvisos(false, true), ["El estado de los avisos no coincide con la suscripción"]))
+    throw new Error("Se mostró una suscripción vencida")
+})
+
+async function avisosActivos(ms: number, configurado: boolean, status: EmailMailbox["status"]) {
+  const { getEmailConnectionView } = await import("./email-connection-use-cases.ts")
+  const { deps } = preparar({
+    origen: {
+      emailProvider: "gmail", subscriptionId: "gmail:origen", status,
+      subscriptionExpiresAt: new Date(+creado + ms),
+    },
+    vinculo: { bankId: null },
+  })
+  const view = await getEmailConnectionView({
+    ...deps,
+    store: { listInstruments: async () => ({ accounts: [], buckets: [] }) },
+    webhookConfigured: provider => provider === "gmail" && configurado,
+  }, usuario)
+  return view.mailboxes[0].webhookActive
+}
+
+for (const [nombre, ms, configurado, estado, esperado] of [
+  ["Un milisegundo antes del vencimiento los avisos siguen activos", 1, true, "active", true],
+  ["Los avisos dejan de estar activos al vencer", 0, true, "active", false],
+  ["Una suscripción vencida queda inactiva", -1, true, "active", false],
+  ["Quitar Pub/Sub desactiva los avisos aunque quede un identificador", 1, false, "active", false],
+  ["Una autorización revocada no muestra avisos activos", 1, true, "reauth_required", false],
+] as const) {
+  test(nombre, async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: +creado })
+    assert.deepEqual(restriccionesAvisos(esperado, await avisosActivos(ms, configurado, estado)), [])
+  })
+}

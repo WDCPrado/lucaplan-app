@@ -10,7 +10,7 @@
 import type { BankMailProvider } from "../../../domain/finance/email-connection.domain.ts"
 import { EmailConnectionNotFoundError } from "../../../domain/finance/email-connection.domain.ts"
 import { prisma } from "../../database/prisma/client.ts"
-import { gmailMailProvider } from "../gmail/gmail.provider.ts"
+import { gmailMailProvider, gmailPushConfigured } from "../gmail/gmail.provider.ts"
 import { gmailOAuth } from "../gmail/gmail-oauth.ts"
 import { msgraphMailProvider } from "../outlook/msgraph.provider.ts"
 import { outlookOAuth } from "../outlook/outlook-oauth.ts"
@@ -49,6 +49,11 @@ export const DEFAULT_EMAIL_PROVIDER = OUTLOOK.key
 // Los mismos helpers de `providers.ts`, ya atados al catálogo real.
 export function emailProvider(key: string): EmailProviderDefinition {
   return emailProviderByKey(key, EMAIL_PROVIDER_REGISTRY)
+}
+
+export function webhookConfigured(provider: string) {
+  if (provider === GMAIL.key) return gmailPushConfigured()
+  return provider === OUTLOOK.key && Boolean(process.env.OUTLOOK_WEBHOOK_URL?.trim())
 }
 
 export function emailProviders() {

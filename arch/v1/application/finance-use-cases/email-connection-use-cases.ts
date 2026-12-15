@@ -1682,7 +1682,10 @@ export type EmailConnectionViewDTO = {
 }
 
 export async function getEmailConnectionView(
-  deps: Pick<EmailConnectionDeps, "mailboxes" | "links" | "registry" | "store">,
+  deps: Pick<EmailConnectionDeps, "mailboxes" | "links" | "registry"> & {
+    store: Pick<EmailSetupStore, "listInstruments">
+    webhookConfigured: (provider: string) => boolean
+  },
   userId: string
 ): Promise<EmailConnectionViewDTO> {
   const [mailboxes, links] = await Promise.all([
@@ -1694,6 +1697,7 @@ export async function getEmailConnectionView(
     const refs = await sourceInstruments(deps.store, link)
     return [link.id, refs.map(({kind, ref}) => ({kind, last4: ref.slice(-4)}))] as const
   })))
+  const now = Date.now()
   return {
     mailboxes: mailboxes.map((m) => ({
       id: m.id,
@@ -1703,7 +1707,11 @@ export async function getEmailConnectionView(
       lastSyncedAt: m.lastSyncedAt?.toISOString() ?? null,
       lastError: m.lastError,
       discardedCount: m.discardedCount,
-      webhookActive: Boolean(m.subscriptionId),
+      webhookActive:
+        m.status === "active" &&
+        Boolean(m.subscriptionId) &&
+        (m.subscriptionExpiresAt?.getTime() ?? 0) > now &&
+        deps.webhookConfigured(m.emailProvider),
       banks: links
         .filter((l) => l.mailboxId === m.id)
         .map((l) => {

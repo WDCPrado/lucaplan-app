@@ -55,7 +55,7 @@ export function identity(
 }
 
 export async function sourceInstruments(
-  store: EmailSetupStore,
+  store: Pick<EmailSetupStore, "listInstruments">,
   link: EmailBankLink
 ) {
   if (!link.bankId) return []

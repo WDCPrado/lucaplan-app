@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { createHash } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
 import test, { type TestContext } from "node:test"
 import { isDeepStrictEqual } from "node:util"
 import { EmailReauthRequiredError } from "../../../domain/finance/email-connection.domain.ts"
@@ -7,7 +7,7 @@ import { EMAIL_PURPOSE, decryptSecret, encryptSecret } from "../../crypto/secret
 import { prisma } from "../../database/prisma/client.ts"
 import { msgraphMailProvider } from "../outlook/msgraph.provider.ts"
 import { gmailOAuth, refreshTokens } from "./gmail-oauth.ts"
-import { gmailMailProvider } from "./gmail.provider.ts"
+import { gmailMailProvider, gmailPushConfigured } from "./gmail.provider.ts"
 
 const lectura = "https://www.googleapis.com/auth/gmail.readonly"
 const escritura = "https://www.googleapis.com/auth/gmail.modify"
@@ -96,11 +96,14 @@ test("Sin tema Gmail queda manual y con avisos incompletos nunca intenta activar
   })
   const consultar = t.mock.fn(async () => null)
   simularBuzones(t, { findUnique: consultar })
+  assert.equal(gmailPushConfigured(), false)
   assert.equal(await gmailMailProvider.ensureSubscription("demo"), null)
   process.env.GMAIL_PUBSUB_TOPIC = "projects/demo/topics/avisos"
+  assert.equal(gmailPushConfigured(), true)
   for (const key of requisitos) {
     const original = process.env[key]!
     process.env[key] = " "
+    assert.equal(gmailPushConfigured(), false)
     await assert.rejects(gmailMailProvider.ensureSubscription("demo"), /configuración/i)
     process.env[key] = original
   }
@@ -110,7 +113,7 @@ test("Sin tema Gmail queda manual y con avisos incompletos nunca intenta activar
 test("Una renovación tardía de Outlook no pisa ni usa la autorización de Gmail tras reconectar", async (t) => {
   entorno(t, {
     OUTLOOK_CLIENT_ID: "app", OUTLOOK_CLIENT_SECRET: "secreto", OUTLOOK_TENANT: "consumers",
-    BANCOCHILE_ENC_KEY: "llave-de-prueba-de-al-menos-32-caracteres",
+    BANCOCHILE_ENC_KEY: randomBytes(32).toString("base64"),
   })
   function buzon(provider: string) {
     const { enc, iv } = encryptSecret(provider, EMAIL_PURPOSE)
@@ -137,7 +140,7 @@ test("Una renovación tardía de Outlook no pisa ni usa la autorización de Gmai
     }
     return Response.json({ value: [] })
   })
-  const leer = () => msgraphMailProvider.listMessagesSince(fila.id, new Date())
+  const leer = () => msgraphMailProvider.listMessagesSince(fila.id, new Date("2026-07-01T00:00:00Z"))
   await assert.rejects(leer())
   assert.equal(decryptSecret(fila.refreshTokenEnc, fila.refreshTokenIv, EMAIL_PURPOSE), "gmail")
   await assert.rejects(leer())

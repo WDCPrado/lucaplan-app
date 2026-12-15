@@ -50,6 +50,15 @@ function api(mailboxId: string) {
   return createGmailApi(authenticatedRequest(mailboxId))
 }
 
+export function gmailPushConfigured() {
+  return Boolean(
+    process.env.GMAIL_PUBSUB_TOPIC?.trim() &&
+    process.env.GMAIL_PUBSUB_SUBSCRIPTION?.trim() &&
+    process.env.GMAIL_PUSH_SERVICE_ACCOUNT?.trim() &&
+    process.env.GMAIL_WEBHOOK_URL?.trim()
+  )
+}
+
 export const gmailMailProvider: BankMailProvider = {
   listMessagesSince(mailboxId, since, until, senders) {
     return api(mailboxId).listMessagesSince(since, until, senders)
@@ -70,9 +79,7 @@ export const gmailMailProvider: BankMailProvider = {
   async ensureSubscription(mailboxId) {
     const topic = process.env.GMAIL_PUBSUB_TOPIC?.trim()
     if (!topic) return null
-    if (!process.env.GMAIL_PUBSUB_SUBSCRIPTION?.trim() ||
-        !process.env.GMAIL_PUSH_SERVICE_ACCOUNT?.trim() ||
-        !process.env.GMAIL_WEBHOOK_URL?.trim())
+    if (!gmailPushConfigured())
       throw new Error("La configuración de avisos de Gmail está incompleta")
     const expiresAt = await api(mailboxId).watch(topic)
     return { subscriptionId: `gmail:${mailboxId}`, expiresAt }

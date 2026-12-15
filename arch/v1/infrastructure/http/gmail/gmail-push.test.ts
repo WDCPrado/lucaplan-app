@@ -1,4 +1,4 @@
-import test from "node:test"
+import test, { mock } from "node:test"
 import assert from "node:assert/strict"
 import { isDeepStrictEqual } from "node:util"
 import { generateKeyPair, SignJWT } from "jose"
@@ -8,12 +8,15 @@ const account = "push@example.iam.gserviceaccount.com"
 const issuer = "https://accounts.google.com"
 const subscription = "projects/demo/subscriptions/gmail"
 const { publicKey, privateKey } = await generateKeyPair("RS256")
+const now = Date.parse("2026-12-10T12:00:00Z")
+mock.timers.enable({ apis: ["Date"], now })
+test.after(() => mock.timers.reset())
 const claims = {
   email: account,
   email_verified: true,
   iss: issuer,
   aud: audience,
-  exp: Math.floor(Date.now() / 1000) + 300,
+  exp: now / 1000 + 1,
 }
 const cases = [
   ["firma y cuenta de servicio válidas", {}, 204],
@@ -21,7 +24,8 @@ const cases = [
   ["cuenta de servicio ajena", { email: "otra@example.test" }, 401],
   ["identidad sin verificar", { email_verified: false }, 401],
   ["emisor ajeno", { iss: "https://otro.test" }, 401],
-  ["token vencido", { exp: 1 }, 401],
+  ["token vencido hace un segundo", { exp: now / 1000 - 1 }, 401],
+  ["vence en este segundo", { exp: now / 1000 }, 401],
   ["token sin caducidad", { exp: undefined }, 401],
 ] as const
 

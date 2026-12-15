@@ -5,6 +5,7 @@ import { parseBancoChileEmail } from "./bancochile-email-map.ts"
 import { parseBiceEmail } from "./bice-email-map.ts"
 import { parseMachbankEmail } from "./machbank-email-map.ts"
 import { routeEmail } from "./bank-email-registry.ts"
+import { detectCandidates } from "./bancochile-email-candidates.ts"
 
 // Solo plantillas sintéticas. Los parsers se importan de módulos existentes, sin depender del
 // nuevo dominio: su rojo debe mostrar la diferencia del evento, no un error de importación.
@@ -47,6 +48,39 @@ const plantillas = [
   { banco: "BICE", parse: parseBiceEmail, mensaje: bice, bankKey: "bancochile", instrument: { kind: "checking", ref: ORIGEN } },
   { banco: "MACH", parse: parseMachbankEmail, mensaje: mach, bankKey: "bice", instrument: { kind: "primary_checking" } },
 ]
+
+for (const encabezado of ["Origen", ""]) {
+  for (const [origen, ref] of [
+    [filas([["Nº de Cuenta", ORIGEN]]), ORIGEN],
+    ["<p>Cuenta terminada en 1234</p>", "1234"],
+    ["", null],
+  ] as const) {
+    test(`Chile: Datos del destinatario no aporta candidatos de origen (${encabezado || "sin sección"}, ${ref || "sin cuenta"})`, () => {
+      const parsed = parseBancoChileEmail({
+        ...chile,
+        htmlBody: `${encabezado ? `<p>${encabezado}</p>` : ""}${origen}${filas([
+          ["Datos del destinatario"], ["Nombre y Apellido", NOMBRE],
+          ["RUT", RUT], ["Nº de Cuenta", "98761234"],
+          ["Banco", "Banco BCI/MACHBANK"], ["Monto", "$12.500"],
+          ["N° de operación", "20812345"],
+        ])}`,
+      })
+      assert.deepEqual(detectCandidates([parsed]).candidates, ref ? [{
+        kind: "checking", ref, last4: ref.slice(-4), movementCount: 1,
+      }] : [])
+      if (!ref) {
+        assert.deepEqual(parsed, { ok: false, reason: "sin_instrumento" })
+        return
+      }
+      assert.ok(parsed.ok)
+      assert.deepEqual(parsed.event.instrument, { kind: "checking", ref })
+      assert.deepEqual(parsed.event.destination, {
+        bankKey: "machbank", accountNumber: "98761234", rut: "11111111-1",
+      })
+      assert.equal(parsed.event.externalId, "email:tef:20812345")
+    })
+  }
+}
 
 for (const plantilla of plantillas) {
   test(`${plantilla.banco}: la transferencia saliente expone el destino canónico en memoria y mantiene el cargo en su origen`, () => {

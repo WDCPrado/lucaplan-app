@@ -162,3 +162,17 @@ export function transferReview(directory: Directory, rows: TransferRow[]) {
     hasAmbiguous: unique.length !== suggestions.length,
   }
 }
+
+// Los cortes de cartola cierran movimientos. Un saldo informado al conectar
+// solo fija el inicio de la proyección y permite conservar el historial.
+export function ownCreditEffect(
+  date: Date,
+  received: Date,
+  cutoffs: (Date | null | undefined)[],
+  snapshot: Date
+): "skip" | "record" | "project" {
+  const day = date.toISOString().slice(0, 10)
+  if (cutoffs.some((c) => c && (received <= c || day < todayKey(c))))
+    return "skip"
+  return received <= snapshot || day < todayKey(snapshot) ? "record" : "project"
+}

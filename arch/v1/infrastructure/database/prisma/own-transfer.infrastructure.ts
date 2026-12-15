@@ -1,4 +1,4 @@
-import { creditOwnTransfer } from "./email-transfer.ts"
+import { creditOwnTransfers, type OwnCredit } from "./email-transfer.ts"
 import { Money } from "../../../domain/finance/money.ts"
 import { numberHash, rutHash } from "./transfer-identifiers.ts"
 import { scanTransferHistory } from "./scan-transfer-history.infrastructure.ts"
@@ -97,8 +97,16 @@ function transferStore(db: DB, userId: string): TransferStore {
   return {
     async read() {
       const directory = await readDirectory(db, userId)
+      const destinations: Prisma.TransactionWhereInput[] =
+        directory.targets.map((target) => ({
+          destinationBank: target.bankKey,
+          destinationHash: target.numberHash,
+        }))
+      if (directory.ownerRutHash)
+        destinations.push({ destinationRutHash: directory.ownerRutHash })
+      if (!destinations.length) return { directory, rows: [] }
       const movements = await db.transaction.findMany({
-        where: { ...reviewable, userId, account: { userId } },
+        where: { ...reviewable, userId, account: { userId }, OR: destinations },
         select: {
           id: true,
           accountId: true,
@@ -177,21 +185,22 @@ function transferStore(db: DB, userId: string): TransferStore {
             account: { select: { bank: { select: { provider: true } } } },
           },
         })
+        const batches = new Map<string, OwnCredit[]>()
         for (const debit of debits) {
           const destinationId = credits.get(debit.id)
           if (!destinationId || !debit.externalId) continue
-          await creditOwnTransfer(
-            db,
-            userId,
-            destinationId,
-            debit.account.bank.provider,
-            {
-              externalId: debit.externalId,
-              amount: Money.of(debit.amount.toString(), "CLP"),
-              date: debit.transactionDate,
-              bankReceivedAt: debit.bankReceivedAt ?? undefined,
-            }
-          )
+          const batch = batches.get(destinationId) ?? []
+          batch.push({
+            sourceBank: debit.account.bank.provider,
+            externalId: debit.externalId,
+            amount: Money.of(debit.amount.toString(), "CLP"),
+            date: debit.transactionDate,
+            bankReceivedAt: debit.bankReceivedAt ?? undefined,
+          })
+          batches.set(destinationId, batch)
+        }
+        for (const [destinationId, batch] of batches) {
+          await creditOwnTransfers(db, userId, destinationId, batch, "review")
         }
       }
       const { count } = await db.transaction.updateMany({

@@ -110,14 +110,35 @@ export function makeTransferHistoryStore(
     },
     async listMovements(userId, scope) {
       const result: TransferHistoryMovement[] = []
+      const accountIds = scope.accounts
+        .filter((a) => a.accountType === "checking" && a.currency === "CLP")
+        .map((a) => a.id)
+      if (!accountIds.length) return result
       let cursor: string | undefined
       for (;;) {
         const rows = await db.transaction.findMany({
-          // La elegibilidad y los cortes se aplican en el caso de uso. Aquí solo alcance y página.
+          // Prefiltro de eligible; el caso de uso conserva sus defensas y los cortes.
           where: {
             userId,
-            accountId: { in: scope.accounts.map((a) => a.id) },
-            account: sourceAccount(userId, scope),
+            accountId: { in: accountIds },
+            account: {
+              ...sourceAccount(userId, scope),
+              accountType: "checking",
+              currency: "CLP",
+            },
+            origin: "email",
+            direction: "debit",
+            currency: "CLP",
+            amount: { gt: 0 },
+            externalId: { not: null },
+            NOT: { externalId: "" },
+            status: "confirmed",
+            isInternal: false,
+            reconciliation: { equals: Prisma.DbNull },
+            destinationBank: null,
+            destinationHash: null,
+            destinationLast4: null,
+            destinationRutHash: null,
           },
           select: {
             id: true,

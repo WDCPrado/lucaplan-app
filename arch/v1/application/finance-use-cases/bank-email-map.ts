@@ -155,7 +155,7 @@ export function transferField(text: string, label: string): string | null {
 
 export function destinationSection(text: string): string | null {
   const match = text.match(
-    /(?:^|[\n|])[ \t]*(?:datos de |cuenta de )?destino\b[\s\S]{0,2000}/i
+    /(?:^|[\n|])[ \t]*(?:datos de(?:l)? |cuenta de )?(?:destino|destinatario)\b[\s\S]{0,2000}/i
   )
   return match?.[0] ?? null
 }
@@ -291,15 +291,16 @@ export function cleanupName(raw: string): string | null {
 
 // Sección de "Origen" del comprobante (acota de dónde sale la cuenta de cargo, para no confundirla
 // con la cuenta o tarjeta de destino). Cubre "Datos de Origen … Datos de Destino", "Origen …
-// Destino" y "Cuenta de origen … Cuenta de destino". Sin sección, se busca en todo el texto.
+// Destino", "Cuenta de origen … Cuenta de destino" y "Datos del destinatario". Sin sección,
+// se busca solo antes del destino.
 export function originSection(text: string): string {
-  const m = text.match(
+  // Con o sin origen explícito, el destino nunca puede convertirse en candidato de cargo.
+  const destination = destinationSection(text)
+  const source = destination ? text.slice(0, text.indexOf(destination)) : text
+  const m = source.match(
     /(?:datos de |cuenta de )?origen([\s\S]*?)(?=(?:datos de |cuenta de )?destino|$)/i
   )
-  if (m) return m[1]
-  // Sin origen explícito, el destino tampoco puede convertirse en candidato de cargo.
-  const destination = destinationSection(text)
-  return destination ? text.slice(0, text.indexOf(destination)) : text
+  return m ? m[1] : source
 }
 
 // Fecha del movimiento en el cuerpo ("dd/mm/yyyy" o "dd-mm-yyyy"); si no viene, la de recepción.

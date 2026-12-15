@@ -274,7 +274,8 @@ const sesion = async (
   env: Record<string, string>,
   email = "demo@lucaplan.cl",
   demo: { id: string; role: string } | null = { id: "u", role: "USER" },
-  beforeVerify?: (user: { role: string }) => void
+  beforeVerify?: (user: { role: string }) => void,
+  host = "localhost:3171"
 ) => {
   const sent: string[] = []
   const now = new Date()
@@ -300,7 +301,7 @@ const sesion = async (
   const post = (path: string, body: unknown) =>
     auth.handler(new Request(`http://localhost:3171/api/auth${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json", origin: "http://localhost:3171" },
+      headers: { host, "content-type": "application/json", origin: "http://localhost:3171" },
       body: JSON.stringify(body),
     }))
   await post("/email-otp/send-verification-otp", { email, type: "sign-in" })
@@ -361,4 +362,11 @@ test("en desarrollo local solo la cuenta demo entra con 000000 sin correo; otra 
     assert.notEqual(r.sent[0], "000000")
     assert.equal(r.ok, false)
   }
+})
+
+test("El acceso fijo de desarrollo tampoco funciona al enviar el formulario desde otro host", async () => {
+  const env = { NODE_ENV: "development" }
+  const result = await sesion(env, undefined, undefined, undefined, "otra-maquina.test:3171")
+  assert.equal(result.ok, false)
+  assert.deepEqual(result.sent, [])
 })

@@ -415,6 +415,8 @@ export async function connectMailbox(
       ...(existing.emailProvider !== input.emailProvider && {
         deltaLink: null, subscriptionId: null, subscriptionExpiresAt: null,
       }),
+      // Una baja de la misma dirección en otro perfil pudo detener el watch de Gmail.
+      ...(input.emailProvider === "gmail" && { subscriptionExpiresAt: null }),
       emailProvider: input.emailProvider,
       refreshToken: input.refreshToken,
       status: "active",
@@ -1027,6 +1029,11 @@ export type EmailSyncResult = {
   discarded: number // correos que ningún banco vinculado a este buzón reclama
 }
 
+function mergeMessages(messages: BankEmailMessage[], extra: BankEmailMessage[]) {
+  const seen = new Set(messages.map(message => message.id))
+  return messages.concat(extra.filter(message => !seen.has(message.id)))
+}
+
 // Una pasada por BUZÓN: trae los mensajes nuevos una sola vez y los reparte entre sus vínculos según
 // el banco que el enrutado les atribuya.
 export async function syncMailbox(
@@ -1035,11 +1042,8 @@ export async function syncMailbox(
   opts: {
     now?: Date
     messages?: BankEmailMessage[]
-    // Reproceso explícito desde una fecha: relee el buzón en vez de avanzar el delta, para
-    // recuperar correos que ya pasaron por el cursor y no dejaron movimiento (una plantilla que el
-    // parser todavía no reconocía). No toca el deltaLink, así que la sincronización normal sigue
-    // donde iba. Releer es seguro —`upsertMovements` no duplica y solo lo nuevo proyecta— pero
-    // traerse el buzón entero es caro: por eso la fecha es obligatoria en este modo.
+    // Releer avisos que antes no reconocíamos. Gmail también completa su historial
+    // pendiente porque puede funcionar sin Pub/Sub ni sincronización programada.
     reprocessSince?: Date
   } = {}
 ): Promise<EmailSyncResult> {
@@ -1057,10 +1061,14 @@ export async function syncMailbox(
   // Mensajes nuevos: los inyectados (webhook ya los trajo de Graph) o el delta guardado.
   let messages: BankEmailMessage[]
   let deltaLink = mailbox.deltaLink
+  const gmail = mailbox.emailProvider === "gmail"
+  const fallbackSince = opts.reprocessSince && opts.reprocessSince < mailbox.createdAt
+    ? opts.reprocessSince
+    : mailbox.createdAt
   try {
     if (opts.messages) {
       messages = opts.messages
-    } else if (opts.reprocessSince) {
+    } else if (opts.reprocessSince && !gmail) {
       if (recovery.length && !deltaLink) deltaLink = await deps.mail.startDelta(mailboxId, now)
       // Acotado a los remitentes de los bancos vinculados: releer el buzón entero para rescatar
       // unos pocos avisos serían miles de correos con cuerpo.
@@ -1077,18 +1085,22 @@ export async function syncMailbox(
         const res = await deps.mail.runDelta(mailbox.id, mailbox.deltaLink, senders)
         messages = res.messages
         deltaLink = res.deltaLink
+        if (gmail && opts.reprocessSince && senders.length) {
+          const recent = await deps.mail.listMessagesSince(mailboxId, opts.reprocessSince, undefined, senders)
+          messages = mergeMessages(messages, recent)
+        }
       } catch (error) {
         if (!(error instanceof EmailDeltaExpiredError)) throw error
         // Capturar primero evita perder correos entre la relectura y el nuevo cursor.
         deltaLink = await deps.mail.startDelta(mailbox.id, now)
         // lastSyncedAt también avanza con webhooks; no garantiza que el delta esté al día.
         messages = senders.length
-          ? await deps.mail.listMessagesSince(mailbox.id, mailbox.createdAt, undefined, senders)
+          ? await deps.mail.listMessagesSince(mailbox.id, fallbackSince, undefined, senders)
           : []
       }
     } else {
       // Sin estado delta (caso borde): releer desde la última sync o el inicio del mes.
-      const since = mailbox.lastSyncedAt ?? firstDayOfMonth(now)
+      const since = gmail ? fallbackSince : mailbox.lastSyncedAt ?? firstDayOfMonth(now)
       deltaLink = await deps.mail.startDelta(mailbox.id, now)
       messages = senders.length
         ? await deps.mail.listMessagesSince(mailbox.id, since, undefined, senders)
@@ -1100,8 +1112,7 @@ export async function syncMailbox(
       if (opts.reprocessSince && opts.reprocessSince <= link.replaySince!) continue
       const bank = bankByKey(link.bankProvider, registryOf(deps))
       const pending = await deps.mail.listMessagesSince(mailboxId, link.replaySince!, undefined, bank.senders)
-      const seen = new Set(messages.map(message => message.id))
-      messages = messages.concat(pending.filter(message => !seen.has(message.id)))
+      messages = mergeMessages(messages, pending)
     }
   } catch (e) {
     await markSyncError(deps, mailbox, e as Error)
@@ -1138,7 +1149,7 @@ export async function syncMailbox(
       const omitted = batch.length - events.length
       if (local.length === 1) omissions.set(local[0], omitted)
       else discarded += omitted
-      const sources = possible.length > 1 || !local.length
+      const sources = possible.length > 1 || !local.length || local[0].sourceChangedAt
         ? await Promise.all(possible.map(async link => ({ link, instruments: await sourceInstruments(store, link) })))
         : null
       for (const event of events) {
@@ -1491,7 +1502,7 @@ export async function markSyncError(
   mailbox: EmailMailbox,
   error: unknown
 ): Promise<void> {
-  if (error instanceof LockBusyError) return
+  if (error instanceof LockBusyError || error instanceof EmailConnectionNotFoundError) return
   const reauth = error instanceof Error && error.name === "EmailReauthRequiredError"
   const status = reauth ? "reauth_required" : "error"
   const lastError = reauth

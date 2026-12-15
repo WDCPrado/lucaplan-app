@@ -74,11 +74,16 @@ export function createGmailApi(request: RequestGmail) {
       for (const ref of refs) {
         if (!ref.id) throw new Error("Gmail no entregó el identificador del mensaje")
         ids.add(ref.id)
-        if (ids.size > MAX_MESSAGES) throw new Error("Se excedió el límite de mensajes de Gmail")
+        if (ids.size > MAX_MESSAGES) {
+          // Un historial demasiado grande se recupera con la búsqueda por remitentes.
+          if (resource === "history") throw new EmailDeltaExpiredError()
+          throw new Error("Se excedió el límite de mensajes de Gmail")
+        }
       }
       if (!data.nextPageToken) return { ids: [...ids], historyId: data.historyId }
       params.set("pageToken", data.nextPageToken)
     }
+    if (resource === "history") throw new EmailDeltaExpiredError()
     throw new Error("Se excedió el límite de páginas de Gmail")
   }
 

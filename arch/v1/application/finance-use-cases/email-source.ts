@@ -84,6 +84,12 @@ export function sourceForEvent(
   const owner = matchSource(sources, mailboxId,
     ref.kind === "primary_checking" ? ref.kind : identity(ref)
   )
+  // El buzón actual no acredita de quién eran los avisos sin número antes
+  // de un traslado, incluso si la cuenta que quedó en él nunca se movió.
+  if (
+    owner && ref.kind === "primary_checking" &&
+    sources.some(({ link }) => link.sourceChangedAt && event.receivedAt <= link.sourceChangedAt)
+  ) return null
   if (event.cashLeg && owner !== matchSource(sources, mailboxId, {
     kind: "checking", ref: event.cashLeg.ref,
   })) return null

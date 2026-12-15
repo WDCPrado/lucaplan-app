@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { createHash, randomBytes } from "node:crypto"
 import test, { type TestContext } from "node:test"
 import { isDeepStrictEqual } from "node:util"
-import { EmailReauthRequiredError } from "../../../domain/finance/email-connection.domain.ts"
+import { EmailConnectionNotFoundError, EmailReauthRequiredError } from "../../../domain/finance/email-connection.domain.ts"
 import { EMAIL_PURPOSE, decryptSecret, encryptSecret } from "../../crypto/secret-crypto.ts"
 import { prisma } from "../../database/prisma/client.ts"
 import { msgraphMailProvider } from "../outlook/msgraph.provider.ts"
@@ -109,6 +109,98 @@ test("Sin tema Gmail queda manual y con avisos incompletos nunca intenta activar
   }
   assert.equal(consultar.mock.callCount(), 0)
 })
+
+function restriccionesBaja(autorizado: boolean, lecturas: string[]) {
+  return !autorizado && lecturas.length ? ["Se siguió leyendo el buzón sin autorización"] : []
+}
+
+test("Modelo · la baja o reconexión de Gmail impide iniciar más lecturas con el permiso anterior", () => {
+  if (!isDeepStrictEqual(restriccionesBaja(true, ["full"]), []))
+    throw new Error("Se puede leer con autorización vigente")
+  if (!isDeepStrictEqual(restriccionesBaja(false, []), []))
+    throw new Error("La baja detiene la descarga")
+  if (!isDeepStrictEqual(restriccionesBaja(false, ["full"]), ["Se siguió leyendo el buzón sin autorización"]))
+    throw new Error("Una descarga después de la baja ya es demasiado")
+})
+
+for (const [escenario, momento, cambio] of [
+  ["Al desconectar Gmail durante el canje no se consulta el historial", "canje", "baja"],
+  ["Al reconectar Gmail durante el canje se descarta la renovación anterior", "canje", "reconexión"],
+  ["Al desconectar Gmail tras revisar remitentes no se descarga ningún cuerpo", "metadata", "baja"],
+  ["Al reconectar Gmail tras revisar remitentes el escaneo anterior se interrumpe", "metadata", "reconexión"],
+  ["Al desconectar Gmail entre lotes se detienen las descargas pendientes", "full", "baja"],
+  ["Una renovación propia de Gmail permite leer todos los avisos con una consulta por lote", "canje", "renovación"],
+] as const) {
+  test(escenario, async (t) => {
+    entorno(t, {
+      GMAIL_CLIENT_ID: "app", GMAIL_CLIENT_SECRET: "secreto",
+      BANCOCHILE_ENC_KEY: randomBytes(32).toString("base64"),
+    })
+    function buzon() {
+      const { enc, iv } = encryptSecret("permiso", EMAIL_PURPOSE)
+      return { id: "correo", emailProvider: "gmail", refreshTokenEnc: enc, refreshTokenIv: iv }
+    }
+    let fila: ReturnType<typeof buzon> | null = buzon()
+    const coincide = (where: Consulta["where"]) =>
+      Object.entries(where).every(([key, value]) => fila?.[key as keyof ReturnType<typeof buzon>] === value)
+    let consultas = 0
+    simularBuzones(t, {
+      findUnique: async ({ where }) => {
+        consultas++
+        return coincide(where) ? fila : null
+      },
+      updateMany: async ({ where, data }) => {
+        if (!fila || !coincide(where)) return { count: 0 }
+        fila = { ...fila, ...data }
+        return { count: 1 }
+      },
+    })
+    const banco = "avisos@banco.test"
+    const avisos = Array.from({ length: 6 }, (_, i) => ({ message: { id: String(i + 1) } }))
+    const lecturas: string[] = []
+    let corte: number | undefined
+    function cambiarPermiso() {
+      corte = lecturas.length
+      fila = cambio === "baja" ? null : buzon()
+    }
+    t.mock.method(globalThis, "fetch", async (url: string) => {
+      const { pathname, searchParams } = new URL(url)
+      const formato = searchParams.get("format") ?? pathname
+      lecturas.push(formato)
+      if (pathname === "/token") {
+        if (momento === "canje" && cambio !== "renovación") cambiarPermiso()
+        return Response.json({
+          access_token: "acceso", scope: lectura,
+          refresh_token: momento === "canje" && cambio !== "baja" ? "renovado" : undefined,
+        })
+      }
+      if (pathname.endsWith("/history"))
+        return Response.json({ history: [{ messagesAdded: avisos }], historyId: "42" })
+      const id = pathname.split("/").at(-1)
+      if (formato === momento && id === (momento === "metadata" ? "6" : "5")) cambiarPermiso()
+      return Response.json({
+        id, labelIds: ["INBOX"], internalDate: "1782900000000",
+        payload: {
+          headers: [{ name: "From", value: banco }],
+          mimeType: "text/plain", body: { data: Buffer.from("cargo").toString("base64url") },
+        },
+      })
+    })
+    const [resultado] = await Promise.allSettled([gmailMailProvider.runDelta("correo", "41", [banco])])
+    const posteriores = lecturas.slice(corte ?? lecturas.length)
+    assert.deepEqual(restriccionesBaja(corte === undefined, posteriores), [], JSON.stringify(posteriores))
+    if (cambio === "renovación") {
+      assert.equal(resultado.status, "fulfilled")
+      assert.equal(resultado.value.messages.length, 6)
+      assert.equal(consultas, 5) // Canje y una comprobación por cada uno de los cuatro lotes.
+      assert.equal(decryptSecret(fila.refreshTokenEnc, fila.refreshTokenIv, EMAIL_PURPOSE), "renovado")
+    } else {
+      assert.notEqual(corte, undefined)
+      assert.equal(resultado.status, "rejected")
+      assert.ok(resultado.reason instanceof EmailConnectionNotFoundError)
+    }
+  })
+}
 
 test("Una renovación tardía de Outlook no pisa ni usa la autorización de Gmail tras reconectar", async (t) => {
   entorno(t, {

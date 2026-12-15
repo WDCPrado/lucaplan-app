@@ -13,14 +13,20 @@ export async function POST(req: Request) {
     subscription: process.env.GMAIL_PUBSUB_SUBSCRIPTION?.trim() ?? "",
     async sync(address) {
       const deps = makeEmailConnectionDeps()
+      let failed = false
       for (const mailbox of await emailMailboxRepository.listGmailByAddress(
         address
       )) {
         if (mailbox.status === "reauth_required") continue
-        await withLock(`email:${mailbox.userId}`, () =>
-          syncMailbox(deps, mailbox.id)
-        )
+        try {
+          await withLock(`email:${mailbox.userId}`, () =>
+            syncMailbox(deps, mailbox.id)
+          )
+        } catch {
+          failed = true
+        }
       }
+      if (failed) throw new Error("Quedaron buzones de Gmail sin sincronizar")
     },
   })
 }

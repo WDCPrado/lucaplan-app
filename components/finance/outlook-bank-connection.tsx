@@ -1,6 +1,9 @@
 "use client"
 
 import { useCallback, useEffect, useId, useRef, useState } from "react"
+import { useForm, useWatch } from "react-hook-form"
+import { zodResolver } from "@hookform/resolvers/zod"
+import { z } from "zod"
 import {
   Check,
   CircleAlert,
@@ -27,12 +30,14 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import {
+  ResponsiveModal,
   ModalActions,
   ModalDangerRow,
   ModalSection,
   modalActionRow,
   modalRow,
 } from "@/components/ui/responsive-modal"
+import { FinanceField } from "./finance-form-field"
 import { DateTimePicker } from "./date-picker"
 import type { EmailSourceChange } from "@/arch/v1/domain/finance/email-connection.domain"
 import type { CurrencyCode } from "@/arch/v1/domain/finance/money"
@@ -204,7 +209,9 @@ export function OutlookBankConnection({
   resumeLinkId,
   onImportingChange,
   inline = false,
+  children,
 }: {
+  children?: React.ReactNode
   status: OutlookStatus | null
   onReload: () => Promise<void>
   onImported?: () => void
@@ -619,7 +626,9 @@ export function OutlookBankConnection({
             <div className={ROW}>
               <Check className="size-5 shrink-0 text-success" aria-hidden />
               <div className="min-w-0">
-                <p className="font-semibold">{pending.bankName}</p>
+                <p className="font-semibold wrap-anywhere">
+                  {pending.bankName}
+                </p>
                 <p className="text-callout wrap-anywhere text-muted-foreground">
                   {mailboxLabel(pending.mailbox, status)}
                 </p>
@@ -641,6 +650,7 @@ export function OutlookBankConnection({
               </div>
             )}
           </ModalSection>
+          {children}
           {cancelPending}
           {scanError && (
             <ModalActions
@@ -687,7 +697,7 @@ export function OutlookBankConnection({
         (!c.ambiguous && !checked.conflicts.some((v) => v.linkId === c.linkId))
     )
     return (
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-6 wrap-anywhere">
         <ScanSummary scan={scan} bankName={pending.bankName} />
         {conflicts?.length ? (
           <ModalSection
@@ -751,6 +761,7 @@ export function OutlookBankConnection({
             El mismo motivo viaja además en el campo que lo causa (aria-describedby), que es donde
             se arregla y donde sí lo alcanza un lector de pantalla. */}
         {blockingHint && <BlockingHint>{blockingHint}</BlockingHint>}
+        {children}
         {cancelPending}
         <ModalActions
           primary={{
@@ -773,6 +784,7 @@ export function OutlookBankConnection({
           Luca Plan necesita acceso de solo lectura a tu correo para importar
           los avisos del banco. No puede enviar ni borrar correos.
         </Notice>
+        {children}
         {configuredProviders.length === 0 ? (
           <NotConfiguredNotice boxed />
         ) : (
@@ -793,6 +805,17 @@ export function OutlookBankConnection({
 
   return (
     <div className="flex flex-col gap-6">
+      <AddBankDialog
+        providers={configuredProviders}
+        status={status}
+        busy={busy}
+        showComingSoon={!inline}
+        onAdd={addBank}
+        onConnect={(bankProvider, label, provider) =>
+          connect(provider, { bankProvider, label })
+        }
+      />
+
       {mailboxes.map((mailbox) => (
         <MailboxSection
           key={mailbox.id}
@@ -808,18 +831,7 @@ export function OutlookBankConnection({
         />
       ))}
 
-      <AddBankSection
-        availableBanks={status.availableBanks}
-        providers={configuredProviders}
-        status={status}
-        allBanks={banks}
-        busy={busy}
-        showComingSoon={!inline}
-        onAdd={addBank}
-        onConnect={(bankProvider, label, provider) =>
-          connect(provider, { bankProvider, label })
-        }
-      />
+      {children}
 
       {/* Lo destructivo va al final, una fila por correo: nunca junto a la acción principal. */}
       {mailboxes.map((mailbox) => (
@@ -883,24 +895,45 @@ function NotConfiguredNotice({ boxed = false }: { boxed?: boolean }) {
   )
 }
 
-// Agregar un banco: se elige el banco Y de qué correo llegan sus avisos, en un solo lugar. Antes
-// eran dos entradas separadas —un botón dentro de cada correo y otra lista al pie— y desde el
-// segundo banco del catálogo se veían dos selectores casi idénticos sin decir a cuál correo iba
-// cada uno. Un correo ya autorizado no vuelve a pasar por OAuth; uno nuevo sí.
+function AddBankDialog(props: React.ComponentProps<typeof AddBankSection>) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <ModalSection>
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          className={ACTION_ROW}
+          disabled={props.busy}
+          onClick={() => setOpen(true)}
+        >
+          <Plus aria-hidden /> Agregar banco o correo
+        </button>
+      </ModalSection>
+      <ResponsiveModal
+        title="Agregar banco o correo"
+        open={open}
+        onOpenChange={setOpen}
+        dismissible={!props.busy}
+      >
+        <AddBankSection {...props} />
+      </ResponsiveModal>
+    </>
+  )
+}
+
+const connectionName = z.string().trim().max(24)
+
 function AddBankSection({
-  availableBanks,
   providers,
   status,
-  allBanks,
   busy,
   showComingSoon,
   onAdd,
   onConnect,
 }: {
-  availableBanks: { key: string; name: string }[]
-  providers: { key: string; name: string }[] // solo los configurados en el servidor
+  providers: { key: string; name: string }[]
   status: OutlookStatus
-  allBanks: OutlookBankDTO[]
   busy: boolean
   showComingSoon: boolean
   onAdd: (mailboxId: string, bankProvider: string, label: string | null) => void
@@ -910,36 +943,76 @@ function AddBankSection({
     provider: string
   ) => void
 }) {
-  const NEW_MAILBOX = "__new__"
-  const { mailboxes } = status
-  const [bank, setBank] = useState(availableBanks[0]?.key ?? "")
-  const [target, setTarget] = useState<string>(mailboxes[0]?.id ?? NEW_MAILBOX)
-  const [provider, setProvider] = useState(providers[0]?.key ?? "")
-  const [label, setLabel] = useState("")
-
-  // Solo para altas. Un cambio de correo sí admite otro vínculo del mismo banco.
-  function unavailableReason(mailbox: OutlookMailboxDTO) {
-    if (mailbox.status !== "active") return "Sin conexión"
-    if (mailbox.banks.some((b) => b.bankProvider === bank))
-      return "Ya conectado aquí"
-  }
-  // Ese banco ya viene de otro correo ⇒ la etiqueta es la que los distingue en toda la app.
-  const requiresLabel = allBanks.some((b) => b.bankProvider === bank)
-
-  // El correo elegido puede ya tener ese banco (el primero de cada lista suele ser justo la
-  // combinación que ya existe, y cambiar de banco puede invalidar el correo elegido antes): en ese
-  // caso el destino real es un correo nuevo, sin necesidad de sincronizar estados entre sí.
-  const targetMailbox = mailboxes.find(
-    (m) => m.id === target && !unavailableReason(m)
+  const uid = useId()
+  const { availableBanks, mailboxes } = status
+  const linkedBanks = new Set(
+    mailboxes.flatMap((m) => m.banks.map((b) => b.bankProvider))
   )
+  const schema = z
+    .object({
+      bank: z.string().min(1),
+      target: z.string(),
+      label: connectionName,
+    })
+    .refine(({ bank, label }) => !linkedBanks.has(bank) || !!label, {
+      path: ["label"],
+      message: "Escribe un nombre para distinguir esta conexión.",
+    })
+  const form = useForm<z.infer<typeof schema>>({
+    resolver: zodResolver(schema),
+    defaultValues: {
+      bank: availableBanks[0]?.key ?? "",
+      target: "",
+      label: "",
+    },
+    mode: "onChange",
+  })
+  const [bank, target] = useWatch({
+    control: form.control,
+    name: ["bank", "target"],
+  })
+  const labelError = form.formState.errors.label?.message
   const bankName = availableBanks.find((b) => b.key === bank)?.name ?? "banco"
-  const pickBank = availableBanks.length > 1
+  const existing = mailboxes.map((mailbox) => {
+    const connected = mailbox.banks.some((b) => b.bankProvider === bank)
+    const active = mailbox.status === "active"
+    return {
+      value: mailbox.id,
+      label: mailboxLabel(mailbox, status),
+      disabled: connected || !active,
+      hint: !active ? "Sin conexión" : connected ? "Ya conectado" : undefined,
+    }
+  })
+  const requiresLabel = linkedBanks.has(bank)
+  // La dirección nueva se elige en el proveedor. Un buzón autorizado se usa directamente.
+  const options = [
+    ...existing,
+    ...providers.map((p) => ({
+      value: `new:${p.key}`,
+      label: `Conectar otro correo con ${p.name}`,
+      disabled: false,
+    })),
+  ]
+  const selected =
+    options.find((o) => o.value === target && !o.disabled) ??
+    options.find((o) => !o.disabled)
+  const provider = providers.find((p) => selected?.value === `new:${p.key}`)
+  const disabled = busy || !selected || !form.formState.isValid
 
   return (
-    <>
-      {pickBank && (
+    <form
+      id={uid}
+      className="flex min-w-0 flex-col gap-4"
+      onSubmit={form.handleSubmit((values) => {
+        if (disabled || !selected) return
+        const name = requiresLabel ? values.label : null
+        if (provider) onConnect(bank, name, provider.key)
+        else onAdd(selected.value, bank, name)
+      })}
+    >
+      {availableBanks.length > 1 && (
         <ModalSection
-          title="Agregar un banco"
+          title="Banco"
           footer={showComingSoon ? COMING_SOON : undefined}
         >
           <OptionRows
@@ -948,89 +1021,76 @@ function AddBankSection({
               label: b.name,
             }))}
             selected={bank}
-            onSelect={setBank}
+            onSelect={(key) => {
+              if (key !== bank)
+                form.reset({
+                  bank: key,
+                  target: selected?.value ?? "",
+                  label: "",
+                })
+            }}
           />
         </ModalSection>
-      )}
-
-      <ModalSection
-        title={
-          pickBank
-            ? "¿A qué correo llegan sus avisos?"
-            : `¿A qué correo llegan los avisos de ${bankName}?`
-        }
-        footer={!pickBank && showComingSoon ? COMING_SOON : undefined}
-      >
-        <OptionRows
-          options={[
-            ...mailboxes.map((m) => ({
-              value: m.id,
-              label: mailboxLabel(m, status),
-              disabled: Boolean(unavailableReason(m)),
-              hint: unavailableReason(m),
-            })),
-            { value: NEW_MAILBOX, label: "Conectar un correo nuevo" },
-          ]}
-          selected={targetMailbox?.id ?? NEW_MAILBOX}
-          onSelect={setTarget}
-        />
-      </ModalSection>
-
-      {/* Conectar un correo nuevo pasa por OAuth; agregar un banco a uno ya autorizado, no. */}
-      {!targetMailbox && providers.length === 0 && (
-        <NotConfiguredNotice boxed />
-      )}
-
-      {!targetMailbox && providers.length > 0 && (
-        <ProviderPicker
-          providers={providers}
-          selected={provider}
-          onSelect={setProvider}
-        />
       )}
 
       {requiresLabel && (
-        <ModalSection
-          title="Etiqueta *"
-          footer={`Ya tienes ${bankName} conectado. Usa una etiqueta para distinguir esta conexión.`}
-        >
-          <Input
-            value={label}
-            onChange={(e) => setLabel(e.target.value)}
-            placeholder="Empresa, Personal…"
-            aria-label="Etiqueta"
-            required
-            maxLength={24}
-            className="h-11 px-4"
-          />
-        </ModalSection>
+        <p className="text-callout text-ink-2">
+          Estás agregando otra cuenta de {bankName}. Si solo cambió tu
+          dirección, vuelve y cambia el correo de la cuenta actual para
+          conservar su historial.
+        </p>
       )}
 
-      <ModalSection>
-        <button
-          type="button"
-          onClick={() =>
-            targetMailbox
-              ? onAdd(targetMailbox.id, bank, label.trim() || null)
-              : onConnect(bank, label.trim() || null, provider)
-          }
-          disabled={
-            busy ||
-            !bank ||
-            (!targetMailbox && !provider) ||
-            (requiresLabel && !label.trim())
-          }
-          className={ACTION_ROW}
-        >
-          {busy ? (
-            <Loader className="size-5 shrink-0 animate-spin" aria-hidden />
-          ) : (
-            <Plus className="size-5 shrink-0" aria-hidden />
-          )}
-          {targetMailbox ? `Agregar ${bankName}` : "Conectar otro correo"}
-        </button>
+      <ModalSection
+        title={`¿Dónde recibes los avisos de ${bankName}?`}
+        footer={
+          provider
+            ? `Al continuar, elige la dirección en ${provider.name} y autoriza la lectura de los avisos.`
+            : selected && "Este correo ya está autorizado."
+        }
+      >
+        <OptionRows
+          options={options}
+          selected={selected?.value ?? ""}
+          onSelect={(id) => form.setValue("target", id)}
+        />
       </ModalSection>
-    </>
+
+      {!providers.length && <NotConfiguredNotice boxed />}
+
+      {requiresLabel && (
+        <FinanceField
+          id={`${uid}-label`}
+          label="Nombre de la nueva conexión"
+          error={labelError}
+          required
+          hint={`Escribe un nombre para distinguir esta cuenta de la que ya tienes en ${bankName}.`}
+        >
+          <Input
+            {...form.register("label")}
+            id={`${uid}-label`}
+            aria-invalid={!!labelError}
+            aria-describedby={`${uid}-label-hint${labelError ? ` ${uid}-label-error` : ""}`}
+            placeholder="Por ejemplo, Empresa"
+            required
+            maxLength={connectionName.maxLength ?? undefined}
+            className="h-11"
+          />
+        </FinanceField>
+      )}
+
+      <ModalActions
+        primary={{
+          form: uid,
+          label: provider
+            ? `Continuar con ${provider.name}`
+            : `Agregar ${bankName}`,
+          busy,
+          disabled,
+        }}
+        className="mt-0"
+      />
+    </form>
   )
 }
 
@@ -1116,7 +1176,7 @@ function MailboxSection({
       {mailbox.banks.map((bank) => (
         <div key={bank.id} className="px-4 pt-2.5 pb-1">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <span className="font-semibold">{bank.bankName}</span>
+            <span className="font-semibold wrap-anywhere">{bank.bankName}</span>
           </div>
           <InstrumentList bank={bank} />
           <p className="text-caption text-ink-3">
@@ -1198,7 +1258,7 @@ function FirstBankPicker({
       />
       <ModalActions
         primary={{
-          label: "Conectar",
+          label: `Continuar con ${providers.find((p) => p.key === provider)?.name ?? "el proveedor"}`,
           plain: true,
           busy,
           onClick: () => onSubmit(selected, provider),

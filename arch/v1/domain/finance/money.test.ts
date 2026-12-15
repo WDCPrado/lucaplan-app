@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { Money, type CurrencyCode } from "./money.ts"
+import { CurrencyMismatchError, Money, type CurrencyCode } from "./money.ts"
 
 // Importe descompuesto a mano para no depender del parser de Money.
 function unidadesMinimas(unidades: number, centavos: number, moneda: CurrencyCode) {
@@ -29,6 +29,18 @@ test("Money: CLP sin decimales, USD con 2", () => {
   }
 })
 
+test("Una devolución conserva el signo y cada centavo al leer y guardar el importe", () => {
+  for (const entero of [0, 1, 19, 1_003]) {
+    for (let fraccion = 0; fraccion < 100; fraccion++) {
+      const texto = `-${entero}.${String(fraccion).padStart(2, "0")}`
+      const esperado = unidadesMinimas(-entero, -fraccion, "USD")
+      const real = Money.of(texto, "USD")
+      assert.equal(real.minor, esperado, texto)
+      assert.equal(real.toDecimalString(), esperado === BigInt(0) ? "0.00" : texto)
+    }
+  }
+})
+
 function suma(a: number, monedaA: CurrencyCode, b: number, monedaB: CurrencyCode) {
   return monedaA === monedaB ? a + b : /distinta moneda/
 }
@@ -50,6 +62,13 @@ test("Money: mezclar CLP + USD lanza error", () => {
   const esperado = suma(1_000, "CLP", 1, "USD")
   if (typeof esperado === "number") throw new Error("Se esperaba un rechazo por moneda")
   assert.throws(() => Money.of(1_000, "CLP").add(Money.of(1, "USD")), esperado)
+  const pesos = Money.of(1_000, "CLP")
+  const dolares = Money.of(1, "USD")
+  for (const [a, b] of [[pesos, dolares], [dolares, pesos]]) {
+    assert.throws(() => a.add(b), CurrencyMismatchError)
+    assert.throws(() => a.subtract(b), CurrencyMismatchError)
+    assert.throws(() => a.compare(b), CurrencyMismatchError)
+  }
 })
 
 function signo(pesos: number) {

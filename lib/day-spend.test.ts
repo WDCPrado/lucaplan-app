@@ -1,6 +1,7 @@
 // Corre con: node --test lib/day-spend.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { isDeepStrictEqual } from "node:util"
 import { dailyAllowance, dateOf, daysLeftIn } from "./day-spend.ts"
 
 const tx = (
@@ -24,8 +25,40 @@ const tx = (
   ...extra,
 })
 
+type Rango = { start: string; end: string }
+
+function restriccionesDias(rango: Rango, hoy: string, restantes: number) {
+  if (hoy < rango.start || hoy > rango.end)
+    return restantes === 0 ? [] : ["Se asignaron días fuera del período"]
+  const cierre = Date.parse(hoy) + (restantes - 1) * 86_400_000
+  return cierre === Date.parse(rango.end) ? [] : ["Los días no llegan al cierre inclusive"]
+}
+
+test("Modelo · el último día disponible es el cierre y hoy también cuenta", () => {
+  const rango = { start: "2028-02-28", end: "2028-03-01" }
+  const bisiesto = restriccionesDias(rango, "2028-02-28", 3)
+  if (!isDeepStrictEqual(bisiesto, [])) throw new Error(bisiesto.join(", "))
+  const corto = restriccionesDias(rango, "2028-02-28", 2)
+  if (!isDeepStrictEqual(corto, ["Los días no llegan al cierre inclusive"]))
+    throw new Error(`Se omitió el 29 de febrero y el modelo devolvió ${JSON.stringify(corto)}`)
+})
+
 test("dateOf lee la fecha civil del ISO sin pasar por la zona horaria", () => {
   assert.equal(dateOf(tx("2026-09-08", 1)), "2026-09-08")
+})
+
+test("Solo quedan días para gastar dentro del ciclo, incluso al cruzar febrero o fin de año", () => {
+  for (const rango of [
+    { start: "2026-12-23", end: "2027-01-22" },
+    { start: "2028-02-01", end: "2028-02-29" },
+    { start: "2028-02-29", end: "2028-02-29" },
+  ]) {
+    for (let dia = Date.parse(rango.start) - 86_400_000; dia <= Date.parse(rango.end) + 86_400_000; dia += 86_400_000) {
+      const hoy = new Date(dia).toISOString().slice(0, 10)
+      const dias = daysLeftIn(rango, hoy)
+      assert.deepEqual(restriccionesDias(rango, hoy, dias), [], JSON.stringify({ rango, hoy, dias }))
+    }
+  }
 })
 
 test("daysLeftIn cuenta desde hoy hasta el fin del rango, hoy incluido", () => {

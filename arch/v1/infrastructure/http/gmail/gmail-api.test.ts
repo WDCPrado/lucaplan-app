@@ -107,7 +107,7 @@ test("Al sincronizar se importa una sola vez cada aviso nuevo y se conserva el c
 test("Solo un historial vencido obliga a releer el buzón, un límite temporal permite reintentar", async () => {
   const { createGmailApi } = await import("./gmail-api.ts")
   async function historialVencido(status: number) {
-    const api = createGmailApi(async () => new Response("contenido privado", { status }))
+    const api = createGmailApi(async () => new Response("contenido privado", { status }), async () => {})
     const error = await api.runDelta(cursor, [banco]).catch((error: unknown) => error)
     assert.ok(error instanceof Error)
     assert.doesNotMatch(error.message, /contenido privado/)
@@ -166,4 +166,86 @@ test("Cuando el historial supera el límite, Gmail solicita recuperar por remite
   await assert.rejects(createGmailApi(request).runDelta(cursor, [banco]), EmailDeltaExpiredError)
   assert.deepEqual(restriccionesLecturas([], lecturas()), [])
   assert.equal(lecturas().length, 0)
+})
+
+type Respuesta = { status: number; reason: string }
+
+function errorGoogle({ status, reason }: Respuesta) {
+  return Response.json(
+    { error: { code: status, message: "detalle privado del buzón", errors: [{ reason }], status: "PERMISSION_DENIED" } },
+    { status }
+  )
+}
+
+// Gmail pide bajar el ritmo con 429 o con 403 y un motivo de límite. Solo eso se reintenta,
+// con espera creciente y como máximo 5 intentos; cualquier otra respuesta se entrega tal cual.
+function restriccionesReintento(respuestas: Respuesta[], { llamadas, esperas }: { llamadas: number; esperas: number[] }) {
+  const limita = ({ status, reason }: Respuesta) =>
+    status === 429 || (status === 403 && /rate_?limit/i.test(reason))
+  const errores = []
+  if (llamadas > 5) errores.push("Superó el tope de intentos")
+  if (respuestas.slice(0, llamadas - 1).some((r) => !limita(r)))
+    errores.push("Reintentó un error que no era por límite")
+  const ultima = respuestas[llamadas - 1]
+  if (ultima && limita(ultima) && llamadas < 5) errores.push("Se rindió antes del tope")
+  if (esperas.length !== llamadas - 1) errores.push("No esperó antes de cada reintento")
+  if (esperas.some((ms, i) => i > 0 && ms <= esperas[i - 1])) errores.push("La espera no crece")
+  return errores
+}
+
+test("Modelo · Gmail se reintenta solo cuando pide bajar el ritmo, con espera creciente y un tope", () => {
+  const limite = { status: 403, reason: "userRateLimitExceeded" }
+  const permiso = { status: 403, reason: "insufficientPermissions" }
+  const ok = { status: 200, reason: "" }
+  if (!isDeepStrictEqual(restriccionesReintento([limite, limite, ok], { llamadas: 3, esperas: [1000, 2000] }), []))
+    throw new Error("Dos límites y luego respuesta es el camino esperado")
+  if (!isDeepStrictEqual(restriccionesReintento([permiso, ok], { llamadas: 2, esperas: [1000] }), ["Reintentó un error que no era por límite"]))
+    throw new Error("Un 403 de permiso no se reintenta")
+  if (!isDeepStrictEqual(restriccionesReintento([limite, ok], { llamadas: 1, esperas: [] }), ["Se rindió antes del tope"]))
+    throw new Error("Un límite con intentos disponibles se reintenta")
+  if (!isDeepStrictEqual(restriccionesReintento([limite, limite, ok], { llamadas: 3, esperas: [2000, 1000] }), ["La espera no crece"]))
+    throw new Error("La espera debe crecer")
+})
+
+async function reintentos(respuestas: Respuesta[]) {
+  const { createGmailApi } = await import("./gmail-api.ts")
+  const { request } = buzon(() => Response.json({ messages: [{ id: "a" }] }))
+  let llamadas = 0
+  const esperas: number[] = []
+  const api = createGmailApi(
+    async (path) => {
+      if (!path.startsWith("messages?")) return request(path) // lecturas del aviso
+      const respuesta = respuestas[llamadas++]
+      return respuesta.status === 200 ? request(path) : errorGoogle(respuesta)
+    },
+    async (ms) => { esperas.push(ms) }
+  )
+  const resultado = await api.listMessagesSince(desde, hasta, [banco]).catch((e: unknown) => e)
+  return { resultado, llamadas, esperas }
+}
+
+test("Si Gmail responde 403 por límite de tasa en el escaneo inicial, espera y trae los avisos igual", async () => {
+  const limite = { status: 403, reason: "userRateLimitExceeded" }
+  const respuestas = [limite, limite, { status: 200, reason: "" }]
+  const real = await reintentos(respuestas)
+  assert.deepEqual(restriccionesReintento(respuestas, real), [])
+  assert.ok(Array.isArray(real.resultado))
+  assert.deepEqual(real.resultado.map((m) => m.id), ["a"])
+})
+
+test("Un 403 de Gmail que no es por límite falla al tiro y deja el motivo sin el texto de Google", async () => {
+  const permiso = { status: 403, reason: "insufficientPermissions" }
+  const respuestas = [permiso]
+  const real = await reintentos(respuestas)
+  assert.deepEqual(restriccionesReintento(respuestas, real), [])
+  assert.ok(real.resultado instanceof Error)
+  assert.equal(real.resultado.message, "Gmail respondió 403 (insufficientPermissions)")
+})
+
+test("Si Gmail sigue limitando tras los reintentos, el escaneo falla con el motivo", async () => {
+  const respuestas = Array.from({ length: 6 }, () => ({ status: 403, reason: "userRateLimitExceeded" }))
+  const real = await reintentos(respuestas)
+  assert.deepEqual(restriccionesReintento(respuestas, real), [])
+  assert.ok(real.resultado instanceof Error)
+  assert.equal(real.resultado.message, "Gmail respondió 403 (userRateLimitExceeded)")
 })

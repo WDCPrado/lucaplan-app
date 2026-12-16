@@ -15,7 +15,7 @@ const MAX_MESSAGES = 2000
 const PARALLEL_READS = 5
 // Gmail limita las consultas por usuario y por segundo. El escaneo inicial lee varios bancos
 // a la vez y puede pasarse: Google pide esperar y reintentar con espera creciente.
-const RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000]
+const RETRY_DELAYS_MS = [500, 1_000, 2_000, 4_000]
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 async function inBatches<T, U>(items: T[], read: (item: T) => Promise<U | null>) {
@@ -84,7 +84,7 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
     for (const delay of RETRY_DELAYS_MS) {
       const res = await send(path, init)
       if (!(await rateLimited(res))) return res
-      await wait(delay + Math.random() * 500)
+      await wait(delay + Math.random() * delay) // azar amplio: las lecturas paralelas no vuelven juntas
     }
     return send(path, init)
   }

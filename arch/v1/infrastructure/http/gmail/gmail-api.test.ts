@@ -249,3 +249,10 @@ test("Si Gmail sigue limitando tras los reintentos, el escaneo falla con el moti
   assert.ok(real.resultado instanceof Error)
   assert.equal(real.resultado.message, "Gmail respondió 403 (userRateLimitExceeded)")
 })
+
+test("Si Gmail responde 429 por demasiadas consultas, espera una vez y trae los avisos igual", async () => {
+  const respuestas = [{ status: 429, reason: "rateLimitExceeded" }, { status: 200, reason: "" }]
+  const real = await reintentos(respuestas)
+  assert.deepEqual(restriccionesReintento(respuestas, real), [])
+  assert.equal(real.llamadas, 2)
+})

@@ -13,6 +13,10 @@ type Page = {
 const MAX_PAGES = 40
 const MAX_MESSAGES = 2000
 const PARALLEL_READS = 5
+// Gmail limita las consultas por usuario y por segundo. El escaneo inicial lee varios bancos
+// a la vez y puede pasarse: Google pide esperar y reintentar con espera creciente.
+const RETRY_DELAYS_MS = [500, 1_000, 2_000, 4_000]
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 async function inBatches<T, U>(items: T[], read: (item: T) => Promise<U | null>) {
   const result: U[] = []
@@ -31,9 +35,26 @@ function newest(matches: GmailMetadata[]) {
   return matches.length ? new Date(Math.max(...matches.map((m) => +m.receivedAt))) : null
 }
 
+// Solo el código del motivo (p. ej. userRateLimitExceeded): el mensaje puede traer datos del buzón.
+async function errorReasons(response: Response) {
+  const body = await response.clone().json().catch(() => null)
+  const error = body?.error
+  const found = [error?.status, ...[...(error?.errors ?? []), ...(error?.details ?? [])].map((e) => e?.reason)]
+  return found.filter((r): r is string => typeof r === "string" && /^[A-Za-z_]{1,60}$/.test(r))
+}
+
+async function rateLimited(response: Response) {
+  if (response.status === 429) return true
+  if (response.status !== 403) return false
+  return (await errorReasons(response)).some((r) => /rate_?limit|RESOURCE_EXHAUSTED/i.test(r))
+}
+
 // Un error de JSON puede contener texto de la respuesta. Nunca propagarlo al log.
 export async function gmailJson<T>(response: Response): Promise<T> {
-  if (!response.ok) throw new Error(`Gmail respondió ${response.status}`)
+  if (!response.ok) {
+    const reason = (await errorReasons(response)).at(-1)
+    throw new Error(`Gmail respondió ${response.status}${reason ? ` (${reason})` : ""}`)
+  }
   try {
     return await response.json()
   } catch {
@@ -58,7 +79,16 @@ function search(senders: Set<string>, since: Date, until?: Date) {
   return new URLSearchParams({ labelIds: "INBOX", q: terms.join(" ") })
 }
 
-export function createGmailApi(request: RequestGmail) {
+export function createGmailApi(send: RequestGmail, wait = sleep) {
+  async function request(path: string, init?: RequestInit) {
+    for (const delay of RETRY_DELAYS_MS) {
+      const res = await send(path, init)
+      if (!(await rateLimited(res))) return res
+      await wait(delay + Math.random() * delay) // azar amplio: las lecturas paralelas no vuelven juntas
+    }
+    return send(path, init)
+  }
+
   // Reunir los ids primero. Un tope, página fallida o cursor ausente
   // invalida la lectura entera y permite reintentar desde el cursor anterior.
   async function list(resource: "messages" | "history", params: URLSearchParams) {

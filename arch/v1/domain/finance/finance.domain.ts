@@ -80,10 +80,11 @@ export type MovementStatus = (typeof MOVEMENT_STATUSES)[number]
 
 // De dónde vino un movimiento. La cartola es la verdad; el correo es provisorio y se contrasta con
 // ella. `system` es el comprometido (pendiente) de una recurrente o cuota; `legacy`, lo anterior a
-// WDC-183. No hay altas manuales.
+// WDC-183. `receipt` es un reembolso registrado desde un comprobante, aún sin cartola.
 export const TRANSACTION_ORIGINS = [
   "email",
   "statement",
+  "receipt",
   "system",
   "legacy",
 ] as const

@@ -206,6 +206,7 @@ export function withDecisions(
     }
     // Elegido con otro importe, moneda o fecha: se corrige con los datos de la cartola.
     if (
+      c.origin === "receipt" ||
       c.amount !== row.amount ||
       c.currency !== row.currency ||
       c.date !== row.date

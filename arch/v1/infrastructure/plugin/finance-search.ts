@@ -77,6 +77,7 @@ type MovementRow = Prisma.TransactionGetPayload<{
 const SOURCE_LABEL = {
   bank_email: "Aviso del banco por correo (provisorio hasta la cartola)",
   bank_statement: "Cartola del banco",
+  receipt: "Comprobante de reembolso (sin saldo conciliado)",
   recurring: "Recurrente (por cobrar o marcada como pagada a mano)",
   installment: "Cuota registrada por la app",
   manual: "Anterior a la conciliación con cartola",
@@ -94,6 +95,7 @@ function movementView(
     ? "bank_email"
     : row.origin === "statement"
       ? "bank_statement"
+      : row.origin === "receipt" ? "receipt"
       : row.recurringTemplateId
         ? "recurring"
         : row.installmentItemId
@@ -124,6 +126,7 @@ function movementView(
     status: row.status,
     isInternal: row.isInternal,
     ...context,
+    ...(source === "receipt" ? { affectsCash: false } : {}),
     accountId: row.accountId,
     accountName: row.account.name,
     bankName: row.account.bank.name,
@@ -236,7 +239,7 @@ async function contextualViews(
       direction: row.direction,
       status: row.status,
       isInternal: row.isInternal,
-      externalId: row.externalId,
+      externalId: row.origin === "receipt" || row.externalId?.startsWith("refund-receipt:") ? null : row.externalId,
       accountType: row.account.accountType,
       bucket: row.bucket,
       categoryType: row.category?.type ?? null,

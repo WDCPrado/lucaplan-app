@@ -170,7 +170,7 @@ export function proposeReconciliation(
       pair(r.rowIndex, m)
       // Fechado en la app después del corte pero el banco lo trae antes: sin llevarlo a la fecha de la
       // fila, el saldo del documento ya lo incluye y la proyección lo sumaría otra vez.
-      if (m.date > cutoffDay && r.date <= cutoffDay)
+      if (m.origin === "receipt" || (m.date > cutoffDay && r.date <= cutoffDay))
         corrections.push({
           transactionId: m.id,
           date: r.date,

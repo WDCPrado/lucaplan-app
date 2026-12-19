@@ -5,7 +5,7 @@ if (!["localhost", "127.0.0.1"].includes(url.hostname) || url.pathname !== "/rei
   throw new Error("REIMBURSEMENT_TEST_DATABASE_URL debe apuntar a la base local aislada reimbursement_test")
 process.env.DATABASE_URL = url.toString()
 const { prisma } = await import("../arch/v1/infrastructure/database/prisma/client.ts")
-const { linkReimbursement, listReimbursementCandidates, normalizeManualReimbursements, reimbursementTransaction, unlinkReimbursement } = await import("../arch/v1/infrastructure/database/prisma/reimbursement.infrastructure.ts")
+const { linkReimbursement, listReimbursementCandidates, normalizeManualReimbursements, registerReimbursement, reimbursementTransaction, unlinkReimbursement } = await import("../arch/v1/infrastructure/database/prisma/reimbursement.infrastructure.ts")
 const { accountRepository, bankRepository, categoryRepository, monthlyBudgetRepository, transactionRepository } = await import("../arch/v1/infrastructure/database/prisma/finance.infrastructure.ts")
 const { reimbursementReadRepository } = await import("../arch/v1/infrastructure/database/prisma/reimbursement-read.infrastructure.ts")
 const { budgetPeriodRepository } = await import("../arch/v1/infrastructure/database/prisma/budget-period.infrastructure.ts")
@@ -250,6 +250,56 @@ try {
   assert.equal((await prisma.transaction.findUniqueOrThrow({ where: { id: refundCredit.id } })).creditKind, "income",
     "sin vínculos que lo cubran, el abono vuelve a ser ingreso")
   await assert.rejects(unlinkReimbursement(userId, refundLink.reimbursementId), /no pertenece/)
+  // MCP: registrar un abono respaldado y asociarlo sin tocar la caja; luego conciliarlo una vez.
+  const receiptExpense = await movement("receipt-expense", 41500, "debit", category.id, "2026-12-07")
+  const registration = {
+    expenseId: receiptExpense.id, accountId: account.id, date: "2026-12-08",
+    amount: 25000, description: "Transferencia recibida", evidence: "Comprobante de prueba",
+    reference: "demo-1",
+  }
+  const previous = await view("calendar", 2026, 12)
+  const beforeAccount = await prisma.financialAccount.findUniqueOrThrow({ where: { id: account.id } })
+  const beforeBuckets = await prisma.balanceBucket.findMany({ where: { accountId: account.id } })
+  await assert.rejects(registerReimbursement(userId, { ...registration, amount: 50000 }), /excede/)
+  await assert.rejects(registerReimbursement("other-user", registration), /no pertenece/)
+  const { pluginFinanceExecutor } = await import("../arch/v1/infrastructure/plugin/finance-tools.ts")
+  const registered = await pluginFinanceExecutor.execute(
+    { userId, clientId: "receipt-test", scopes: ["finance:write"] },
+    "lucaplan_registrar_reembolso", registration
+  )
+  assert.ok(registered && typeof registered === "object" && !Array.isArray(registered))
+  assert.equal(typeof registered.creditId, "string")
+  const receiptCreditId = registered.creditId as string
+  assert.equal(registered.pendingStatement, true)
+  assert.equal(registered.balanceUpdated, false)
+  assert.equal((await registerReimbursement(userId, registration)).creditId, receiptCreditId)
+  await assert.rejects(registerReimbursement(userId, { ...registration, reference: "demo-2" }), /mismo monto/)
+  assert.equal(await prisma.transaction.count({ where: { accountId: account.id, origin: "receipt" } }), 1)
+  assert.deepEqual(await prisma.balanceBucket.findMany({ where: { accountId: account.id } }), beforeBuckets)
+  assert.deepEqual(await prisma.financialAccount.findUniqueOrThrow({ where: { id: account.id } }), beforeAccount)
+  assert.equal((await view("calendar", 2026, 12)).spent, previous.spent - 25000)
+  assert.equal((await view("calendar", 2026, 12)).income, previous.income)
+
+  const receiptStatement = await proponerConciliacion(reconciliation, userId, account.id, {
+    snapshotAt: "2026-12-08T21:00:00Z", source: "Cartola demo",
+    buckets: [{ kind: "cash", currency: "CLP", limit: 0, used: 0, available: 725000 }],
+    rows: [{ date: registration.date, description: "Abono transferencia", amount: 25000,
+      currency: "CLP", direction: "credit", kind: "transfer" }],
+  })
+  assert.ok(receiptStatement.ambiguous[0].candidates.some(c => c.id === receiptCreditId))
+  const receiptInput = { ...withDecisions(receiptStatement, { ...firstDecisions(receiptStatement),
+    rows: { 0: receiptCreditId } }), accountId: account.id }
+  assert.deepEqual(receiptInput.additions, [])
+  assert.equal(receiptInput.corrections[0].transactionId, receiptCreditId)
+  const receiptNow = new Date("2026-12-09T18:00:00Z")
+  const receiptPreview = reconciliationPreviewSchema.parse(await reconcileBankAccount(reconciliation, userId, receiptInput, undefined, receiptNow))
+  assert.ok(receiptPreview.previewToken)
+  await reconcileBankAccount(reconciliation, userId, receiptInput, receiptPreview.previewToken, receiptNow)
+  const settled = await prisma.transaction.findUniqueOrThrow({ where: { id: receiptCreditId } })
+  assert.equal(settled.origin, "statement")
+  assert.equal(settled.creditKind, "reimbursement")
+  assert.equal(await prisma.expenseReimbursement.count({ where: { creditId: settled.id } }), 1)
+  assert.equal((await view("calendar", 2026, 12)).spent, previous.spent - 25000)
   console.log("Reimbursements: net budget, periods/modes, caps, retries, concurrency, rollback, legacy normalization and cascades OK")
 } finally {
   await prisma.bankReconciliation.deleteMany({ where: { userId } })

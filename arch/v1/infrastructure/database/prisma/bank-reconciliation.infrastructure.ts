@@ -55,6 +55,7 @@ function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
       id: string
       recurringTemplateId: string | null
       periodKey: string | null
+      origin: string
       reconciliation: Prisma.JsonValue
     }[]
   } | null = null
@@ -368,6 +369,7 @@ function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
           where: { id: row.id, userId },
           data: {
             ...link,
+            ...(row.origin === "receipt" ? { origin: "statement" } : {}),
             transactionDate: new Date(c.after.date + "T00:00:00Z"),
             description: c.after.description,
             amount: c.after.amount,

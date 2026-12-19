@@ -72,7 +72,7 @@ argumento con `.describe()`. Agrupadas así:
 | Cuentas | `listar_cuentas`, `previsualizar_eliminar_cuenta` | `crear_cuenta`, `editar_cuenta`, `eliminar_cuenta` |
 | Conciliación | `proponer_conciliacion`, `previsualizar_conciliacion` | `aplicar_conciliacion` |
 | Categorías | `listar_categorias` | `crear_categoria`, `editar_categoria`, `eliminar_categoria`, `asignar_categoria`, `aprender_categoria` |
-| Movimientos | `buscar_movimientos`, `ver_movimiento` | `corregir_movimiento`, `corregir_metadatos_movimiento`, `eliminar_movimiento`, `vincular_reembolso`, `desvincular_reembolso` |
+| Movimientos | `buscar_movimientos`, `ver_movimiento` | `corregir_movimiento`, `corregir_metadatos_movimiento`, `eliminar_movimiento`, `registrar_reembolso`, `vincular_reembolso`, `desvincular_reembolso` |
 | Presupuesto | `resumen_mes`, `ver_presupuesto`, `medidor_financiero` | `fijar_presupuesto_global`, `fijar_presupuesto_categoria` |
 | Ingresos | `listar_ingresos` (programados con su estado + abonos sueltos del período) | `crear_ingreso_programado`, `editar_ingreso_programado`, `eliminar_ingreso_programado`, `vincular_abono_ingreso`, `cambiar_tipo_abono` (ingreso ↔ reembolso) |
 | Recurrentes | `listar_recurrentes`, `candidatos_pago_recurrente` | `crear_recurrente` (desde un movimiento), `planificar_recurrente` (sin cobro previo), `editar_recurrente`, `activar_recurrente`, `eliminar_recurrente`, `marcar_pago_recurrente`, `vincular_pago_recurrente`; `crear_recurrente`, `planificar_recurrente` y `editar_recurrente` aceptan `url` opcional (enlace de pago) |
@@ -278,6 +278,13 @@ Un aviso bancario en pesos puede corresponder a un consumo internacional. Antes 
 Las capacidades distinguen edición ordinaria y conciliación. `canReconcile` identifica cuentas compatibles; `canCorrectCurrency` está condicionado por vínculos y transferencias. La previsualización bancaria valida además reembolsos, categorías y buckets antes de autorizar el lote.
 
 ### Plan y liquidez en el medidor
+
+Si el abono recibido todavía no existe, `lucaplan_registrar_reembolso` lo crea y vincula en una
+sola operación. Indica cuenta de destino, fecha, monto CLP recibido, glosa, respaldo e ID de gasto.
+Primero revisa el cargo y busca el abono: si ya existe, usa el vínculo normal; si hay un candidato
+ambiguo, revisa el comprobante. No pide saldo ni actualiza la caja. La cartola posterior debe
+conciliar el abono existente y no ingresarlo por segunda vez. No uses esta herramienta para
+reembolsos esperados ni para reversas bancarias.
 
 `lucaplan_vincular_reembolso` descuenta lo devuelto del gasto en el período de la compra.
 La parte vinculada del abono deja de contar como ingreso. Los topes de categoría y los

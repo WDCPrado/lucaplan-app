@@ -293,6 +293,20 @@ export const pluginTools = {
       ...operation,
     })
   ),
+  lucaplan_registrar_reembolso: write(
+    { title: "Registrar y vincular abono de reembolso" },
+    "Registra un abono CLP ya recibido y aún ausente, y vincúlalo entero a un gasto confirmado. Puede devolver solo parte de la compra. Usa monto, fecha, cuenta de destino y respaldo verificable (p. ej. aviso, comprobante o confirmación explícita de la persona), no una devolución esperada. No requiere saldo, no actualiza caja ni cuenta como ingreso. Confirma la identidad del cargo y busca el abono antes; si existe usa lucaplan_vincular_reembolso. Guarda un solo registro y deja el saldo para conciliar con cartola.",
+    z.strictObject({
+      expenseId: ref("ID del gasto confirmado en CLP"),
+      accountId: ref("ID de la cuenta CLP donde se recibió el abono"),
+      date,
+      amount: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).describe("Monto recibido en CLP"),
+      description: name.describe("Glosa del abono (usa el texto del comprobante si está disponible)"),
+      evidence: z.string().trim().min(1).max(500).describe("Referencia breve al respaldo; no incluyas datos bancarios sensibles"),
+      reference: id.optional().describe("Identificador estable del abono, con prefijo del emisor, si está disponible"),
+      ...operation,
+    })
+  ),
   lucaplan_desvincular_reembolso: write(
     { title: "Desvincular reembolso de gasto", destructive: true },
     "Deshace un vínculo de reembolso (el reimbursementId que devolvió lucaplan_vincular_reembolso): restaura el gasto neto de la categoría y, si el abono era reembolso y ya no queda cubierto entero, vuelve a contar como ingreso del plan. No borra ni cambia el gasto ni el abono. Confirma con el usuario antes.",

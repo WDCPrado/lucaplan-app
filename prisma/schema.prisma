@@ -537,7 +537,7 @@ model Transaction {
   bucketId                String? // bucket/cupo al que corresponde (solo si el banco lo identifica sin ambigüedad)
   bucket                  BalanceBucket?     @relation(fields: [bucketId], references: [id], onDelete: SetNull)
   // De dónde vino: email (aviso del banco, provisorio) | statement (cartola) | system (comprometido
-  // de una recurrente o cuota, pendiente) | legacy (anterior a WDC-183). «Vino del banco» = email|statement.
+  // de una recurrente o cuota, pendiente) | legacy (anterior a WDC-183) | receipt (reembolso sin cartola).
   origin                  String
   // Solo en credit no interno: income | reimbursement | reversal. El ingreso del plan suma los income.
   creditKind              String?

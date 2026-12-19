@@ -387,6 +387,7 @@ export function planBankReconciliation(
   for (const m of movements.filter((m) => m.status === "confirmed")) {
     if (m.date < cutoffDay || included.has(m.id) || ids.has(m.id)) continue
     if (m.date > today) continue // el plan futuro no es dinero bancario ocurrido
+    if (m.origin === "receipt") continue // hasta vincular la fila de cartola, solo afecta el gasto neto
     // La cuota de tarjeta no vuelve a consumir cupo: la compra en cuotas ya lo consumió completo.
     // Solo las `card`: la cuota `loan` adopta el cargo real del banco y sí mueve el saldo.
     if (m.cardInstallment) continue

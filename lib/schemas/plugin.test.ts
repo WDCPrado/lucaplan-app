@@ -120,3 +120,14 @@ for (const herramienta of ["lucaplan_crear_recurrente", "lucaplan_planificar_rec
     assert.match(description, /gasto|d[eé]bito|\bdebit\b/i)
   })
 }
+
+test("registra un reembolso sin requerir ni admitir un saldo", () => {
+  const tool = pluginTools.lucaplan_registrar_reembolso
+  const input = { expenseId: "gasto", accountId: "corriente", date: "2026-12-08",
+    description: "Transferencia recibida", evidence: "Comprobante demo", amount: 25000,
+    operationId: "registro-demo" }
+  assert.equal(tool.inputSchema.safeParse(input).success, true)
+  for (const invalid of [{ balance: 1 }, { buckets: [] }, { evidence: "" }, { amount: 0 },
+    { amount: 1.5 }, { operationId: "" }, { date: "2026-02-30" }, { creditId: "ya-existe" }])
+    assert.equal(tool.inputSchema.safeParse({ ...input, ...invalid }).success, false)
+})

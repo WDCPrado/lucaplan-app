@@ -52,7 +52,8 @@ aviso del banco → Outlook o Gmail → adaptador del banco → movimiento → I
    nunca se adivina. Del correo salen **gastos** y ajustes internos de tarjeta, línea o cuentas propias.
    En **Cuentas → Traspasos propios** puedes confirmar tus destinos y revisar gastos anteriores.
    El comprobante saliente basta para reconocer el traspaso por banco y número de cuenta.
-   En **Ingresos** declaras lo que esperas recibir. Los abonos se registran al conciliar la cartola.
+   En **Ingresos** declaras lo que esperas recibir. Los abonos se registran al conciliar la cartola; un reembolso recibido también se puede registrar
+   y vincular desde el MCP, sin fijar los saldos.
 4. **Se crea el movimiento.** Se guarda el movimiento y su referencia para evitar duplicados. El cuerpo del correo se
    procesa en memoria y se descarta.
 5. **La IA lo categoriza.** Lo que una recurrente o una cuota de préstamo ya reclama queda

@@ -6,6 +6,10 @@ import type {
 import type { BudgetAlertRepository } from "../../domain/notifications/budget-alert.domain.ts"
 import { effectiveLimit } from "../finance-use-cases/budget-formulas.ts"
 import {
+  netBudgetTransactions,
+  type ReimbursementLookup,
+} from "../finance-use-cases/net-budget-transactions.ts"
+import {
   budgetAlertMessage,
   newMovementsMessage,
   type NotifiableMovement,
@@ -23,7 +27,7 @@ import {
 } from "../../../shared/billing-cycle.ts"
 import { todayKey } from "../../../shared/today.ts"
 
-export type NotifyImportedDeps = PushDeps & BudgetPeriodDeps & {
+export type NotifyImportedDeps = PushDeps & BudgetPeriodDeps & ReimbursementLookup & {
   transactions: Pick<TransactionRepository, "listByUserPeriod">
   categories: Pick<CategoryRepository, "listByUser" | "listLimitsByUser">
   budgetAlerts: Pick<BudgetAlertRepository, "list">
@@ -32,7 +36,7 @@ export type NotifyImportedDeps = PushDeps & BudgetPeriodDeps & {
 /**
  * Gasto que cuenta para el presupuesto: mismo criterio que el resumen y el medidor de la UI —
  * SOLO con categoría. Un movimiento sin clasificar no gasta nada hasta que se clasifica (por eso
- * categorizarlo puede cruzar un umbral).
+ * categorizarlo puede cruzar un umbral). Los reembolsos vinculados se descuentan aparte.
  */
 function countsForBudget(t: Transaction): boolean {
   return (
@@ -65,8 +69,10 @@ export async function notifyBudgetCrossing(
   const percents = (await deps.budgetAlerts.list()).map((a) => a.percent)
   if (percents.length === 0) return
 
-  const txs = (await deps.transactions.listByUserPeriod(userId, range)).filter(
-    countsForBudget
+  const txs = await netBudgetTransactions(
+    deps,
+    userId,
+    (await deps.transactions.listByUserPeriod(userId, range)).filter(countsForBudget)
   )
   const touched = new Set(
     txs.filter(justEntered).map((t) => t.categoryId as string)

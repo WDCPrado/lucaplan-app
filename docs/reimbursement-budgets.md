@@ -8,7 +8,7 @@ su importe. La parte vinculada del abono deja de contar como ingreso del plan.
 
 El neteo se calcula al leer, en `netBudgetTransactions`, y vale para los dos modos. Cada vínculo
 descuenta el gasto en el período de la compra, aunque el abono llegue en otro. Inicio, detalle, plan,
-ritmo y MCP usan esos importes netos. Las alertas push de tope todavía miden el gasto bruto.
+ritmo, alertas push y MCP usan esos importes netos.
 
 Crear un vínculo y su `ReimbursementBudgetEffect` es una sola transacción serializable: se reintentan
 los conflictos y se revalida el saldo libre del gasto y del abono. La clave única gasto/abono evita

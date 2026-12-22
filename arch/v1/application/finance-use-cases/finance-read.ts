@@ -823,7 +823,9 @@ export async function getBudgetView(
   // Ingreso del plan CLP del período (programados + abonos sueltos), calculado al leer (el USD nunca
   // se suma al CLP). La meta de cada categoría de ingreso es lo que el plan le cuenta: el aporte de
   // sus programados más sus abonos sueltos.
-  const plan = planIncome(netBudgetTxs, range, CLP, sources)
+  // `netBudgetTxs` ya trae los USD convertidos: aquí se excluyen por su moneda original.
+  const foreignIds = new Set(txs.filter((t) => t.amount.currency !== CLP).map((t) => t.id))
+  const plan = planIncome(netBudgetTxs.filter((t) => !foreignIds.has(t.id)), range, CLP, sources)
   const income = plan.total
   const incomeGoal = new Map<string, Money>()
   const addGoal = (categoryId: string | null, amount: Money) => {

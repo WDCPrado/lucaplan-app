@@ -60,8 +60,8 @@ Reglas de dominio — no son detalles de UI; romper una rompe los números:
   miden categorías y ritmo.
 - El titular del Inicio es lo disponible para gastar según lo planificado: lo menor entre el
   margen (ingresos − gastado − comprometido) y lo que queda de los topes. La curva del ritmo
-  global reparte lo disponible al inicio del período y no cuenta los pagos de recurrentes ni
-  cuotas.
+  global reparte lo disponible al inicio del período y cuenta solo el gasto de categorías con el
+  ritmo activo, sin los pagos de recurrentes ni cuotas.
 - Sobregiro y cupos de crédito son deuda, no caja disponible.
 - Los movimientos internos no consumen presupuesto.
 - Lo que se pasó del tope un mes se descuenta del siguiente.

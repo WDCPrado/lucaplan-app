@@ -43,17 +43,17 @@ try {
   const first = await linkReimbursement(userId, linkInput)
   assert.equal(first.created, true)
   let budget = await view("card_cycle")
-  assert.equal(budget.categories.find(c => c.id === category.id)?.limit, 120000)
-  assert.equal(budget.spent, 60000)
+  assert.equal(budget.categories.find(c => c.id === category.id)?.limit, 100000, "el reembolso no cambia el tope")
+  assert.equal(budget.spent, 40000, "60.000 de gasto menos 20.000 devueltos")
   assert.equal(budget.categories.find(c => c.id === category.id)?.available, 60000)
   assert.equal(budget.reimbursementAdjustment, 0)
   assert.equal(budget.income, 0, "un abono vinculado como reembolso no es ingreso del plan (WDC-183)")
   assert.equal(budget.globalLimit, 100000)
-  assert.equal(budget.remainingToAllocate, -20000)
+  assert.equal(budget.remainingToAllocate, 0)
   assert.equal((await view("card_cycle", 2026, 12)).allocated, 90000)
   assert.equal((await view("card_cycle", 2027, 1)).allocated, 90000)
   assert.equal((await view("calendar", 2026, 10)).allocated, 100000)
-  assert.equal((await view("calendar", 2026, 10)).spent, 40000, "other mode keeps legacy semantics until explicitly adjusted")
+  assert.equal((await view("calendar", 2026, 10)).spent, 40000, "el gasto neto es el mismo en ambos modos")
   assert.equal((await linkReimbursement(userId, linkInput)).created, false)
   await assert.rejects(linkReimbursement(userId, { ...linkInput, amount: 10000 }), /otro importe/)
   await assert.rejects(linkReimbursement("other-user", linkInput), /no pertenece/)
@@ -61,18 +61,20 @@ try {
   assert.equal((await prisma.transaction.findUniqueOrThrow({ where: { id: credit.id } })).categoryId, income.id)
   assert.equal(Number((await prisma.financialAccount.findUniqueOrThrow({ where: { id: account.id } })).balance), 700000)
 
-  // Effective-cap edits don't absorb the supplement into future months or apply it twice.
+  // El tope se guarda tal cual, incluso por debajo de lo reembolsado, y no pasa al mes con tope propio.
   await categoryRepository.setLimit({ categoryId: category.id, mode: "card_cycle", year: 2026, month: 11, limit: Money.of(130000, "CLP") })
   assert.equal((await view("card_cycle")).allocated, 130000)
-  await assert.rejects(categoryRepository.setLimit({ categoryId: category.id, mode: "card_cycle", year: 2026, month: 11, limit: Money.of(10000, "CLP") }), /suplemento/)
+  await categoryRepository.setLimit({ categoryId: category.id, mode: "card_cycle", year: 2026, month: 11, limit: Money.of(10000, "CLP") })
+  assert.equal((await view("card_cycle")).allocated, 10000)
+  await categoryRepository.setLimit({ categoryId: category.id, mode: "card_cycle", year: 2026, month: 11, limit: Money.of(130000, "CLP") })
   assert.equal((await view("card_cycle", 2026, 12)).allocated, 90000)
 
-  // Automatic supplements move atomically with the expense category; gross amount stays real.
+  // El gasto neto sigue a la categoría de la compra; los topes no se mueven.
   await transactionRepository.setCategory(expense.id, other.id)
   budget = await view("card_cycle")
-  assert.equal(budget.categories.find(c => c.id === other.id)?.limit, 20000, "zero base receives the supplement")
-  assert.equal(budget.categories.find(c => c.id === other.id)?.used, 60000)
-  assert.equal(budget.categories.find(c => c.id === category.id)?.limit, 110000)
+  assert.equal(budget.categories.find(c => c.id === other.id)?.limit, 0)
+  assert.equal(budget.categories.find(c => c.id === other.id)?.used, 40000)
+  assert.equal(budget.categories.find(c => c.id === category.id)?.limit, 130000)
   await assert.rejects(transactionRepository.setCategory(expense.id, null), /REIMBURSEMENT_PROTECTED/)
   await assert.rejects(prisma.transaction.update({ where: { id: expense.id }, data: { amount: 10000 } }), /REIMBURSEMENT_PROTECTED/)
   await assert.rejects(prisma.transaction.update({ where: { id: expense.id }, data: { transactionDate: new Date("2026-12-01") } }), /REIMBURSEMENT_PROTECTED/)
@@ -86,7 +88,9 @@ try {
   const racing = await Promise.all([linkReimbursement(userId, pair), linkReimbursement(userId, pair)])
   assert.equal(racing.filter(r => r.created).length, 1)
   assert.equal(racing[0].reimbursementId, racing[1].reimbursementId)
-  assert.equal((await view("card_cycle")).allocated, 140000)
+  budget = await view("card_cycle")
+  assert.equal(budget.allocated, 130000)
+  assert.equal(budget.spent, 30000, "el reintento no descuenta dos veces")
 
   // One credit shared across expenses; concurrent capacity cannot be spent twice.
   const shared = await movement("shared", 10000, "credit", income.id)
@@ -114,7 +118,7 @@ try {
   assert.equal(await prisma.expenseReimbursement.count({ where: { expenseId: missing.id } }), 0)
   assert.equal(await prisma.reimbursementBudgetEffect.count(), count)
 
-  // Explicit historical manual normalization is previewable and idempotent, never raises limits.
+  // Explicit historical manual normalization is previewable and idempotent; it changes neither limits nor net spending.
   const oldExpense = await movement("legacy-expense", 10000)
   const oldCredit = await movement("legacy-credit", 5000, "credit", income.id)
   const old = await prisma.expenseReimbursement.create({ data: { userId, expenseId: oldExpense.id, creditId: oldCredit.id, amount: 5000 } })
@@ -125,18 +129,20 @@ try {
   assert.equal(await prisma.reimbursementBudgetEffect.count({ where: { reimbursementId: old.id } }), 0)
   await normalizeManualReimbursements({ ...normalize, apply: true })
   assert.equal((await view("card_cycle")).allocated, before.allocated)
-  assert.equal((await view("card_cycle")).spent, before.spent + 5000)
+  assert.equal((await view("card_cycle")).spent, before.spent)
   assert.equal((await normalizeManualReimbursements({ ...normalize, apply: true })).changes[0].alreadyNormalized, true)
   assert.equal((await linkReimbursement(userId, { expenseId: oldExpense.id, creditId: oldCredit.id, amount: 5000 })).created, false)
   await assert.rejects(normalizeManualReimbursements({ ...normalize, reimbursementIds: [first.reimbursementId], apply: true }), /automático/)
   await assert.rejects(transactionRepository.setCategory(oldExpense.id, other.id), /ajuste manual/)
 
-  // Cascades reverse only the matching automatic supplement.
-  const allocated = (await view("card_cycle")).allocated
+  // Borrar un vínculo o su abono devuelve solo ese descuento al gasto; el tope sigue igual.
+  const linked = await view("card_cycle")
   await prisma.expenseReimbursement.delete({ where: { id: first.reimbursementId } })
-  assert.equal((await view("card_cycle")).allocated, allocated - 20000)
+  budget = await view("card_cycle")
+  assert.deepEqual([budget.allocated, budget.spent], [linked.allocated, linked.spent + 20000])
   await prisma.transaction.delete({ where: { id: credit2.id } })
-  assert.equal((await view("card_cycle")).allocated, allocated - 30000)
+  budget = await view("card_cycle")
+  assert.deepEqual([budget.allocated, budget.spent], [linked.allocated, linked.spent + 30000])
 
   // Calendar uses the purchase month even when reimbursement arrives much later.
   await budgetPeriodRepository.setMode("calendar")
@@ -147,7 +153,8 @@ try {
     reimbursementId_mode: { reimbursementId: calendarLink.reimbursementId, mode: "calendar" },
   } })
   assert.deepEqual([calendarEffect.year, calendarEffect.month], [2026, 12])
-  assert.equal((await view("calendar", 2026, 12)).allocated, 104000)
+  budget = await view("calendar", 2026, 12)
+  assert.deepEqual([budget.allocated, budget.spent], [100000, 4000])
   assert.equal((await view("calendar", 2027, 1)).allocated, 100000)
   await budgetPeriodRepository.setMode("card_cycle")
   await budgetPeriodRepository.setClosing(2026, 12, "2026-12-18")
@@ -182,7 +189,7 @@ try {
   const refundLink = await linkReimbursement(userId, { expenseId: refundExpense.id, creditId: refundCredit.id, amount: 12000 })
   assert.equal((await prisma.transaction.findUniqueOrThrow({ where: { id: refundCredit.id } })).creditKind, "reimbursement")
   assert.deepEqual((await listReimbursementCandidates(userId, refundCredit.id)).candidates, [], "abono sin saldo libre")
-  const withLink = (await view("card_cycle")).allocated
+  const withLink = await view("card_cycle")
   await assert.rejects(unlinkReimbursement("other-user", refundLink.reimbursementId), /no pertenece/)
   await assert.rejects(unlinkReimbursement(userId, refundLink.reimbursementId, tooOld.id), /no pertenece/, "el vínculo no toca ese movimiento")
   assert.equal(await prisma.expenseReimbursement.count({ where: { id: refundLink.reimbursementId } }), 1)
@@ -190,11 +197,12 @@ try {
     { reimbursementId: refundLink.reimbursementId, amount: 12000 })
   assert.equal(await prisma.expenseReimbursement.count({ where: { id: refundLink.reimbursementId } }), 0)
   assert.equal(await prisma.reimbursementBudgetEffect.count({ where: { reimbursementId: refundLink.reimbursementId } }), 0)
-  assert.equal((await view("card_cycle")).allocated, withLink - 12000, "el tope pierde el suplemento")
+  budget = await view("card_cycle")
+  assert.deepEqual([budget.allocated, budget.spent], [withLink.allocated, withLink.spent + 12000], "vuelve el gasto; el tope no cambia")
   assert.equal((await prisma.transaction.findUniqueOrThrow({ where: { id: refundCredit.id } })).creditKind, "income",
     "sin vínculos que lo cubran, el abono vuelve a ser ingreso")
   await assert.rejects(unlinkReimbursement(userId, refundLink.reimbursementId), /no pertenece/)
-  console.log("Reimbursements: gross budget, periods/modes, caps, retries, concurrency, rollback, legacy normalization and cascades OK")
+  console.log("Reimbursements: net budget, periods/modes, caps, retries, concurrency, rollback, legacy normalization and cascades OK")
 } finally {
   if (bankId) await prisma.bank.delete({ where: { id: bankId } })
   await prisma.category.deleteMany({ where: { userId } })

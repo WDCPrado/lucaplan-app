@@ -6,7 +6,7 @@
 //   - Planes distintos por modo: calendario y ciclo de tarjeta con su propio tope (el ingreso es el
 //     mismo: los abonos de ingreso del período).
 //   - Dos cargos de tarjeta a los dos lados del último cierre (presupuesto por ciclo).
-//   - Un reembolso con suplemento del período (abono creditKind=reimbursement, no suma al ingreso).
+//   - Un reembolso vinculado a su gasto (abono creditKind=reimbursement, no suma al ingreso).
 //   - El mes anterior cerrado $150.000 por sobre el tope (deuda que el plan ofrece descontar).
 import type { DemoContext } from "../1-base/cuenta-demo.ts"
 import { todayKey } from "../../../../arch/shared/today.ts"
@@ -101,8 +101,8 @@ export async function seed(ctx: DemoContext) {
   ] as const)
     await gasto({ categoryId: cat("Compras"), description, amount, date, accountId: creditCardId, bucketId: nationalBucketId })
 
-  // Reembolso con suplemento: la cena de $60.000 se paga entera y los $20.000 recibidos suben el
-  // disponible de Compras solo en este período.
+  // Reembolso: la cena de $60.000 se paga entera y los $20.000 recibidos se descuentan del gasto de
+  // Compras; el tope no cambia.
   const cena = await gasto({ categoryId: cat("Compras"), description: "Cena demo compartida", amount: 60000 })
   const credito = await prisma.transaction.create({
     data: {

@@ -135,13 +135,8 @@
     --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
     --ease-in: cubic-bezier(0.4, 0, 1, 1);
 
-    /* Navegación móvil: las pestañas individuales se acercan al borde curvo del teléfono.
-       En iPhone descontamos 16 px de la safe area (sin invadir el indicador de inicio);
-       en Android/sin notch conservamos 8 px de separación mínima. */
-    --tab-bar-inset: max(0.5rem, calc(env(safe-area-inset-bottom) - 1rem));
     --top-bar-h: 3.75rem;
-    --tab-bar-h: calc(4.5rem + var(--tab-bar-inset));
-    --home-peek: 7rem;
+    --tab-bar-h: calc(4rem + env(safe-area-inset-bottom));
     /* Navegación entre pantallas (WDC-170): duración y curva del deslizamiento del contenido. */
     --nav-duration: 380ms;
     --nav-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -197,7 +192,7 @@
     --sidebar-foreground: #47443B;
     --sidebar-primary: #1E4D3A;
     --sidebar-primary-foreground: #F7F5F0;
-    --sidebar-accent: #FCFBF8;        /* ítem activo: en superficie */
+    --sidebar-accent: #EDE9DF;        /* ítem activo: en tono */
     --sidebar-accent-foreground: #17160F;
     --sidebar-border: #E3DED2;
     --sidebar-ring: #1E4D3A;
@@ -292,7 +287,7 @@
     --sidebar-foreground: #C4BFB3;
     --sidebar-primary: #93C6AA;
     --sidebar-primary-foreground: #0E1712;
-    --sidebar-accent: #1B1C18;
+    --sidebar-accent: #25261F;
     --sidebar-accent-foreground: #EEEBE3;
     --sidebar-border: #2C2D27;
     --sidebar-ring: #93C6AA;
@@ -370,33 +365,15 @@
 }
 
 
-/* === Lo que flota ===
-   «float» es el fondo propio con desenfoque de las barras flotantes (la superior móvil y la inferior);
-   lo mueve el nivel de Apariencia. Nada más lleva desenfoque. */
+/* «float»: fondo propio con desenfoque de lo que flota sobre el contenido fuera de la app (la barra de
+   la landing y el aviso de versión nueva). Las barras de la app son sólidas. */
 @utility float {
   background-color: var(--float);
   -webkit-backdrop-filter: blur(var(--float-blur)) saturate(140%);
   backdrop-filter: blur(var(--float-blur)) saturate(140%);
   box-shadow: var(--shadow-float);
 }
-/* MonthNav deshabilitado (vistas sin selector de mes): media tinta, legible sin invitar a tocar. */
-.idle-ink {
-  opacity: 0.55;
-}
-/* En la fila móvil comparte celda con el hueco de la vista. Al pasar a una vista sin selector, la
-   cápsula queda y solo su tinta baja (se lee como el mismo control deshabilitándose); al volver a
-   una con selector, este entra encima con `top-in` y el deshabilitado se va recién al terminar. */
-.top-idle .idle-ink {
-  transition: opacity 200ms ease-out;
-}
-.top-bar:not(:has([data-top-actions]:empty)) .top-idle {
-  visibility: hidden;
-  transition: visibility 0s linear 220ms;
-}
-.top-bar:not(:has([data-top-actions]:empty)) .top-idle .idle-ink {
-  opacity: 1;
-  transition: none;
-}
+
 /* Al cambiar de vista la barra queda quieta: entra solo su contenido (el MonthNav), sin escala para
    calzar sobre la cápsula que ya está. */
 @keyframes top-in {
@@ -449,20 +426,6 @@
   [data-reveal] {
     opacity: 1;
     transform: none;
-    transition: none;
-  }
-}
-
-/* Selección de la barra inferior (`.tab-pill`): se desliza con la misma duración y curva que el
-   contenido al cambiar de pantalla. Solo transiciones: un toque a mitad de camino la redirige. */
-.tab-pill {
-  transition:
-    left var(--nav-duration) var(--nav-ease),
-    right var(--nav-duration) var(--nav-ease),
-    opacity 300ms ease-out;
-}
-@media (prefers-reduced-motion: reduce) {
-  .tab-pill {
     transition: none;
   }
 }
@@ -618,9 +581,7 @@
     animation: none;
   }
   /* La fila superior cambia de estado sin fundidos ni desplazamientos. */
-  [data-top-actions] > *,
-  .top-idle,
-  .top-idle .idle-ink {
+  [data-top-actions] > * {
     animation: none;
     transition: none !important;
   }
@@ -817,19 +778,9 @@ details[open]::details-content {
   }
 }
 
-/* Liquid Glass adapters keep the financial palette and focus ring. Upstream files stay verbatim. */
-@layer components {
-  :where([data-glass-host]) { position: relative; isolation: isolate; }
-}
+/* Date Reel conserva la paleta y el foco de la app; sus archivos de origen no se tocan. */
 .liquid-date-reel [data-reel-drum] { color: var(--ink-3); }
 .liquid-date-reel [data-reel-window] { color: var(--foreground); }
 .liquid-date-reel [data-invalid] [data-reel-window] { color: var(--destructive); }
 .liquid-date-reel [data-reel] { font-size: 1rem; }
 .liquid-date-reel input:focus-visible { outline: 2px solid var(--ring) !important; }
-
-/* Upstream controls retain their geometry; adapt only palette, touch targets and labels. */
-.liquid-slider > div { max-width: none; width: 100%; }
-.liquid-slider label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.liquid-slider input[type="range"]:focus-visible { outline-color: var(--ring); }
-.liquid-menu[data-glass-off] { background: var(--popover) !important; color: var(--popover-foreground); }
-.liquid-menu [data-destructive] { color: var(--destructive); }

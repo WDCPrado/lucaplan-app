@@ -59,7 +59,7 @@ export function DatePicker({
           aria-invalid={invalid}
           aria-describedby={describedBy}
           variant="secondary"
-          className="w-full min-w-0 justify-start font-normal"
+          className="w-full min-w-0 justify-start rounded-md px-3 font-normal"
         >
           <CalendarIcon className="text-ink-3" />
           <span className="truncate">
@@ -172,7 +172,7 @@ export function DateTimePicker({
           id={id}
           type="button"
           variant="secondary"
-          className="w-full min-w-0 justify-start font-normal"
+          className="w-full min-w-0 justify-start rounded-md px-3 font-normal"
         >
           <CalendarIcon className="shrink-0 text-ink-3" />
           <span className="truncate">

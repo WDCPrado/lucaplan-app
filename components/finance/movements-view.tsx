@@ -5,14 +5,17 @@ import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { SlidersHorizontal } from "lucide-react"
 
-import { formatDateHeader, fromYmd, monthName } from "@/lib/finance-format"
+import {
+  formatCLP,
+  formatDateHeader,
+  fromYmd,
+  monthName,
+} from "@/lib/finance-format"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { ResponsiveModal } from "@/components/ui/responsive-modal"
 import { AppShell } from "./app-shell"
 import { MonthNav } from "./month-nav"
-import { SectionCard } from "./blocks"
-import { Segmented } from "./segmented"
 import { MovementRow } from "./movement-row"
 import { TransactionModal } from "./transaction-modal"
 import {
@@ -34,15 +37,17 @@ import type {
 
 const SEARCH_INPUT_ID = "movements-q"
 
-// Pantalla Movimientos: la cartola del mes (o ciclo) paginada por el servidor. Arriba (o a la
-// derecha en escritorio ancho) cuántos movimientos hay, el campo que filtra la lista y sus filtros;
-// en el celular, el tipo a la vista y el resto tras «Filtros (n)». Los filtros viven en la URL: el
+// Pantalla Movimientos: la cartola del mes (o ciclo) paginada por el servidor. Arriba lo gastado, el
+// campo que filtra la lista y el tipo a la vista; el resto, tras «Filtros (n)». Los filtros viven en la URL: el
 // servidor lee la página con ellos, y recargar o compartir el enlace muestra lo mismo.
 export function MovementsView({
   period,
   current,
   cycleRange,
   result,
+  pending,
+  spent,
+  income,
   accounts,
   categories,
   amountBounds,
@@ -53,6 +58,9 @@ export function MovementsView({
   // Rango del ciclo en modo tarjeta: la etiqueta del selector dice «Ciclo …» como en el Inicio.
   cycleRange?: { start: string; end: string }
   result: TransactionPage
+  pending: TransactionDTO[] // lo por cobrar del período; vacío con filtros o pasada la primera página
+  spent: number // gastado e ingresos del período completo, sin los filtros
+  income: number
   accounts: AccountDTO[]
   categories: CategoryDTO[]
   amountBounds: AmountBoundsDTO
@@ -155,7 +163,17 @@ export function MovementsView({
   const totalPages = Math.max(1, Math.ceil(result.total / result.pageSize))
   const first = (result.page - 1) * result.pageSize + 1
   const last = first + result.items.length - 1
-  const hasFilters = [...searchParams.keys()].some((k) => k !== "year" && k !== "month" && k !== "page")
+  const hasFilters = [...searchParams.keys()].some(
+    (k) => k !== "year" && k !== "month" && k !== "page"
+  )
+
+  // Total del día. El primero y el último de una página pueden seguir en la vecina: ahí la suma sería
+  // parcial y no se muestra.
+  const dayTotal = (index: number) => {
+    const cutBefore = index === 0 && result.page > 1
+    const cutAfter = index === groups.length - 1 && result.page < totalPages
+    return cutBefore || cutAfter ? null : netTotal(groups[index].txs)
+  }
 
   const mes = monthName(period.month).toLowerCase()
   const totalLabel = result.total.toLocaleString("es-CL")
@@ -172,87 +190,100 @@ export function MovementsView({
       }
     >
       <div className="page-container">
-        <div className="grid grid-cols-1 gap-4 md:gap-6 xl:grid-cols-3">
-          {/* Resumen y filtros de la lista (no es la búsqueda global). Móvil y tablet: la cifra, el
-              campo, «Filtros (n)» que abre el resto en una hoja y el tipo a la vista. Escritorio
-              ancho: columna derecha pegada, con el panel de filtros abierto. */}
-          <div className="min-w-0 xl:col-start-3 xl:row-start-1">
-            <aside
-              aria-label="Filtrar movimientos"
-              className="flex min-w-0 flex-col gap-4 md:gap-6 xl:sticky xl:top-20"
-            >
-              <section
-                aria-labelledby="movements-summary"
-                className="flex min-w-0 flex-col rounded-xl bg-card p-(--pad-card)"
-              >
-                <h2 id="movements-summary" className="text-body text-ink-2">
-                  {hasFilters
-                    ? "Movimientos con tus filtros"
-                    : cycleRange
-                      ? `Movimientos del ciclo de ${mes}`
-                      : `Movimientos de ${mes}`}
-                </h2>
-                <p className="text-display font-semibold whitespace-nowrap">
-                  {totalLabel}
-                </p>
-                {totalPages > 1 && (
-                  <p className="text-callout text-ink-2">
-                    Página {result.page} de {totalPages}
-                  </p>
-                )}
-                <div className="mt-4 flex items-center gap-2">
-                  <div className="min-w-0 flex-1">
-                    <SearchField
-                      value={values}
-                      onChange={changeFilters}
-                      inputId={SEARCH_INPUT_ID}
-                    />
-                  </div>
-                  {/* Botón que se comporta como toggle: con filtros puestos queda en acento suave. */}
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => setFiltersOpen(true)}
-                    aria-label={
-                      filterCount > 0 ? `Filtros, ${filterCount} ${filterCount === 1 ? "activo" : "activos"}` : "Filtros"
-                    }
-                    className={cn(
-                      "xl:hidden",
-                      filterCount > 0 && "bg-primary-soft text-primary hover:bg-primary-soft"
-                    )}
-                  >
-                    <SlidersHorizontal aria-hidden />
-                    Filtros
-                    {filterCount > 0 && <span>{filterCount}</span>}
-                  </Button>
-                </div>
-                {/* El tipo es el filtro de todos los días: a la vista, sin abrir la hoja. */}
-                <Segmented
-                  label="Tipo de movimiento"
-                  value={values.direction === "" ? "all" : values.direction}
-                  onChange={(d) =>
-                    changeFilters({ ...values, direction: d === "all" ? "" : d })
-                  }
-                  options={DIRS}
-                  className="mt-3 w-full xl:hidden"
-                />
-              </section>
+        <div className="mx-auto flex max-w-3xl flex-col gap-6">
+          <section aria-labelledby="movements-summary">
+            <h2 id="movements-summary" className="text-callout text-ink-2">
+              {cycleRange
+                ? `Gastado en el ciclo de ${mes}`
+                : `Gastado en ${mes}`}
+            </h2>
+            <p className="text-display font-semibold whitespace-nowrap">
+              {formatCLP(spent)}
+            </p>
+            <p className="mt-1 text-callout text-ink-2">
+              Ingresos del mes:{" "}
+              <span className="whitespace-nowrap">{formatCLP(income)}</span>
+            </p>
+          </section>
 
-              <SectionCard title="Filtros" className="max-xl:hidden">
-                <div className="flex flex-col gap-4">
-                  <FilterControls {...filterProps} />
-                </div>
-              </SectionCard>
-            </aside>
-          </div>
+          <section
+            aria-label="Filtrar movimientos"
+            className="flex min-w-0 flex-col gap-3"
+          >
+            <SearchField
+              value={values}
+              onChange={changeFilters}
+              inputId={SEARCH_INPUT_ID}
+            />
+            <div className="flex items-center gap-2">
+              {/* El tipo es el filtro de todos los días: a la vista, sin abrir la hoja. */}
+              <div
+                role="group"
+                aria-label="Tipo de movimiento"
+                className="flex gap-2"
+              >
+                {DIRS.map((d) => {
+                  const direction = d.value === "all" ? "" : d.value
+                  const active = values.direction === direction
+                  return (
+                    <Button
+                      key={d.value}
+                      type="button"
+                      variant={active ? "default" : "secondary"}
+                      aria-pressed={active}
+                      onClick={() => changeFilters({ ...values, direction })}
+                      className="text-callout max-sm:px-3"
+                    >
+                      {d.label}
+                    </Button>
+                  )
+                })}
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setFiltersOpen(true)}
+                aria-label={
+                  filterCount > 0
+                    ? `Filtros, ${filterCount} ${filterCount === 1 ? "activo" : "activos"}`
+                    : "Filtros"
+                }
+                className={cn(
+                  "ml-auto px-3 text-callout",
+                  filterCount > 0 &&
+                    "bg-primary-soft text-primary hover:bg-primary-soft hover:text-primary"
+                )}
+              >
+                <SlidersHorizontal aria-hidden />
+                <span className="max-sm:hidden">Filtros</span>
+                {filterCount > 0 && <span>{filterCount}</span>}
+              </Button>
+            </div>
+            {hasFilters && result.total > 0 && (
+              <p role="status" className="text-callout text-ink-2">
+                {result.total === 1
+                  ? "1 movimiento"
+                  : `${totalLabel} movimientos`}{" "}
+                con tus filtros
+              </p>
+            )}
+          </section>
 
           <section
             aria-label="Lista de movimientos"
             aria-busy={loading || undefined}
-            className="flex min-w-0 flex-col rounded-xl bg-card p-(--pad-card) transition-opacity duration-200 aria-busy:opacity-60 motion-reduce:transition-none xl:col-span-2 xl:col-start-1 xl:row-start-1"
+            className="flex min-w-0 flex-col gap-6 transition-opacity duration-200 aria-busy:opacity-60 motion-reduce:transition-none"
           >
+            {pending.length > 0 && (
+              <MovementGroup
+                title="Por cobrar"
+                total={netTotal(pending)}
+                txs={pending}
+                onOpen={setDetailTx}
+              />
+            )}
             {result.items.length === 0 ? (
-              <div className="flex flex-col gap-1 py-6">
+              <div className="flex flex-col gap-1 rounded-xl bg-card p-(--pad-card)">
                 <p className="text-title font-semibold">
                   {hasFilters
                     ? "No hay movimientos con estos filtros"
@@ -265,32 +296,21 @@ export function MovementsView({
                 </p>
               </div>
             ) : (
-              // Agrupada por día: el día como encabezado y sus filas debajo.
-              <div className="flex flex-col gap-5">
-                {groups.map((g) => (
-                  <div key={g.key}>
-                    <h2 className="mb-1 text-callout font-semibold text-ink-2">
-                      {g.header}
-                    </h2>
-                    <div className="flex flex-col gap-2">
-                      {g.txs.map((tx) => (
-                        <MovementRow
-                          key={tx.id}
-                          tx={tx}
-                          onOpen={setDetailTx}
-                          className="-mx-3 w-[calc(100%+1.5rem)]"
-                        />
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
+              groups.map((g, i) => (
+                <MovementGroup
+                  key={g.key}
+                  title={g.header}
+                  total={dayTotal(i)}
+                  txs={g.txs}
+                  onOpen={setDetailTx}
+                />
+              ))
             )}
 
             {totalPages > 1 && (
               <nav
                 aria-label="Paginación"
-                className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
               >
                 <p className="text-callout text-ink-2">
                   {result.items.length > 0
@@ -340,6 +360,56 @@ export function MovementsView({
         onOpenChange={(o) => !o && setDetailTx(null)}
       />
     </AppShell>
+  )
+}
+
+// Suma con signo en pesos, sin los ajustes internos. null si un movimiento en otra moneda no trae su
+// equivalente: no se muestra una suma a la que le falta algo.
+function netTotal(txs: TransactionDTO[]): number | null {
+  let total = 0
+  for (const tx of txs) {
+    if (tx.isInternal) continue
+    const clp = tx.currency === "CLP" ? tx.amount : tx.amountClp
+    if (clp == null) return null
+    total += tx.direction === "credit" ? Math.abs(clp) : -Math.abs(clp)
+  }
+  return total
+}
+
+// Un día (o lo por cobrar): su nombre y su total sobre la tarjeta con las filas.
+function MovementGroup({
+  title,
+  total,
+  txs,
+  onOpen,
+}: {
+  title: string
+  total: number | null
+  txs: TransactionDTO[]
+  onOpen: (tx: TransactionDTO) => void
+}) {
+  return (
+    <div>
+      <div className="mb-2 flex items-baseline justify-between gap-3">
+        <h2 className="font-semibold">{title}</h2>
+        {total !== null && total !== 0 && (
+          <span className="text-callout whitespace-nowrap text-ink-3">
+            {total > 0 ? "+" : "−"}
+            {formatCLP(Math.abs(total))}
+          </span>
+        )}
+      </div>
+      <div className="flex flex-col rounded-xl bg-card px-(--pad-card) py-2 md:py-3">
+        {txs.map((tx) => (
+          <MovementRow
+            key={tx.id}
+            tx={tx}
+            onOpen={onOpen}
+            className="-mx-3 w-[calc(100%+1.5rem)]"
+          />
+        ))}
+      </div>
+    </div>
   )
 }
 

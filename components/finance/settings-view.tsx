@@ -30,9 +30,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
-import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
-import { GLASS_DEFAULT, GLASS_MAX, getGlass, setGlass, subscribeGlass } from "@/lib/glass-level"
 import type { BudgetAlert } from "@/arch/v1/domain/notifications/budget-alert.domain"
 
 // Umbrales ofrecidos. Elegir "aviso al 80%" es una decisión discreta, no un continuo. Un umbral
@@ -85,7 +83,7 @@ export function SettingsView({
     <AppShell>
       <div className="page-container">
         {/* Móvil una columna; escritorio dos columnas parejas (cada fila estira sus tarjetas). */}
-        <div className="grid gap-4 md:gap-6 lg:grid-cols-2">
+        <div className="grid gap-6 lg:grid-cols-2">
           {/* Móvil: la cuenta (en escritorio vive en el pie del sidebar). */}
           <section
             aria-label="Cuenta"
@@ -249,17 +247,6 @@ function SignOutRow() {
   )
 }
 
-// Lo que lee el lector de pantalla en cada paso (0 a GLASS_MAX); el 2 es el por defecto.
-const GLASS_NAMES = [
-  "Muy transparente",
-  "Transparente",
-  "Normal",
-  "Casi sólida",
-  "Sólida",
-]
-
-// Tema y transparencia de controles y barras flotantes. El nivel es
-// del usuario (en la base): se ve al arrastrar y se guarda al soltar. Cinco pasos.
 function AppearanceSection({
   dark,
   onToggleDark,
@@ -267,27 +254,9 @@ function AppearanceSection({
   dark: boolean
   onToggleDark: () => void
 }) {
-  const { saveGlass } = useAppearance()
-  // En el servidor no hay <html> que leer: parte en el nivel por defecto y al hidratar toma el del
-  // <html>, que ya trae el del usuario (script del layout).
-  const level = useSyncExternalStore(subscribeGlass, getGlass, () => GLASS_DEFAULT)
-
   return (
     <SettingsSection
       title="Apariencia"
-      footer={
-        <>
-          <p>
-            Más transparente deja ver el contenido bajo los controles y las barras; sólida da
-            más contraste.
-          </p>
-          {/* Con «Reducir transparencia» del sistema las barras son sólidas, sea cual sea el nivel. */}
-          <p className="mt-1 hidden [@media(prefers-reduced-transparency:reduce)]:block">
-            Tu dispositivo tiene activado «Reducir transparencia»: los controles y las barras
-            se ven sólidos igual.
-          </p>
-        </>
-      }
     >
       {/* Booleano → switch. El tema se guarda en la base. */}
       <div className={CONTROL_ROW}>
@@ -299,36 +268,6 @@ function AppearanceSection({
           checked={dark}
           onCheckedChange={onToggleDark}
         />
-      </div>
-      <div className="mt-2 flex flex-col gap-1">
-        <div className="flex items-baseline justify-between gap-3">
-          <span>Transparencia</span>
-          <span aria-hidden className="text-callout text-ink-2">
-            {GLASS_NAMES[level]}
-          </span>
-        </div>
-        <Slider
-          value={[level]}
-          onValueChange={([v]) => {
-            if (v === level) return
-            haptic("light")
-            setGlass(v)
-          }}
-          onValueCommit={([v]) => saveGlass(v)}
-          min={0}
-          max={GLASS_MAX}
-          step={1}
-          aria-label="Transparencia de controles y barras"
-          aria-valuetext={GLASS_NAMES[level]}
-          className="h-11"
-        />
-        <div
-          aria-hidden
-          className="flex justify-between text-caption text-ink-3"
-        >
-          <span>Transparente</span>
-          <span>Sólida</span>
-        </div>
       </div>
     </SettingsSection>
   )
@@ -538,7 +477,7 @@ function BudgetAlertsSection({
               onClick={() => toggle(p)}
               disabled={pending !== null && pending !== p}
               className={cn(
-                "press flex min-h-11 items-center justify-center gap-1.5 rounded-md px-2 font-semibold transition-colors disabled:opacity-45",
+                "press flex min-h-11 items-center justify-center gap-1.5 rounded-full px-2 text-callout font-semibold transition-colors disabled:opacity-45",
                 on
                   ? "bg-primary text-primary-foreground hover:brightness-110"
                   : "bg-secondary text-ink-2 hover:bg-surface-3 hover:text-foreground"

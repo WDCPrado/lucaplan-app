@@ -5,7 +5,7 @@ import { ArrowUpRight } from "lucide-react"
 const mocks = [
   {
     slug: "liquid-glass",
-    title: "Liquid Glass · controles",
+    title: "Controles",
     desc: "Botones, menús, filtros y ruedas de fecha y hora",
   },
   {

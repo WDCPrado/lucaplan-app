@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useSyncExternalStore } from "react"
-import { Fingerprint, Loader, Plus } from "lucide-react"
+import { Fingerprint, Loader } from "lucide-react"
 import { toast } from "sonner"
 
 import { authClient } from "@/lib/auth-client"
@@ -88,10 +88,8 @@ export function PasskeysSection() {
           aria-busy={adding || undefined}
           aria-describedby={supported ? undefined : "passkeys-unsupported"}
         >
-          {adding ? (
+          {adding && (
             <Loader aria-hidden className="animate-spin motion-reduce:animate-none" />
-          ) : (
-            <Plus aria-hidden />
           )}
           {adding ? "Agregando…" : "Agregar este aparato"}
         </SectionAction>

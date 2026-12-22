@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useSyncExternalStore } from "react"
+import { useState } from "react"
 import Link from "next/link"
 import { Ellipsis, Pencil, Trash2 } from "lucide-react"
 import { useTheme } from "next-themes"
@@ -25,7 +25,6 @@ import {
 import { ResponsiveModal } from "@/components/ui/responsive-modal"
 import { DatePicker, DateTimePicker } from "@/components/finance/date-picker"
 import { Segmented } from "@/components/finance/segmented"
-import { getGlass, setGlass, subscribeGlass } from "@/lib/glass-level"
 
 export default function LiquidGlassPreview() {
   const { resolvedTheme, setTheme } = useTheme()
@@ -36,7 +35,6 @@ export default function LiquidGlassPreview() {
   const [range, setRange] = useState([10000, 80000])
   const [category, setCategory] = useState("compras")
   const [period, setPeriod] = useState("mes")
-  const level = useSyncExternalStore(subscribeGlass, getGlass, () => 2)
   const dateControl = (
     <DatePicker
       id="preview-date"
@@ -49,7 +47,7 @@ export default function LiquidGlassPreview() {
   return (
     <main className="page-container min-h-dvh space-y-6 py-10">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-title font-semibold">Controles Liquid Glass</h1>
+        <h1 className="text-title font-semibold">Controles</h1>
         <Button
           variant="secondary"
           onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
@@ -153,16 +151,6 @@ export default function LiquidGlassPreview() {
               onCheckedChange={(dark) => setTheme(dark ? "dark" : "light")}
             />
           </label>
-          <p className="text-callout">Transparencia: {level} (4 = sólida)</p>
-          <Slider
-            aria-label="Transparencia"
-            value={[level]}
-            min={0}
-            max={4}
-            step={1}
-            onValueChange={([next]) => setGlass(next)}
-            onValueCommit={([next]) => setNotice(`Transparencia guardada: ${next}`)}
-          />
           <p className="text-callout">
             Monto: ${range[0].toLocaleString("es-CL")} a $
             {range[1].toLocaleString("es-CL")}

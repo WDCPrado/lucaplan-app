@@ -9,11 +9,11 @@ import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
 import { ResponsivePopover } from "@/components/ui/responsive-modal"
 import { haptic } from "@/lib/haptics"
-import { formatCLP, monthName, usagePct } from "@/lib/finance-format"
+import { monthName, usagePct } from "@/lib/finance-format"
 import { closedPeriodLine, isFuturePeriod } from "@/lib/period-status"
 import { estimateClosing, type PeriodMode } from "@/arch/shared/billing-cycle"
 import { PlanSummary, type PlanInput } from "./financial-health-meter"
-import { InlineNotice, SectionAction, SectionCard } from "./blocks"
+import { SectionAction, SectionCard } from "./blocks"
 import { Segmented } from "./segmented"
 import type { CycleProps } from "./dashboard"
 
@@ -26,7 +26,6 @@ export function MonthStatus({
   spent,
   plan,
   onOpenPlan,
-  remainingToAllocate,
   className,
 }: {
   period: { year: number; month: number }
@@ -37,60 +36,57 @@ export function MonthStatus({
   spent: number
   plan: PlanInput // disponible para gastar (servidor), los componentes del margen
   onOpenPlan: () => void
-  remainingToAllocate: number | null
   className?: string
 }) {
   const future = isFuturePeriod(period, cycle.current)
   const closed = !isCurrentMonth && !future
   // El período incluye hoy. El contador indica días completos hasta el cierre.
   const left = Math.max(0, daysLeft - 1)
-  const closing = left === 0 ? "Cierra hoy" : `Cierra en ${left} ${left === 1 ? "día" : "días"}`
+  const closing =
+    left === 0
+      ? "Cierra hoy"
+      : `Cierra en ${left} ${left === 1 ? "día" : "días"}`
   const usedPct = globalLimit === null ? null : usagePct(spent, globalLimit)
 
   return (
     <SectionCard
       title="Mi plan"
       className={className}
-      action={globalLimit !== null && (
-        <SectionAction onClick={onOpenPlan}>Ajustar plan <ChevronRight aria-hidden /></SectionAction>
-      )}
+      action={
+        globalLimit !== null && (
+          <SectionAction onClick={onOpenPlan}>Ajustar plan</SectionAction>
+        )
+      }
     >
       {globalLimit === null ? (
         <Button onClick={onOpenPlan} className="mb-4 self-start">
           Definir tope de {monthName(period.month).toLowerCase()}
         </Button>
-      ) : !isCurrentMonth && (
-        <p className="mb-4 text-body font-semibold text-pretty">
-          {closedPeriodLine({ period, current: cycle.current, globalLimit, spent })}
-          {closed && usedPct !== null && <span className="text-callout font-normal text-ink-2"> · {Math.round(usedPct)}% usado</span>}
-        </p>
+      ) : (
+        !isCurrentMonth && (
+          <p className="mb-4 text-body font-semibold text-pretty">
+            {closedPeriodLine({
+              period,
+              current: cycle.current,
+              globalLimit,
+              spent,
+            })}
+            {closed && usedPct !== null && (
+              <span className="text-callout font-normal text-ink-2">
+                {" "}
+                · {Math.round(usedPct)}% usado
+              </span>
+            )}
+          </p>
+        )
       )}
-      <PlanSummary {...plan} closed={closed} limit={globalLimit} subtitle={isCurrentMonth ? closing : undefined} />
-      <AllocationNudge remainingToAllocate={remainingToAllocate} onOpenPlan={onOpenPlan} className="mt-3" />
+      <PlanSummary
+        {...plan}
+        closed={closed}
+        limit={globalLimit}
+        subtitle={isCurrentMonth ? closing : undefined}
+      />
     </SectionCard>
-  )
-}
-
-function AllocationNudge({
-  remainingToAllocate,
-  onOpenPlan,
-  className,
-}: {
-  remainingToAllocate: number | null // null = sin presupuesto
-  onOpenPlan: () => void
-  className?: string
-}) {
-  if (remainingToAllocate === null || remainingToAllocate === 0) return null
-  const over = remainingToAllocate < 0
-  return (
-    <InlineNotice
-      wrap
-      tone={over ? "alert" : "warn"}
-      label={over ? "Asignado de más" : "Sin asignar"}
-      value={formatCLP(Math.abs(remainingToAllocate))}
-      onClick={onOpenPlan}
-      className={className}
-    />
   )
 }
 
@@ -149,7 +145,8 @@ export function PeriodModeControl({ mode: savedMode }: { mode: PeriodMode }) {
         ]}
       />
       <p className="px-4 text-caption text-ink-3">
-        Cada modo conserva su tope de gasto, topes por categoría e ingresos planificados. Ambos incluyen cuenta corriente y tarjeta.
+        Cada modo conserva su tope de gasto, topes por categoría e ingresos
+        planificados. Ambos incluyen cuenta corriente y tarjeta.
       </p>
     </div>
   )
@@ -173,7 +170,8 @@ export function ClosingPicker({
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const mes = monthName(period.month).toLowerCase()
-  const estimate = closing.estimate ?? estimateClosing(period.year, period.month)
+  const estimate =
+    closing.estimate ?? estimateClosing(period.year, period.month)
   const [y, m, d] = closing.date.split("-").map(Number)
 
   async function save(date: string | null) {
@@ -203,45 +201,50 @@ export function ClosingPicker({
           align="end"
           className="w-auto gap-2 p-3"
           trigger={
-              <button
-                type="button"
-                disabled={disabled}
-                aria-label={`Cierre de la tarjeta en ${mes}: ${shortDate(closing.date)}${closing.estimated ? ", estimado" : ""}${disabled ? ". Solo se usa en modo ciclo de tarjeta" : ". Cambiar"}`}
-                className="press flex min-h-11 w-full items-center gap-2 py-2.5 text-left disabled:opacity-45"
-              >
-                <span className="min-w-0 flex-1 text-body">Cierre de la tarjeta</span>
-                <span className="text-body whitespace-nowrap text-ink-2">
-                  {shortDate(closing.date)}
-                </span>
-                {closing.estimated && (
-                  <span className="text-caption text-ink-3">
-                    Estimado
-                  </span>
-                )}
-                <ChevronRight aria-hidden className="size-4 shrink-0 text-ink-3" />
-              </button>
+            <button
+              type="button"
+              disabled={disabled}
+              aria-label={`Cierre de la tarjeta en ${mes}: ${shortDate(closing.date)}${closing.estimated ? ", estimado" : ""}${disabled ? ". Solo se usa en modo ciclo de tarjeta" : ". Cambiar"}`}
+              className="press flex min-h-11 w-full items-center gap-2 py-2.5 text-left disabled:opacity-45"
+            >
+              <span className="min-w-0 flex-1 text-body">
+                Cierre de la tarjeta
+              </span>
+              <span className="text-body whitespace-nowrap text-ink-2">
+                {shortDate(closing.date)}
+              </span>
+              {closing.estimated && (
+                <span className="text-caption text-ink-3">Estimado</span>
+              )}
+              <ChevronRight
+                aria-hidden
+                className="size-4 shrink-0 text-ink-3"
+              />
+            </button>
           }
         >
-          <p className="px-1 text-caption text-ink-3 max-md:hidden">Cierre de {mes}</p>
-            <Calendar
-              mode="single"
-              locale={es}
-              month={new Date(period.year, period.month - 1, 1)}
-              disableNavigation
-              showOutsideDays={false}
-              disabled={saving}
-              selected={new Date(y, m - 1, d)}
-              onSelect={(day) => {
-                if (!day) return
-                const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`
-                // El mismo día no es una corrección: cerrar sin guardar.
-                if (key !== closing.date) void save(key)
-                else setOpen(false)
-              }}
-              // El mes ya lo dice el título de arriba: su encabezado solo dejaba una fila vacía.
-              classNames={{ nav: "hidden", month_caption: "sr-only" }}
-              className="p-0"
-            />
+          <p className="px-1 text-caption text-ink-3 max-md:hidden">
+            Cierre de {mes}
+          </p>
+          <Calendar
+            mode="single"
+            locale={es}
+            month={new Date(period.year, period.month - 1, 1)}
+            disableNavigation
+            showOutsideDays={false}
+            disabled={saving}
+            selected={new Date(y, m - 1, d)}
+            onSelect={(day) => {
+              if (!day) return
+              const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`
+              // El mismo día no es una corrección: cerrar sin guardar.
+              if (key !== closing.date) void save(key)
+              else setOpen(false)
+            }}
+            // El mes ya lo dice el título de arriba: su encabezado solo dejaba una fila vacía.
+            classNames={{ nav: "hidden", month_caption: "sr-only" }}
+            className="p-0"
+          />
         </ResponsivePopover>
         {!closing.estimated && (
           <button

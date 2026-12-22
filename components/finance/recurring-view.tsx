@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils"
 import { linkHost } from "@/lib/schemas/recurring-url"
 import { currentPeriod, formatCLP } from "@/lib/finance-format"
 import { AppShell } from "./app-shell"
-import { Chevron, IconTile, InlineNotice, KeyLine, ListRow, SectionCard } from "./blocks"
+import { Chevron, IconTile, KeyLine, ListRow, SectionCard } from "./blocks"
 import { CategoryIcon } from "./category-icons"
 import { RecurringModal } from "./recurring-modal"
 import { InstallmentsSection } from "./installments-view"
@@ -94,17 +94,19 @@ export function RecurringView({
 
   return (
     <AppShell>
-      {/* Móvil: una columna. xl: Recurrentes y Cuotas lado a lado, de la misma altura (items-stretch),
+      {/* Móvil: una columna. xl: Recurrentes y Cuotas lado a lado,
           con los bordes en la línea de la barra superior (page-container). */}
       <div className="page-container">
-        <div className="grid gap-4 md:gap-6 xl:grid-cols-2 xl:items-stretch">
+        <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
           {/* Sin botón "Nuevo": una recurrente solo nace de un movimiento (el use case rechaza el
               alta suelta). */}
           <SectionCard
             title="Recurrentes"
+            // En móvil la barra superior ya lleva este título.
+            className="max-md:[&>div:first-child]:sr-only"
             keyLine={
               templates.length > 0 && (
-                <KeyLine value={<span className="text-committed">{formatCLP(committed)}</span>} note={<span className="text-committed">comprometido al mes</span>} />
+                <KeyLine value={formatCLP(committed)} note="comprometido al mes" />
               )
             }
           >
@@ -114,15 +116,14 @@ export function RecurringView({
               <div className="flex flex-col gap-4">
                 {/* Lo accionable: lo que falta cobrar dentro del mes (hay que reservarlo). */}
                 {dueTotal > 0 && (
-                  <InlineNotice
-                    tone="accent"
-                    label="Reserva antes de fin de mes"
-                    value={formatCLP(dueTotal)}
-                  />
+                  <p className="-mt-1 flex items-baseline justify-between gap-3 text-callout">
+                    <span className="text-ink-2">Reserva antes de fin de mes</span>
+                    <span className="font-semibold whitespace-nowrap">{formatCLP(dueTotal)}</span>
+                  </p>
                 )}
 
                 {active.length > 0 && (
-                  <ul className="flex flex-col gap-2">
+                  <ul className="flex flex-col">
                     {active.map((t) => (
                       <RecurringRow key={t.id} template={t} onEdit={() => edit(t)} />
                     ))}
@@ -243,7 +244,7 @@ function RecurringRow({
               aria-label={`Abrir ${linkHost(t.url)}`}
               className="press flex min-h-11 max-w-32 min-w-0 shrink items-center"
             >
-              <span className="flex h-8 min-w-0 items-center gap-1 rounded-md bg-secondary px-2 text-caption text-primary hover:bg-primary-soft">
+              <span className="flex h-8 min-w-0 items-center gap-1 rounded-full bg-secondary px-2 text-caption text-primary hover:bg-primary-soft">
                 <span aria-hidden className="truncate max-sm:hidden">
                   {linkHost(t.url)}
                 </span>

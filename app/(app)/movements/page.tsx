@@ -9,6 +9,7 @@ import {
   listAccounts,
   getBudgetView,
   getAmountBounds,
+  listTransactions,
   searchTransactionsPage,
 } from "@/arch/v1/application/finance-use-cases/finance-read"
 import { getBudgetPeriod } from "@/arch/v1/application/finance-use-cases/budget-period-use-cases"
@@ -62,29 +63,38 @@ export default async function MovementsPage({
       ? sp.direction
       : undefined
 
-  const [result, accounts, budget, amountBounds] = await Promise.all([
-    searchTransactionsPage(
-      financePageDeps,
-      userId,
-      {
-        query: sp.q?.trim() || undefined,
-        direction,
-        categoryId: sp.categoryId || undefined,
-        bankName: sp.bank || undefined,
-        // Mismo formato que el endpoint de búsqueda: el día civil como medianoche UTC (@db.Date).
-        from: new Date(from),
-        to: new Date(to),
-        amountMin: num(sp.amountMin),
-        amountMax: num(sp.amountMax),
-      },
-      page,
-      PAGE_SIZE
-    ),
-    listAccounts(financePageDeps, userId),
-    // Solo por las categorías (nombre/icono/color) del filtro y del modal de editar.
-    getBudgetView(financePageDeps, userId, year, month),
-    getAmountBounds(financePageDeps, userId),
-  ])
+  const filtered = Object.entries(sp).some(
+    ([key, value]) => !!value && !["year", "month", "page"].includes(key)
+  )
+
+  const [result, accounts, budget, amountBounds, periodTransactions] =
+    await Promise.all([
+      searchTransactionsPage(
+        financePageDeps,
+        userId,
+        {
+          query: sp.q?.trim() || undefined,
+          direction,
+          categoryId: sp.categoryId || undefined,
+          bankName: sp.bank || undefined,
+          // Mismo formato que el endpoint de búsqueda: el día civil como medianoche UTC (@db.Date).
+          from: new Date(from),
+          to: new Date(to),
+          amountMin: num(sp.amountMin),
+          amountMax: num(sp.amountMax),
+        },
+        page,
+        PAGE_SIZE
+      ),
+      listAccounts(financePageDeps, userId),
+      // Lo gastado y los ingresos del período, y las categorías del filtro y del modal de editar.
+      getBudgetView(financePageDeps, userId, year, month),
+      getAmountBounds(financePageDeps, userId),
+      // La lista paginada solo trae lo confirmado. Lo por cobrar encabeza la primera página sin filtros.
+      page === 1 && !filtered
+        ? listTransactions(financePageDeps, userId, year, month)
+        : [],
+    ])
 
   return (
     <MovementsView
@@ -92,6 +102,9 @@ export default async function MovementsPage({
       current={current}
       cycleRange={mode === "card_cycle" ? range : undefined}
       result={result}
+      pending={periodTransactions.filter((t) => t.status === "pending")}
+      spent={budget.spent}
+      income={budget.income}
       accounts={accounts}
       categories={budget.categories}
       amountBounds={amountBounds}

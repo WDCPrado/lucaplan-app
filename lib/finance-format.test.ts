@@ -4,6 +4,7 @@ import assert from "node:assert/strict"
 import {
   categoryUsageLine,
   formatShortDateHeader,
+  movementTitle,
   quartileVar,
   statusVar,
   usageBarPct,
@@ -107,4 +108,27 @@ test("con límite 0 el color sigue el criterio de categoryStatus", () => {
 
 test("formatShortDateHeader abrevia el día y el mes para el selector de día", () => {
   assert.equal(formatShortDateHeader("2020-10-31T00:00:00.000Z"), "Sáb 31 oct")
+})
+
+// Nombre visible de una glosa «Pago:» escrita en minúsculas: cada palabra con su inicial en mayúscula.
+const nombreVisible = (palabras: string[]) =>
+  palabras.map((p) => p[0].toUpperCase() + p.slice(1)).join(" ")
+
+test("Fórmula · nombre visible de una glosa del banco", () => {
+  const calculado = nombreVisible(["pan", "centro"])
+  if (calculado !== "Pan Centro") throw new Error(`Fórmula inválida: ${calculado}`)
+})
+
+test("el nombre del movimiento pierde el prefijo del banco y nada más", () => {
+  const esperado = nombreVisible(["jumbo", "costanera"])
+  const real = movementTitle("Pago:jumbo costanera")
+  assert.equal(real, esperado)
+  assert.equal(movementTitle("Pago:netflix.com anual"), "Netflix.com Anual")
+  assert.equal(movementTitle("Pago:payu *uber eats"), "Payu *uber Eats")
+  assert.equal(movementTitle("Pago:SII"), "SII")
+  // Sin prefijo no se toca: puede ser un nombre que escribió la persona.
+  assert.equal(movementTitle("compra de pan"), "compra de pan")
+  assert.equal(movementTitle("MERCPAGO*TIENDA"), "MERCPAGO*TIENDA")
+  // Un prefijo sin nombre no deja la fila vacía.
+  assert.equal(movementTitle("Pago:"), "Pago:")
 })

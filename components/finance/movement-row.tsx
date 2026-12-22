@@ -1,8 +1,7 @@
 import type { TransactionDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
 import type { CurrencyCode } from "@/arch/v1/domain/finance/money"
-import { formatCLP, formatMoney } from "@/lib/finance-format"
+import { formatCLP, formatMoney, movementTitle } from "@/lib/finance-format"
 import { cn } from "@/lib/utils"
-import { Badge } from "@/components/ui/badge"
 import { IconTile } from "./blocks"
 import { CategoryIcon } from "./category-icons"
 
@@ -26,7 +25,7 @@ export function MovementRow({
   tx: TransactionDTO
   onOpen?: (tx: TransactionDTO) => void
   onOpenCategory?: (categoryId: string) => void
-  showRemaining?: boolean // la landing muestra también el restante positivo (como antes del rediseño)
+  showRemaining?: boolean // lo que queda en la categoría tras el movimiento (landing)
   className?: string // estilo de la fila según la lista que la contiene
 }) {
   const income = tx.direction === "credit"
@@ -36,14 +35,19 @@ export function MovementRow({
   const committed =
     pending && (!!tx.recurringTemplateId || !!tx.installmentForecast)
 
-  // Etiquetas de estado en texto (no sellos sobre el icono): se leen sin depender del color.
-  const tags: { label: string; tone: "warning" | "secondary" | "default" }[] = []
-  if (pending) tags.push({ label: committed ? "Por cobrar" : "Pendiente", tone: "warning" })
-  if (tx.recurringTemplateId) tags.push({ label: "Recurrente", tone: "secondary" })
-  else if (tx.installmentForecast) tags.push({ label: "Cuota por cobrar", tone: "secondary" })
-  else if (tx.installmentItemId) tags.push({ label: "Cuota", tone: "secondary" })
-  if (tx.reimbursementCount) tags.push({ label: "Con reembolso", tone: "default" })
-  if (tx.isInternal) tags.push({ label: "Ajuste de saldo", tone: "secondary" })
+  // Estados en texto, junto a la categoría: se leen sin depender del color. Lo por cobrar no
+  // repite de dónde viene: una cuota ya lo dice en su nombre.
+  const source = tx.recurringTemplateId
+    ? "Recurrente"
+    : tx.installmentForecast || tx.installmentItemId
+      ? "Cuota"
+      : null
+  const notes = [
+    !committed && pending && "Pendiente",
+    !committed && source,
+    tx.reimbursementCount && "Con reembolso",
+    tx.isInternal && "Ajuste de saldo",
+  ].filter(Boolean)
 
   const tile = (
     <IconTile color={tx.categoryColor ?? undefined}>
@@ -68,28 +72,30 @@ export function MovementRow({
           {tile}
         </button>
       ) : (
-        <span className="grid h-12 w-11 shrink-0 place-items-center">{tile}</span>
+        <span className="grid h-12 w-11 shrink-0 place-items-center">
+          {tile}
+        </span>
       )}
       <button
         type="button"
         onClick={() => onOpen?.(tx)}
         className="press flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-lg py-2 text-left"
       >
-        <span className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="truncate font-semibold">{tx.description}</span>
-          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-callout text-ink-2">
-            <span className="min-w-0 truncate">
-              {tx.categoryName ?? "Sin categoría"}
-            </span>
-            {tags.map((t) => (
-              <Badge key={t.label} variant={t.tone} className={committed && (t.label === "Por cobrar" || t.label === "Cuota por cobrar") ? "bg-committed-soft text-committed" : undefined}>
-                {t.label}
-              </Badge>
-            ))}
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate font-semibold">
+            {movementTitle(tx.description)}
           </span>
-          {/* En la app, solo cuando la categoría quedó en negativo: es lo único que pide atención.
-              La landing lo muestra siempre (`showRemaining`). */}
-          {tx.remaining != null && (tx.remaining < 0 || showRemaining) && (
+          <span className="truncate text-callout text-ink-3">
+            {[tx.categoryName ?? "Sin categoría", ...notes].join(" · ")}
+            {committed && (
+              <>
+                {" · "}
+                <span className="text-committed">Por cobrar</span>
+              </>
+            )}
+          </span>
+          {/* Lo que queda en la categoría solo lo muestra la landing: en la app está en Categorías. */}
+          {showRemaining && tx.remaining != null && (
             <span
               className={cn(
                 "text-caption",
@@ -100,7 +106,7 @@ export function MovementRow({
             </span>
           )}
         </span>
-        <span className="flex min-w-24 shrink-0 flex-col items-end text-right whitespace-nowrap">
+        <span className="flex shrink-0 flex-col items-end text-right whitespace-nowrap">
           <span className={cn("font-semibold", income && "text-success")}>
             {income ? "+" : "−"}
             {tx.currency === "CLP"

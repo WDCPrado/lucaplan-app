@@ -130,6 +130,8 @@ test("pres-total-en-cuentas: la tarjeta de cuentas del Inicio muestra caja menos
   const shown = source("components/finance/dashboard.tsx").match(/"Disponible en cuentas"[\s\S]{0,400}?formatCLP\(summary\.(\w+)\)/)?.[1]
   assert.equal(shown, "netPosition")
   // La rama negativa («Cuentas en negativo») pinta la misma cifra, no la caja.
-  const negative = source("components/finance/dashboard.tsx").match(/"Cuentas en negativo"[\s\S]{0,400}?formatCLP\(summary\.(\w+)\)/)?.[1]
+  const passed = source("components/finance/dashboard.tsx").match(/netPosition=\{summary\.(\w+)\}/)?.[1]
+  assert.equal(passed, "netPosition")
+  const negative = source("components/finance/review-section.tsx").match(/"Cuentas en negativo",\s*value: (\w+)/)?.[1]
   assert.equal(negative, "netPosition")
 })

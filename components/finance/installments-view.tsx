@@ -96,7 +96,7 @@ export function InstallmentsSection({
       action={
         plans.length > 0 && (
           <SectionAction onClick={() => setCreating(true)}>
-            <Plus /> Nueva compra
+            Nueva compra
           </SectionAction>
         )
       }

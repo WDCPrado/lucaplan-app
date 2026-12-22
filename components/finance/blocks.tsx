@@ -14,13 +14,19 @@ import { spendingColors } from "@/lib/spending-colors"
  */
 export function SectionCard({
   title,
+  note,
   action,
   keyLine,
+  list = false,
   className,
   children,
   ...props
 }: Omit<React.ComponentProps<"section">, "title"> & {
   title?: React.ReactNode
+  /** Contexto breve junto al título (caption): «Se reinicia el lunes». */
+  note?: React.ReactNode
+  /** Solo contiene filas, que ya traen su aire: menos padding arriba y abajo. */
+  list?: boolean
   /** Acción de la tarjeta: normalmente un <SectionAction>. */
   action?: React.ReactNode
   /** Línea clave: <KeyLine value="$ 120.000" note="de $ 400.000" />. */
@@ -34,19 +40,24 @@ export function SectionCard({
       {...props}
     >
       {(title || action) && (
-        <div className="mb-3 flex min-h-8 items-center justify-between gap-3">
+        <div className="mb-2 flex min-h-9 items-center gap-2">
           {title && (
             <h2
               id={titleId}
-              className="min-w-0 flex-1 truncate text-title font-semibold text-ink-2"
+              className="shrink-0 text-title font-semibold"
             >
               {title}
             </h2>
           )}
-          {action && <div className="-mr-2 flex shrink-0 items-center">{action}</div>}
+          {note && <span className="min-w-0 truncate text-caption text-ink-3">{note}</span>}
+          {action && <div className="-mr-3 ml-auto flex shrink-0 items-center">{action}</div>}
         </div>
       )}
-      <div className="flex min-w-0 flex-1 flex-col rounded-xl bg-card p-(--pad-card) text-card-foreground">
+      <div className={cn(
+          "flex min-w-0 flex-1 flex-col rounded-xl bg-card p-(--pad-card) text-card-foreground",
+          list && "py-2 md:py-3"
+        )}
+      >
         {keyLine}
         {children}
       </div>
@@ -65,10 +76,10 @@ export function SectionAction({
   ...props
 }: React.ComponentProps<"button"> & { asChild?: boolean }) {
   return (
-    <Button asChild={asChild} variant="outline" size="sm"
+    <Button asChild={asChild} variant="link" size="sm"
       {...(asChild ? {} : { type: "button" as const })}
       className={cn(
-        "min-h-11 gap-1 px-3 text-callout text-primary pointer-fine:min-h-8 [&_svg]:size-4",
+        "min-h-11 gap-1 px-3 text-callout pointer-fine:min-h-9 [&_svg]:size-4",
         className
       )}
       {...props}

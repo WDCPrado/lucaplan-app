@@ -6,7 +6,11 @@ import * as React from "react"
 import { createPortal } from "react-dom"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
-import { navDirection, reverseNav, type NavDirection } from "@/lib/nav-direction"
+import {
+  navDirection,
+  reverseNav,
+  type NavDirection,
+} from "@/lib/nav-direction"
 import { useAppearance } from "@/components/appearance-provider"
 import {
   Home,
@@ -36,16 +40,16 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import { ResponsivePopover, modalActionRow } from "@/components/ui/responsive-modal"
-import { ControlGlass } from "@/components/ui/control-glass"
-
+import {
+  ResponsivePopover,
+  modalActionRow,
+} from "@/components/ui/responsive-modal"
 import { cn } from "@/lib/utils"
 import { haptic } from "@/lib/haptics"
 import { authClient } from "@/lib/auth-client"
 import { InstallAppItem } from "@/components/pwa/install-app-item"
 import { TransactionSearch } from "./transaction-search"
 import { TransactionModal } from "./transaction-modal"
-import { MonthNav } from "./month-nav"
 import { ProfileSheet } from "./profile-sheet"
 import type {
   AccountDTO,
@@ -105,7 +109,6 @@ const BOTTOM_NAV = NAV.map((n) => ({
   weight: TAB[n.key]?.weight ?? 1,
   short: TAB[n.key]?.short,
 }))
-const TAB_TOTAL = BOTTOM_NAV.reduce((sum, n) => sum + n.weight, 0)
 
 function navKeyOf(pathname: string): NavKey | undefined {
   return NAV.find(
@@ -143,19 +146,12 @@ export function AppFrame({
   accounts,
   categories,
   amountBounds,
-  currentPeriod,
   children,
 }: {
   user: User
   accounts: AccountDTO[]
   categories: CategoryDTO[]
   amountBounds: AmountBoundsDTO
-  // Período en curso según el modo; con él el marco llena la fila de las vistas sin selector de mes.
-  currentPeriod: {
-    year: number
-    month: number
-    cycleRange?: { start: string; end: string }
-  }
   children: React.ReactNode
 }) {
   const router = useRouter()
@@ -177,10 +173,9 @@ export function AppFrame({
 
   async function signOut() {
     // Mismo cierre que Ajustes: el rechazo del servidor llega en `error`, no como excepción.
-    const { error } = await authClient
-      .signOut()
-      .catch(() => ({ error: true }))
-    if (error) return toast.error("No se pudo cerrar la sesión. Inténtalo de nuevo.")
+    const { error } = await authClient.signOut().catch(() => ({ error: true }))
+    if (error)
+      return toast.error("No se pudo cerrar la sesión. Inténtalo de nuevo.")
     router.push("/login")
   }
 
@@ -209,15 +204,6 @@ export function AppFrame({
           onSearch={openSearch}
           desktopSlotRef={setDesktopSlot}
           mobileSlotRef={setMobileSlot}
-          idle={
-            <MonthNav
-              period={currentPeriod}
-              current={currentPeriod}
-              cycleRange={currentPeriod.cycleRange}
-              onNavigate={() => {}}
-              disabled
-            />
-          }
         >
           {children}
         </Chrome>
@@ -284,10 +270,13 @@ function useNavDirection() {
       if (stack.length > 20) stack.shift()
     }
     function onClick(e: MouseEvent) {
-      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
+        return
       const a = (e.target as Element | null)?.closest?.("a[href]")
-      if (!(a instanceof HTMLAnchorElement) || a.origin !== location.origin) return
-      if ((a.target && a.target !== "_self") || a.hasAttribute("download")) return
+      if (!(a instanceof HTMLAnchorElement) || a.origin !== location.origin)
+        return
+      if ((a.target && a.target !== "_self") || a.hasAttribute("download"))
+        return
       const from = location.pathname
       if (a.pathname === from) return // misma ruta (query, #hash): no hay desplazamiento
       const forced = a.dataset.nav as NavDirection | undefined
@@ -380,11 +369,9 @@ function Chrome({
   actions,
   desktopSlotRef,
   mobileSlotRef,
-  idle,
   children,
 }: Omit<AppShellProps, "actions"> & {
   actions?: React.ReactNode
-  idle?: React.ReactNode // el MonthNav deshabilitado: ocupa el hueco cuando la vista no trae acciones
   onSearch?: () => void
   onProfile?: () => void
   desktopSlotRef?: (el: HTMLElement | null) => void
@@ -420,7 +407,11 @@ function Chrome({
 
           <SidebarFooter className="px-4 pb-4 group-data-[collapsible=icon]:px-2">
             {user && (
-              <UserMenu user={user} onSignOut={onSignOut} onProfile={onProfile} />
+              <UserMenu
+                user={user}
+                onSignOut={onSignOut}
+                onProfile={onProfile}
+              />
             )}
           </SidebarFooter>
         </Sidebar>
@@ -436,53 +427,38 @@ function Chrome({
             className="sticky top-0 z-10 hidden border-b border-transparent bg-background transition-colors duration-200 data-scrolled:border-border md:block"
           >
             <header className="flex h-16 items-center gap-3 px-[max(2rem,calc((100%-var(--page-max))/2+2rem))]">
-              <SidebarTrigger className="size-(--ctl) shrink-0 rounded-md border border-border bg-card text-ink-2 hover:border-rule-strong hover:bg-card hover:text-foreground" />
+              <SidebarTrigger className="-ml-2 size-(--ctl) shrink-0 rounded-full text-ink-2" />
               {title && (
                 <h1 className="mx-1 text-title font-semibold">{title}</h1>
               )}
-              {/* Las acciones de la vista (el selector de mes) van junto al título; sin ellas, el mismo
-                  selector deshabilitado con el período en curso. La búsqueda global, al final. */}
+              {/* Las acciones de la vista (el selector de mes) van junto al título; la búsqueda
+                  global, al final. */}
               <div
                 ref={desktopSlotRef}
-                className="peer flex items-center empty:hidden"
+                className="flex items-center empty:hidden"
               >
                 {actions}
               </div>
-              {idle && (
-                <div className="hidden items-center peer-empty:flex">
-                  {idle}
-                </div>
-              )}
-              {/* Búsqueda global: abre el mismo modal que el botón de la barra móvil. */}
               {onSearch && (
                 <button
                   type="button"
                   onClick={onSearch}
-                  data-glass-host=""
                   aria-label="Buscar movimientos"
                   title="Buscar (/ o Ctrl K)"
-                  className="press ml-auto flex h-(--ctl) w-(--ctl) shrink-0 items-center justify-center gap-2 rounded-md border border-border bg-card text-callout text-ink-3 hover:border-rule-strong hover:text-foreground lg:w-[min(22.5rem,30vw)] lg:justify-start lg:pr-2 lg:pl-3"
+                  className="press ml-auto grid size-(--ctl) shrink-0 place-items-center rounded-full bg-secondary text-ink-2 hover:bg-surface-3 hover:text-foreground"
                 >
-                  <ControlGlass material="tinted" />
-                  <Search className="size-4 shrink-0" />
-                  <span className="hidden flex-1 text-left lg:inline">
-                    Buscar movimientos
-                  </span>
-                  <kbd className="hidden min-w-6 rounded-xs bg-secondary px-1 text-center font-sans text-caption text-ink-3 ring-1 ring-border ring-inset lg:inline">
-                    /
-                  </kbd>
+                  <Search aria-hidden className="size-4" />
                 </button>
               )}
             </header>
           </div>
-          {/* Móvil: controles sobre un encabezado transparente, sin placa ni desenfoque de fondo. A la izquierda el avatar abre la hoja de la
-              cuenta; al centro las acciones de la vista (el selector de mes) y, sin ellas, el selector
-              deshabilitado con el período en curso, así la fila es igual en todas las vistas; a la
-              derecha, la búsqueda. Todo a 44 px y margen 16. */}
+          {/* Móvil: barra pegada sobre el papel, sin transparencia. A la izquierda el avatar abre la
+              hoja de la cuenta; al centro el selector de mes o, en las vistas que no lo usan, el
+              título; a la derecha, la búsqueda. Todo a 44 px y margen 16. */}
           <div
             data-scrolled={scrolled || undefined}
             style={{ viewTransitionName: "app-top-mobile" }}
-            className="top-bar pwa-safe-top sticky top-0 z-20 flex items-center gap-2 bg-transparent px-4 py-2 md:hidden"
+            className="top-bar pwa-safe-top sticky top-0 z-20 flex items-center gap-2 bg-background px-4 py-2 md:hidden"
           >
             {user && (
               <UserMenu
@@ -492,45 +468,38 @@ function Chrome({
                 compact
               />
             )}
-            {/* El título de la vista no se dibuja en la barra móvil (como en G): queda para el lector. */}
-            {title && <h1 className="sr-only">{title}</h1>}
-            <div className="grid min-h-11 min-w-0 flex-1 items-center *:col-start-1 *:row-start-1">
-              {idle && (
-                <div className="top-idle flex w-full min-w-0">
-                  {idle}
-                </div>
-              )}
+            <div className="flex min-h-11 min-w-0 flex-1 items-center justify-center">
               <div
                 ref={mobileSlotRef}
                 data-top-actions
-                className="flex w-full min-w-0"
+                className="peer flex w-full min-w-0 empty:hidden"
               >
                 {actions}
               </div>
+              {title && (
+                <h1 className="sr-only text-title font-semibold peer-empty:not-sr-only">
+                  {title}
+                </h1>
+              )}
             </div>
             {onSearch && (
               <button
                 type="button"
                 onClick={onSearch}
-                data-glass-host=""
                 aria-label="Buscar movimientos"
-                className="press grid size-(--ctl) shrink-0 place-items-center rounded-md border border-border bg-card text-ink-2 hover:border-rule-strong hover:text-foreground"
+                className="press grid size-(--ctl) shrink-0 place-items-center rounded-full bg-secondary text-ink-2 hover:bg-surface-3 hover:text-foreground"
               >
-                <ControlGlass material="tinted" />
                 <Search aria-hidden className="size-5" />
               </button>
             )}
           </div>
-          {/* Aire inferior solo en móvil, por la barra flotante. En escritorio no flota nada. */}
-          <div className="min-w-0 flex-1 pb-[calc(6rem+var(--tab-bar-inset))] md:pb-0">
+          {/* Aire inferior solo en móvil, por la barra de navegación. */}
+          <div className="min-w-0 flex-1 pb-[calc(var(--tab-bar-h)+1.5rem)] md:pb-0">
             {children}
           </div>
         </SidebarInset>
 
-        <BottomNav
-          active={active}
-          onNavigate={onNavigate}
-        />
+        <BottomNav active={active} onNavigate={onNavigate} />
       </SidebarProvider>
     </TooltipProvider>
   )
@@ -592,7 +561,9 @@ function NavMenu({
               }}
             >
               <Icon />
-              <span className="group-data-[collapsible=icon]:sr-only">{label}</span>
+              <span className="group-data-[collapsible=icon]:sr-only">
+                {label}
+              </span>
             </Link>
           </SidebarMenuButton>
         </SidebarMenuItem>
@@ -601,12 +572,8 @@ function NavMenu({
   )
 }
 
-// Navegación inferior (solo móvil), flotante: una barra redondeada con los mismos destinos del
-// sidebar (la búsqueda va en la barra superior). Debajo, el fondo se desvanece para que el
-// barra no lleva fondo a pantalla completa; solo flota la cápsula. La selección es un tono (surface-2) que se desliza de una pestaña a
-// otra con la misma duración y curva que el contenido (`.tab-pill`); la etiqueta activa sube a
-// tinta primaria sin cambiar de peso, así ningún ancho cambia. Su transparencia y desenfoque los
-// mueve el nivel de Apariencia (`float`).
+// Navegación inferior (solo móvil): barra sólida a todo el ancho con los mismos destinos del sidebar.
+// La activa va en el acento, sin cambiar de peso para que ninguna etiqueta se mueva.
 function BottomNav({
   active,
   onNavigate,
@@ -623,91 +590,62 @@ function BottomNav({
     navKeyOf(pathname)
   )
   const activeKey = active ?? optimisticKey
-  const activeIndex = BOTTOM_NAV.findIndex((n) => n.key === activeKey)
-  const pill = BOTTOM_NAV[Math.max(activeIndex, 0)]
-  const pillLeft = BOTTOM_NAV.slice(0, Math.max(activeIndex, 0)).reduce(
-    (sum, n) => sum + n.weight,
-    0
-  )
 
   return (
-    <div
+    <nav
+      aria-label="Navegación principal"
       // Nombre propio en el cambio de pantalla: la barra queda quieta encima del contenido que se desliza.
       style={{ viewTransitionName: "app-tabbar" }}
-      className="pointer-events-none fixed right-[env(safe-area-inset-right)] bottom-0 left-[env(safe-area-inset-left)] z-30 flex items-center gap-3 px-4 pt-6 pb-(--tab-bar-inset) md:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 flex h-(--tab-bar-h) bg-card px-2 pr-[calc(0.5rem+env(safe-area-inset-right))] pb-[env(safe-area-inset-bottom)] pl-[calc(0.5rem+env(safe-area-inset-left))] shadow-float md:hidden"
     >
-      <nav
-        data-glass-host=""
-        aria-label="Navegación principal"
-        className="float pointer-events-auto flex h-15 min-w-0 flex-1 rounded-full p-1"
-      >
-        <ControlGlass material="clear" swell={false} />
-        <div className="relative flex min-w-0 flex-1">
-          {/* Las pestañas no miden lo mismo: la pastilla se ubica con left/right en % de la fila
-              (es un elemento chico; animarlos no pesa). */}
-          <span
-            aria-hidden
-            className={cn(
-              "tab-pill pointer-events-none absolute inset-y-0 flex",
-              activeIndex < 0 && "opacity-0"
-            )}
-            style={{
-              left: `${(pillLeft / TAB_TOTAL) * 100}%`,
-              right: `${((TAB_TOTAL - pillLeft - pill.weight) / TAB_TOTAL) * 100}%`,
+      {BOTTOM_NAV.map(({ key, label, short, weight, Icon, href }) => {
+        const isActive = activeKey === key
+        return (
+          <Link
+            key={key}
+            href={href}
+            prefetch
+            aria-current={isActive ? "page" : undefined}
+            onClick={(e) => {
+              haptic("light")
+              onNavigate?.(key)
+              if (pathname === href) {
+                window.scrollTo({ top: 0, behavior: "smooth" })
+                return
+              }
+              // Ctrl/⌘/Shift/Alt-clic sigue siendo del navegador (pestaña nueva, descargar).
+              if (
+                e.button !== 0 ||
+                e.metaKey ||
+                e.ctrlKey ||
+                e.shiftKey ||
+                e.altKey
+              )
+                return
+              e.preventDefault()
+              React.startTransition(() => {
+                setOptimisticKey(key)
+                router.push(href)
+              })
             }}
+            style={{ flexGrow: weight }}
+            className="press flex min-w-0 basis-0 flex-col items-center justify-center gap-1 rounded-lg text-ink-3 aria-[current=page]:text-primary"
           >
-            <span className="w-full rounded-full bg-secondary" />
-          </span>
-          {BOTTOM_NAV.map(({ key, label, short, weight, Icon, href }) => {
-            const isActive = activeKey === key
-            return (
-              <Link
-                key={key}
-                href={href}
-                prefetch
-                aria-current={isActive ? "page" : undefined}
-                onClick={(e) => {
-                  haptic("light")
-                  onNavigate?.(key)
-                  if (pathname === href) {
-                    window.scrollTo({ top: 0, behavior: "smooth" })
-                    return
-                  }
-                  // Ctrl/⌘/Shift/Alt-clic sigue siendo del navegador (pestaña nueva, descargar).
-                  if (
-                    e.button !== 0 ||
-                    e.metaKey ||
-                    e.ctrlKey ||
-                    e.shiftKey ||
-                    e.altKey
-                  )
-                    return
-                  e.preventDefault()
-                  React.startTransition(() => {
-                    setOptimisticKey(key)
-                    router.push(href)
-                  })
-                }}
-                style={{ flexGrow: weight }}
-                // Sin negrita en la activa: la marcan la pastilla, el azul y aria-current; un peso distinto
-                // ensancharía su etiqueta y movería a las vecinas bajo la pastilla.
-                className="press relative flex min-w-0 basis-0 flex-col items-center justify-center gap-0.5 rounded-full text-ink-3 aria-[current=page]:text-foreground"
-              >
-                <Icon className="size-5 shrink-0" />
-                {short ? (
-                  <span className="text-caption whitespace-nowrap">
-                    <span className="max-[375px]:sr-only">{label}</span>
-                    <span aria-hidden className="min-[375px]:hidden">{short}</span>
-                  </span>
-                ) : (
-                  <span className="text-caption whitespace-nowrap">{label}</span>
-                )}
-              </Link>
-            )
-          })}
-        </div>
-      </nav>
-    </div>
+            <Icon className="size-5 shrink-0" />
+            {short ? (
+              <span className="text-caption whitespace-nowrap">
+                <span className="max-[375px]:sr-only">{label}</span>
+                <span aria-hidden className="min-[375px]:hidden">
+                  {short}
+                </span>
+              </span>
+            ) : (
+              <span className="text-caption whitespace-nowrap">{label}</span>
+            )}
+          </Link>
+        )
+      })}
+    </nav>
   )
 }
 
@@ -755,9 +693,13 @@ function UserMenu({
             {user.initial}
           </span>
           <span className="grid min-w-0">
-            <span className="truncate font-semibold">{user.name || user.email}</span>
+            <span className="truncate font-semibold">
+              {user.name || user.email}
+            </span>
             {user.name && user.email && (
-              <span className="truncate text-callout text-ink-2">{user.email}</span>
+              <span className="truncate text-callout text-ink-2">
+                {user.email}
+              </span>
             )}
           </span>
         </div>
@@ -783,7 +725,10 @@ function UserMenu({
               toggleTheme()
             }}
           >
-            <Sun aria-hidden className="hidden text-ink-2 [html.dark_&]:block" />
+            <Sun
+              aria-hidden
+              className="hidden text-ink-2 [html.dark_&]:block"
+            />
             <Moon aria-hidden className="text-ink-2 [html.dark_&]:hidden" />
             <span className="hidden [html.dark_&]:inline">Tema claro</span>
             <span className="[html.dark_&]:hidden">Tema oscuro</span>
@@ -794,7 +739,10 @@ function UserMenu({
         <div className="tone-rows mt-3">
           <button
             type="button"
-            className={cn(row, "font-semibold text-destructive hover:bg-destructive-soft")}
+            className={cn(
+              row,
+              "font-semibold text-destructive hover:bg-destructive-soft"
+            )}
             onClick={() => {
               setSheetOpen(false)
               onSignOut?.()
@@ -809,40 +757,38 @@ function UserMenu({
   }
 
   return (
-    <DropdownMenu onOpenChangeComplete={(open) => {
-      if (open || !pendingProfile.current) return
-      pendingProfile.current = false
-      onProfile?.()
-    }}>
+    <DropdownMenu
+      onOpenChangeComplete={(open) => {
+        if (open || !pendingProfile.current) return
+        pendingProfile.current = false
+        onProfile?.()
+      }}
+    >
       <DropdownMenuTrigger asChild>
         <SidebarMenuButton
-            size="lg"
-            className="min-h-14 rounded-lg px-2 group-data-[collapsible=icon]:min-h-0 group-data-[collapsible=icon]:justify-center data-[state=open]:bg-secondary [&_svg]:size-4"
-          >
-            {/* Sin el aro del Avatar de shadcn (`after:border`): con el relleno ya se lee el círculo. */}
-            <Avatar className="size-9 shrink-0 rounded-full after:hidden group-data-[collapsible=icon]:size-8">
-              <AvatarFallback className="rounded-full bg-primary-soft text-callout font-semibold text-primary">
-                {user.initial}
-              </AvatarFallback>
-            </Avatar>
-            <div className="grid flex-1 text-left group-data-[collapsible=icon]:hidden">
-              <span className="truncate text-callout font-semibold text-foreground">
-                {user.name || user.email}
+          size="lg"
+          className="min-h-14 rounded-lg px-2 group-data-[collapsible=icon]:min-h-0 group-data-[collapsible=icon]:justify-center data-[state=open]:bg-secondary [&_svg]:size-4"
+        >
+          {/* Sin el aro del Avatar de shadcn (`after:border`): con el relleno ya se lee el círculo. */}
+          <Avatar className="size-9 shrink-0 rounded-full group-data-[collapsible=icon]:size-8 after:hidden">
+            <AvatarFallback className="rounded-full bg-primary-soft text-callout font-semibold text-primary">
+              {user.initial}
+            </AvatarFallback>
+          </Avatar>
+          <div className="grid flex-1 text-left group-data-[collapsible=icon]:hidden">
+            <span className="truncate text-callout font-semibold text-foreground">
+              {user.name || user.email}
+            </span>
+            {user.email && (
+              <span className="truncate text-caption text-ink-3">
+                {user.email}
               </span>
-              {user.email && (
-                <span className="truncate text-caption text-ink-3">
-                  {user.email}
-                </span>
-              )}
-            </div>
-            <ChevronsUpDown className="ml-auto text-ink-3 group-data-[collapsible=icon]:hidden" />
-          </SidebarMenuButton>
+            )}
+          </div>
+          <ChevronsUpDown className="ml-auto text-ink-3 group-data-[collapsible=icon]:hidden" />
+        </SidebarMenuButton>
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        side="top"
-        align="start"
-        className="w-60"
-      >
+      <DropdownMenuContent side="top" align="start" className="w-60">
         <DropdownMenuLabel className="font-normal">
           <div className="grid leading-tight">
             <span className="truncate text-callout font-semibold text-foreground">

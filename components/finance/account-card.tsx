@@ -1,11 +1,10 @@
-import type { KeyboardEvent } from "react"
 import type { AccountDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
 import type { CurrencyCode } from "@/arch/v1/domain/finance/money"
 import { formatCLP, formatMoney } from "@/lib/finance-format"
 import { CARD_VARIANT_BG, resolveCardArt } from "@/lib/bank-cards"
 import { CreditCard, Landmark } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { IconTile, ProgressBar } from "./blocks"
+import { IconTile, ListRow } from "./blocks"
 import { SyncStatusLine } from "./sync-status-line"
 
 // Barra de cupo DISPONIBLE (cupo de crédito o línea de sobregiro): llena = cupo intacto, se vacía a
@@ -51,14 +50,10 @@ const TYPE_LABEL: Record<string, string> = {
 export function AccountCard({
   account,
   showConnected = false,
-  variant = "art",
   onClick,
 }: {
   account: AccountDTO
   showConnected?: boolean // distintivo «Conectado»: solo la landing (en la app lo dice la línea de sincronización)
-  // «art»: la tarjeta con el arte del banco (detalle de la cuenta, landing). «tone»: la tarjeta de
-  // tono del Inicio («Finanzas en calma»): mismas cifras, sin gradiente.
-  variant?: "art" | "tone"
   onClick?: () => void
 }) {
   const art = resolveCardArt(account.bankName, account.accountType)
@@ -85,105 +80,6 @@ export function AccountCard({
           .filter((d): d is string => !!d)
           .sort()[0]
       : null
-
-  const interactive = onClick
-    ? {
-        role: "button" as const,
-        tabIndex: 0,
-        onClick,
-        onKeyDown: (e: KeyboardEvent) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault()
-            onClick()
-          }
-        },
-      }
-    : {}
-  const typeLabel = TYPE_LABEL[account.accountType] ?? account.accountType
-  const syncLine = estimatedSince ? (
-    `Saldo estimado desde ${new Date(estimatedSince).toLocaleDateString("es-CL")}`
-  ) : connected && account.lastSyncedAt ? (
-    <SyncStatusLine lastSyncedAt={account.lastSyncedAt} className="text-ink-3" />
-  ) : null
-
-  if (variant === "tone") {
-    const balance = cash ? cash.available : account.balance
-    return (
-      <div
-        {...interactive}
-        className={cn(
-          "flex min-h-40 w-full min-w-0 flex-col gap-2 rounded-lg bg-secondary p-4 text-left",
-          onClick && "press cursor-pointer hover:bg-surface-3"
-        )}
-      >
-        <span className="flex min-w-0 items-center gap-3">
-          <IconTile>{isCredit ? <CreditCard /> : <Landmark />}</IconTile>
-          <span className="truncate font-semibold">{account.bankName || account.name}</span>
-        </span>
-        {isCredit && primary ? (
-          <span className="flex flex-col">
-            <span className="text-caption text-ink-3">Disponible</span>
-            <span className="text-title font-semibold whitespace-nowrap">
-              {formatMoney(primary.available, primary.currency as CurrencyCode)}
-            </span>
-            {chip && (
-              <span className="text-callout whitespace-nowrap text-ink-2">
-                Internacional {formatMoney(chip.available, chip.currency as CurrencyCode)}
-              </span>
-            )}
-          </span>
-        ) : (
-          <span className="flex flex-col">
-            <span className="text-caption text-ink-3">Saldo</span>
-            <span
-              className={cn(
-                "text-title font-semibold whitespace-nowrap",
-                balance < 0 && "text-destructive"
-              )}
-            >
-              {formatCLP(balance)}
-            </span>
-          </span>
-        )}
-        {isCredit && primary && primary.limit > 0 && (
-          <>
-            <ProgressBar
-              value={primary.used}
-              max={primary.limit}
-              decorative
-              label={`Cupo usado de ${account.bankName || account.name}`}
-            />
-            <span className="text-callout text-ink-2">
-              Usado {formatMoney(primary.used, primary.currency as CurrencyCode)} de{" "}
-              {formatMoney(primary.limit, primary.currency as CurrencyCode)}
-            </span>
-          </>
-        )}
-        {!isCredit && overdraft && overdraft.limit > 0 && (
-          <>
-            <ProgressBar
-              value={overdraft.used}
-              max={overdraft.limit}
-              tone={overdraft.used > 0 ? "warn" : "default"}
-              decorative
-              label={`Sobregiro usado de ${account.bankName || account.name}`}
-            />
-            <span className="text-callout text-ink-2">
-              {overdraft.used > 0
-                ? `Sobregiro usado ${formatCLP(overdraft.used)} de ${formatCLP(overdraft.limit)}`
-                : `Sobregiro ${formatCLP(overdraft.limit)} disponible`}
-            </span>
-          </>
-        )}
-        <span className="mt-auto flex flex-col gap-0.5 pt-1 text-caption text-ink-3">
-          <span className="truncate">
-            {account.cardLast4 ? `•••• ${account.cardLast4}` : account.name} · {typeLabel}
-          </span>
-          {syncLine}
-        </span>
-      </div>
-    )
-  }
 
   return (
     <div
@@ -321,5 +217,45 @@ export function AccountCard({
         ) : null}
       </div>
     </div>
+  )
+}
+
+/** Una cuenta en el Inicio: banco, los últimos dígitos y su cifra. El resto vive en su detalle. */
+export function AccountRow({ account, onClick }: { account: AccountDTO; onClick: () => void }) {
+  const buckets = account.buckets ?? []
+  const cash = buckets.find((b) => b.kind === "cash")
+  const overdraft = buckets.find((b) => b.kind === "overdraft")
+  const nat = buckets.find((b) => b.kind === "credit_national")
+  const intl = buckets.find((b) => b.kind === "credit_international")
+  const isCredit = account.accountType === "credit_card"
+  const primary = isCredit ? (nat ?? intl) : undefined
+  const balance = cash ? cash.available : account.balance
+  const usd = nat && intl ? ` · ${formatMoney(intl.available, intl.currency as CurrencyCode)}` : ""
+  return (
+    <ListRow
+      onClick={onClick}
+      icon={<IconTile>{isCredit ? <CreditCard /> : <Landmark />}</IconTile>}
+      title={account.bankName || account.name}
+      meta={
+        <span className="truncate">
+          {TYPE_LABEL[account.accountType] ?? account.accountType}
+          {account.cardLast4 && ` · ${account.cardLast4}`}
+        </span>
+      }
+      value={
+        primary ? (
+          formatMoney(primary.available, primary.currency as CurrencyCode)
+        ) : (
+          <span className={cn(balance < 0 && "text-destructive")}>{formatCLP(balance)}</span>
+        )
+      }
+      valueNote={
+        primary
+          ? `Disponible${usd}`
+          : overdraft && overdraft.used > 0
+            ? `Sobregiro usado ${formatCLP(overdraft.used)}`
+            : "Saldo"
+      }
+    />
   )
 }

@@ -1,13 +1,11 @@
 "use client"
 
-import { ControlLens } from "@/components/ui/control-glass"
-
 import { cn } from "@/lib/utils"
 import { RadioGroup } from "radix-ui"
 
 /**
  * Control segmentado: una sola superficie de tono (surface-2, radio 8, alto --ctl) con el segmento
- * elegido en superficie que se desliza. Un solo estilo activo para todas las opciones (el color no
+ * elegido en superficie. Un solo estilo activo para todas las opciones (el color no
  * cambia según qué se elige).
  */
 export function Segmented<T extends string>({
@@ -27,7 +25,6 @@ export function Segmented<T extends string>({
 }) {
   return (
     <RadioGroup.Root
-      data-glass-host=""
       value={value}
       onValueChange={(next) => onChange(next as T)}
       disabled={disabled}
@@ -38,7 +35,6 @@ export function Segmented<T extends string>({
         className
       )}
     >
-      <ControlLens value={value} disabled={disabled} />
       {options.map((o) => {
         const active = o.value === value
         return (
@@ -54,8 +50,7 @@ export function Segmented<T extends string>({
             {active && (
               <span
                 aria-hidden
-                data-glass-highlight=""
-                className="pointer-events-none absolute inset-0 rounded-sm bg-card shadow-thumb [[data-glass-moving]_&]:opacity-0"
+                className="pointer-events-none absolute inset-0 rounded-sm bg-card shadow-thumb"
               />
             )}
             <span className="relative">{o.label}</span>

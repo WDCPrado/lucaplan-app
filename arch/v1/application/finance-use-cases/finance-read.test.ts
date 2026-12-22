@@ -1053,9 +1053,9 @@ test("pres-ritmo-comprometido: el ritmo y el «quedan» de Hogar descuentan el a
 
   // La fila del Inicio pinta «quedan» con tope − usado − comprometido, no con `available`.
   const dashboard = readFileSync(join(import.meta.dirname, "../../../../components/finance/dashboard.tsx"), "utf8")
-  const shown = dashboard.match(/quedan <span className="tabular">\{formatCLP\(([^)]*)\)\}/)?.[1]
-  assert.ok(shown, "la fila sigue diciendo «quedan $X»")
-  assert.notEqual(shown.trim(), "c.available")
+  const shown = dashboard.match(/\$\{formatCLP\(([^)]*)\)\} libre del mes/)?.[1]
+  assert.ok(shown, "la fila sigue diciendo «$X libre del mes»")
+  assert.equal(shown.trim(), "c.free")
 })
 
 test("pres-pagar-recurrente: pagar el arriendo y la cuota no pinta el ritmo ni mueve lo que queda de Hogar", async () => {
@@ -1133,8 +1133,8 @@ test("pres-banda-y-titular: con tope de gasto 500.000, ingreso 1.000.000 y gasta
   assert.equal((await getBudgetView(mes(50000), "u1", 2026, 11)).monthOverspend, 0)
   assert.equal((await getBudgetView(mes(50001), "u1", 2026, 11)).monthOverspend, 1)
 
-  // El texto de la banda habla del tope de gasto, no del presupuesto ni del plan.
-  const banner = readFileSync(join(import.meta.dirname, "../../../../components/finance/overspend-banner.tsx"), "utf8")
+  // El texto de «Por revisar» habla del tope de gasto, no del presupuesto ni del plan.
+  const banner = readFileSync(join(import.meta.dirname, "../../../../components/finance/review-section.tsx"), "utf8")
   assert.match(banner, /tope de gasto/)
   assert.doesNotMatch(banner, /del presupuesto de/)
   assert.doesNotMatch(banner, /El presupuesto del mes todavía alcanza/)

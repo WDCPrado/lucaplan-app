@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
-import { Landmark, Plus } from "lucide-react"
+import { Landmark } from "lucide-react"
 import { toast } from "sonner"
 import { ResponsiveModal } from "@/components/ui/responsive-modal"
 import { SectionAction } from "./blocks"
@@ -11,9 +11,8 @@ import {
   type OutlookStatus,
 } from "./outlook-bank-connection"
 
-// Conectar el correo del banco. Sin cuentas conectadas es un tile en tono que llena la celda de una
-// cuenta en el carrusel (`tile`; el ancho lo pone la celda); con alguna ya conectada, la acción de
-// texto del encabezado de la tarjeta (`row`, la de SectionAction).
+// Conectar el correo del banco. Sin cuentas es un tile en tono que llena la tarjeta (`tile`); con
+// alguna, la acción de texto del encabezado de la tarjeta (`row`, la de SectionAction).
 export function SyncBancoChileButton({
   variant = "tile",
   outlookResult,
@@ -71,14 +70,12 @@ export function SyncBancoChileButton({
     <>
       {variant === "row" ? (
         <SectionAction onClick={openModal}>
-          <Plus aria-hidden />
           Conectar banco
         </SectionAction>
       ) : (
         <button
           type="button"
           onClick={openModal}
-          data-card
           className="press flex min-h-40 w-full flex-col items-center justify-center gap-2 rounded-lg bg-secondary p-(--pad-card) text-primary hover:bg-surface-3"
         >
           <Landmark aria-hidden className="size-6" />

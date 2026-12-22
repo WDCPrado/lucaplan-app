@@ -46,12 +46,10 @@ export function PlanSummary({
     >
       <div>
         <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-callout text-ink-2">
-          <span
-            className={cn("font-semibold", remaining < 0 && "text-destructive")}
-          >
-            {label}
-          </span>
-          {subtitle && <span className="text-caption">{subtitle}</span>}
+          <span>{label}</span>
+          {subtitle && (
+            <span className="text-caption text-ink-3">{subtitle}</span>
+          )}
         </div>
         <p
           className={cn(
@@ -82,17 +80,6 @@ export function PlanSummary({
         )}
       </div>
       <div className="mt-auto flex flex-col gap-3">
-        <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-callout text-ink-2">
-          <span>
-            Ingresos{" "}
-            <span className="whitespace-nowrap">{formatCLP(income)}</span>
-          </span>
-          {limit !== null && (
-            <span>
-              Tope <span className="whitespace-nowrap">{formatCLP(limit)}</span>
-            </span>
-          )}
-        </div>
         {limit !== null && (
           <ProgressBar
             spending
@@ -100,43 +87,49 @@ export function PlanSummary({
             committed={committed}
             max={limit}
             label="Gastado y comprometido del tope de gasto"
-            className="h-2.5"
+            className="h-2"
           />
         )}
-        <dl className="flex flex-wrap justify-between gap-3">
-          <div>
-            <dt className="flex items-center gap-1.5 text-callout text-ink-2">
-              {limit !== null && (
-                <span
-                  aria-hidden
-                  className={cn(
-                    "size-2 rounded-full",
-                    spendingColors(spent, limit).bar
-                  )}
-                />
-              )}
-              Gastado
-            </dt>
-            <dd className="text-body font-semibold whitespace-nowrap">
-              {formatCLP(spent)}
-            </dd>
-          </div>
-          <div className="text-right">
-            <dt className="flex items-center justify-end gap-1.5 text-callout text-ink-2">
-              Comprometido
-              {limit !== null && (
-                <span
-                  aria-hidden
-                  className="size-2 rounded-full bg-committed"
-                />
-              )}
-            </dt>
-            <dd className="text-body font-semibold whitespace-nowrap">
-              {formatCLP(committed)}
-            </dd>
-          </div>
+        <dl className="flex flex-wrap justify-between gap-x-3 gap-y-2">
+          <PlanStat
+            label="Gastado"
+            value={spent}
+            dot={limit !== null ? spendingColors(spent, limit).bar : undefined}
+          />
+          <PlanStat
+            label="Comprometido"
+            value={committed}
+            dot={limit !== null ? "bg-committed" : undefined}
+          />
+          {limit !== null && <PlanStat label="Tope" value={limit} />}
         </dl>
+        <p className="text-callout text-ink-2">
+          Ingresos del mes:{" "}
+          <span className="whitespace-nowrap">{formatCLP(income)}</span>
+        </p>
       </div>
+    </div>
+  )
+}
+
+function PlanStat({
+  label,
+  value,
+  dot,
+}: {
+  label: string
+  value: number
+  dot?: string
+}) {
+  return (
+    <div className="last:text-right">
+      <dt className="flex items-center gap-1.5 text-caption whitespace-nowrap text-ink-3">
+        {dot && <span aria-hidden className={cn("size-2 rounded-full", dot)} />}
+        {label}
+      </dt>
+      <dd className="text-callout font-semibold whitespace-nowrap">
+        {formatCLP(value)}
+      </dd>
     </div>
   )
 }

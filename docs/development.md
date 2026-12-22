@@ -55,9 +55,8 @@ Todo el backend (doc + código) vive en `arch/`; no hay carpeta `src/`. Dentro d
 
 - **La UI se construye con shadcn/ui + Base UI** (`components.json`, estilo `radix-maia`),
   Tailwind v4, `lucide-react`, `next-themes`. Respeta siempre esos primitivos; no
-  introduzcas otra librería de componentes. La excepción autorizada es Liquid Glass UI:
-  su motor visual se compone sobre los primitivos existentes y Date Reel usa UI SDK con versión
-  fija. Ver [integración Liquid Glass](design/liquid-glass.md).
+  introduzcas otra librería de componentes. La excepción autorizada es Liquid Glass UI,
+  solo para las ruedas de fecha (Date Reel, con UI SDK en versión fija). Ver [integración Liquid Glass](design/liquid-glass.md).
 - **Componente que no existe → instálalo con el comando**, no lo escribas a mano:
   `pnpm dlx shadcn@latest add <componente>` → cae en `components/ui/`.
 - **Siempre shadcn, nunca primitivos del navegador.** Prohibido `window.confirm/alert/prompt` y
@@ -106,17 +105,16 @@ Rigen para todo lo nuevo; una pantalla existente se adapta cuando se toca.
   `StatTile` y `Chevron` (gira al abrir). Una pantalla las usa antes de inventar las suyas.
 - **Tokens, no valores.** Color, fuente, tamaño, radio y espaciado salen de `app/globals.css`, en
   los dos temas ([design-system.md](design/design-system.md)). Un color nuevo es un token nuevo.
-- **Controles: un sistema.** Un alto (`h-(--ctl)`: 44 táctil, 36 con puntero fino), botones y grupos en píldora, el
-  foco visible sin cambiar el tamaño. Botón primario en acento; secundario en tono; `outline` con
-  filete sobre superficie (los de la barra superior); `ghost` en tinta 2; `destructive` en óxido
-  suave; `link` es la acción de texto verde. Campos rellenos de tono, sin borde. Un selector
+- **Controles: un sistema plano.** Un alto (`h-(--ctl)`: 44 táctil, 36 con puntero fino), botones en
+  píldora, sin relieve ni sombra, el foco visible sin cambiar el tamaño. Botón primario en acento;
+  secundario en tono; `outline` con filete sobre superficie; `ghost` en tinta 2; `destructive` en
+  óxido suave; `link` es la acción de texto verde, la de los encabezados (`SectionAction`). Campos rellenos de tono, sin borde. Un selector
   exclusivo de pocas opciones es `Segmented` (una superficie de tono con el elegido en superficie),
-  también Gasto/Ingreso, sin colorear la selección. No introducir rangos ni fechas nativos directamente: el rango interno de UI SDK pertenece
-  al componente Liquid Glass; las fechas se componen con DatePicker.
+  también Gasto/Ingreso, sin colorear la selección. No introducir rangos ni fechas nativos directamente: las fechas se componen con DatePicker.
 - **Tarjeta** (`SectionCard`): superficie, radio 16, padding `--pad-card` (16 móvil, 24 escritorio).
-  Encabezado en una fila: título en tinta 2 a la izquierda y su acción (texto verde) a la derecha;
+  Encabezado en una fila: título a la izquierda, contexto breve (`note`) y su acción (texto verde) a la derecha;
   debajo, la línea clave (la cifra en tinta primaria y su contexto en callout), luego el contenido.
-  Dentro, las filas se separan por `gap-2`, no por líneas; un grupo dentro de la tarjeta va en tono
+  Una tarjeta que solo trae filas lleva `list` (menos padding vertical). Las filas no llevan líneas; un grupo dentro de la tarjeta va en tono
   (`.sheet-group`, radio 12).
 - **Avisos en línea** (`InlineNotice`): fila a ancho completo de 44 px en tono suave (ámbar, óxido o
   verde). Nunca una píldora suelta. Las etiquetas (`Badge`) son de 24 px, radio 8, en tono.
@@ -162,23 +160,21 @@ Para anti-slop y escaneabilidad manda la skill `impeccable` (modo Operate). La l
   se parten, sin scroll horizontal. Escritorio desde 768 con sidebar; la página usa
   `page-container` (tope 1520, padding 32).
 - **Marco** (`components/finance/app-shell.tsx`, vive en el layout y no se desmonta al navegar):
-  - Escritorio: sidebar en el papel con un filete interior; el ítem activo en superficie con un
-    filete fino; el menú de la cuenta (perfil, tema, instalar, cerrar sesión) nace de su botón al
-    pie. Barra superior pegada de 64 px con fondo de papel, alineada al contenido: botón del
-    sidebar, título, selector de mes (`MonthNav`, una sola superficie: flechas, el mes al centro que
-    abre `MonthPicker` y «Hoy» cuando no es el mes en curso) y la búsqueda (`/` o Ctrl K) a la
-    derecha. Con scroll gana un filete abajo. El tema no va en la barra.
-  - Móvil: barra superior pegada con fondo propio (`float`) y un desvanecido debajo: avatar a la
-    izquierda (abre la hoja «Tu cuenta»), el selector de mes de una sola superficie al centro
-    (flechas, mes y chevron; abre la hoja «Elegir mes») y la búsqueda a la derecha. El título de la
-    vista queda solo para el lector de pantalla (`sr-only`). Abajo, la barra inferior con solo los
-    destinos, sobre el fondo desvanecido. Todo respeta `env(safe-area-inset-*)`; el contenido deja
-    aire abajo.
+  - Escritorio: sidebar en el papel; el ítem activo en tono; el menú de la cuenta (perfil, tema,
+    instalar, cerrar sesión) nace de su botón al pie. Barra superior pegada de 64 px con fondo de
+    papel, alineada al contenido: botón del sidebar, título, selector de mes (`MonthNav`: flechas, el
+    mes al centro que abre `MonthPicker` y «Hoy» cuando no es el mes en curso) y la búsqueda (`/` o
+    Ctrl K) a la derecha. Con scroll gana un filete abajo. El tema no va en la barra.
+  - Móvil: barra superior pegada y sólida: avatar a la izquierda (abre la hoja «Tu cuenta»), el
+    selector de mes al centro (en las vistas que no lo usan, el título) y la búsqueda a la derecha.
+    Abajo, la barra inferior sólida, a todo el ancho, con solo los destinos. Todo respeta
+    `env(safe-area-inset-*)`; el contenido deja aire abajo.
   - Cambio de pantalla: solo el contenido se desliza un poco y funde (`<ViewTransition>`,
     `lib/nav-direction.ts`, `data-nav-dir`); el marco tiene nombre propio y queda quieto.
 - **Listas**: filas `ListRow` separadas por espacio; chevron solo cuando la fila abre algo. El
   encabezado de un grupo (el día en Movimientos) va en caption, tinta 3. En una fila de movimiento
-  el monto va en body semibold (ingreso en `text-success`).
+  el monto va en body semibold (ingreso en `text-success`) y sus estados en texto junto a la categoría,
+  no en etiquetas. El nombre pasa por `movementTitle` (quita el «Pago:» del banco; el dato no cambia).
 - **Íconos**: `lucide-react`, 20 px en barras y filas, 16 junto a callout. Junto a texto semibold el
   trazo sube solo (`globals.css`). El chevron de una fila que abre algo es el `chevron` de `ListRow`.
 - **Menús, popovers y selects siguen el tema**: nada de `dark` fijo en un primitivo.

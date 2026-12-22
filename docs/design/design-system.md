@@ -1,8 +1,8 @@
 # Design System — Luca Plan
 
 Lenguaje **«Finanzas en calma»** (WDC-188): papel cálido, superficies por tono, una sola fuente y un
-acento verde bosque. Liquid Glass en controles y superficies flotantes; las tarjetas financieras
-conservan superficies sólidas. Sin filetes entre secciones: cada elemento sirve a
+acento verde bosque. Los controles, las barras y los menús son planos y sólidos; de Liquid Glass
+quedan solo las ruedas de fecha. Sin filetes entre secciones: cada elemento sirve a
 una decisión o acción de la persona; lo que repite o decora se quita.
 Fuente de verdad: [app/globals.css](../../app/globals.css). Ningún componente lleva un hex, un
 oklch, un tamaño de letra o un radio sueltos: todo sale de estos tokens. Reglas de uso de
@@ -21,7 +21,7 @@ Light y dark van emparejados; el oscuro es por tono, no negro. Cambia con la cla
 | Tono 2 | `bg-surface-3` | #E4DFD3 | #2F3029 | hover sobre tono, pista del switch |
 | Menú | `bg-popover` | #FCFBF8 | #25261F | menús, popovers, select, toasts |
 | Tinta | `text-foreground` = `text-ink` | #17160F | #EEEBE3 | cifras y texto principal |
-| Tinta 2 | `text-ink-2` | #47443B | #C4BFB3 | títulos de tarjeta, meta, labels |
+| Tinta 2 | `text-ink-2` | #47443B | #C4BFB3 | meta, labels |
 | Tinta 3 | `text-ink-3` = `text-muted-foreground` | #655F53 | #9D9888 | captions, ejes, placeholders |
 | Acento | `bg-primary` / `text-primary` / `bg-primary-soft` | #1E4D3A / #DCE7DF | #93C6AA / #1E3127 | acciones, foco (`ring`), selección |
 | Positivo | `text-success` | #1F6B3F | #8FCB9F | ingresos, montos + |
@@ -72,8 +72,7 @@ Los nombres viejos (`text-hero`, `text-headline`, `text-footnote`…) ya no exis
 
 ## Forma y espacio
 
-- **Radios**: botones y grupos Liquid Glass usan píldora; sus menús, radio 24 e ítems de radio 16.
-  El resto conserva `rounded-md`/`rounded-sm` 8 (campos, select, segmentado y avisos),
+- **Radios**: los botones, los filtros que se marcan y los botones de ícono van en píldora. El resto usa `rounded-md`/`rounded-sm` 8 (campos, select, segmentado y avisos),
   `rounded-lg` 12 (filas y grupos), `rounded-xl` 16 (tarjetas y popovers), y 24 en hojas y diálogos.
   Los avatares, puntos, switches y barras conservan su forma circular o de cápsula.
 - **Espacio** en la escala 4/8 (`gap-1`, `gap-2`, `gap-3`, `gap-4`, `gap-6`). Las secciones se separan
@@ -85,32 +84,31 @@ Los nombres viejos (`text-hero`, `text-headline`, `text-footnote`…) ya no exis
   cualquiera de los dos pasa a superficie para no perderse en el tono.
 - **Hojas y diálogos**: padding `--pad-sheet` (16 móvil, 24 escritorio), puesto por la base; el
   contenido no agrega el suyo.
-- **Sombras**: `shadow-float` (lo que flota: menús, barra inferior), `shadow-sheet`, `shadow-panel`,
+- **Sombras**: `shadow-float` (menús y barra inferior), `shadow-sheet`, `shadow-panel`,
   `shadow-thumb` (la selección de un segmentado).
   Las tarjetas no llevan sombra.
 
-## Lo que flota y el nivel de Apariencia
+## Barras y menús
 
-Los controles compartidos y la barra inferior usan el motor de Liquid Glass UI. Los datos,
-tarjetas y formularios mantienen sus superficies por tono. Las barras conservan su fondo propio `--float` (la superficie con opacidad) con desenfoque `--float-blur`
-(utilidad `float`). La preferencia **Ajustes → Apariencia** (`data-glass` en `<html>`, 0–4, por
-usuario en la base, `lib/appearance.ts`) mueve esas dos barras de más transparente a sólido:
+Las barras, los menús, los popovers y las listas de selección son sólidos: el contenido no se
+transparenta bajo ellos. Lo que se abre encima se separa con `--shadow-float`. `float`
+(`--float-opacity`, `--float-blur`) queda para la barra de la landing y el aviso de versión nueva.
+El nivel guardado por usuario (`data-glass`, `lib/appearance.ts`) solo mueve esa utilidad y ya no se
+edita en Ajustes.
 
-| Nivel | 0 | 1 | 2 (por defecto) | 3 | 4 |
-| --- | --- | --- | --- | --- | --- |
-| `--float-opacity` | 60 % | 74 % | 88 % | 96 % | 100 % |
-| `--float-blur` | 24 px | 20 px | 16 px | 8 px | 0 |
+**Barra superior móvil**: avatar a la izquierda (abre la hoja «Tu cuenta»), al centro el selector de
+mes o, en las vistas que no lo usan, el título, y la búsqueda a la derecha. Todo a 44 px con margen
+16. **Barra inferior**: a todo el ancho, solo los destinos; el activo va en el acento.
 
-`prefers-reduced-transparency`, `prefers-contrast: more` (que además oscurece filetes y tinta 3) y la
-falta de `backdrop-filter` las dejan sólidas siempre. El nivel 4, reducir transparencia, contraste
-alto y colores forzados desactivan también los efectos WebGL de los controles; sin WebGL2
-se conserva su CSS. La refracción sigue los niveles 0–3, sin modificar los valores guardados.
-Detalles y límites en [Liquid Glass](liquid-glass.md).
+## Orden y énfasis
 
-**Barra superior móvil** (como G): avatar a la izquierda (abre la hoja «Tu cuenta»), el selector de
-mes de una sola superficie al centro (flechas, mes y chevron que gira; abre la hoja «Elegir mes») y
-la búsqueda a la derecha. Todo a 44 px con margen 16. El título de la vista queda solo para el
-lector. **Barra inferior**: solo los destinos.
+- **El color de alarma va en la cifra que se pasó**, no en fondos. Los pendientes del mes van juntos en
+  «Por revisar» (`review-section.tsx`), en tinta y sin fondos de color.
+- **Un dato se dice una vez**: lo común a todas las filas va en el encabezado (`note` de
+  `SectionCard`), como «Se reinicia el lunes».
+- **Listas del Inicio**: cinco filas y «Ver más». Las categorías pasadas de su tope van primero y nunca
+  quedan escondidas.
+- **La cifra grande responde una pregunta de plata**: nunca una cantidad de filas o de páginas.
 
 ## Movimiento
 

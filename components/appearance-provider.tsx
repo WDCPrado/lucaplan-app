@@ -21,8 +21,6 @@ import {
 
 type Appearance = {
   toggleTheme: () => void
-  // Al soltar el slider: el nivel ya se ve (setGlass al arrastrar); esto lo guarda.
-  saveGlass: (level: number) => void
 }
 
 const AppearanceContext = React.createContext<Appearance | null>(null)
@@ -35,7 +33,6 @@ export function useAppearance(): Appearance {
   return (
     ctx ?? {
       toggleTheme: () => setTheme(resolvedTheme === "dark" ? "light" : "dark"),
-      saveGlass: () => {},
     }
   )
 }
@@ -117,11 +114,6 @@ export function AppearanceProvider({
         const next = resolvedTheme === "dark" ? "light" : "dark"
         setTheme(next)
         void save({ theme: next })
-      },
-      saveGlass: (level) => {
-        // Contra lo último pedido, no lo confirmado: 2→4→2 rápido tiene que mandar el último 2.
-        if (level === tracker.current.requested.glassLevel) return
-        void save({ glassLevel: level })
       },
     }),
     [resolvedTheme, setTheme, save]

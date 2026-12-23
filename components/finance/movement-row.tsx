@@ -1,6 +1,6 @@
 import type { TransactionDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
 import type { CurrencyCode } from "@/arch/v1/domain/finance/money"
-import { formatCLP, formatMoney } from "@/lib/finance-format"
+import { formatCLP, formatMoney, movementTitle } from "@/lib/finance-format"
 import { cn } from "@/lib/utils"
 import { IconTile } from "./blocks"
 import { CategoryIcon } from "./category-icons"
@@ -78,7 +78,7 @@ export function MovementRow({
         className="press flex min-h-14 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 py-2 text-left"
       >
         <span className="flex min-w-0 grow basis-24 flex-col gap-1">
-          <span className="truncate font-semibold">{tx.description}</span>
+          <span className="truncate font-semibold">{movementTitle(tx.description)}</span>
           <span className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 text-caption text-ink-2">
             <span className="min-w-0 truncate">
               {tx.categoryName ?? "Sin categoría"}

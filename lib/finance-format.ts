@@ -177,3 +177,20 @@ export function categoryUsageLine(c: {
     }
   return { text: `${formatCLP(c.used)} sin tope`, color: null }
 }
+
+/**
+ * Nombre que se muestra de un movimiento. Las glosas del banco llegan como «Pago:jumbo costanera»:
+ * se quita el prefijo y se ponen mayúsculas a las palabras escritas enteras en minúscula. Lo demás (un
+ * nombre que editó la persona, «Traspaso a Ana») queda igual. Solo cambia lo que se ve, no el dato.
+ */
+export function movementTitle(description: string): string {
+  const name = /^pago:\s*(\S.*)$/i.exec(description)?.[1]
+  if (!name) return description
+  return name
+    .replace(
+      /(^|\s)(\p{Ll}{3,})(?=\s|$)/gu,
+      (_, gap: string, word: string) =>
+        gap + word[0].toLocaleUpperCase("es") + word.slice(1)
+    )
+    .replace(/^\p{Ll}/u, (c) => c.toLocaleUpperCase("es"))
+}

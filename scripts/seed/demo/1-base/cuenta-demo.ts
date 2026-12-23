@@ -149,7 +149,6 @@ export async function seed({
       currency: "CLP",
       balance: 842350,
       cardLast4: "4821",
-      color: "#1e3a8a",
     },
   })
 
@@ -162,7 +161,6 @@ export async function seed({
       currency: "CLP",
       balance: -487600,
       cardLast4: "7734",
-      color: "#334155",
     },
   })
 

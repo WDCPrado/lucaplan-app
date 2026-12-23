@@ -33,6 +33,7 @@ import {
   accountAllowsKind,
   amountDistance,
   assertInstallmentPayable,
+  assertConfirmedInstallmentPlan,
   assertLoanPaymentMove,
   isComplete,
   isSettled,
@@ -47,6 +48,7 @@ import {
   validatedPaidIndexes,
 } from "../../domain/finance/installment.domain.ts"
 import { Money } from "../../domain/finance/money.ts"
+import { type RecurringTemplateRepository, periodKeyFor, executionDateFor, periodIsWithinValidity } from "../../domain/finance/recurring.domain.ts"
 import type { ClosingOverrides } from "../../../shared/billing-cycle.ts"
 import { todayKey } from "../../../shared/today.ts"
 
@@ -79,6 +81,9 @@ export type InstallmentPlanInput = {
   paidIndexes?: number[]
   /** Solo `card`: la compra que se transforma y queda neutralizada. */
   sourceTransactionId?: string | null
+  projected?: boolean
+  recurringTemplateId?: string
+  recurringDate?: Date
 }
 
 async function validateInput(
@@ -137,7 +142,7 @@ export async function listInstallmentPlans(
  *     metería gasto en meses que el usuario nunca vio en la aplicación.
  */
 export async function createInstallmentPlan(
-  deps: InstallmentDeps & { transactions?: TransactionRepository; cardClosingOverrides?: ClosingOverrides; cardHolidays?: readonly string[] },
+  deps: InstallmentDeps & { transactions?: TransactionRepository; recurring?: RecurringTemplateRepository; cardClosingOverrides?: ClosingOverrides; cardHolidays?: readonly string[] },
   userId: string,
   input: InstallmentPlanInput
 ): Promise<InstallmentPlan> {
@@ -153,6 +158,25 @@ export async function createInstallmentPlan(
       "La cuota inicial debe estar dentro del plan"
     )
 
+  if (input.projected && (input.kind !== "card" || input.sourceTransactionId || startIndex !== 1 || input.paidIndexes?.length))
+    throw new InvalidInstallmentPlanError("Una compra proyectada no admite compra origen ni cuotas ya pagadas")
+  if (Boolean(input.recurringTemplateId) !== Boolean(input.recurringDate) || (input.recurringTemplateId && !input.projected))
+    throw new InvalidInstallmentPlanError("Indica la recurrente y la fecha de la ocurrencia solo para una compra proyectada")
+  let recurringKey: string | null = null
+  if (input.recurringTemplateId && input.recurringDate) {
+    const template = await deps.recurring?.findById(input.recurringTemplateId)
+    if (!template || template.userId !== userId) throw new NotOwnerError()
+    if (!template.isActive || template.direction !== "debit" || template.accountId !== input.accountId ||
+        template.categoryId !== input.categoryId || template.currency !== total.currency)
+      throw new InvalidInstallmentPlanError("La recurrente debe ser un gasto activo de esa tarjeta, moneda y categoría")
+    recurringKey = periodKeyFor(template, input.recurringDate)
+    if (!periodIsWithinValidity(template, executionDateFor(template, recurringKey)))
+      throw new InvalidInstallmentPlanError("La ocurrencia no está vigente")
+    const existing = await deps.recurring?.findPeriodTransaction(template.id, recurringKey)
+    if (existing?.status === "confirmed")
+      throw new InvalidInstallmentPlanError("La recurrente ya tiene un cargo confirmado; conviértelo directamente")
+  }
+
   const calendar = deps.cardClosingOverrides === undefined
     ? undefined
     : { kind: input.kind, overrides: deps.cardClosingOverrides, holidays: deps.cardHolidays }
@@ -164,6 +188,8 @@ export async function createInstallmentPlan(
     calendar
   )
   const firstClosing = calendar?.kind === "card" ? dates[startIndex - 1] : undefined
+  if (input.projected && dates[0].toISOString().slice(0, 10) < todayKey())
+    throw new InvalidInstallmentPlanError("La primera cuota proyectada debe corresponder a un cierre actual o futuro")
   const paid = validatedPaidIndexes(input.paidIndexes ?? [], dates, startIndex, todayKey())
   // El total es el SALDO: cubre solo las cuotas que este plan va a seguir. Las anteriores ya se
   // pagaron fuera de la app y no participan del reparto ni del saldo pendiente.
@@ -187,6 +213,9 @@ export async function createInstallmentPlan(
       accountId: input.accountId,
       categoryId: input.categoryId,
       sourceTransactionId: null,
+      projected: input.projected ?? false,
+      projectedRecurringId: input.recurringTemplateId ?? null,
+      projectedRecurringKey: recurringKey,
       description: input.description.trim(),
       totalAmount: total,
       installmentsCount: input.installmentsCount,
@@ -226,6 +255,37 @@ export async function createInstallmentPlan(
   }
 
   return (await deps.installments.findById(plan.id)) ?? plan
+}
+
+/** Vincula la compra confirmada sin generar un segundo movimiento ni modificar cupo. */
+export async function confirmProjectedInstallment(
+  deps: { installments: InstallmentPlanRepository; transactions: TransactionRepository },
+  userId: string,
+  input: { planId: string; transactionId: string; totalAmount?: number; amounts?: number[] }
+): Promise<InstallmentPlan> {
+  const plan = await deps.installments.findById(input.planId)
+  if (!plan || plan.userId !== userId) throw new NotOwnerError()
+  if (!plan.projected || plan.kind !== "card" || plan.sourceTransactionId || plan.items.some(isSettled))
+    throw new InvalidInstallmentPlanError("El plan no es una compra proyectada pendiente")
+  const tx = await deps.transactions.findById(input.transactionId)
+  if (!tx || tx.userId !== userId) throw new NotOwnerError()
+  if (tx.accountId !== plan.accountId || tx.amount.currency !== plan.currency || tx.direction !== "debit" ||
+      tx.status !== "confirmed" || tx.isInternal || tx.installmentItemId ||
+      (tx.recurringTemplateId ?? null) !== (plan.projectedRecurringId ?? null) ||
+      (plan.projectedRecurringId && tx.periodKey !== plan.projectedRecurringKey))
+    throw new InvalidInstallmentPlanError("Elige el cargo confirmado de esa tarjeta, moneda y ocurrencia de recurrente (si corresponde)")
+  if (await deps.installments.findByTransaction(tx.id))
+    throw new InvalidInstallmentPlanError("El cargo ya pertenece a otro plan")
+  const total = Money.of(input.totalAmount ?? tx.amount.toMajor(), plan.currency)
+  if (!total.isPositive || total.compare(tx.amount) < 0)
+    throw new InvalidInstallmentPlanError("El total financiado no puede ser menor que el cargo")
+  const amounts = input.amounts ? input.amounts.map(a => Money.of(a, plan.currency))
+    : total.compare(plan.totalAmount) === 0 ? plan.items.map(i => i.amount) : splitAmount(total, plan.installmentsCount)
+  if (amounts.length !== plan.installmentsCount || amounts.some(a => !a.isPositive) || !splitMatchesTotal(total, amounts))
+    throw new InstallmentSplitMismatchError()
+  if (!deps.installments.confirmProjection) throw new InvalidInstallmentPlanError("No se puede confirmar esta proyección")
+  await deps.installments.confirmProjection(plan, tx.id, tx.amount, total, amounts)
+  return (await deps.installments.findById(plan.id))!
 }
 
 // Para cada cuota marcada busca un pago ya importado de ESE mes que calce con ella: dentro de su
@@ -297,6 +357,7 @@ export async function executeCardInstallments(
   const plans = await deps.installments.listActiveByAccount(accountId, "card")
   let registered = 0
   for (const plan of plans) {
+    if (plan.projected) continue
     const item = nextDueItem(plan, paymentDate)
     if (!item) continue
     const created = await deps.installments.registerItemTransaction(
@@ -363,6 +424,7 @@ export async function linkTransactionToItem(
   const plan = await deps.installments.findById(input.planId)
   if (!plan) throw new InstallmentPlanNotFoundError(input.planId)
   if (plan.userId !== userId) throw new NotOwnerError()
+  assertConfirmedInstallmentPlan(plan)
   const item = plan.items.find((i) => i.id === input.itemId)
   if (!item) throw new InstallmentPlanNotFoundError(input.itemId)
   if (isSettled(item)) throw new InstallmentItemAlreadySettledError()
@@ -512,6 +574,7 @@ export async function payInstallmentManually(
   const plan = await deps.installments.findById(input.planId)
   if (!plan) throw new InstallmentPlanNotFoundError(input.planId)
   if (plan.userId !== userId) throw new NotOwnerError()
+  assertConfirmedInstallmentPlan(plan)
   const item = plan.items.find((i) => i.id === input.itemId)
   if (!item) throw new InstallmentPlanNotFoundError(input.itemId)
   if (isSettled(item)) throw new InstallmentItemAlreadySettledError()

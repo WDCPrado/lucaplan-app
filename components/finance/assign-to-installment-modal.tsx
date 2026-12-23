@@ -62,7 +62,7 @@ export function AssignToInstallmentModal({
         if (!alive) return
         // Solo planes que tengan alguna cuota esperando: el resto no puede recibir nada.
         const open = data.filter((p) =>
-          p.items.some((i) => i.status === "overdue" || i.status === "upcoming")
+          !p.projected && p.items.some((i) => i.status === "overdue" || i.status === "upcoming")
         )
         setPlans(open)
         if (open.length === 1) setPlanId(open[0].id)

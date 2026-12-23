@@ -54,6 +54,7 @@ import {
 } from "../../application/finance-use-cases/recurring-use-cases.ts"
 import {
   createInstallmentPlan,
+  confirmProjectedInstallment,
   updateInstallmentItem,
   setInstallmentPlanCategory,
   deleteInstallmentPlan,
@@ -467,7 +468,7 @@ const handlers: Handlers = {
     }
   },
   lucaplan_crear_plan_cuotas: async (userId, input) => {
-    if (input.kind === "card") {
+    if (input.kind === "card" && !input.projected) {
       const source = await prisma.transaction.findFirst({
         where: {
           id: input.sourceTransactionId!,
@@ -491,8 +492,11 @@ const handlers: Handlers = {
     return follow(userId, () => createInstallmentPlan(creationDeps, userId, {
       ...input,
       startDate: new Date(input.startDate),
+      recurringDate: input.recurringDate ? new Date(input.recurringDate) : undefined,
     }))
   },
+  lucaplan_confirmar_plan_proyectado: (userId, input) =>
+    follow(userId, () => confirmProjectedInstallment(deps, userId, input)),
   lucaplan_editar_cuota: (userId, input) =>
     follow(userId, () => updateInstallmentItem(deps, userId, {
       ...input,

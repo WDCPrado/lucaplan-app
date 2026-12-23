@@ -185,6 +185,7 @@ export async function getPeriodPlan(
       else t.pending = t.pending.add(item.amount)
       installmentRows.push({
         planId: plan.id,
+        projected: !!plan.projected,
         itemId: item.id,
         description: plan.description,
         index: item.index,

@@ -4,6 +4,7 @@
 // Corre con: node --test arch/v1/application/finance-use-cases/installment.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { isDeepStrictEqual } from "node:util"
 import { Money } from "../../domain/finance/money.ts"
 import type {
   Account,
@@ -29,6 +30,7 @@ import {
 import {
   adoptLoanInstallment,
   createInstallmentPlan,
+  confirmProjectedInstallment,
   deleteInstallmentPlan,
   executeCardInstallments,
   linkTransactionToItem,
@@ -39,7 +41,9 @@ import {
 } from "./installment-use-cases.ts"
 import { categorizeTransaction } from "./categorize-transaction-use-case.ts"
 import * as installmentUseCases from "./installment-use-cases.ts"
-import { listInstallmentsView } from "./finance-read.ts"
+import { listInstallmentsView, filterInstallmentRecurringReservations } from "./finance-read.ts"
+import { committedForMonth } from "../../domain/finance/installment.domain.ts"
+import type { RecurringTemplate, RecurringTemplateRepository } from "../../domain/finance/recurring.domain.ts"
 import { NotOwnerError } from "../../domain/finance/finance.domain.ts"
 
 const clp = (n: number) => Money.fromMinor(n, "CLP")
@@ -207,6 +211,13 @@ function makeRepo() {
       for (const plan of plans.values())
         for (const item of plan.items)
           if (item.transactionId === transactionId) item.transactionId = null
+    },
+    confirmProjection: async (plan, transactionId, _, total, amounts) => {
+      neutralized.push(transactionId)
+      plan.sourceTransactionId = transactionId
+      plan.projected = false
+      plan.totalAmount = total
+      plan.items.forEach((item, i) => { item.amount = amounts[i] })
     },
     neutralizeSourceTransaction: async (planId, transactionId) => {
       neutralized.push(transactionId)
@@ -1832,4 +1843,83 @@ test("al crear el préstamo no elijo por orden entre dos cargos compatibles del 
     adoptados: [],
     fueraDeLaApp: true,
   })
+})
+
+
+// Modelo independiente: estado de la compra, suma de las cuotas y número de movimientos.
+type EstadoProyeccion = { proyectada: boolean; origen: string | null; cuotas: number[]; generados: number; neutralizados: number }
+function restriccionesProyeccion(entrada: { total: number; compra: string | null; cantidad: number }, salida: EstadoProyeccion): string[] {
+  const errores: string[] = []
+  if (salida.proyectada !== (entrada.compra === null) || salida.origen !== entrada.compra) errores.push("estado y origen de compra")
+  if (salida.cuotas.length !== entrada.cantidad || salida.cuotas.reduce((a,b)=>a+b, 0) !== entrada.total) errores.push("reparto conserva total")
+  if (salida.generados !== 0 || salida.neutralizados !== (entrada.compra ? 1 : 0)) errores.push("sin gasto nuevo; una neutralización solo al confirmar")
+  return errores
+}
+test("Modelo · proyección de compra y confirmación sin movimientos nuevos", () => {
+  const entrada = { total: 120001, compra: null, cantidad: 3 }
+  const factible = restriccionesProyeccion(entrada, { proyectada: true, origen: null, cuotas: [40000,40000,40001], generados: 0, neutralizados: 0 })
+  if (!isDeepStrictEqual(factible, []))
+    throw new Error("El reparto propuesto debe ser factible")
+  const infactible = restriccionesProyeccion(entrada, { proyectada: true, origen: null, cuotas: [40000,40000,40000], generados: 1, neutralizados: 0 })
+  if (!isDeepStrictEqual(infactible, ["reparto conserva total", "sin gasto nuevo; una neutralización solo al confirmar"]))
+    throw new Error("El modelo debe rechazar un peso faltante y un gasto inventado")
+})
+
+function estadoProyeccion(plan: InstallmentPlan, registrados: number, neutralizados: number): EstadoProyeccion {
+  return { proyectada: !!plan.projected, origen: plan.sourceTransactionId, cuotas: plan.items.map(i=>i.amount.toMajor()), generados: registrados, neutralizados }
+}
+
+test("Una cuota proyectada reserva el calendario pero no crea cargos ni puede saldarse", async () => {
+  const { repo, registered, neutralized } = makeRepo()
+  const deps = { installments: repo, accounts: makeAccounts(), categories }
+  const plan = await createInstallmentPlan(deps, "u1", {...baseInput, projected: true, startDate: new Date("2030-01-05")})
+  await executeCardInstallments(deps, plan.accountId, new Date("2031-01-01"))
+  const real = estadoProyeccion(plan, registered.length, neutralized.length)
+  const entrada = {total: 600000, cantidad: 6, compra: null}
+  assert.deepEqual(restriccionesProyeccion(entrada, real), [])
+  assert.equal(registered.length, 0)
+  assert.equal(neutralized.length, 0)
+  await assert.rejects(payInstallmentManually(deps, "u1", {planId: plan.id, itemId: plan.items[0].id, date: new Date(), amount: 100000}), /compra.*confirm/i)
+  await assert.rejects(createInstallmentPlan(deps, "u1", {...baseInput, projected: true, paidIndexes: [1]}), /proyect/i)
+})
+
+test("La proyección sustituye únicamente una ocurrencia y confirma un cargo real con el total corregido", async () => {
+  const { repo, registered, neutralized } = makeRepo()
+  const template = {id: "r1", userId: "u1", accountId: "acc1", categoryId: "cat1", isActive: true,
+    currency: "CLP", baseAmount: clp(120000), periodicity: "monthly", direction: "debit",
+    startDate: new Date("2026-01-05"), endDate: null, dayOfMonth: 5} as RecurringTemplate
+  const deps = {installments: repo, accounts: makeAccounts(), categories,
+    recurring: {findById: async () => template, findPeriodTransaction: async () => null} as unknown as RecurringTemplateRepository}
+  const plan = await createInstallmentPlan(deps, "u1", {...baseInput, projected: true, totalAmount: 120000, installmentsCount: 3,
+    startDate: new Date("2030-01-20"), recurringTemplateId: "r1", recurringDate: new Date("2030-01-05")})
+  const real = estadoProyeccion(plan, registered.length, neutralized.length)
+  const entrada = {total: 120000, cantidad: 3, compra: null}
+  assert.deepEqual(restriccionesProyeccion(entrada, real), [])
+  assert.equal(plan.projectedRecurringKey, "2030-01")
+  const january = {start: "2030-01-01", end: "2030-01-31"}
+  assert.equal(committedForMonth(plan, january).toMajor(), 40000)
+  const tx = {id: "tx", userId: "u1", accountId: "acc1", categoryId: "cat1", date: new Date("2030-01-05"),
+    description: "Compra", direction: "debit", amount: clp(126000), status: "confirmed", isInternal: false,
+    recurringTemplateId: "r1", periodKey: "2030-01", externalId: "bank-1"} as Transaction
+  const pending = {...tx, id: "pending", status: "pending"} as Transaction
+  const feb = {...pending, id: "feb", periodKey: "2030-02", date: new Date("2030-02-05")}
+  const periods = [{template, key:"2030-01", executes: tx.date, periodTx: null}, {template, key:"2030-02", executes: feb.date, periodTx: null}]
+  const filtered = filterInstallmentRecurringReservations([pending, feb, tx], periods, [plan])
+  assert.deepEqual(filtered.txs.map(t=>t.id), ["feb", "tx"], "el cargo real se conserva y solo se oculta el pendiente de enero")
+  assert.deepEqual(filtered.periods.map(p=>p.key), ["2030-02"])
+  assert.equal(filtered.plans.length, 0, "cuando aparece el cargo real, no se reserva además la cuota sin vincular en ese ciclo")
+  const transactions = {findById: async () => tx} as unknown as TransactionRepository
+  await assert.rejects(confirmProjectedInstallment({...deps, transactions}, "u2", {planId: plan.id, transactionId: tx.id}), NotOwnerError)
+  const wrong = {findById: async () => ({...tx, periodKey: "2030-02"})} as unknown as TransactionRepository
+  await assert.rejects(confirmProjectedInstallment({...deps, transactions: wrong}, "u1", {planId: plan.id, transactionId: tx.id}), /ocurrencia/)
+  const confirmed = await confirmProjectedInstallment({...deps, transactions}, "u1", {planId: plan.id, transactionId: tx.id})
+  assert.deepEqual(restriccionesProyeccion({total: 126000, cantidad: 3, compra: tx.id}, {
+    proyectada: !!confirmed.projected, origen: confirmed.sourceTransactionId, cuotas: confirmed.items.map(i=>i.amount.toMajor()), generados: registered.length, neutralizados: neutralized.length,
+  }), [])
+  assert.equal(confirmed.projected, false)
+  assert.equal(confirmed.sourceTransactionId, tx.id)
+  assert.deepEqual(confirmed.items.map(i=>i.amount.toMajor()), [42000,42000,42000])
+  assert.equal(registered.length, 0)
+  assert.deepEqual(neutralized, ["tx"])
+  await assert.rejects(confirmProjectedInstallment({...deps, transactions}, "u1", {planId: plan.id, transactionId: tx.id}), /proyectada pendiente/)
 })

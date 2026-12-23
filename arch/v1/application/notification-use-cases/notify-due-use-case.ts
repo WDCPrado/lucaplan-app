@@ -52,6 +52,7 @@ export async function collectDueItems(
   // filtra por fecha directamente sobre los ítems no saldados.
   const plans = await deps.installments.listByUser(userId)
   for (const plan of plans) {
+    if (plan.projected) continue // es una simulación, no una deuda por pagar
     for (const item of plan.items) {
       if (isSettled(item) || !inWindow(item.dueDate)) continue
       items.push({

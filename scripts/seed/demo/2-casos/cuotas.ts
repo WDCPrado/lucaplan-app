@@ -32,6 +32,28 @@ export async function seed({
   const now = new Date()
   const due = (offset: number) =>
     new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 22))
+  // Una compra futura que sustituirá una sola ocurrencia de un servicio mensual.
+  // No genera transacción ni consume cupo; se confirma desde MCP al recibir el cargo.
+  const projectedDate = due(1)
+  const projectedKey = projectedDate.toISOString().slice(0, 7)
+  const recurring = await prisma.recurringTemplate.create({
+    data: {
+      userId, accountId: creditCardId, categoryId: categoryId.get("Cuentas")!,
+      label: "Servicio mensual demo", description: "SERVICIO MENSUAL DEMO",
+      direction: "debit", baseAmount: 120000, currency: "CLP", dayOfMonth: 5,
+      startDate: new Date(Date.UTC(projectedDate.getUTCFullYear(), projectedDate.getUTCMonth(), 5)),
+    },
+  })
+  await prisma.installmentPlan.create({
+    data: {
+      userId, accountId: creditCardId, categoryId: categoryId.get("Cuentas")!, kind: "card",
+      projected: true, projectedRecurringId: recurring.id, projectedRecurringKey: projectedKey,
+      description: "Servicio demo proyectado", totalAmount: 120000, currency: "CLP",
+      installmentsCount: 3, startDate: projectedDate, dayOfMonth: 22,
+      items: { create: [1, 2, 3].map((offset, i) => ({ index: i + 1, dueDate: due(offset), amount: 40000 })) },
+    },
+  })
+
   const advance = await prisma.installmentPlan.create({
     data: {
       userId,

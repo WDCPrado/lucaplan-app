@@ -666,12 +666,12 @@ export const pluginTools = {
   ),
   lucaplan_ver_plan_cuotas: read(
     "Ver plan de cuotas",
-    "Úsala para el detalle de un plan: cuotas con vencimiento, monto, estado (paid, outside_app, overdue, upcoming), movimiento que la pagó y saldo pendiente sobre lo registrado.",
+    "Úsala para el detalle de un plan: cuotas con vencimiento, monto, estado (paid, outside_app, overdue, upcoming), movimiento que la pagó y saldo pendiente sobre lo registrado. projected=true separa projectedOutstanding (estimado) de outstanding (deuda real, cero).",
     z.strictObject({ planId: ref("Plan de cuotas") })
   ),
   lucaplan_crear_plan_cuotas: write(
     { title: "Crear plan de cuotas" },
-    "Crea un plan. card: exige la compra origen (sourceTransactionId, cargo confirmado de esa tarjeta), que deja de contar entera y se reparte en cuotas; cada cuota se salda al conciliar la factura con lucaplan_pagar_cuota (no como alta de la conciliación), no con el pago de la tarjeta; startDate identifica el mes de facturación de la primera cuota seguida; el servidor resuelve cada cierre efectivo (corregido o estimado), ignorando dayOfMonth para card. Consulta planificar_periodo para elegir el primer ciclo; respeta diferimientos confirmados. loan: sin compra origen; las cuotas se enganchan a los pagos del banco. No mueve caja. startIndex = número de la primera cuota que sigue el plan (créditos ya empezados: totalAmount es el saldo restante).",
+    "Crea un plan. card: permite projected=true sin compra origen ni cuotas pagadas; reserva solo las cuotas, no mueve saldos. Opcionalmente indica recurringTemplateId y recurringDate para sustituir esa única ocurrencia. Confirma después con lucaplan_confirmar_plan_proyectado. Sin projected exige la compra origen (sourceTransactionId, cargo confirmado de esa tarjeta), que deja de contar entera y se reparte en cuotas; cada cuota se salda al conciliar la factura con lucaplan_pagar_cuota (no como alta de la conciliación), no con el pago de la tarjeta; startDate identifica el mes de facturación de la primera cuota seguida; el servidor resuelve cada cierre efectivo (corregido o estimado), ignorando dayOfMonth para card. Consulta planificar_periodo para elegir el primer ciclo; respeta diferimientos confirmados. loan: sin compra origen; las cuotas se enganchan a los pagos del banco. No mueve caja. startIndex = número de la primera cuota que sigue el plan (créditos ya empezados: totalAmount es el saldo restante).",
     z
       .strictObject({
         kind: z
@@ -722,6 +722,9 @@ export const pluginTools = {
           .max(MAX_INSTALLMENTS)
           .optional()
           .describe("Solo cuotas ya pagadas que vencieron a más tardar hoy en Chile. En tarjeta usa el cierre efectivo, no la fecha límite de pago."),
+        projected: z.boolean().optional().describe("Solo card: simular compra futura, sin movimiento ni saldo"),
+        recurringTemplateId: ref("Recurrente cuya ocurrencia sustituye la proyección").optional(),
+        recurringDate: date.optional().describe("Fecha de la ocurrencia de la recurrente"),
         sourceTransactionId: ref("Compra origen (solo card)")
           .nullable()
           .optional(),
@@ -729,14 +732,25 @@ export const pluginTools = {
       })
       .refine(
         (value) =>
-          value.kind === "card"
-            ? Boolean(value.sourceTransactionId)
-            : !value.sourceTransactionId,
+          value.projected
+            ? value.kind === "card" && !value.sourceTransactionId && (value.startIndex ?? 1) === 1 && !value.paidIndexes?.length && Boolean(value.recurringTemplateId) === Boolean(value.recurringDate)
+            : !value.recurringTemplateId && !value.recurringDate && (value.kind === "card" ? Boolean(value.sourceTransactionId) : !value.sourceTransactionId),
         {
-          message: "La tarjeta exige compra origen; el préstamo no admite una",
+          message: "La tarjeta exige compra origen o proyección sin pagos; el préstamo no admite compra ni proyección",
           path: ["sourceTransactionId"],
         }
       )
+  ),
+  lucaplan_confirmar_plan_proyectado: write(
+    { title: "Confirmar plan proyectado" },
+    "Vincula una proyección card a una compra real confirmada de la misma tarjeta y moneda. Si sustituye una recurrente, vincula primero el cargo a esa ocurrencia. No crea un cargo ni consume cupo de nuevo; neutraliza solo su gasto para contar las cuotas. Si el total real difiere, ajusta el reparto; totalAmount opcional solo con financiación confirmada. Confirma que el movimiento y el cronograma corresponden antes de llamar.",
+    z.strictObject({
+      planId: ref("Plan proyectado"),
+      transactionId: ref("Cargo real confirmado"),
+      totalAmount: positive.optional().describe("Total financiado confirmado; por defecto el cargo"),
+      amounts: z.array(positive).max(MAX_INSTALLMENTS).optional(),
+      ...operation,
+    })
   ),
   lucaplan_editar_cuota: write(
     { title: "Editar cuota", destructive: true },

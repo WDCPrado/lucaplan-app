@@ -76,7 +76,7 @@ export function InstallmentsSection({
   const active = plans.filter((p) => p.completedAt === null)
   const done = plans.filter((p) => p.completedAt !== null)
   // Lo que falta pagar en total: la pregunta que trae a alguien a esta sección.
-  const debt = active.reduce((sum, p) => sum + p.outstanding, 0)
+  const debt = active.filter(p => !p.projected).reduce((sum, p) => sum + p.outstanding, 0)
   // Lo que cargan las cuotas ESTE mes: el dato que se compara contra el presupuesto.
   const monthTotal = active.reduce(
     (sum, p) =>
@@ -204,7 +204,7 @@ function PlanRow({
             <CategoryIcon icon={p.categoryIcon} size={18} />
           </IconTile>
         }
-        title={p.description}
+        title={p.projected ? `${p.description} · Proyectada` : p.description}
         meta={
           completed ? (
             <span className="text-caption">{p.installmentsCount} cuotas</span>
@@ -235,7 +235,7 @@ function PlanRow({
         }
         valueNote={
           !completed &&
-          (overdue > 0 ? (
+          (p.projected ? "Sin compra confirmada" : overdue > 0 ? (
             <span className="font-semibold text-destructive">
               {overdue === 1 ? "Atrasada" : `${overdue} atrasadas`}
             </span>

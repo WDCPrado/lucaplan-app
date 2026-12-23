@@ -16,6 +16,12 @@ test("Dado un plan de cuotas, cuando lo creo por chat, entonces la tarjeta exige
     tolerancePct: 0,
   }
 
+  assert.equal(schema.safeParse({ ...plan, kind: "card", projected: true }).success, true)
+  assert.equal(schema.safeParse({ ...plan, kind: "card", projected: true, paidIndexes: [1] }).success, false)
+  assert.equal(schema.safeParse({ ...plan, kind: "loan", projected: true }).success, false)
+  assert.equal(schema.safeParse({ ...plan, kind: "card", projected: true, sourceTransactionId: "compra" }).success, false)
+  assert.equal(schema.safeParse({ ...plan, kind: "card", projected: true, recurringTemplateId: "r", recurringDate: "2026-10-05" }).success, true)
+  assert.equal(schema.safeParse({ ...plan, kind: "card", projected: true, recurringTemplateId: "r" }).success, false)
   assert.equal(schema.safeParse({ ...plan, kind: "card" }).success, false)
   assert.equal(
     schema.safeParse({ ...plan, kind: "card", sourceTransactionId: null }).success,

@@ -7,7 +7,7 @@ muestra cómo se llegó hasta ahí. El saldo de las cuentas sirve para consultar
 Mantén los tres conceptos separados aun cuando los montos coincidan.
 
 - En escritorio van el plan y la curva en la primera fila. Debajo quedan los movimientos,
-  las categorías y la billetera. En móvil se sigue el orden del documento.
+  las categorías y la billetera. En móvil, categorías, movimientos y finalmente cuentas.
 - La curva permanece visible. Sin una base positiva, se muestra el gasto con ritmo acumulado
   y se omite la comparación. Recurrentes y cuotas liquidadas pueden explicar una diferencia
   con el gasto total. Al cerrar, los pendientes siguen identificados como «Por conciliar».
@@ -15,8 +15,8 @@ Mantén los tres conceptos separados aun cuando los montos coincidan.
   Conserva las acciones en su sección. Un aviso de categoría lleva a esa categoría.
 - «Por revisar» va bajo el plan y reúne el exceso del mes, los topes superados y el saldo neto
   negativo, cada uno en su fila y sin sumarse. Sin pendientes no aparece.
-- Categorías pone primero las que pasaron su tope. Categorías y los movimientos del día muestran
-  cinco filas y «Ver más». Una categoría que pasó su tope siempre queda a la vista.
+- Categorías pone primero las que pasaron su tope y muestra todas las categorías de gasto,
+  incluidas las sin tope. Solo los movimientos del día muestran cinco filas y «Ver más».
 - En Inicio el total de ingresos abre el desglose cuando hay diferencias. El reparto de los
   topes se consulta y edita en Ajustar plan. El saldo neto está encima de la billetera y
   abre el detalle de cuentas.

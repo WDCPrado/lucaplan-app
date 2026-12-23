@@ -7,11 +7,6 @@ import { ArrowUpRight, ChevronLeft, ChevronRight, Plus } from "lucide-react"
 import { es } from "date-fns/locale"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible"
 import { Calendar } from "@/components/ui/calendar"
 import { ResponsivePopover } from "@/components/ui/responsive-modal"
 import { haptic } from "@/lib/haptics"
@@ -114,19 +109,20 @@ function enterSection(heading: HTMLHeadingElement | null) {
 }
 
 function DashboardSection({
-  id, title, action, children,
+  id, title, action, children, className,
 }: {
   id: string
   title: string
   action?: ReactNode
   children: ReactNode
+  className?: string
 }) {
   return (
     <section
       id={id}
       aria-labelledby={id + "-title"}
       tabIndex={-1}
-      className="min-w-0 scroll-mt-[calc(var(--top-bar-h)+1rem)]"
+      className={cn("min-w-0 scroll-mt-[calc(var(--top-bar-h)+1rem)]", className)}
     >
       <div className="mb-2 flex min-h-11 flex-wrap items-center justify-between gap-x-3">
         <h2 ref={enterSection} id={id + "-title"} className="text-screen-title font-semibold tracking-tight">
@@ -238,13 +234,11 @@ export function Dashboard({
     (c) => c.type === "expense"
   )
   // En el plan: con tope, o sin tope pero con gasto en el período (tope $0: todo es exceso). Las
-  // demás van aparte, en su propio grupo cerrado.
-  const { sorted: planCategories, visible: collapsedCategories } = overLimitFirst(
+  // demás van aparte, todas visibles bajo «Sin tope».
+  const planCategories = overLimitFirst(
     expenseCategories.filter((c) => c.inPlan)
   )
-  // «Ver más» vale para el período o el día abierto: al cambiarlo, la lista parte plegada.
-  const [expandedPeriod, setExpandedPeriod] = useState<string | null>(null)
-  const allCategories = expandedPeriod === periodKey
+  // «Ver más» solo se aplica a los movimientos del día abierto.
   const [expandedDay, setExpandedDay] = useState<string | null>(null)
   const allMovements = expandedDay === selectedDay
   const outOfPlanCategories = expenseCategories.filter((c) => !c.inPlan)
@@ -471,35 +465,59 @@ export function Dashboard({
             )}
           </div>
 
-          <div className="min-w-0 @min-[50rem]/home:col-start-2 @min-[50rem]/home:row-start-2">
+          <div className="@container/activity flex min-w-0 flex-col gap-7 @min-[50rem]/home:col-start-1 @min-[50rem]/home:row-start-2 @min-[50rem]/home:gap-8">
             <DashboardSection
-              id="cuentas"
-              title="Cuentas"
+              id="presupuestos"
+              title="Categorías"
+              className="@min-[50rem]/home:order-last"
               action={
-                <SyncBancoChileButton
-                  outlookResult={onboarding ? null : outlookResult}
-                  outlookReason={outlookReason}
-                />
+                expenseCategories.length > 0 && (
+                  <Button
+                    variant="link"
+                    onClick={newExpenseCategory}
+                    aria-label="Nueva categoría de gasto"
+                    className="gap-1 px-0 text-callout hover:bg-transparent hover:underline"
+                  >
+                    <Plus aria-hidden /> Nueva
+                  </Button>
+                )
               }
             >
-              {accounts.length > 0 ? (
-                <div className="mx-auto w-full max-w-md">
-                  <NetBalanceButton
-                    summary={summary}
-                    onClick={() => setLiquidityOpen(true)}
-                  />
-                  <AccountWallet accounts={accounts} onOpen={setInfoAccountId} />
+              {expenseCategories.length === 0 ? (
+                // Vacío: un solo CTA (el "+ Nueva" de la cabecera se esconde mientras tanto).
+                <div className="flex flex-col items-start gap-3 py-2">
+                  <p className="text-callout text-ink-2">
+                    Define cuánto gastar en cada categoría.
+                  </p>
+                  <Button variant="secondary" onClick={newExpenseCategory}>
+                    <Plus aria-hidden /> Crear categoría
+                  </Button>
                 </div>
               ) : (
-                <p className="max-w-sm text-callout text-ink-2">
-                  Conecta el correo de tu banco para ver aquí tus cuentas y movimientos.
-                </p>
+                <>
+                  {planCategories.length > 0 && (
+                    <div className="grid grid-cols-1 gap-x-8 gap-y-1 @min-[41rem]/activity:grid-cols-2">
+                      {planCategories.map(renderExpenseCat)}
+                    </div>
+                  )}
+                  {outOfPlanCategories.length > 0 && (
+                    <div className={planCategories.length > 0 ? "mt-3" : undefined}>
+                      <h3 className="flex min-h-11 items-center gap-2 font-semibold">
+                        Sin tope
+                        <span className="text-caption text-ink-3">{outOfPlanCategories.length}</span>
+                      </h3>
+                      <p className="pb-1 text-caption text-ink-3">
+                        Estas categorías no tienen un tope propio. Sus gastos también cuentan en el plan.
+                      </p>
+                      <div className="grid grid-cols-1 gap-x-8 gap-y-1 @min-[41rem]/activity:grid-cols-2">
+                        {outOfPlanCategories.map(renderExpenseCat)}
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
-              <OwnTransfersEntry pending={pendingTransfers} />
             </DashboardSection>
-          </div>
 
-          <div className="@container/activity flex min-w-0 flex-col gap-7 @min-[50rem]/home:gap-8">
             <DashboardSection
               id="movimientos"
               title="Movimientos"
@@ -619,79 +637,33 @@ export function Dashboard({
                 </div>
               )}
             </DashboardSection>
+          </div>
 
+          <div className="min-w-0 @min-[50rem]/home:col-start-2 @min-[50rem]/home:row-start-2">
             <DashboardSection
-              id="presupuestos"
-              title="Categorías"
+              id="cuentas"
+              title="Cuentas"
               action={
-                expenseCategories.length > 0 && (
-                  <Button
-                    variant="link"
-                    onClick={newExpenseCategory}
-                    aria-label="Nueva categoría de gasto"
-                    className="gap-1 px-0 text-callout hover:bg-transparent hover:underline"
-                  >
-                    <Plus aria-hidden /> Nueva
-                  </Button>
-                )
+                <SyncBancoChileButton
+                  outlookResult={onboarding ? null : outlookResult}
+                  outlookReason={outlookReason}
+                />
               }
             >
-              {expenseCategories.length === 0 ? (
-                // Vacío: un solo CTA (el "+ Nueva" de la cabecera se esconde mientras tanto).
-                <div className="flex flex-col items-start gap-3 py-2">
-                  <p className="text-callout text-ink-2">
-                    Define cuánto gastar en cada categoría.
-                  </p>
-                  <Button variant="secondary" onClick={newExpenseCategory}>
-                    <Plus aria-hidden /> Crear categoría
-                  </Button>
+              {accounts.length > 0 ? (
+                <div className="mx-auto w-full max-w-md">
+                  <NetBalanceButton
+                    summary={summary}
+                    onClick={() => setLiquidityOpen(true)}
+                  />
+                  <AccountWallet accounts={accounts} onOpen={setInfoAccountId} />
                 </div>
               ) : (
-                <>
-                  {planCategories.length > 0 && (
-                    <>
-                      <div className="grid grid-cols-1 gap-x-8 gap-y-1 @min-[41rem]/activity:grid-cols-2">
-                        {(allCategories
-                          ? planCategories
-                          : planCategories.slice(0, collapsedCategories)
-                        ).map(renderExpenseCat)}
-                      </div>
-                      <MoreButton
-                        hidden={planCategories.length - collapsedCategories}
-                        expanded={allCategories}
-                        onToggle={() => setExpandedPeriod(allCategories ? null : periodKey)}
-                      />
-                    </>
-                  )}
-                  {/* Fuera del plan: consultables, cerradas al entrar o cambiar de período. */}
-                  {outOfPlanCategories.length > 0 && (
-                    <Collapsible
-                      key={periodKey}
-                      defaultOpen={false}
-                      className={planCategories.length > 0 ? "mt-3" : undefined}
-                    >
-                      <CollapsibleTrigger asChild>
-                        <button
-                          type="button"
-                          className="group flex min-h-12 w-full items-center gap-2 rounded-lg text-left"
-                        >
-                          <span className="font-semibold">Sin tope</span>
-                          <span className="text-caption text-ink-3">{outOfPlanCategories.length}</span>
-                          <Chevron className="ml-auto" />
-                        </button>
-                      </CollapsibleTrigger>
-                      <CollapsibleContent>
-                        <p className="pb-1 text-caption text-ink-3">
-                          Estas categorías no tienen un tope propio. Sus gastos también cuentan en el plan.
-                        </p>
-                        <div className="grid grid-cols-1 gap-x-8 gap-y-1 pb-3 @min-[41rem]/activity:grid-cols-2">
-                          {outOfPlanCategories.map(renderExpenseCat)}
-                        </div>
-                      </CollapsibleContent>
-                    </Collapsible>
-                  )}
-                </>
+                <p className="max-w-sm text-callout text-ink-2">
+                  Conecta el correo de tu banco para ver aquí tus cuentas y movimientos.
+                </p>
               )}
+              <OwnTransfersEntry pending={pendingTransfers} />
             </DashboardSection>
           </div>
         </div>

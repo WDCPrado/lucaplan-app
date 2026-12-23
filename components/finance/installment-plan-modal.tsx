@@ -191,7 +191,7 @@ export function InstallmentPlanModal({
     if (ok) setEditingId(null)
   }
 
-  const paidTotal = plan.totalAmount - plan.outstanding
+  const paidTotal = plan.projected ? 0 : plan.totalAmount - plan.outstanding
 
   // El cronograma es suficiente para generar tanto cuotas de tarjeta como de consumo.
   // Usar su fecha conserva el mes/ciclo de la cuota al registrar pagos anteriores.
@@ -224,17 +224,17 @@ export function InstallmentPlanModal({
     <ResponsiveModal
       open={open}
       onOpenChange={onOpenChange}
-      title={plan.description}
+      title={plan.projected ? `${plan.description} · Proyectada` : plan.description}
     >
       <div className="flex flex-col">
         {/* Dato hero: lo que falta (deuda). El avance va debajo, como contexto. */}
         <section className="@container flex flex-col gap-3 pb-5">
           <p>
             <span className="block text-display leading-tight font-semibold whitespace-nowrap" style={{ fontSize: "min(10cqi, 2.5rem)" }}>
-              {formatCLP(plan.outstanding)}
+              {formatCLP(plan.projected ? plan.projectedOutstanding ?? plan.totalAmount : plan.outstanding)}
             </span>
             <span className="block text-callout text-ink-2">
-              por pagar de{" "}
+              {plan.projected ? "Proyectado de " : "por pagar de "}
               <span className="whitespace-nowrap">{formatCLP(plan.totalAmount)}</span>
             </span>
           </p>
@@ -403,7 +403,7 @@ export function InstallmentPlanModal({
                       <span className="size-11" aria-hidden />
                     )}
                   </div>
-                  {!settled && !notDueYet && (
+                  {!plan.projected && !settled && !notDueYet && (
                     <Button
                       type="button"
                       variant="ghost"

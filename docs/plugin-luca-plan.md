@@ -76,7 +76,7 @@ argumento con `.describe()`. Agrupadas así:
 | Presupuesto | `resumen_mes`, `ver_presupuesto`, `medidor_financiero` | `fijar_presupuesto_global`, `fijar_presupuesto_categoria` |
 | Ingresos | `listar_ingresos` (programados con su estado + abonos sueltos del período) | `crear_ingreso_programado`, `editar_ingreso_programado`, `eliminar_ingreso_programado`, `vincular_abono_ingreso`, `cambiar_tipo_abono` (ingreso ↔ reembolso) |
 | Recurrentes | `listar_recurrentes`, `candidatos_pago_recurrente` | `crear_recurrente` (desde un movimiento), `planificar_recurrente` (sin cobro previo), `editar_recurrente`, `activar_recurrente`, `eliminar_recurrente`, `marcar_pago_recurrente`, `vincular_pago_recurrente`; `crear_recurrente`, `planificar_recurrente` y `editar_recurrente` aceptan `url` opcional (enlace de pago) |
-| Cuotas | `listar_planes_cuotas`, `ver_plan_cuotas`, `candidatos_pago_cuota` | `crear_plan_cuotas`, `editar_cuota`, `categorizar_plan_cuotas`, `eliminar_plan_cuotas`, `pagar_cuota`, `vincular_pago_cuota`, `desvincular_pago_cuota`, `mover_pago_cuota` |
+| Cuotas | `listar_planes_cuotas`, `ver_plan_cuotas`, `candidatos_pago_cuota` | `crear_plan_cuotas`, `confirmar_plan_proyectado`, `editar_cuota`, `categorizar_plan_cuotas`, `eliminar_plan_cuotas`, `pagar_cuota`, `vincular_pago_cuota`, `desvincular_pago_cuota`, `mover_pago_cuota` |
 | Planificación | `planificar_periodo` | — |
 | Configuración | `ver_configuracion` | — |
 
@@ -526,3 +526,8 @@ y $665.000, respectivamente. La prueba de persistencia corre con
 `card_correction_test`, indicada en `INSTALLMENT_TEST_DATABASE_URL` y con las migraciones
 aplicadas. El [trabajo de integración](development.md#verificaciones) ejecuta el seed demo y verifica ambos escenarios con
 `VERIFY_CARD_DEMO_SEED=1`.
+
+
+### Cuotas proyectadas
+
+`crear_plan_cuotas` acepta `kind: "card", projected: true` sin compra origen, sin cuotas pagadas y con primer cierre actual o futuro. Reserva el cronograma en comprometido; no registra gastos ni cambia caja/cupo. Si reemplaza una recurrente, indica su ID y fecha exacta de ocurrencia: solo esa reserva se sustituye, no las demás. Antes de confirmar la compra no se pueden saldar cuotas. Cuando el cargo real esté disponible, `confirmar_plan_proyectado` lo vincula de forma atómica; si es una recurrente, primero vincula su ocurrencia al cargo. El total y reparto reales se actualizan al confirmar, conservando el movimiento original y sin volver a consumir cupo. La pantalla distingue una proyección de una deuda pendiente.

@@ -481,6 +481,9 @@ model InstallmentPlan {
   categoryId          String // toda cuota usa ESTA categoría, nunca la IA
   category            Category          @relation(fields: [categoryId], references: [id], onDelete: Cascade)
   // Solo en `card`: la compra original, neutralizada (isInternal) y conservada para trazabilidad.
+  projected           Boolean           @default(false) // reserva sin compra confirmada
+  projectedRecurringId String?
+  projectedRecurringKey String?
   sourceTransactionId String?           @unique
   sourceTransaction   Transaction?      @relation("InstallmentSource", fields: [sourceTransactionId], references: [id], onDelete: SetNull)
   description         String
@@ -498,6 +501,7 @@ model InstallmentPlan {
   @@index([userId])
   @@index([accountId, kind, completedAt])
   @@index([categoryId])
+  @@unique([projectedRecurringId, projectedRecurringKey])
   @@map("installment_plan")
 }
 

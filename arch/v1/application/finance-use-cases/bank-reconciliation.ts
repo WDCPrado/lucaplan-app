@@ -565,6 +565,7 @@ async function pendingCardInstallments(
 ) {
   const plans = await installments.listActiveByAccount(accountId, "card")
   return plans
+    .filter(p => !p.projected)
     .flatMap((p) =>
       p.items
         .filter((i) => !isSettled(i))

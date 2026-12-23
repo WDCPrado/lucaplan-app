@@ -26,6 +26,9 @@ function toPlan(row: any): InstallmentPlan {
     accountId: row.accountId,
     categoryId: row.categoryId,
     sourceTransactionId: row.sourceTransactionId ?? null,
+    projected: row.projected ?? false,
+    projectedRecurringId: row.projectedRecurringId ?? null,
+    projectedRecurringKey: row.projectedRecurringKey ?? null,
     description: row.description,
     totalAmount: Money.of(row.totalAmount.toString(), currency),
     currency,
@@ -66,6 +69,9 @@ function samePlanForEdit(current: InstallmentPlan, expected: InstallmentPlan): b
     current.accountId === expected.accountId &&
     current.categoryId === expected.categoryId &&
     current.sourceTransactionId === expected.sourceTransactionId &&
+    !!current.projected === !!expected.projected &&
+    (current.projectedRecurringId ?? null) === (expected.projectedRecurringId ?? null) &&
+    (current.projectedRecurringKey ?? null) === (expected.projectedRecurringKey ?? null) &&
     current.description === expected.description &&
     current.currency === expected.currency &&
     current.totalAmount.compare(expected.totalAmount) === 0 &&
@@ -155,6 +161,9 @@ export const installmentPlanRepository: InstallmentPlanRepository = {
           kind: input.kind,
           accountId: input.accountId,
           categoryId: input.categoryId,
+          projected: input.projected ?? false,
+          projectedRecurringId: input.projectedRecurringId,
+          projectedRecurringKey: input.projectedRecurringKey,
           description: input.description,
           totalAmount: input.totalAmount.toDecimalString(),
           currency: input.totalAmount.currency,
@@ -183,12 +192,13 @@ export const installmentPlanRepository: InstallmentPlanRepository = {
       if (restoreSourceTransactionId)
         await db.transaction.update({
           where: { id: restoreSourceTransactionId },
-          data: { isInternal: false },
+          data: { isInternal: false, internalKind: null },
         })
       await db.installmentPlan.delete({ where: { id } })
     })
   },
   async registerItemTransaction(plan, itemId, date, amount) {
+    if (plan.projected) return false
     const item = await prisma.installmentItem.findUnique({
       where: { id: itemId },
       include: { transaction: { select: { id: true } } },
@@ -388,6 +398,34 @@ export const installmentPlanRepository: InstallmentPlanRepository = {
       where: { id: planId },
       data: { completedAt: null },
     })
+  },
+  async confirmProjection(plan, transactionId, sourceAmount, total, amounts) {
+    await prisma.$transaction(async db => {
+      const changed = () => new InvalidInstallmentPlanError("La proyección o el cargo cambió; vuelve a revisar")
+      // Bloquea el plan antes de comparar el cronograma (también usado por la edición de cuotas).
+      const lock = await db.installmentPlan.updateMany({
+        where: { id: plan.id, userId: plan.userId, projected: true, sourceTransactionId: null },
+        data: { totalAmount: plan.totalAmount.toDecimalString() },
+      })
+      const current = await db.installmentPlan.findFirst({ where: { id: plan.id, userId: plan.userId }, include: withItems })
+      if (lock.count !== 1 || !current || !samePlanForEdit(toPlan(current), plan)) throw changed()
+      const source = await db.transaction.updateMany({
+        where: {
+          id: transactionId, userId: plan.userId, accountId: plan.accountId,
+          currency: plan.currency, amount: sourceAmount.toDecimalString(), direction: "debit", status: "confirmed",
+          isInternal: false, installmentItemId: null, installmentPlanAsSource: { is: null },
+          recurringTemplateId: plan.projectedRecurringId ?? null,
+          ...(plan.projectedRecurringId ? { periodKey: plan.projectedRecurringKey } : {}),
+          reimbursementsPaid: { none: {} }, reimbursementsReceived: { none: {} },
+        },
+        data: { isInternal: true, internalKind: "installment_source", reviewed: true, categoryId: plan.categoryId },
+      })
+      if (source.count !== 1) throw changed()
+      for (let i = 0; i < plan.items.length; i++) {
+        await db.installmentItem.update({ where: { id: plan.items[i].id }, data: { amount: amounts[i].toDecimalString() } })
+      }
+      await db.installmentPlan.update({ where: { id: plan.id }, data: { projected: false, sourceTransactionId: transactionId, totalAmount: total.toDecimalString() } })
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
   },
   async neutralizeSourceTransaction(planId, transactionId) {
     await prisma.$transaction(async (db) => {

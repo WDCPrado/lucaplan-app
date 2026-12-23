@@ -34,6 +34,7 @@ import {
 } from "../../domain/finance/recurring.domain.ts"
 import {
   committedForMonth,
+  replacesRecurringOccurrence,
   dueUnsettledItems,
   itemStatus,
   outstanding,
@@ -504,7 +505,10 @@ export async function listTransactions(
 ): Promise<TransactionDTO[]> {
   deps = await scopeBudgetPeriod(deps)
   const range = await rangeOf(deps, year, month)
-  const txs = await deps.transactions.listByUserPeriod(userId, range)
+  const raw = await deps.transactions.listByUserPeriod(userId, range)
+  const plans = await deps.installments?.listByUser(userId) ?? []
+  const filtered = filterInstallmentRecurringReservations(raw, [], plans)
+  const { txs } = filtered
   const withLimit = await categoriesWithLimit(deps, userId, year, month)
   const accounts = await deps.accounts.listByUser(userId)
   const { clpTxs, clpAmounts } = await clpView(deps.exchangeRates, txs)
@@ -536,7 +540,7 @@ export async function listTransactions(
   // Cuotas por cobrar del mes: filas DERIVADAS, no transacciones. Se anticipan como "Por cobrar"
   // igual que una recurrente y desaparecen solas al pagarse (ahí nace la transacción real). No se
   // persiste nada: por eso el disparo por correo sigue intacto y no hay doble conteo.
-  const forecast = await installmentForecastRows(deps, userId, range, catById)
+  const forecast = installmentForecastRows(filtered.plans, range, catById)
   // Orden por fecha desc para TODO el conjunto: la lista agrupa por día filas CONTIGUAS, así que
   // un forecast fuera de orden partiría un día en dos grupos (keys duplicadas en React) y además
   // mostraría la cuota lejos de su fecha. El sort es estable: dentro del día, forecast primero.
@@ -546,14 +550,11 @@ export async function listTransactions(
 }
 
 // Construye las filas de pronóstico de las cuotas que vencen en el rango del mes y aún no se pagan.
-async function installmentForecastRows(
-  deps: { installments?: InstallmentPlanRepository },
-  userId: string,
+function installmentForecastRows(
+  plans: InstallmentPlan[],
   range: PeriodRange,
   catById: Map<string, Category>
-): Promise<TransactionDTO[]> {
-  if (!deps.installments) return []
-  const plans = await deps.installments.listByUser(userId)
+): TransactionDTO[] {
   const rows: TransactionDTO[] = []
   for (const plan of plans) {
     const cat = catById.get(plan.categoryId)
@@ -563,7 +564,7 @@ async function installmentForecastRows(
         accountId: plan.accountId,
         currency: plan.currency,
         editable: false,
-        description: `${plan.description} · cuota ${item.index}/${plan.installmentsCount}`,
+        description: `${plan.description}${plan.projected ? " · proyectada" : ""} · cuota ${item.index}/${plan.installmentsCount}`,
         amount: item.amount.toMajor(),
         direction: "debit",
         date: item.dueDate.toISOString(),
@@ -813,8 +814,31 @@ export async function readPeriodFlows(
     deps.incomeSources?.listByUser(userId) ?? [],
     includeRecurring ? recurringPeriods(deps.recurring, userId, range) : [],
   ])
-  const netTxs = await netBudgetTransactions(deps, userId, txs)
-  return { txs, netTxs, plans, sources, periods: withRecordedPending(periods, txs) }
+  const filtered = filterInstallmentRecurringReservations(txs, withRecordedPending(periods, txs), plans)
+  const netTxs = await netBudgetTransactions(deps, userId, filtered.txs)
+  return { txs: filtered.txs, netTxs, plans: filtered.plans, sources, periods: filtered.periods }
+}
+
+/** La ocurrencia financiada queda representada por las cuotas, aun si el cron creó un pendiente.
+ * Los cargos confirmados jamás se ocultan; la compra se neutraliza solo al vincularla. */
+export function filterInstallmentRecurringReservations(
+  txs: Transaction[],
+  periods: Awaited<ReturnType<typeof recurringPeriods>>,
+  plans: InstallmentPlan[]
+) {
+  const replaced = (id: string | null | undefined, key: string | null | undefined) =>
+    plans.some(plan => replacesRecurringOccurrence(plan, id, key))
+  return {
+    txs: txs.filter(t => t.status !== "pending" || !replaced(t.recurringTemplateId, t.periodKey)),
+    periods: periods.filter(p => !replaced(p.template.id, p.key)),
+    // Hasta vincular un cargo real de esa misma ocurrencia, el gasto confirmado manda en
+    // este ciclo: no agregar también la cuota proyectada. En ciclos futuros sigue la reserva.
+    plans: plans.filter(plan => !plan.projected || !txs.some(t =>
+      t.status === "confirmed" && !t.isInternal && t.direction === "debit" &&
+      t.accountId === plan.accountId && t.amount.currency === plan.currency &&
+      replacesRecurringOccurrence(plan, t.recurringTemplateId, t.periodKey)
+    )),
+  }
 }
 
 type PeriodFlows = Awaited<ReturnType<typeof readPeriodFlows>>
@@ -1324,10 +1348,11 @@ export async function getCategoryDetail(
     deps.installments?.listByUser(userId) ?? [],
     range.end >= todayKey() ? recurringPeriods(deps.recurring, userId, range, categoryId) : [],
   ])
-  const netTxs = await netBudgetTransactions(deps, userId, txs)
+  const filtered = filterInstallmentRecurringReservations(txs, withRecordedPending(periods, txs), plans)
+  const netTxs = await netBudgetTransactions(deps, userId, filtered.txs)
   const [{ clpTxs: netBudgetTxs, clpAmounts }, projected] = await Promise.all([
     clpView(deps.exchangeRates, netTxs),
-    projectedCommitments(deps.exchangeRates, txs, plans.filter(p => p.categoryId === categoryId), withRecordedPending(periods, txs), range),
+    projectedCommitments(deps.exchangeRates, filtered.txs, filtered.plans.filter(p => p.categoryId === categoryId), filtered.periods, range),
   ])
   const manual = new Set(
     accounts.filter((a) => a.provider === "manual").map((a) => a.id)
@@ -1356,7 +1381,7 @@ export async function getCategoryDetail(
       category.type === "expense" &&
       isInPlan({ limit: limit.toMajor(), used: used.toMajor(), committed: committed.toMajor() }),
     status: categoryStatus(used, limit),
-    transactions: txs
+    transactions: filtered.txs
       .map((t, i) => ({ t, clp: clpAmounts[i] }))
       .filter(({ t }) => t.status !== "reversed" && t.status !== "duplicated")
       .map(({ t, clp }) =>
@@ -1402,9 +1427,13 @@ export type InstallmentPlanDTO = {
   dayOfMonth: number
   completedAt: string | null
   settledCount: number // avance: cuotas saldadas por cualquier vía
-  outstanding: number // saldo sobre lo REGISTRADO, no sobre el cronograma
+  outstanding: number // deuda registrada; cero para una proyección
+  projectedOutstanding?: number // compromiso futuro, aún no es deuda
   nextDueDate: string | null // ISO del próximo vencimiento pendiente
   sourceTransactionId: string | null
+  projected?: boolean
+  projectedRecurringId?: string | null
+  projectedRecurringKey?: string | null
   items: InstallmentItemDTO[]
 }
 
@@ -1474,9 +1503,13 @@ export async function listInstallmentsView(
       dayOfMonth: plan.dayOfMonth,
       completedAt: plan.completedAt ? plan.completedAt.toISOString() : null,
       settledCount: progress(plan).settled,
-      outstanding: outstanding(plan, paid).toMajor(),
+      outstanding: plan.projected ? 0 : outstanding(plan, paid).toMajor(),
+      projectedOutstanding: plan.projected ? plan.totalAmount.toMajor() : 0,
       nextDueDate: pending ? pending.dueDate.toISOString() : null,
       sourceTransactionId: plan.sourceTransactionId,
+      projected: !!plan.projected,
+      projectedRecurringId: plan.projectedRecurringId ?? null,
+      projectedRecurringKey: plan.projectedRecurringKey ?? null,
       items: plan.items.map((i) => {
         const tx = i.transactionId ? txById.get(i.transactionId) : undefined
         return {

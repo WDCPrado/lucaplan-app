@@ -26,6 +26,9 @@ export type InstallmentPlan = {
   accountId: string // card: la cuenta de crédito; loan: la cuenta desde la que se paga
   categoryId: string
   sourceTransactionId: string | null // solo card: la compra neutralizada
+  projected?: boolean // reserva, aún no existe la compra
+  projectedRecurringId?: string | null
+  projectedRecurringKey?: string | null
   description: string
   totalAmount: Money // total planificado a devolver; puede incluir financiación confirmada sin cambiar la compra origen
   currency: CurrencyCode
@@ -58,12 +61,24 @@ export type NewInstallmentPlan = {
   accountId: string
   categoryId: string
   sourceTransactionId: string | null
+  projected?: boolean
+  projectedRecurringId?: string | null
+  projectedRecurringKey?: string | null
   description: string
   totalAmount: Money
   installmentsCount: number
   startDate: Date
   dayOfMonth: number
   tolerancePct: number
+}
+
+/** Solo la ocurrencia indicada se sustituye por el cronograma; las demás siguen intactas. */
+export function replacesRecurringOccurrence(plan: InstallmentPlan, recurringId: string | null | undefined, key: string | null | undefined): boolean {
+  return Boolean(recurringId && key && plan.projectedRecurringId === recurringId && plan.projectedRecurringKey === key)
+}
+
+export function assertConfirmedInstallmentPlan(plan: InstallmentPlan): void {
+  if (plan.projected) throw new InvalidInstallmentPlanError("La compra proyectada debe confirmarse antes de registrar una cuota")
 }
 
 // --- Estado de una cuota ---
@@ -532,6 +547,8 @@ export interface InstallmentPlanRepository {
   markCompleted(planId: string, at: Date): Promise<void>
   /** Reabre un plan cerrado: al soltar una cuota vuelve a tener algo pendiente. */
   reopen(planId: string): Promise<void>
+  /** Confirma una proyección, conserva cargo y cupo, y actualiza el cronograma atómicamente. */
+  confirmProjection?(plan: InstallmentPlan, transactionId: string, sourceAmount: Money, total: Money, amounts: Money[]): Promise<void>
   /** Marca la compra origen como interna y la vincula al plan. */
   neutralizeSourceTransaction(
     planId: string,

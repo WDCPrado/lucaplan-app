@@ -23,15 +23,9 @@ export function netTotal(
   return total
 }
 
-/**
- * Categorías que pasaron su tope primero, la más pasada arriba; el resto conserva su orden.
- * `visible` es cuántas mostrar plegada: nunca esconde una que se pasó.
- */
-export function overLimitFirst<T extends Pick<CategoryDTO, "available">>(categories: T[]) {
-  return {
-    sorted: [...categories].sort(
-      (a, b) => Math.min(a.available, 0) - Math.min(b.available, 0)
-    ),
-    visible: Math.max(VISIBLE_ROWS, categories.filter((c) => c.available < 0).length),
-  }
+/** Categorías que pasaron su tope primero, la más pasada arriba; el resto conserva su orden. */
+export function overLimitFirst<T extends Pick<CategoryDTO, "available">>(categories: T[]): T[] {
+  return [...categories].sort(
+    (a, b) => Math.min(a.available, 0) - Math.min(b.available, 0)
+  )
 }

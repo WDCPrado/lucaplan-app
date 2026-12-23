@@ -18,7 +18,7 @@ import { haptic } from "@/lib/haptics"
 import { AppShell } from "./app-shell"
 import { MonthNav } from "./month-nav"
 import { MonthStatus, PeriodSummary } from "./month-status"
-import { OverspendBanner } from "./overspend-banner"
+import { ReviewSection } from "./review-section"
 import { PlanSheet } from "./plan-sheet"
 import { OwnTransfersEntry } from "./own-transfers/own-transfers-entry"
 import { AccountWallet } from "./account-wallet"
@@ -46,6 +46,7 @@ import {
 } from "@/lib/finance-format"
 import { dateOf, daysLeftIn } from "@/lib/day-spend"
 import { periodStatus } from "@/lib/period-status"
+import { VISIBLE_ROWS, overLimitFirst } from "@/lib/finance-lists"
 import {
   daysOf,
   type PeriodMode,
@@ -238,17 +239,25 @@ export function Dashboard({
   )
   // En el plan: con tope, o sin tope pero con gasto en el período (tope $0: todo es exceso). Las
   // demás van aparte, en su propio grupo cerrado.
-  const planCategories = expenseCategories.filter((c) => c.inPlan)
+  const { sorted: planCategories, visible: collapsedCategories } = overLimitFirst(
+    expenseCategories.filter((c) => c.inPlan)
+  )
+  // «Ver más» vale para el período o el día abierto: al cambiarlo, la lista parte plegada.
+  const [expandedPeriod, setExpandedPeriod] = useState<string | null>(null)
+  const allCategories = expandedPeriod === periodKey
+  const [expandedDay, setExpandedDay] = useState<string | null>(null)
+  const allMovements = expandedDay === selectedDay
   const outOfPlanCategories = expenseCategories.filter((c) => !c.inPlan)
   const renderExpenseCat = (c: CategoryDTO) => {
     // Una sin tope pero en el plan tiene tope $0: la barra se llena con lo reservado o gastado.
     const capped = c.inPlan
-    // UNA cifra por fila. Con ritmo (mes en curso y con tope), lo libre del período (hoy / esta
+    // UNA cifra por fila. Pasarse del tope del mes manda sobre el ritmo. Con ritmo (mes en curso y con tope), lo libre del período (hoy / esta
     // semana), que el backend deja estable; sin ritmo, lo que queda del mes. «X de Y» vive en el
     // detalle que abre la fila. La cifra va en su columna y lo que significa, debajo a la derecha.
-    const paceLeft = c.pace && c.pace.budget > 0 ? c.pace.budget - c.pace.spent : null
+    const over = capped && c.available < 0
+    const paceLeft = !over && c.pace && c.pace.budget > 0 ? c.pace.budget - c.pace.spent : null
     // Con ritmo pero sin presupuesto del período, ya no queda nada que repartir.
-    const noMargin = !!c.pace && c.pace.budget <= 0
+    const noMargin = !over && !!c.pace && c.pace.budget <= 0
     // La reserva de pagos pendientes solo afecta la proyección.
     const amounts = categoryAmounts(c, closed)
     const free = Math.max(0, amounts.free)
@@ -261,13 +270,13 @@ export function Dashboard({
             : weekly ? "Libre esta semana" : "Libre hoy"]
         : !capped
           ? [formatCLP(c.used), "Gastado"]
-          : c.available < 0
+          : over
             ? [formatCLP(-c.available), "Sobre el tope"]
             : [<>quedan <span className="tabular">{formatCLP(free)}</span></>, ""]
     const tone: "alert" | "warn" | "default" =
       noMargin ||
       (paceLeft !== null && c.pace?.status === "excedido") ||
-      (paceLeft === null && c.available < 0 && capped)
+      over
         ? "alert"
         : (paceLeft !== null && c.pace?.status === "alerta") ||
             // Sin pasarse del tope, pero lo comprometido ya se come lo que queda: «quedan $0».
@@ -301,7 +310,7 @@ export function Dashboard({
         <span className="col-span-2 col-start-2 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-caption">
           <span className="flex flex-wrap gap-x-3 text-ink-2">
             <span className="whitespace-nowrap">{meta}</span>
-            {weekly && c.pace && (
+            {weekly && c.pace && !over && (
               <span className="whitespace-nowrap text-ink-3">
                 Reinicia el {resetDayFormat.format(new Date(`${c.pace.nextResetDate}T00:00:00Z`))}
               </span>
@@ -426,13 +435,24 @@ export function Dashboard({
     >
       <div className="page-container @container/home">
         <div className="grid grid-cols-1 gap-y-7 pt-3 md:pt-5 @min-[50rem]/home:grid-cols-[minmax(0,1fr)_clamp(20rem,42%,28rem)] @min-[50rem]/home:gap-x-[5%] @min-[50rem]/home:gap-y-10">
-          <MonthStatus
-            period={period}
-            globalLimit={budget.globalLimit}
-            onOpenPlan={() => setPlanOpen(true)}
-          >
-            {planSummary}
-          </MonthStatus>
+          <div className="min-w-0">
+            <MonthStatus
+              period={period}
+              globalLimit={budget.globalLimit}
+              onOpenPlan={() => setPlanOpen(true)}
+            >
+              {planSummary}
+            </MonthStatus>
+            <ReviewSection
+              monthOverspend={budget.monthOverspend}
+              capsOverspend={budget.capsOverspend}
+              netPosition={isCurrentMonth ? summary.netPosition : null}
+              categories={budget.categories}
+              onOpenPlan={() => setPlanOpen(true)}
+              onOpenCategory={openCategory}
+              onOpenLiquidity={() => setLiquidityOpen(true)}
+            />
+          </div>
 
           <div className="flex min-w-0 flex-col">
             <SpendPaceChart
@@ -581,7 +601,7 @@ export function Dashboard({
                 </p>
               ) : (
                 <div className="flex flex-col gap-1">
-                  {dayTransactions.map((t) => (
+                  {(allMovements ? dayTransactions : dayTransactions.slice(0, VISIBLE_ROWS)).map((t) => (
                     <MovementRow
                       key={t.id}
                       tx={t}
@@ -591,6 +611,11 @@ export function Dashboard({
                       className="-mx-3 w-[calc(100%+1.5rem)] rounded-none py-1"
                     />
                   ))}
+                  <MoreButton
+                    hidden={dayTransactions.length - VISIBLE_ROWS}
+                    expanded={allMovements}
+                    onToggle={() => setExpandedDay(allMovements ? null : selectedDay)}
+                  />
                 </div>
               )}
             </DashboardSection>
@@ -611,12 +636,6 @@ export function Dashboard({
                 )
               }
             >
-              <OverspendBanner
-                capsOverspend={budget.capsOverspend}
-                monthOverspend={budget.monthOverspend}
-                categories={budget.categories}
-                onOpenCategory={openCategory}
-              />
               {expenseCategories.length === 0 ? (
                 // Vacío: un solo CTA (el "+ Nueva" de la cabecera se esconde mientras tanto).
                 <div className="flex flex-col items-start gap-3 py-2">
@@ -630,9 +649,19 @@ export function Dashboard({
               ) : (
                 <>
                   {planCategories.length > 0 && (
-                    <div className="grid grid-cols-1 gap-x-8 gap-y-1 @min-[41rem]/activity:grid-cols-2">
-                      {planCategories.map(renderExpenseCat)}
-                    </div>
+                    <>
+                      <div className="grid grid-cols-1 gap-x-8 gap-y-1 @min-[41rem]/activity:grid-cols-2">
+                        {(allCategories
+                          ? planCategories
+                          : planCategories.slice(0, collapsedCategories)
+                        ).map(renderExpenseCat)}
+                      </div>
+                      <MoreButton
+                        hidden={planCategories.length - collapsedCategories}
+                        expanded={allCategories}
+                        onToggle={() => setExpandedPeriod(allCategories ? null : periodKey)}
+                      />
+                    </>
                   )}
                   {/* Fuera del plan: consultables, cerradas al entrar o cambiar de período. */}
                   {outOfPlanCategories.length > 0 && (
@@ -735,5 +764,29 @@ export function Dashboard({
         />
       )}
     </AppShell>
+  )
+}
+
+// Pliega una lista larga: «Ver 5 más» / «Ver menos». Sin filas escondidas no se dibuja.
+function MoreButton({
+  hidden,
+  expanded,
+  onToggle,
+}: {
+  hidden: number
+  expanded: boolean
+  onToggle: () => void
+}) {
+  if (hidden <= 0) return null
+  return (
+    <Button
+      variant="link"
+      aria-expanded={expanded}
+      onClick={onToggle}
+      className="group min-h-11 gap-1 self-start px-0 text-callout hover:bg-transparent hover:underline"
+    >
+      {expanded ? "Ver menos" : `Ver ${hidden} más`}
+      <Chevron className="text-current" />
+    </Button>
   )
 }

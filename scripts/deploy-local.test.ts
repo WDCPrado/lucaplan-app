@@ -28,7 +28,7 @@ function fixture(paths: string[], fail = "") {
     calls.push([command, ...args])
     if (fail && args.includes(fail)) throw new Error(`simulated ${fail}`)
     if (command === "git") {
-      if (args[0] === "ls-remote") return `${after}\trefs/heads/master`
+      if (args[0] === "ls-remote" && args[2] === "refs/heads/main") return `${after}\trefs/heads/main`
       if (args[0] === "rev-parse") return after
       if (args[0] === "diff") return paths.join("\0") + "\0"
       return ""

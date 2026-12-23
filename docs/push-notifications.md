@@ -67,6 +67,9 @@ Comida avisa "Comida: 80% del presupuesto", aunque el total del mes vaya en el 3
 categoría sin límite (o en 0) nunca alerta: no hay porcentaje que cruzar. Las categorías de ingreso
 tampoco.
 
+El gasto se mide neto: lo devuelto por un reembolso vinculado se descuenta antes de calcular el
+porcentaje, igual que en el Inicio.
+
 El umbral es el **gatillo**; lo que el aviso dice es el gasto **real**: saltar de 40% a 139% con un
 umbral en 80 titula "Comida: te pasaste (139%)", no "80%". Justo en el 100% es
 "Comida: presupuesto completo". Por eso el techo del slider es 100: sobre eso el número ya lo pone

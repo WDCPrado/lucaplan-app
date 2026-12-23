@@ -42,7 +42,7 @@ function writeJson(path, value) {
 }
 
 export function deploy({ sha, runtimeDir, cwd = process.cwd(), execute = run }) {
-  if (!shaPattern.test(sha ?? "")) throw new Error("Se requiere el SHA completo validado de master.")
+  if (!shaPattern.test(sha ?? "")) throw new Error("Se requiere el SHA completo validado de main.")
   if (!runtimeDir) throw new Error("Define LUCA_RUNTIME_DIR con la carpeta externa de producción.")
   runtimeDir = resolve(runtimeDir)
   const statePath = join(runtimeDir, "deploy-state.json")
@@ -52,9 +52,9 @@ export function deploy({ sha, runtimeDir, cwd = process.cwd(), execute = run }) 
   const git = (...args) => execute("git", args, { cwd })
   const composeArgs = ["compose", "-p", "lucaplan-production", "--env-file", join(runtimeDir, "production.env"), "-f", join(runtimeDir, "compose.json")]
   const compose = (args, override) => execute("docker", [...composeArgs, ...(override ? ["-f", override] : []), ...args], { cwd })
-  const master = git("ls-remote", "origin", "refs/heads/master").split(/\s/)[0]
-  if (sha !== master) {
-    console.log("Se omite un SHA anterior a master; la ejecución más reciente desplegará los cambios pendientes.")
+  const main = git("ls-remote", "origin", "refs/heads/main").split(/\s/)[0]
+  if (sha !== main) {
+    console.log("Se omite un SHA anterior a main; la ejecución más reciente desplegará los cambios pendientes.")
     return { skipped: true }
   }
   if (git("rev-parse", "HEAD") !== sha || git("status", "--porcelain")) throw new Error("El checkout debe estar limpio y en el SHA validado.")
@@ -97,7 +97,7 @@ export function deploy({ sha, runtimeDir, cwd = process.cwd(), execute = run }) 
     console.log(`Construyendo ${sha}; servicios: ${selected.join(", ")}.`)
     execute("docker", ["build", "--build-arg", `NEXT_PUBLIC_LANDING_ONLY=${landingOnly}`, "--label", `org.opencontainers.image.revision=${sha}`, "-t", image, "."], { cwd, stdio: "inherit" })
     // Un merge durante el build debe esperar su propia validación de CI.
-    if (git("ls-remote", "origin", "refs/heads/master").split(/\s/)[0] !== sha) return { skipped: true }
+    if (git("ls-remote", "origin", "refs/heads/main").split(/\s/)[0] !== sha) return { skipped: true }
     const previousImages = { services: Object.fromEntries(services.map((service) => [service, { image: state[service].image }])) }
     writeJson(join(runtimeDir, "deploy-previous.json"), previousImages)
     writeJson(join(runtimeDir, "deploy-previous-state.json"), state)

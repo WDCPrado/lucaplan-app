@@ -5,7 +5,9 @@ import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { SlidersHorizontal } from "lucide-react"
 
-import { formatDateHeader, fromYmd, monthName } from "@/lib/finance-format"
+import { formatCLP, formatDateHeader, fromYmd, monthName } from "@/lib/finance-format"
+import { netTotal } from "@/lib/finance-lists"
+import { periodStatus } from "@/lib/period-status"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { ResponsiveModal } from "@/components/ui/responsive-modal"
@@ -34,7 +36,7 @@ import type {
 const SEARCH_INPUT_ID = "movements-q"
 
 // Pantalla Movimientos: la cartola del mes (o ciclo) paginada por el servidor. Arriba (o a la
-// derecha en escritorio ancho) cuántos movimientos hay, el campo que filtra la lista y sus filtros;
+// derecha en escritorio ancho) lo gastado del período, el campo que filtra la lista y sus filtros;
 // en el celular, el tipo a la vista y el resto tras «Filtros (n)». Los filtros viven en la URL: el
 // servidor lee la página con ellos, y recargar o compartir el enlace muestra lo mismo.
 export function MovementsView({
@@ -42,6 +44,9 @@ export function MovementsView({
   current,
   cycleRange,
   result,
+  pending,
+  spent,
+  received,
   accounts,
   categories,
   amountBounds,
@@ -52,6 +57,9 @@ export function MovementsView({
   // Rango del ciclo en modo tarjeta: la etiqueta del selector dice «Ciclo …» como en el Inicio.
   cycleRange?: { start: string; end: string }
   result: TransactionPage
+  pending: TransactionDTO[] // lo por cobrar del período; vacío con filtros o pasada la primera página
+  spent: number // gastado y recibido del período completo, sin los filtros
+  received: number
   accounts: AccountDTO[]
   categories: CategoryDTO[]
   amountBounds: AmountBoundsDTO
@@ -156,6 +164,16 @@ export function MovementsView({
   const last = first + result.items.length - 1
   const hasFilters = [...searchParams.keys()].some((k) => k !== "year" && k !== "month" && k !== "page")
 
+  // Total confirmado del día. No se muestra si sería parcial: con filtros, o en el primer y el último
+  // día de una página, que pueden seguir en la vecina.
+  const dayTotal = (index: number) => {
+    const cutBefore = index === 0 && result.page > 1
+    const cutAfter = index === groups.length - 1 && result.page < totalPages
+    return hasFilters || cutBefore || cutAfter
+      ? null
+      : netTotal(groups[index].txs.filter((t) => t.status === "confirmed"))
+  }
+
   const mes = monthName(period.month).toLowerCase()
   const totalLabel = result.total.toLocaleString("es-CL")
 
@@ -177,12 +195,17 @@ export function MovementsView({
               aria-label="Filtrar movimientos"
               className="flex min-w-0 flex-col gap-3 xl:sticky xl:top-20 xl:gap-4"
             >
-              <h2
-                className="text-screen-title font-semibold tracking-tight"
-                aria-live="polite"
-              >
-                {totalLabel} {result.total === 1 ? "movimiento" : "movimientos"}
-              </h2>
+              <div>
+                <h2 className="text-callout text-ink-2">
+                  {cycleRange ? `Gastado en el ciclo de ${mes}` : `Gastado en ${mes}`}
+                </h2>
+                <p className="text-display font-semibold tracking-tight whitespace-nowrap">
+                  {formatCLP(spent)}
+                </p>
+                <p className="mt-1 text-callout text-ink-2">
+                  Recibido <span className="whitespace-nowrap">{formatCLP(received)}</span>
+                </p>
+              </div>
               <div className="flex items-center gap-2">
                 <div className="min-w-0 flex-1">
                   <SearchField
@@ -219,6 +242,10 @@ export function MovementsView({
                 options={DIRS}
                 className="w-full"
               />
+              <p aria-live="polite" className="text-callout text-ink-2">
+                {totalLabel} {result.total === 1 ? "movimiento" : "movimientos"}
+                {hasFilters && " con tus filtros"}
+              </p>
               <div className="hidden flex-col gap-4 xl:flex">
                 <FilterControls {...filterProps} hideDirection />
               </div>
@@ -230,6 +257,15 @@ export function MovementsView({
             aria-busy={loading || undefined}
             className="flex min-w-0 flex-col transition-opacity duration-200 aria-busy:opacity-60 motion-reduce:transition-none xl:col-span-2 xl:col-start-1 xl:row-start-1"
           >
+            {pending.length > 0 && (
+              <MovementGroup
+                title={periodStatus(period, current) === "closed" ? "Por conciliar" : "Por cobrar"}
+                total={netTotal(pending)}
+                txs={pending}
+                onOpen={setDetailTx}
+                className="mb-6"
+              />
+            )}
             {result.items.length === 0 ? (
               <div className="flex flex-col gap-1 py-6">
                 <p className="text-title font-semibold">
@@ -246,23 +282,14 @@ export function MovementsView({
             ) : (
               // Agrupada por día: el día como encabezado y sus filas debajo.
               <div className="flex flex-col gap-6">
-                {groups.map((g) => (
-                  <div key={g.key}>
-                    <h2 className="mb-1 text-title font-semibold">
-                      <time dateTime={g.key}>{g.header}</time>
-                    </h2>
-                    <ul className="flex flex-col gap-1">
-                      {g.txs.map((tx) => (
-                        <li key={tx.id}>
-                          <MovementRow
-                            tx={tx}
-                            onOpen={setDetailTx}
-                            className="-mx-3 w-[calc(100%+1.5rem)] py-1"
-                          />
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
+                {groups.map((g, i) => (
+                  <MovementGroup
+                    key={g.key}
+                    title={<time dateTime={g.key}>{g.header}</time>}
+                    total={dayTotal(i)}
+                    txs={g.txs}
+                    onOpen={setDetailTx}
+                  />
                 ))}
               </div>
             )}
@@ -320,6 +347,46 @@ export function MovementsView({
         onOpenChange={(o) => !o && setDetailTx(null)}
       />
     </AppShell>
+  )
+}
+
+// Un día (o lo por cobrar): su nombre, su total y sus filas.
+function MovementGroup({
+  title,
+  total,
+  txs,
+  onOpen,
+  className,
+}: {
+  title: ReactNode
+  total: number | null
+  txs: TransactionDTO[]
+  onOpen: (tx: TransactionDTO) => void
+  className?: string
+}) {
+  return (
+    <div className={className}>
+      <div className="mb-1 flex items-baseline justify-between gap-3">
+        <h2 className="text-title font-semibold">{title}</h2>
+        {total !== null && total !== 0 && (
+          <span className="tabular text-callout whitespace-nowrap text-ink-2">
+            {total > 0 ? "+" : "−"}
+            {formatCLP(Math.abs(total))}
+          </span>
+        )}
+      </div>
+      <ul className="flex flex-col gap-1">
+        {txs.map((tx) => (
+          <li key={tx.id}>
+            <MovementRow
+              tx={tx}
+              onOpen={onOpen}
+              className="-mx-3 w-[calc(100%+1.5rem)] py-1"
+            />
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 

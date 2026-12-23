@@ -25,3 +25,4 @@ overrides:
   'body-parser@<2.4.0': '^2.4.0'
   'cross-spawn@<7.1.1': '^7.1.1'
   'effect@3': '^3.22.1'
+  'mysql2@<3.25.0': '^3.25.0'

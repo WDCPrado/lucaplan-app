@@ -7,6 +7,7 @@ import { budgetAlertRepository } from "./budget-alert.infrastructure.ts"
 import { dueReminderRepository } from "./due-reminder.infrastructure.ts"
 import { installmentPlanRepository } from "./installment.infrastructure.ts"
 import { recurringTemplateRepository } from "./recurring.infrastructure.ts"
+import { reimbursementReadRepository } from "./reimbursement-read.infrastructure.ts"
 import { pushSubscriptionRepository } from "./push.infrastructure.ts"
 import { webpushSender } from "../../http/webpush/webpush.provider.ts"
 import { prisma } from "./client.ts"
@@ -34,6 +35,7 @@ const notifyDeps = {
   categories: categoryRepository,
   budgetAlerts: budgetAlertRepository,
   budgetPeriod: budgetPeriodRepository,
+  reimbursements: reimbursementReadRepository,
 }
 
 /** Deps del CRUD de umbrales (Configuración → Alertas de presupuesto). */

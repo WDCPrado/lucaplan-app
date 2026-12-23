@@ -1752,8 +1752,8 @@ test("pres-banda-y-titular: con tope de gasto 500.000, ingreso 1.000.000 y gasta
   assert.equal((await getBudgetView(mes(50000), "u1", 2026, 11)).monthOverspend, 0)
   assert.equal((await getBudgetView(mes(50001), "u1", 2026, 11)).monthOverspend, 1)
 
-  // El texto de la banda habla del tope de gasto, no del presupuesto ni del plan.
-  const banner = readFileSync(join(import.meta.dirname, "../../../../components/finance/overspend-banner.tsx"), "utf8")
+  // El texto de «Por revisar» habla del tope de gasto, no del presupuesto ni del plan.
+  const banner = readFileSync(join(import.meta.dirname, "../../../../components/finance/review-section.tsx"), "utf8")
   assert.match(banner, /tope de gasto/)
   assert.doesNotMatch(banner, /del presupuesto de/)
   assert.doesNotMatch(banner, /El presupuesto del mes todavía alcanza/)

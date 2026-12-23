@@ -13,6 +13,10 @@ Mantén los tres conceptos separados aun cuando los montos coincidan.
   con el gasto total. Al cerrar, los pendientes siguen identificados como «Por conciliar».
 - En una lista, alinea los montos a la derecha y usa el espacio entre filas para agrupar.
   Conserva las acciones en su sección. Un aviso de categoría lleva a esa categoría.
+- «Por revisar» va bajo el plan y reúne el exceso del mes, los topes superados y el saldo neto
+  negativo, cada uno en su fila y sin sumarse. Sin pendientes no aparece.
+- Categorías pone primero las que pasaron su tope. Categorías y los movimientos del día muestran
+  cinco filas y «Ver más». Una categoría que pasó su tope siempre queda a la vista.
 - En Inicio el total de ingresos abre el desglose cuando hay diferencias. El reparto de los
   topes se consulta y edita en Ajustar plan. El saldo neto está encima de la billetera y
   abre el detalle de cuentas.
@@ -24,6 +28,9 @@ Mantén los tres conceptos separados aun cuando los montos coincidan.
 
 Movimientos, Recurrentes, Cuotas y Ajustes usan secciones abiertas. Los encabezados reúnen
 el título y la acción. En las listas, reserva el fondo para los controles y la interacción.
+Movimientos abre con lo gastado y lo recibido del período. Cada día lleva su total, salvo cuando
+continúa en otra página o hay filtros. Lo por cobrar encabeza la primera página sin filtros.
+Las filas quitan el prefijo «Pago:» del banco. El detalle conserva la glosa original.
 En Ajustar plan, cada categoría mantiene el monto a la derecha y sus acciones aparecen
 al editar. En el cronograma de cuotas, la fecha pasa encima del monto en teléfonos angostos.
 

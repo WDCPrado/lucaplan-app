@@ -1,6 +1,7 @@
 // Corre con: node --test arch/v1/application/notification-use-cases/notifications.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { isDeepStrictEqual } from "node:util"
 import {
   InvalidPushEndpointError,
   isAllowedPushEndpoint,
@@ -492,6 +493,38 @@ test("modo tarjeta: un gasto del 25/09 cruza el umbral de octubre, no el de sept
   const debito = importedDeps(txs, "calendar")
   await notifyImportedMovements(debito.deps, "u1", importado, ahora)
   assert.equal(debito.enviados.length, 1)
+})
+
+// Porcentaje del tope que mide la alerta: gasto menos lo devuelto.
+const porcentajeNeto = (gastos: { monto: number; devuelto: number }[], tope: number) => {
+  const neto = gastos.reduce((s, g) => s + g.monto - g.devuelto, 0)
+  return Math.round((neto / tope) * 100)
+}
+
+test("Fórmula · porcentaje del tope con reembolsos", () => {
+  const calculado = porcentajeNeto([{ monto: 60, devuelto: 20 }, { monto: 10, devuelto: 0 }], 100)
+  if (!isDeepStrictEqual(calculado, 50)) throw new Error(`Fórmula inválida: ${calculado}`)
+})
+
+// Lo que dice la alerta cuando entra `nuevo`, con $40.000 devueltos de la cena de $90.000 (tope $100.000).
+async function porcentajeAvisado(txs: Transaction[], nuevo: string) {
+  const { deps, enviados } = importedDeps(txs, "calendar")
+  const reimbursements = {
+    listForTransactions: async () => [{ expenseId: "cena", creditId: "abono", amount: 40_000 }],
+  }
+  const septiembre = { year: 2026, month: 9, range: periodRange(2026, 9, "calendar", {}) }
+  await notifyBudgetCrossing({ ...deps, reimbursements }, "u1", septiembre, (t) => t.id === nuevo)
+  const avisado = enviados[0]?.title.match(/(\d+)%/)?.[1]
+  return avisado ? Number(avisado) : null
+}
+
+test("la alerta de tope descuenta lo devuelto de una compra", async () => {
+  const cena = gasto("cena", "2026-09-10", 90_000)
+  const esperado = porcentajeNeto([{ monto: 90_000, devuelto: 40_000 }, { monto: 35_000, devuelto: 0 }], 100_000)
+  const real = await porcentajeAvisado([cena, gasto("super", "2026-09-12", 35_000)], "super")
+  assert.equal(real, esperado)
+  // Sola, la cena queda en 50 %: bajo el umbral de 80 no avisa, aunque en bruto sea 90 %.
+  assert.equal(await porcentajeAvisado([cena], "cena"), null)
 })
 
 test("modo tarjeta: el cargo del día del cierre que llega al día siguiente conserva categoría y enlace", async () => {

@@ -133,9 +133,9 @@ verifican después del corte; los tests del repo no sustituyen esa prueba.
 ## Despliegue local anterior al migrar a Coolify
 
 Antes de la migración, el workflow `Validate PR` validaba primero el código en GitHub. Su job `deploy` corría **solo**
-para un `push` a `master` de este repositorio y después de que `validate` termine bien. Un PR
+para un `push` a `main` de este repositorio y después de que `validate` termine bien. Un PR
 abierto o cerrado sin merge no ejecuta código en el equipo de producción. También despliega
-un push directo autorizado a `master`; usa la protección de rama para exigir PR si corresponde.
+un push directo autorizado a `main`; usa la protección de rama para exigir PR si corresponde.
 El runner hace una conexión saliente a GitHub: Cloudflare Tunnel sigue sirviendo la app y no
 necesita un webhook público nuevo.
 
@@ -162,7 +162,7 @@ necesita un webhook público nuevo.
 
 Una ejecución se puede reintentar desde **Actions → Validate PR → Re-run failed jobs**.
 El job serializa despliegues con `queue: max`, conservando los pendientes aunque CI termine fuera de orden; el script tiene además `deploy.lock`. No cancela el despliegue
-activo por un merge nuevo. Si el SHA ya no es el último `master`, se omite; el próximo run
+activo por un merge nuevo. Si el SHA ya no es el último `main`, se omite; el próximo run
 validado compara contra el último estado confirmado, incluyendo todos los cambios pendientes.
 Si el último CI falla, se conserva la versión desplegada hasta corregirlo o revertirlo.
 

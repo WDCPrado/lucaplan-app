@@ -526,8 +526,11 @@ const FALLBACK_MONTHS = 6
 // Leer tres meses de Gmail puede tomar minutos por su cuota. Quien vuelve a consultar se une al
 // escaneo en curso (dos a la vez competirían por la cuota) y la confirmación usa lo ya leído. Solo
 // guarda avisos parseados, nunca cuerpos. Un escaneo fallido se olvida para poder reintentar.
-// ponytail: en memoria del proceso; tras un reinicio se relee. Con varias réplicas, llevarlo a la base.
+// ponytail: en memoria del proceso; tras un reinicio o 30 min la confirmación relee y con muchos avisos
+// puede pasar los 125 s de Cloudflare. Si ocurre, o con varias réplicas, llevarlo a la base.
 const SCAN_TTL_MS = 30 * 60_000
+
+const scanKey = (link: { id: string; mailboxId: string }) => `${link.mailboxId}:${link.id}`
 
 function sharedScanWindow(
   deps: Pick<EmailConnectionDeps, "mail" | "registry" | "scans">,
@@ -536,7 +539,7 @@ function sharedScanWindow(
   scanUntil: Date
 ): Promise<ScanWindow> {
   const { scans } = deps
-  const key = `${link.mailboxId}:${link.id}`
+  const key = scanKey(link)
   const running = scans?.get(key)
   if (running) return running
   const scan = resolveScanWindow(deps, link.mailboxId, bank, scanUntil)
@@ -899,6 +902,7 @@ export async function confirmEmailSetup(
     accounts,
     movements,
   })
+  deps.scans?.delete(scanKey(link)) // ya importado: no dejar los avisos en memoria
 
   // Estado delta desde AHORA (el mes ya quedó importado) + suscripción webhook best-effort. Ambos
   // son del buzón: si otro banco del mismo buzón ya los dejó listos, esto solo los refresca.

@@ -331,13 +331,16 @@ export function OutlookBankConnection({
     setBusy(true)
     setScanError(null)
     try {
-      const res = await fetch(
-        `/api/email-connection/candidates?link=${encodeURIComponent(linkId)}`,
-        { cache: "no-store" }
-      )
-      const data = (await res.json().catch(() => ({}))) as Scan & {
-        error?: string
-      }
+      let res: Response
+      let data: Scan & { error?: string; pending?: boolean }
+      // Un buzón con muchos avisos tarda minutos: el servidor pide volver a consultar.
+      do {
+        res = await fetch(
+          `/api/email-connection/candidates?link=${encodeURIComponent(linkId)}`,
+          { cache: "no-store" }
+        )
+        data = await res.json().catch(() => ({}))
+      } while (res.ok && data.pending)
       if (!res.ok) {
         setScanError(data.error ?? "No se pudo revisar el correo")
         return
@@ -658,7 +661,8 @@ export function OutlookBankConnection({
                   aria-hidden
                 />
                 <span className="text-callout text-muted-foreground">
-                  Revisando las notificaciones de tu banco…
+                  Revisando las notificaciones de tu banco. Si son muchas, puede
+                  tardar unos minutos: no cierres esta pantalla.
                 </span>
               </div>
             )}

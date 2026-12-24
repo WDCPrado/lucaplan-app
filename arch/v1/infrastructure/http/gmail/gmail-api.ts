@@ -13,9 +13,9 @@ type Page = {
 const MAX_PAGES = 40
 const MAX_MESSAGES = 2000
 const PARALLEL_READS = 5
-// Gmail limita las consultas por usuario y por segundo. El escaneo inicial lee varios bancos
-// a la vez y puede pasarse: Google pide esperar y reintentar con espera creciente.
-const RETRY_DELAYS_MS = [500, 1_000, 2_000, 4_000]
+// Gmail da 6.000 unidades por usuario y por minuto: remitente (20) + cuerpo (60) son unos 75 avisos.
+// El escaneo inicial puede pasarse, así que las esperas suman más de un minuto (63 s como mínimo).
+const RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 16_000, 32_000]
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 async function inBatches<T, U>(items: T[], read: (item: T) => Promise<U | null>) {

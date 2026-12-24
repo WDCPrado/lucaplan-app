@@ -34,7 +34,9 @@ import {
   type EmailConfirmPersistInput,
   type EmailBucketDef,
   type EmailConnectionDeps,
+  type EmailSetupStore,
   type EmailStoredBucket,
+  type ScanCache,
 } from "./email-connection-use-cases.ts"
 
 const message = (over: Partial<BankEmailMessage> = {}): BankEmailMessage => ({
@@ -886,6 +888,84 @@ test("confirmación vincula al bucket y no redescuenta movimientos anteriores al
     8000
   )
   assert.equal(categorized, 1)
+})
+
+// Leer tres meses de Gmail toma minutos y tiene cuota: mientras el resultado sirva, se lee una vez.
+function restriccionesLecturaCompartida(fallidas: number, lecturas: number) {
+  const errores = []
+  if (lecturas > fallidas + 1) errores.push("Se releyó el buzón sin necesidad")
+  if (lecturas <= fallidas) errores.push("No se volvió a leer después de una falla")
+  return errores
+}
+
+test("Modelo · la ventana inicial se lee una sola vez, salvo que la lectura falle", () => {
+  if (!isDeepStrictEqual(restriccionesLecturaCompartida(0, 1), []))
+    throw new Error("Una lectura exitosa basta")
+  if (!isDeepStrictEqual(restriccionesLecturaCompartida(0, 2), ["Se releyó el buzón sin necesidad"]))
+    throw new Error("Dos lecturas exitosas gastan el doble de cuota")
+  if (!isDeepStrictEqual(restriccionesLecturaCompartida(1, 1), ["No se volvió a leer después de una falla"]))
+    throw new Error("Una falla no puede quedar guardada")
+})
+
+function escaneoCompartido(fallas = 0) {
+  const aviso = message({
+    id: "cargo",
+    subject: "Cargo en Cuenta",
+    receivedAt: new Date("2026-07-14T10:00:00Z"),
+    htmlBody: "Cargo por $ 1.000 asociado a COMPRA PRUEBA. Cuenta terminada en 2345.",
+  })
+  const creado = link({ id: "link-scan" })
+  let lecturas = 0
+  let importados = 0
+  const deps = {
+    ...repos([creado]),
+    methods: methodsFake,
+    scans: new Map() as ScanCache,
+    mail: {
+      ...mailWith([aviso]),
+      // Solo cuenta la ventana inicial: la confirmación también lee lo llegado después del vínculo.
+      listMessagesSince: async (_id: string, since: Date) => {
+        if (since >= creado.createdAt) return []
+        if (++lecturas <= fallas) throw new Error("Gmail respondió 403")
+        return [aviso]
+      },
+    },
+    store: {
+      confirmSetup: async (input: EmailConfirmPersistInput) => {
+        importados = input.movements.length
+        return { bankId: "bank-1", accounts: 1, cards: 0, movements: importados }
+      },
+    } as unknown as EmailSetupStore,
+  } satisfies EmailConnectionDeps
+  const now = new Date(creado.createdAt.getTime() + 60_000)
+  return {
+    escanear: () => scanEmailCandidates({ ...deps, store: undefined }, "user-1", "link-scan", { now }),
+    confirmar: () => confirmEmailSetup(deps, "user-1", "link-scan", {
+      snapshotAt: now,
+      checking: { ref: "2345", cash: Money.of(10000, "CLP"), overdraft: null },
+      cards: [],
+    }, { now }),
+    lecturas: () => lecturas,
+    importados: () => importados,
+  }
+}
+
+test("Si la pantalla vuelve a consultar y luego se confirman los saldos, el buzón se lee una sola vez", async () => {
+  const e = escaneoCompartido()
+  const [primero, segundo] = await Promise.all([e.escanear(), e.escanear()])
+  await e.confirmar()
+  assert.deepEqual(restriccionesLecturaCompartida(0, e.lecturas()), [])
+  assert.equal(primero.candidates.length, 1)
+  assert.deepEqual(segundo, primero)
+  assert.equal(e.importados(), 1)
+})
+
+test("Si la revisión del correo falla, Reintentar vuelve a leer el buzón", async () => {
+  const e = escaneoCompartido(1)
+  await assert.rejects(e.escanear(), /403/)
+  const resultado = await e.escanear()
+  assert.deepEqual(restriccionesLecturaCompartida(1, e.lecturas()), [])
+  assert.equal(resultado.candidates.length, 1)
 })
 
 async function assertSyncIdempotent(expiredDelta: boolean) {

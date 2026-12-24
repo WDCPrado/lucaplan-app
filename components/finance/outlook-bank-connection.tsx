@@ -60,6 +60,7 @@ import {
   type SetupForm,
 } from "@/lib/bank-setup-guidance"
 import { formatMoney, monthName } from "@/lib/finance-format"
+import { pollScan } from "@/lib/email-scan-poll"
 import { importStep } from "@/lib/import-progress"
 import { cn } from "@/lib/utils"
 import { ImportProgressTimeline } from "./import-progress-timeline"
@@ -331,17 +332,14 @@ export function OutlookBankConnection({
     setBusy(true)
     setScanError(null)
     try {
-      let res: Response
-      let data: Scan & { error?: string; pending?: boolean }
-      // Un buzón con muchos avisos tarda minutos: el servidor pide volver a consultar.
-      do {
-        res = await fetch(
+      const { ok, data } = await pollScan<Scan & { error?: string }>(() =>
+        fetch(
           `/api/email-connection/candidates?link=${encodeURIComponent(linkId)}`,
-          { cache: "no-store" }
+          // El servidor responde a los 50 s: más que esto es una conexión muerta.
+          { cache: "no-store", signal: AbortSignal.timeout(60_000) }
         )
-        data = await res.json().catch(() => ({}))
-      } while (res.ok && data.pending)
-      if (!res.ok) {
+      )
+      if (!ok) {
         setScanError(data.error ?? "No se pudo revisar el correo")
         return
       }
@@ -662,7 +660,7 @@ export function OutlookBankConnection({
                 />
                 <span className="text-callout text-muted-foreground">
                   Revisando las notificaciones de tu banco. Si son muchas, puede
-                  tardar unos minutos: no cierres esta pantalla.
+                  tardar unos minutos: deja la pantalla abierta.
                 </span>
               </div>
             )}

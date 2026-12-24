@@ -45,6 +45,7 @@ import type {
   EmailStoredAccount,
   EmailStoredBucket,
   ResolvedEmailMovement,
+  ScanCache,
 } from "../../../application/finance-use-cases/email-connection-use-cases.ts"
 import { encryptSecret, EMAIL_PURPOSE } from "../../crypto/secret-crypto.ts"
 import { makeEmailMailRouter } from "../../http/email/provider-registry.ts"
@@ -920,6 +921,10 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
 }
 export const emailSetupStore = makeEmailSetupStore()
 
+// En globalThis: Next puede cargar este módulo en más de una instancia.
+const g = globalThis as unknown as { lucaplanEmailScans?: ScanCache }
+const emailScans = (g.lucaplanEmailScans ??= new Map())
+
 // Deps completas de los use-cases de correo, listas para inyectar desde las rutas.
 export function makeEmailConnectionDeps(): EmailConnectionDeps {
   return {
@@ -932,6 +937,7 @@ export function makeEmailConnectionDeps(): EmailConnectionDeps {
     sources: emailSourceStore,
     methods: connectionMethodRepository,
     mail: makeEmailMailRouter(),
+    scans: emailScans,
     store: emailSetupStore,
     matchRecurring: matchRecurringForImported,
     runInstallments: runInstallmentsForImported,

@@ -221,7 +221,12 @@ export type EmailConnectionDeps = {
   // anterior, vínculos a recurrentes o cuotas). Best-effort: no falla la sincronización.
   followIncome?: (userId: string) => Promise<void>
   notifyConnectionError?: (userId: string, message: PushMessage) => Promise<void>
+  // Escaneos en curso o recién terminados, por vínculo. Sin él cada llamada relee el buzón.
+  scans?: ScanCache
 }
+
+type ScanWindow = { since: Date; parsed: ParsedEmail[] }
+export type ScanCache = Map<string, Promise<ScanWindow>>
 
 function registryOf(deps: { registry?: BankEmailRegistry }): BankEmailRegistry {
   return deps.registry ?? BANK_EMAIL_REGISTRY
@@ -518,12 +523,40 @@ function monthsBefore(date: Date, months: number): Date {
 // podría importar un rango distinto del que el usuario revisó.
 const FALLBACK_MONTHS = 6
 
+// Leer tres meses de Gmail puede tomar minutos por su cuota. Quien vuelve a consultar se une al
+// escaneo en curso (dos a la vez competirían por la cuota) y la confirmación usa lo ya leído. Solo
+// guarda avisos parseados, nunca cuerpos. Un escaneo fallido se olvida para poder reintentar.
+// ponytail: en memoria del proceso; tras un reinicio o 30 min la confirmación relee y con muchos avisos
+// puede pasar los 125 s de Cloudflare. Si ocurre, o con varias réplicas, llevarlo a la base.
+const SCAN_TTL_MS = 30 * 60_000
+
+const scanKey = (link: { id: string; mailboxId: string }) => `${link.mailboxId}:${link.id}`
+
+function sharedScanWindow(
+  deps: Pick<EmailConnectionDeps, "mail" | "registry" | "scans">,
+  link: { id: string; mailboxId: string },
+  bank: BankEmailDefinition,
+  scanUntil: Date
+): Promise<ScanWindow> {
+  const { scans } = deps
+  const key = scanKey(link)
+  const running = scans?.get(key)
+  if (running) return running
+  const scan = resolveScanWindow(deps, link.mailboxId, bank, scanUntil)
+  if (scans) {
+    scans.set(key, scan)
+    const forget = () => { if (scans.get(key) === scan) scans.delete(key) }
+    scan.then(() => { setTimeout(forget, SCAN_TTL_MS).unref() }, forget)
+  }
+  return scan
+}
+
 async function resolveScanWindow(
   deps: Pick<EmailConnectionDeps, "mail" | "registry">,
   mailboxId: string,
   bank: BankEmailDefinition,
   scanUntil: Date
-): Promise<{ since: Date; parsed: ParsedEmail[] }> {
+): Promise<ScanWindow> {
   const window = {
     since: monthsBefore(scanUntil, SCAN_LOOKBACK_MONTHS),
     parsed: await parseBankMonth(deps, mailboxId, bank, monthsBefore(scanUntil, SCAN_LOOKBACK_MONTHS), scanUntil),
@@ -570,7 +603,7 @@ async function parseBankMonth(
 }
 
 export async function scanEmailCandidates(
-  deps: Pick<EmailConnectionDeps, "links" | "mail" | "registry"> & { store?: EmailSetupStore },
+  deps: Pick<EmailConnectionDeps, "links" | "mail" | "registry" | "scans"> & { store?: EmailSetupStore },
   userId: string,
   linkId: string,
   opts: { now?: Date } = {}
@@ -584,12 +617,7 @@ export async function scanEmailCandidates(
   const now = opts.now ?? new Date()
   const scanUntil =
     link.createdAt.getTime() <= now.getTime() ? link.createdAt : now
-  const { since, parsed } = await resolveScanWindow(
-    deps,
-    link.mailboxId,
-    bank,
-    scanUntil
-  )
+  const { since, parsed } = await sharedScanWindow(deps, link, bank, scanUntil)
   const summary = detectCandidates(parsed)
   return {
     ...summary,
@@ -763,12 +791,8 @@ export async function confirmEmailSetup(
   const initialCursor = gmail && !link.mailbox.deltaLink
     ? await deps.mail.startDelta(link.mailboxId, now)
     : link.mailbox.deltaLink
-  const { parsed } = await resolveScanWindow(
-    deps,
-    link.mailboxId,
-    bank,
-    scanUntil
-  )
+  // Copia: abajo se agregan avisos y el escaneo es compartido.
+  const parsed = [...(await sharedScanWindow(deps, link, bank, scanUntil)).parsed]
   if (gmail && now > scanUntil)
     parsed.push(...await parseBankMonth(deps, link.mailboxId, bank, scanUntil, new Date()))
 
@@ -878,6 +902,7 @@ export async function confirmEmailSetup(
     accounts,
     movements,
   })
+  deps.scans?.delete(scanKey(link)) // ya importado: no dejar los avisos en memoria
 
   // Estado delta desde AHORA (el mes ya quedó importado) + suscripción webhook best-effort. Ambos
   // son del buzón: si otro banco del mismo buzón ya los dejó listos, esto solo los refresca.

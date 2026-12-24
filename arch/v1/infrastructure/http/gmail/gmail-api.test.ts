@@ -178,16 +178,16 @@ function errorGoogle({ status, reason }: Respuesta) {
 }
 
 // Gmail pide bajar el ritmo con 429 o con 403 y un motivo de límite. Solo eso se reintenta,
-// con espera creciente y como máximo 5 intentos; cualquier otra respuesta se entrega tal cual.
+// con espera creciente y como máximo 7 intentos; cualquier otra respuesta se entrega tal cual.
 function restriccionesReintento(respuestas: Respuesta[], { llamadas, esperas }: { llamadas: number; esperas: number[] }) {
   const limita = ({ status, reason }: Respuesta) =>
     status === 429 || (status === 403 && /rate_?limit/i.test(reason))
   const errores = []
-  if (llamadas > 5) errores.push("Superó el tope de intentos")
+  if (llamadas > 7) errores.push("Superó el tope de intentos")
   if (respuestas.slice(0, llamadas - 1).some((r) => !limita(r)))
     errores.push("Reintentó un error que no era por límite")
   const ultima = respuestas[llamadas - 1]
-  if (ultima && limita(ultima) && llamadas < 5) errores.push("Se rindió antes del tope")
+  if (ultima && limita(ultima) && llamadas < 7) errores.push("Se rindió antes del tope")
   if (esperas.length !== llamadas - 1) errores.push("No esperó antes de cada reintento")
   if (esperas.some((ms, i) => i > 0 && ms <= esperas[i - 1])) errores.push("La espera no crece")
   return errores
@@ -243,7 +243,7 @@ test("Un 403 de Gmail que no es por límite falla al tiro y deja el motivo sin e
 })
 
 test("Si Gmail sigue limitando tras los reintentos, el escaneo falla con el motivo", async () => {
-  const respuestas = Array.from({ length: 6 }, () => ({ status: 403, reason: "userRateLimitExceeded" }))
+  const respuestas = Array.from({ length: 8 }, () => ({ status: 403, reason: "userRateLimitExceeded" }))
   const real = await reintentos(respuestas)
   assert.deepEqual(restriccionesReintento(respuestas, real), [])
   assert.ok(real.resultado instanceof Error)
@@ -256,3 +256,61 @@ test("Si Gmail responde 429 por demasiadas consultas, espera una vez y trae los 
   assert.deepEqual(restriccionesReintento(respuestas, real), [])
   assert.equal(real.llamadas, 2)
 })
+
+// Cuota de Gmail por usuario: 6.000 unidades por minuto. Un remitente cuesta 20 y un cuerpo, 60.
+// Tres meses de avisos no caben en un minuto: el escaneo tiene que esperar el siguiente y terminar.
+const CUOTA_POR_MINUTO = 6_000
+
+function restriccionesEscaneo(avisos: string[], traidos: string[]) {
+  const errores = []
+  if (avisos.some((id) => !traidos.includes(id))) errores.push("Faltan avisos del banco")
+  if (new Set(traidos).size !== traidos.length) errores.push("Un aviso se trajo dos veces")
+  if (traidos.some((id) => !avisos.includes(id))) errores.push("Se trajo un aviso inexistente")
+  return errores
+}
+
+test("Modelo · el escaneo inicial trae cada aviso del banco una sola vez", () => {
+  if (!isDeepStrictEqual(restriccionesEscaneo(["a", "b"], ["b", "a"]), []))
+    throw new Error("Traer todos los avisos en cualquier orden es válido")
+  if (!isDeepStrictEqual(restriccionesEscaneo(["a", "b"], ["a"]), ["Faltan avisos del banco"]))
+    throw new Error("Un escaneo a medias no sirve")
+  if (!isDeepStrictEqual(restriccionesEscaneo(["a"], ["a", "a"]), ["Un aviso se trajo dos veces"]))
+    throw new Error("Un aviso repetido duplicaría el movimiento")
+})
+
+// Reloj simulado: cuando todas las lecturas esperan, salta a la que despierta primero.
+function relojSimulado() {
+  let ahora = 0
+  const dormidos: { hasta: number; despertar: () => void }[] = []
+  return {
+    ahora: () => ahora,
+    esperar: (ms: number) => new Promise<void>((despertar) => {
+      dormidos.push({ hasta: ahora + ms, despertar })
+      setImmediate(() => {
+        dormidos.sort((a, b) => a.hasta - b.hasta)
+        const siguiente = dormidos.shift()!
+        ahora = Math.max(ahora, siguiente.hasta)
+        siguiente.despertar()
+      })
+    }),
+  }
+}
+
+for (const cantidad of [75, 76, 200])
+  test(`Al conectar un Gmail con ${cantidad} avisos del banco se traen todos aunque se agote la cuota del minuto`, async () => {
+    const { createGmailApi } = await import("./gmail-api.ts")
+    const avisos = Array.from({ length: cantidad }, (_, i) => `aviso${i}`)
+    const { request } = buzon(() => Response.json({ messages: avisos.map((id) => ({ id })) }))
+    const reloj = relojSimulado()
+    const consumo: { en: number; unidades: number }[] = []
+    const api = createGmailApi(async (path) => {
+      const unidades = path.startsWith("messages?") ? 5 : path.includes("format=full") ? 60 : 20
+      const ultimoMinuto = consumo.filter((c) => c.en > reloj.ahora() - 60_000)
+      const usado = ultimoMinuto.reduce((total, c) => total + c.unidades, 0)
+      if (usado + unidades > CUOTA_POR_MINUTO) return errorGoogle({ status: 403, reason: "RATE_LIMIT_EXCEEDED" })
+      consumo.push({ en: reloj.ahora(), unidades })
+      return request(path)
+    }, reloj.esperar)
+    const traidos = (await api.listMessagesSince(desde, hasta, [banco])).map((m) => m.id)
+    assert.deepEqual(restriccionesEscaneo(avisos, traidos), [])
+  })

@@ -658,7 +658,8 @@ export function OutlookBankConnection({
                   aria-hidden
                 />
                 <span className="text-callout text-muted-foreground">
-                  Revisando las notificaciones de tu banco…
+                  Revisando las notificaciones de tu banco. Si son muchas, puede
+                  tardar unos minutos: no cierres esta pantalla.
                 </span>
               </div>
             )}

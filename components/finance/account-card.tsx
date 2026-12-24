@@ -2,7 +2,7 @@ import type { CSSProperties, KeyboardEvent } from "react"
 import type { AccountDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
 import type { CurrencyCode } from "@/arch/v1/domain/finance/money"
 import { formatMoney } from "@/lib/finance-format"
-import { CARD_VARIANT_BG, resolveCardArt, variantForType } from "@/lib/bank-cards"
+import { cardBackground, resolveCardArt } from "@/lib/bank-cards"
 import { CreditCard, Landmark } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { IconTile, ProgressBar } from "./blocks"
@@ -49,17 +49,11 @@ export function accountTypeLabel(type: string) {
   return TYPE_LABEL[type] ?? type
 }
 
-// El color acompaña a la cuenta al cambiar de posición, también en el detalle.
+// El color acompaña a la cuenta al cambiar de posición, también en el detalle. Un color
+// guardado en la cuenta manda sobre el de su banco.
 export function accountCardBackground(account: AccountDTO): CSSProperties {
   if (!account.color) {
-    const variant = variantForType(account.accountType) ?? "debito"
-    if (variant === "credito") {
-      const key = account.bankName + (account.cardLast4 ?? "")
-      const palette = [CARD_VARIANT_BG.credito, "#653660", "#453a98", "#006459"]
-      const index = Array.from(key).reduce((sum, c) => sum + c.charCodeAt(0), 0)
-      return { background: palette[index % palette.length] }
-    }
-    return { background: CARD_VARIANT_BG[variant] }
+    return { background: cardBackground(account.bankName, account.accountType) }
   }
   // Los colores claros necesitan más sombra para leer el texto blanco.
   const hex = account.color.slice(1)
@@ -72,7 +66,7 @@ export function accountCardBackground(account: AccountDTO): CSSProperties {
   }
 }
 
-// Tarjeta de una cuenta: nuestro estilo (gradiente por variante) + el isotipo del banco como
+// Tarjeta de una cuenta: nuestro estilo (color de su banco) + el isotipo del banco como
 // marca de agua de fondo; encima, banco, saldo, los últimos 4 dígitos reales y el tipo. Clickable
 // (opcional) para abrir su detalle.
 export function AccountCard({

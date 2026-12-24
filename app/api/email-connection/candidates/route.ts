@@ -7,10 +7,17 @@ import { withUser } from "@/arch/v1/presentation/finance/finance-http"
 import { scanEmailCandidates } from "@/arch/v1/application/finance-use-cases/email-connection-use-cases"
 import { makeEmailConnectionDeps } from "@/arch/v1/infrastructure/database/prisma/email-connection.infrastructure"
 
+// Cloudflare corta a los 125 s y un Gmail con muchos avisos tarda más: pasado este plazo se responde
+// `pending` y la pantalla vuelve a consultar, uniéndose al mismo escaneo.
+const WAIT_MS = 50_000
+
 export async function GET(req: Request) {
   const linkId = new URL(req.url).searchParams.get("link") ?? ""
   return withUser(req, (userId) =>
-    scanEmailCandidates(makeEmailConnectionDeps(), userId, linkId)
+    Promise.race([
+      scanEmailCandidates(makeEmailConnectionDeps(), userId, linkId),
+      new Promise((resolve) => setTimeout(resolve, WAIT_MS, { pending: true })),
+    ])
   )
 }
 

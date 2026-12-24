@@ -248,6 +248,7 @@ test("Si Gmail sigue limitando tras los reintentos, el escaneo falla con el moti
   assert.deepEqual(restriccionesReintento(respuestas, real), [])
   assert.ok(real.resultado instanceof Error)
   assert.equal(real.resultado.message, "Gmail respondió 403 (userRateLimitExceeded)")
+  assert.ok(real.esperas.reduce((a, b) => a + b, 0) >= 60_000, "Se rindió antes de que se renovara el minuto")
 })
 
 test("Si Gmail responde 429 por demasiadas consultas, espera una vez y trae los avisos igual", async () => {
@@ -296,7 +297,7 @@ function relojSimulado() {
   }
 }
 
-for (const cantidad of [75, 76, 200])
+for (const cantidad of [74, 75, 200])
   test(`Al conectar un Gmail con ${cantidad} avisos del banco se traen todos aunque se agote la cuota del minuto`, async () => {
     const { createGmailApi } = await import("./gmail-api.ts")
     const avisos = Array.from({ length: cantidad }, (_, i) => `aviso${i}`)
@@ -307,8 +308,8 @@ for (const cantidad of [75, 76, 200])
       const unidades = path.startsWith("messages?") ? 5 : path.includes("format=full") ? 60 : 20
       const ultimoMinuto = consumo.filter((c) => c.en > reloj.ahora() - 60_000)
       const usado = ultimoMinuto.reduce((total, c) => total + c.unidades, 0)
+      consumo.push({ en: reloj.ahora(), unidades }) // Google también cobra los rechazos
       if (usado + unidades > CUOTA_POR_MINUTO) return errorGoogle({ status: 403, reason: "RATE_LIMIT_EXCEEDED" })
-      consumo.push({ en: reloj.ahora(), unidades })
       return request(path)
     }, reloj.esperar)
     const traidos = (await api.listMessagesSince(desde, hasta, [banco])).map((m) => m.id)

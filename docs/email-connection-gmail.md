@@ -23,7 +23,7 @@ La lista `WHITELIST_REGISTER` permite crear una cuenta de Luca Plan. El permiso 
 
 Con público externo en [modo de prueba](https://developers.google.com/identity/protocols/oauth2#expiration), la autorización para renovar el acceso dura siete días. Para una integración estable configura el estado de publicación apropiado. El [permiso de lectura es restringido](https://developers.google.com/workspace/gmail/api/auth/scopes). Antes de ofrecerlo al público revisa la verificación de Google, la política de datos y la evaluación de seguridad que corresponda por procesar esos datos en un servidor.
 
-Google limita la lectura a [6.000 unidades por minuto por usuario](https://developers.google.com/workspace/gmail/api/reference/quota), unos 75 avisos. Al conectar un banco se leen tres meses, por lo que un buzón con muchos avisos puede tardar varios minutos en la revisión y otros tantos al confirmar los saldos.
+Google limita la lectura a [6.000 unidades por minuto por usuario](https://developers.google.com/workspace/gmail/api/reference/quota), unos 75 avisos. Al conectar un banco se leen tres meses, por lo que un buzón con muchos avisos puede tardar varios minutos en la revisión. La confirmación de saldos reutiliza esa lectura durante 30 minutos.
 
 ## Activar avisos automáticos
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { isDeepStrictEqual } from "node:util"
-import { pollScan } from "./email-scan-poll.ts"
+import { appVisibility, pollScan } from "./email-scan-poll.ts"
 
 type Paso = "sigue" | "corte" | "proxy" | "error" | "listo"
 
@@ -29,18 +29,18 @@ test("Modelo · la pantalla espera el escaneo aunque la conexión se corte", () 
     throw new Error("Un error de la app se muestra de inmediato")
 })
 
-async function esperar(pasos: Paso[]) {
+async function esperar(pasos: Paso[], app?: ReturnType<typeof appVisibility>) {
   let consultas = 0
   let reanudaciones = 0
   const resultado = await pollScan<{ paso?: Paso; error?: string }>(
     async () => {
       const paso = pasos[consultas++]
       if (paso === "corte") throw new TypeError("network error")
-      if (paso === "proxy") return new Response("<html>524</html>", { status: 524 })
+      if (paso === "proxy") return Response.json({ code: 502 }, { status: 502 })
       if (paso === "error") return Response.json({ error: "Falló" }, { status: 500 })
       return Response.json(paso === "sigue" ? { pending: true } : { paso })
     },
-    async () => { reanudaciones++ }
+    app ?? { resume: async () => { reanudaciones++; return false }, stop: () => {} }
   ).catch((e: unknown) => e)
   return { resultado, consultas: () => consultas, reanudaciones }
 }
@@ -65,4 +65,31 @@ test("Sin conexión sostenida se deja de insistir y se muestra el error", async 
   const real = await esperar(pasos)
   assert.deepEqual(restriccionesEspera(pasos, real.consultas()), [])
   assert.ok(real.resultado instanceof Error)
+})
+
+test("Salir y volver a la app muchas veces no se toma como falta de conexión", async (t) => {
+  const documento = Object.assign(new EventTarget(), { visibilityState: "visible" })
+  const mostrar = (estado: string) => {
+    documento.visibilityState = estado
+    documento.dispatchEvent(new Event("visibilitychange"))
+  }
+  const global = globalThis as unknown as { document?: unknown }
+  global.document = documento
+  t.after(() => { delete global.document })
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+
+  const pasos: Paso[] = [...Array<Paso>(8).fill("corte"), "listo"]
+  const espera = esperar(pasos, appVisibility())
+  const turno = () => new Promise((resolve) => setImmediate(resolve))
+  for (let i = 0; i < 8; i++) {
+    mostrar("hidden") // apaga la pantalla: la consulta se corta
+    await turno()
+    t.mock.timers.tick(3_000)
+    await turno()
+    mostrar("visible")
+    await turno()
+  }
+  const real = await espera
+  assert.equal(real.consultas(), 9)
+  assert.deepEqual(real.resultado, { ok: true, data: { paso: "listo" } })
 })

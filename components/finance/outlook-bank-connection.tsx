@@ -336,7 +336,7 @@ export function OutlookBankConnection({
         fetch(
           `/api/email-connection/candidates?link=${encodeURIComponent(linkId)}`,
           // El servidor responde a los 50 s: más que esto es una conexión muerta.
-          { cache: "no-store", signal: AbortSignal.timeout(90_000) }
+          { cache: "no-store", signal: AbortSignal.timeout(60_000) }
         )
       )
       if (!ok) {

@@ -96,9 +96,8 @@ model Verification {
 // moneda ISO 4217 en `currency`. La "caja activa" y el uso por categoría son fórmulas
 // (ver arch/v1/application/finance-use-cases), no columnas.
 
-// Umbrales de aviso del presupuesto mensual, configurables. GLOBAL a propósito: sin relación a
-// usuario ni a mes — es una preferencia de la app, no un dato financiero. Puede haber N (50%, 80%,
-// 100%, 120%…); se avisa el más alto que el gasto CRUZA con un movimiento.
+// EN DESUSO desde WDC-258: las alertas son de cada persona (`user_setting`, clave `budget_alerts`).
+// Se conserva para poder volver a la versión anterior.
 model BudgetAlert {
   id        String   @id @default(uuid())
   percent   Int      @unique // % del límite global; único para no avisar dos veces lo mismo
@@ -107,9 +106,9 @@ model BudgetAlert {
   @@map("budget_alert")
 }
 
-// Preferencias sueltas de la app (clave → valor), globales como los umbrales: no cuelgan de un
-// usuario ni de un mes. Hoy solo `due_days` (días de anticipación del aviso de vencimientos).
-// Clave-valor para no pagar una migración por cada preferencia escalar que aparezca.
+// Configuración de la INSTALACIÓN (clave → valor): las credenciales de integraciones. Lo que elige una
+// persona va en UserSetting. Quedan sin uso sus filas anteriores a WDC-258 (`due_days`,
+// `pace_frequency`, `budget_period_mode`, `card_closing:*`).
 model AppSetting {
   key       String   @id
   value     String
@@ -118,7 +117,8 @@ model AppSetting {
   @@map("app_setting")
 }
 
-// Preferencias POR USUARIO (apariencia: nivel de vidrio, tema), clave → valor como AppSetting.
+// Preferencias POR USUARIO (apariencia, período del presupuesto y cierres, ritmo, avisos y alertas),
+// clave → valor como AppSetting.
 // Qué claves existen y cómo se leen lo decide arch/v1/application/user-use-cases/user-settings-use-cases.
 model UserSetting {
   userId    String

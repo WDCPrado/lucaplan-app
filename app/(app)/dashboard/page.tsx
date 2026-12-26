@@ -47,11 +47,12 @@ export default async function DashboardPage({
   if (!session) redirect("/login")
 
   const sp = await searchParams
+  const userId = session.user.id
   // Mes por defecto: el mes del presupuesto que contiene a hoy según el modo (calendario o ciclo de
   // la tarjeta), con el "hoy" del calendario del usuario (APP_TZ), no el de UTC. Con el servidor en
   // UTC, el último día del mes saltaba al mes siguiente a media tarde en Chile.
   const today = todayKey()
-  const { mode, overrides, holidays } = await getBudgetPeriod(financePageDeps)
+  const { mode, overrides, holidays } = await getBudgetPeriod(financePageDeps, userId)
   const current = periodOfDay(today, mode, overrides, holidays)
   const year = Number(sp.year) || current.year
   const month = Number(sp.month) || current.month
@@ -62,7 +63,6 @@ export default async function DashboardPage({
     closing: { ...closingOf(year, month, overrides, holidays), estimate: estimateClosing(year, month, holidays) },
     current,
   }
-  const userId = session.user.id
 
   // Abre los períodos de las recurrentes activas antes de leer: el comprometido del mes debe verse
   // aunque el cron no haya corrido todavía. Idempotente y solo mes actual/futuro.
@@ -79,7 +79,7 @@ export default async function DashboardPage({
     ).catch(() => {})
 
   // La frecuencia primero: getBudgetView la necesita para calcular el ritmo del período.
-  const paceFrequency = await getPaceFrequency(paceDeps)
+  const paceFrequency = await getPaceFrequency(paceDeps, userId)
   const [
     summary,
     accounts,

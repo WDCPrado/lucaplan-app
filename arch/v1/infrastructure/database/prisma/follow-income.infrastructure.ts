@@ -32,11 +32,11 @@ export const planDeps = {
 /**
  * Una pasada sobre los usuarios con algún tope que sigue al ingreso: al empezar un período sin
  * movimientos el tope queda en el total del plan. La comparten `pnpm follow:income` y
- * `POST /api/cron/follow-income`.
+ * `POST /api/cron/follow-income`. Con `userId`, solo esa persona.
  */
-export async function runFollowIncome(): Promise<{ users: number; adjusted: number }> {
+export async function runFollowIncome(userId?: string): Promise<{ users: number; adjusted: number }> {
   const rows = await prisma.monthlyBudget.findMany({
-    where: { followsIncome: true },
+    where: { followsIncome: true, userId },
     distinct: ["userId"],
     select: { userId: true },
   })

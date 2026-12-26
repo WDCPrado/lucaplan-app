@@ -19,9 +19,9 @@ export default async function SettingsPage() {
 
   // Datos iniciales en el servidor (nada de useEffect para el primer render).
   const [alerts, dueDays, paceFrequency] = await Promise.all([
-    listBudgetAlerts(budgetAlertDeps),
-    getDueDays(dueReminderDeps),
-    getPaceFrequency(paceDeps),
+    listBudgetAlerts(budgetAlertDeps, session.user.id),
+    getDueDays(dueReminderDeps, session.user.id),
+    getPaceFrequency(paceDeps, session.user.id),
   ])
 
   const label = session.user.name || session.user.email || "Usuario"

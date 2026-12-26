@@ -40,6 +40,7 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 import { ResponsivePopover, modalActionRow } from "@/components/ui/responsive-modal"
 
 import { cn } from "@/lib/utils"
+import { claimPush, releasePush } from "@/lib/push"
 import { haptic } from "@/lib/haptics"
 import { authClient } from "@/lib/auth-client"
 import { InstallAppItem } from "@/components/pwa/install-app-item"
@@ -179,13 +180,19 @@ export function AppFrame({
   const openProfile = React.useCallback(() => setProfileOpen(true), [])
 
   async function signOut() {
+    await releasePush()
     // Mismo cierre que Ajustes: el rechazo del servidor llega en `error`, no como excepción.
     const { error } = await authClient
       .signOut()
       .catch(() => ({ error: true }))
-    if (error) return toast.error("No se pudo cerrar la sesión. Inténtalo de nuevo.")
+    if (error) {
+      void claimPush() // sigue dentro: recupera sus avisos
+      return toast.error("No se pudo cerrar la sesión. Inténtalo de nuevo.")
+    }
     router.push("/login")
   }
+
+  React.useEffect(() => void claimPush(), [])
 
   useNavDirection()
 

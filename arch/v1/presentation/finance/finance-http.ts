@@ -131,17 +131,18 @@ export async function respond(fn: () => Promise<unknown>, okStatus = 200): Promi
 // llámalo DENTRO del callback de `withUser`, así va después de la sesión y sus errores se mapean.
 export async function periodOf(
   req: Request,
+  userId: string,
   deps = financeDeps
 ): Promise<{ year: number; month: number }> {
   const sp = new URL(req.url).searchParams
   const year = Number(sp.get("year"))
   const month = Number(sp.get("month"))
   if (year && month) return { year, month }
-  const now = await currentBudgetPeriod(deps, todayKey())
+  const now = await currentBudgetPeriod(deps, userId, todayKey())
   return { year: year || now.year, month: month || now.month }
 }
 
 /** El modo enviado es el de la vista que abrió el formulario, aunque otra pestaña lo cambie. */
-export function financeForRequest(req: Request) {
-  return scopeBudgetPeriod(financeDeps, new URL(req.url).searchParams.get("mode") ?? undefined)
+export function financeForRequest(req: Request, userId: string) {
+  return scopeBudgetPeriod(financeDeps, userId, new URL(req.url).searchParams.get("mode") ?? undefined)
 }

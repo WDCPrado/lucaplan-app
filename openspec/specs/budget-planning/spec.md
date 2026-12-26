@@ -159,8 +159,8 @@ Para cada categoría de gasto con tope, mirando el mes en curso, el sistema SHAL
 **ritmo del período**: lo gastado en el período actual contra el presupuesto de ese período.
 El período depende de la frecuencia configurada (Configuración → Ritmo de gasto): el día de hoy
 (`daily`) o la semana calendario lunes–domingo que contiene a hoy, recortada a los bordes del
-mes (`weekly`). La frecuencia SHALL ser una preferencia global de la app con `weekly` por
-defecto, persistida en `app_setting` (`pace_frequency`).
+mes (`weekly`). La frecuencia SHALL ser una preferencia de cada persona con `weekly` por
+defecto, persistida en `user_setting` (`pace_frequency`).
 
 El presupuesto del período SHALL ser estable durante el período: se reparte lo disponible **al
 inicio del período** (disponible actual + gastado del período) entre los días de mes restantes

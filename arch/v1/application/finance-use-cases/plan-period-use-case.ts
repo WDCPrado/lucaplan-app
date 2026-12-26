@@ -71,8 +71,8 @@ export async function getPeriodPlan(
   month: number,
   today = todayKey()
 ) {
-  deps = await scopeBudgetPeriod(deps)
-  const range = await rangeOf(deps, year, month)
+  deps = await scopeBudgetPeriod(deps, userId)
+  const range = await rangeOf(deps, userId, year, month)
   const flows = readPeriodFlows(deps, userId, range, true)
   const [accounts, buckets, budget, { plans, txs, netTxs, periods, sources }] = await Promise.all([
     deps.accounts.listByUser(userId),

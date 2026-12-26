@@ -425,6 +425,7 @@ export interface TransactionRepository {
   // según su modo (calendario o ciclo de la tarjeta).
   listByUserPeriod(userId: string, range: PeriodRange): Promise<Transaction[]>
   listByCategoryPeriod(
+    userId: string,
     categoryId: string,
     range: PeriodRange
   ): Promise<Transaction[]>

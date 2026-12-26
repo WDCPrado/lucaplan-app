@@ -22,6 +22,7 @@ const view = (mode: "calendar" | "card_cycle", year = 2026, month = 11) => {
 let bankId: string | undefined
 try {
   assert.equal(await prisma.bank.count(), 0, "use a disposable empty database")
+  await prisma.user.create({ data: { id: userId, name: "Refund QA", email: `${userId}@example.test` } }) // sus ajustes cuelgan de la cuenta
   const bank = await prisma.bank.create({ data: { userId, name: "Refund QA" } }); bankId = bank.id
   const account = await prisma.financialAccount.create({ data: { userId, bankId, name: "Demo", accountType: "checking", currency: "CLP", balance: 700000 } })
   const category = await prisma.category.create({ data: { userId, name: "Compras demo", type: "expense" } })
@@ -36,7 +37,7 @@ try {
     await prisma.categoryLimit.create({ data: { categoryId: category.id, mode, year: 2026, month: 9, limitAmount: 100000 } })
   await prisma.categoryLimit.create({ data: { categoryId: category.id, mode: "card_cycle", year: 2026, month: 12, limitAmount: 90000 } })
   await prisma.monthlyBudget.create({ data: { userId, mode: "card_cycle", year: 2026, month: 9, globalLimit: 100000 } })
-  await budgetPeriodRepository.setMode("card_cycle")
+  await budgetPeriodRepository.setMode(userId, "card_cycle")
   const expense = await movement("expense", 60000)
   const credit = await movement("credit", 20000, "credit", income.id, "2026-11-01")
   const linkInput = { expenseId: expense.id, creditId: credit.id, amount: 20000 }
@@ -190,7 +191,7 @@ try {
   assert.equal(budget.spent, beforeDeletion.spent + 30000)
 
   // Calendar uses the purchase month even when reimbursement arrives much later.
-  await budgetPeriodRepository.setMode("calendar")
+  await budgetPeriodRepository.setMode(userId, "calendar")
   const calendarExpense = await movement("calendar-expense", 8000, "debit", category.id, "2026-12-31")
   const laterCredit = await movement("later-credit", 4000, "credit", income.id, "2027-02-01")
   const calendarLink = await linkReimbursement(userId, { expenseId: calendarExpense.id, creditId: laterCredit.id, amount: 4000 })
@@ -203,8 +204,8 @@ try {
   assert.equal(budget.spent, 4000)
   assert.equal((await view("calendar", 2027, 1)).allocated, 100000)
   assert.equal((await view("calendar", 2027, 2)).income, 0)
-  await budgetPeriodRepository.setMode("card_cycle")
-  await budgetPeriodRepository.setClosing(2026, 12, "2026-12-18")
+  await budgetPeriodRepository.setMode(userId, "card_cycle")
+  await budgetPeriodRepository.setClosing(userId, 2026, 12, "2026-12-18")
   const cycleExpense = await movement("year-rollover", 1000, "debit", category.id, "2026-12-19")
   const cycleCredit = await movement("cycle-credit", 1000, "credit", income.id, "2027-01-02")
   const cycleLink = await linkReimbursement(userId, { expenseId: cycleExpense.id, creditId: cycleCredit.id, amount: 1000 })
@@ -212,7 +213,7 @@ try {
     reimbursementId_mode: { reimbursementId: cycleLink.reimbursementId, mode: "card_cycle" },
   } })
   assert.deepEqual([cycleEffect.year, cycleEffect.month], [2027, 1])
-  await budgetPeriodRepository.setClosing(2026, 12, null)
+  await budgetPeriodRepository.setClosing(userId, 2026, 12, null)
   await prisma.transaction.delete({ where: { id: cycleExpense.id } })
   assert.equal(await prisma.reimbursementBudgetEffect.count({ where: { reimbursementId: cycleLink.reimbursementId } }), 0)
 

@@ -79,12 +79,12 @@ export async function setCategoryLimit(
   userId: string,
   input: { categoryId: string; year: number; month: number; limit: number }
 ): Promise<CategoryLimit> {
-  deps = await scopeBudgetPeriod(deps)
+  deps = await scopeBudgetPeriod(deps, userId)
   const category = await deps.categories.findById(input.categoryId)
   if (!category) throw new CategoryNotFoundError(input.categoryId)
   if (category.userId !== userId) throw new NotOwnerError()
   return deps.categories.setLimit({
-    mode: (await getBudgetPeriod(deps)).mode,
+    mode: (await getBudgetPeriod(deps, userId)).mode,
     categoryId: input.categoryId,
     year: input.year,
     month: input.month,

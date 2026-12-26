@@ -16,7 +16,7 @@ type Body = {
   keys?: { p256dh?: unknown; auth?: unknown }
 }
 
-export async function POST(req: Request) {
+async function register(req: Request, welcome: boolean) {
   const body = (await req.json().catch(() => null)) as Body | null
   const endpoint = body?.endpoint
   const p256dh = body?.keys?.p256dh
@@ -43,6 +43,7 @@ export async function POST(req: Request) {
         endpoint,
         keys: { p256dh, auth },
       })
+      if (!welcome) return { ok: true }
       // La bienvenida va SOLO a este dispositivo: los demás ya sabían que están activados y no
       // tienen por qué sonar. `sent` = si llegó (false ⇒ VAPID mal configurado o push service caído).
       const sent = await sendPushToDevice(pushDeps, device, welcomeMessage())
@@ -51,6 +52,12 @@ export async function POST(req: Request) {
     201
   )
 }
+
+export const POST = (req: Request) => register(req, true)
+
+// Al entrar, el dispositivo ya suscrito pasa a la persona de la sesión. No suena: nadie lo activó
+// recién.
+export const PUT = (req: Request) => register(req, false)
 
 export async function DELETE(req: Request) {
   const body = (await req.json().catch(() => null)) as Body | null

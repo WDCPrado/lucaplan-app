@@ -349,7 +349,7 @@ async function categoriesWithLimit(
 ): Promise<{ category: Category; limit: Money }[]> {
   const [cats, limits] = await Promise.all([
     deps.categories.listByUser(userId),
-    deps.categories.listLimitsByUser(userId, (await getBudgetPeriod(deps)).mode),
+    deps.categories.listLimitsByUser(userId, (await getBudgetPeriod(deps, userId)).mode),
   ])
   return cats.map((category) => ({
     category,
@@ -396,9 +396,9 @@ export async function getMonthlySummary(
   month: number,
   today = todayKey()
 ): Promise<MonthlySummaryDTO> {
-  deps = await scopeBudgetPeriod(deps)
+  deps = await scopeBudgetPeriod(deps, userId)
   const accounts = visibleAccounts(await deps.accounts.listByUser(userId))
-  const range = await rangeOf(deps, year, month)
+  const range = await rangeOf(deps, userId, year, month)
   const [txs, sources] = await Promise.all([
     deps.transactions.listByUserPeriod(userId, range),
     deps.incomeSources?.listByUser(userId) ?? [],
@@ -505,8 +505,8 @@ export async function listTransactions(
   year: number,
   month: number
 ): Promise<TransactionDTO[]> {
-  deps = await scopeBudgetPeriod(deps)
-  const range = await rangeOf(deps, year, month)
+  deps = await scopeBudgetPeriod(deps, userId)
+  const range = await rangeOf(deps, userId, year, month)
   const raw = await deps.transactions.listByUserPeriod(userId, range)
   const plans = await deps.installments?.listByUser(userId) ?? []
   const filtered = filterInstallmentRecurringReservations(raw, [], plans)
@@ -667,7 +667,7 @@ export async function listUncategorized(
   year: number,
   month: number
 ): Promise<UncategorizedDTO> {
-  const range = await rangeOf(deps, year, month)
+  const range = await rangeOf(deps, userId, year, month)
   const [txs, accounts] = await Promise.all([
     deps.transactions.searchByUser(userId, {
       uncategorized: true,
@@ -894,11 +894,11 @@ export async function getBudgetView(
   pace?: { frequency?: PaceFrequency; today: string },
   preloaded?: Promise<PeriodFlows>
 ): Promise<BudgetViewDTO> {
-  deps = await scopeBudgetPeriod(deps)
-  const range = await rangeOf(deps, year, month)
+  deps = await scopeBudgetPeriod(deps, userId)
+  const range = await rangeOf(deps, userId, year, month)
   const today = pace?.today ?? todayKey()
   const open = range.end >= today
-  const { mode } = await getBudgetPeriod(deps)
+  const { mode } = await getBudgetPeriod(deps, userId)
   const cycleAligned = mode === "card_cycle"
   const [withLimit, budgets, { txs, netTxs, plans, periods, sources }] = await Promise.all([
     categoriesWithLimit(deps, userId, year, month),
@@ -1095,7 +1095,7 @@ export async function getPreviousMonthDebt(
   month: number,
   today = todayKey()
 ): Promise<number> {
-  deps = await scopeBudgetPeriod(deps)
+  deps = await scopeBudgetPeriod(deps, userId)
   const prevYear = month === 1 ? year - 1 : year
   const prevMonth = month === 1 ? 12 : month - 1
   const previous = await getBudgetView(deps, userId, prevYear, prevMonth, { today })
@@ -1125,8 +1125,8 @@ export async function listIncomeCredits(
   year: number,
   month: number
 ): Promise<IncomeCreditDTO[]> {
-  deps = await scopeBudgetPeriod(deps)
-  const range = await rangeOf(deps, year, month)
+  deps = await scopeBudgetPeriod(deps, userId)
+  const range = await rangeOf(deps, userId, year, month)
   const [txs, accounts] = await Promise.all([
     deps.transactions.listByUserPeriod(userId, range),
     deps.accounts.listByUser(userId),
@@ -1332,20 +1332,20 @@ export async function getCategoryDetail(
   year: number,
   month: number
 ): Promise<CategoryDTO & { transactions: TransactionDTO[] }> {
-  deps = await scopeBudgetPeriod(deps)
+  deps = await scopeBudgetPeriod(deps, userId)
   const category = await deps.categories.findById(categoryId)
   if (!category) throw new CategoryNotFoundError(categoryId)
   if (category.userId !== userId) throw new NotOwnerError()
 
-  const limits = await deps.categories.listLimitsByUser(userId, (await getBudgetPeriod(deps)).mode)
+  const limits = await deps.categories.listLimitsByUser(userId, (await getBudgetPeriod(deps, userId)).mode)
   const limit = effectiveLimit(limits, categoryId, year, month)
   // Igual que en `getBudgetView`: sin ningún tope de gasto no hay plan.
   const hasPlan = (await deps.categories.listByUser(userId)).some(
     (c) => c.type === "expense" && effectiveLimit(limits, c.id, year, month).isPositive
   )
-  const range = await rangeOf(deps, year, month)
+  const range = await rangeOf(deps, userId, year, month)
   const [txs, accounts, plans, periods] = await Promise.all([
-    deps.transactions.listByCategoryPeriod(categoryId, range),
+    deps.transactions.listByCategoryPeriod(userId, categoryId, range),
     deps.accounts.listByUser(userId),
     deps.installments?.listByUser(userId) ?? [],
     range.end >= todayKey() ? recurringPeriods(deps.recurring, userId, range, categoryId) : [],

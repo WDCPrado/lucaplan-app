@@ -21,7 +21,7 @@ function makeRepo(initial: BudgetAlert[] = []) {
     async list() {
       return [...rows]
     },
-    async save({ id, percent }) {
+    async save(_userId, { id, percent }) {
       if (id) {
         rows = rows.map((r) => (r.id === id ? { ...r, percent } : r))
         return rows.find((r) => r.id === id)!
@@ -30,7 +30,7 @@ function makeRepo(initial: BudgetAlert[] = []) {
       rows.push(created)
       return created
     },
-    async delete(id) {
+    async delete(_userId, id) {
       rows = rows.filter((r) => r.id !== id)
     },
   }
@@ -44,20 +44,20 @@ test("los umbrales se listan de menor a mayor", async () => {
     { id: "a3", percent: 80 },
   ])
   assert.deepEqual(
-    (await listBudgetAlerts(deps)).map((a) => a.percent),
+    (await listBudgetAlerts(deps, "ana")).map((a) => a.percent),
     [50, 80, 100]
   )
 })
 
 test("crear y mover umbrales", async () => {
   const { deps, rows } = makeRepo([{ id: "a1", percent: 80 }])
-  const nuevo = await saveBudgetAlert(deps, { percent: 50 })
+  const nuevo = await saveBudgetAlert(deps, "ana", { percent: 50 })
   assert.equal(nuevo.percent, 50)
   // Mover uno existente no crea otro.
-  await saveBudgetAlert(deps, { id: "a1", percent: 90 })
+  await saveBudgetAlert(deps, "ana", { id: "a1", percent: 90 })
   assert.deepEqual(rows().map((r) => r.percent).sort((a, b) => a - b), [50, 90])
   // Decimales se redondean: medio punto porcentual no cambia ninguna decisión.
-  const redondeado = await saveBudgetAlert(deps, { percent: 70.4 })
+  const redondeado = await saveBudgetAlert(deps, "ana", { percent: 70.4 })
   assert.equal(redondeado.percent, 70)
 })
 
@@ -67,24 +67,24 @@ test("rechaza duplicados y porcentajes fuera de rango", async () => {
     { id: "a2", percent: 100 },
   ])
   await assert.rejects(
-    () => saveBudgetAlert(deps, { percent: 80 }),
+    () => saveBudgetAlert(deps, "ana", { percent: 80 }),
     DuplicateBudgetAlertError
   )
   // Mover uno sobre otro existente también es duplicado...
   await assert.rejects(
-    () => saveBudgetAlert(deps, { id: "a1", percent: 100 }),
+    () => saveBudgetAlert(deps, "ana", { id: "a1", percent: 100 }),
     DuplicateBudgetAlertError
   )
   // ...pero guardar un umbral en su propio valor no lo es.
-  await saveBudgetAlert(deps, { id: "a1", percent: 80 })
+  await saveBudgetAlert(deps, "ana", { id: "a1", percent: 80 })
 
   await assert.rejects(
-    () => saveBudgetAlert(deps, { percent: 0 }),
+    () => saveBudgetAlert(deps, "ana", { percent: 0 }),
     InvalidBudgetAlertError
   )
   // El techo es 100: sobre eso el aviso ya reporta el % real alcanzado.
   await assert.rejects(
-    () => saveBudgetAlert(deps, { percent: 120 }),
+    () => saveBudgetAlert(deps, "ana", { percent: 120 }),
     InvalidBudgetAlertError
   )
   assert.equal(rows().length, 2) // ningún rechazo dejó basura
@@ -95,9 +95,9 @@ test("eliminar un umbral lo saca de la lista", async () => {
     { id: "a1", percent: 80 },
     { id: "a2", percent: 100 },
   ])
-  await deleteBudgetAlert(deps, "a1")
+  await deleteBudgetAlert(deps, "ana", "a1")
   assert.deepEqual(
-    (await listBudgetAlerts(deps)).map((a) => a.percent),
+    (await listBudgetAlerts(deps, "ana")).map((a) => a.percent),
     [100]
   )
 })

@@ -845,7 +845,7 @@ export const pluginTools = {
   // --- Configuración ---
   lucaplan_ver_configuracion: read(
     "Ver configuración financiera",
-    "Úsala para ver el modo del período (calendar = mes calendario; card_cycle = ciclo de la tarjeta) y los cierres corregidos, el ritmo de gasto, los umbrales de alerta del presupuesto y los días de anticipación del aviso de vencimientos. Es la misma configuración que usan la app, los cálculos y las notificaciones. Solo lectura: hoy es común a toda la instalación, así que se cambia desde Configuración en la app, no desde el chat.",
+    "Úsala para ver el modo del período (calendar = mes calendario; card_cycle = ciclo de la tarjeta) y los cierres corregidos, el ritmo de gasto, los umbrales de alerta del presupuesto y los días de anticipación del aviso de vencimientos. Es la misma configuración que usan la app, los cálculos y las notificaciones. Solo lectura y propia de cada persona: se cambia desde Configuración en la app, no desde el chat.",
     empty
   ),
 } as const

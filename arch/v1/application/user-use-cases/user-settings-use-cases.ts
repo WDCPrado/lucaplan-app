@@ -29,7 +29,7 @@ export async function getUserSettings(
   return (await getUserSettingsState(deps, userId)).settings
 }
 
-// Lo mismo más `stored`: si el usuario guardó algo alguna vez (tiene filas). Con eso el front
+// Lo mismo más `stored`: si el usuario guardó su apariencia alguna vez (la tabla tiene otros ajustes). Con eso el front
 // distingue «nunca guardó» (puede migrar lo que el dispositivo tenía) de «guardó los defaults».
 export async function getUserSettingsState(
   deps: UserSettingsDeps,
@@ -45,7 +45,7 @@ export async function getUserSettingsState(
     )
     if (parsed.success) Object.assign(settings, { [field]: parsed.data })
   }
-  return { settings, stored: Object.keys(rows).length > 0 }
+  return { settings, stored: Object.values(KEYS).some(({ key }) => key in rows) }
 }
 
 // Valida el patch (un patch inválido lanza ZodError), guarda solo lo que vino y devuelve el

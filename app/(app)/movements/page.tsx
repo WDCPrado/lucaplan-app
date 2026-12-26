@@ -49,7 +49,7 @@ export default async function MovementsPage({
   const sp = await searchParams
   const userId = session.user.id
   // Mes/ciclo como en el Inicio: por defecto el del presupuesto que contiene a hoy según el modo.
-  const { mode, overrides, holidays } = await getBudgetPeriod(financePageDeps)
+  const { mode, overrides, holidays } = await getBudgetPeriod(financePageDeps, userId)
   const current = periodOfDay(todayKey(), mode, overrides, holidays)
   const year = Number(sp.year) || current.year
   const month = Number(sp.month) || current.month

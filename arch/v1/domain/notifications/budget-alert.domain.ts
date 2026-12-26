@@ -1,6 +1,8 @@
 // Umbral de aviso del presupuesto mensual: el % del límite global que, al ser CRUZADO por un
-// gasto, dispara la notificación. Configurable y GLOBAL (no cuelga de un usuario ni de un mes):
-// es una preferencia de la app.
+// gasto, dispara la notificación. Preferencia de cada persona, no cuelga de un mes.
+
+// Con qué parte quien nunca tocó sus alertas. Quitarlas todas también es una elección y se respeta.
+export const DEFAULT_ALERT_PERCENTS = [80, 100]
 
 export type BudgetAlert = {
   id: string
@@ -28,8 +30,8 @@ export class DuplicateBudgetAlertError extends Error {
 }
 
 export interface BudgetAlertRepository {
-  list(): Promise<BudgetAlert[]>
+  list(userId: string): Promise<BudgetAlert[]>
   /** Crea el umbral o cambia el % de uno existente (`id`). El % es único. */
-  save(input: { id?: string; percent: number }): Promise<BudgetAlert>
-  delete(id: string): Promise<void>
+  save(userId: string, input: { id?: string; percent: number }): Promise<BudgetAlert>
+  delete(userId: string, id: string): Promise<void>
 }

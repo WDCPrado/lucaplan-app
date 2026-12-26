@@ -99,6 +99,7 @@ function fixture(mode: PeriodMode) {
     },
     transactions: {
       async listByCategoryPeriod(
+        _userId: string,
         categoryId: string,
         range: { start: string; end: string }
       ) {

@@ -4,14 +4,17 @@
 // Corre con: node --test arch/v1/application/finance-use-cases/update-transaction-reconciliation.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { isDeepStrictEqual } from "node:util"
 import { Money } from "../../domain/finance/money.ts"
 import type {
   Account,
   AccountRepository,
+  CategoryRepository,
   Transaction,
   TransactionRepository,
   UpdateTransaction,
 } from "../../domain/finance/finance.domain.ts"
+import { NotOwnerError } from "../../domain/finance/finance.domain.ts"
 import { updateTransaction } from "./update-transaction-use-case.ts"
 
 const account: Account = {
@@ -56,7 +59,10 @@ function depsWith(tx: Transaction) {
       return row.tx
     },
   } as unknown as TransactionRepository
-  return { deps: { accounts, transactions }, row }
+  const categories = {
+    findById: async (id: string) => ({ id, userId: id === "ajena" ? "u2" : "u1" }),
+  } as unknown as CategoryRepository
+  return { deps: { accounts, transactions, categories }, row }
 }
 const edit = (over: Partial<Parameters<typeof updateTransaction>[2]> = {}) => ({
   transactionId: "t1",
@@ -106,4 +112,36 @@ test("WDC-179: editar sin fecha conserva la del movimiento (no la mueve a hoy) n
   await updateTransaction(sinFecha.deps, "u1", edit({ date: undefined, description: "Supermercado" }))
   assert.equal(sinFecha.row.tx.date.toISOString(), "2026-10-06T00:00:00.000Z")
   assert.notEqual(sinFecha.row.reconciliation, null)
+})
+
+// Cada persona solo usa lo suyo: una categoría ajena se rechaza y no deja rastro.
+function restriccionesDueno(intento: { persona: string; dueno: string }, resultado: { rechazado: boolean; cambio: boolean }) {
+  const ajeno = intento.persona !== intento.dueno
+  const errores = []
+  if (ajeno && !resultado.rechazado) errores.push("Se aceptó algo de otra persona")
+  if (ajeno && resultado.cambio) errores.push("Quedó un cambio")
+  if (!ajeno && resultado.rechazado) errores.push("Se rechazó algo propio")
+  return errores
+}
+
+async function intentar(accion: () => Promise<unknown>, cambio: () => boolean) {
+  const rechazado = await accion().then(() => false, (error) => error instanceof NotOwnerError)
+  return { rechazado, cambio: cambio() }
+}
+
+test("Modelo · una categoría de otra persona se rechaza sin cambiar nada", () => {
+  const ajena = { persona: "u1", dueno: "u2" }
+  if (!isDeepStrictEqual(restriccionesDueno(ajena, { rechazado: true, cambio: false }), []))
+    throw new Error("Rechazar sin cambios es lo correcto")
+  if (!isDeepStrictEqual(restriccionesDueno(ajena, { rechazado: false, cambio: true }), ["Se aceptó algo de otra persona", "Quedó un cambio"]))
+    throw new Error("Aceptarla es una falla")
+  if (!isDeepStrictEqual(restriccionesDueno({ persona: "u1", dueno: "u1" }, { rechazado: true, cambio: false }), ["Se rechazó algo propio"]))
+    throw new Error("Lo propio se acepta")
+})
+
+test("Un movimiento propio no puede quedar en la categoría de otra persona", async () => {
+  const { deps, row } = depsWith(conciliado())
+  const resultado = await intentar(() => updateTransaction(deps, "u1", edit({ categoryId: "ajena" })), () => row.tx.categoryId !== "super")
+  const ajena = { persona: "u1", dueno: "u2" }
+  assert.deepEqual(restriccionesDueno(ajena, resultado), [])
 })

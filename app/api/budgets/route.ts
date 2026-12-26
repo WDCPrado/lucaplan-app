@@ -11,8 +11,8 @@ import { setMonthlyBudgetFollowing } from "@/arch/v1/application/finance-use-cas
 // límite global del presupuesto (carry), lo asignado y el restante por presupuestar.
 export async function GET(req: Request) {
   return withUser(req, async (userId) => {
-      const scopedDeps = await financeForRequest(req)
-    const { year, month } = await periodOf(req, scopedDeps)
+      const scopedDeps = await financeForRequest(req, userId)
+    const { year, month } = await periodOf(req, userId, scopedDeps)
     return getBudgetView(scopedDeps, userId, year, month)
   })
 }
@@ -24,7 +24,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const body = await req.json()
   return withUser(req, async (userId) => {
-      const scopedDeps = await financeForRequest(req)
+      const scopedDeps = await financeForRequest(req, userId)
     const parsed = monthlyBudgetSchema.parse({
       year: Number(body.year),
       month: Number(body.month),

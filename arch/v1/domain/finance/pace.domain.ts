@@ -1,6 +1,6 @@
 // Ritmo de gasto por categoría: compara lo gastado del período en curso (hoy o la semana
-// calendario) contra el presupuesto de ese período. La frecuencia es una preferencia GLOBAL de la
-// app (Configuración), como los umbrales de alerta: no cuelga de un usuario ni de un mes.
+// calendario) contra el presupuesto de ese período. La frecuencia es una preferencia de cada
+// persona (Configuración), como los umbrales de alerta: no cuelga de un mes.
 
 export const PACE_FREQUENCIES = ["daily", "weekly"] as const
 export type PaceFrequency = (typeof PACE_FREQUENCIES)[number]
@@ -18,6 +18,6 @@ export class InvalidPaceFrequencyError extends Error {
 
 export interface PaceFrequencyRepository {
   /** `null` = nunca se configuró; el caso de uso resuelve el valor por defecto. */
-  get(): Promise<PaceFrequency | null>
-  set(frequency: PaceFrequency): Promise<void>
+  get(userId: string): Promise<PaceFrequency | null>
+  set(userId: string, frequency: PaceFrequency): Promise<void>
 }

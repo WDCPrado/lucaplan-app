@@ -1,6 +1,6 @@
 // Anticipación del recordatorio de pagos por vencer (recurrentes y cuotas): cuántos días antes del
-// vencimiento se avisa. Configurable y GLOBAL, igual que los umbrales de presupuesto: es una
-// preferencia de la app, no cuelga de un usuario ni de un mes.
+// vencimiento se avisa. Preferencia de cada persona, igual que los umbrales de presupuesto: no
+// cuelga de un mes.
 
 // Rango permitido. 0 = avisar solo el mismo día; sobre 14 el aviso llega tan lejos del cobro que
 // deja de ser un recordatorio. Enteros: medio día no cambia ninguna decisión.
@@ -17,6 +17,6 @@ export class InvalidDueDaysError extends Error {
 
 export interface DueReminderRepository {
   /** `null` = nunca se configuró; el caso de uso resuelve el valor por defecto. */
-  getDays(): Promise<number | null>
-  setDays(days: number): Promise<void>
+  getDays(userId: string): Promise<number | null>
+  setDays(userId: string, days: number): Promise<void>
 }

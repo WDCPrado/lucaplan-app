@@ -63,10 +63,10 @@ export async function notifyBudgetCrossing(
   period: { year: number; month: number; range: PeriodRange },
   justEntered: (t: Transaction) => boolean
 ): Promise<void> {
-  deps = await scopeBudgetPeriod(deps)
+  deps = await scopeBudgetPeriod(deps, userId)
   const { year, month, range } = period
   // Umbrales configurables (Configuración → Alertas de presupuesto). Sin ninguno, no se alerta.
-  const percents = (await deps.budgetAlerts.list()).map((a) => a.percent)
+  const percents = (await deps.budgetAlerts.list(userId)).map((a) => a.percent)
   if (percents.length === 0) return
 
   const txs = await netBudgetTransactions(
@@ -81,7 +81,7 @@ export async function notifyBudgetCrossing(
 
   const [categories, limits] = await Promise.all([
     deps.categories.listByUser(userId),
-    deps.categories.listLimitsByUser(userId, (await getBudgetPeriod(deps)).mode),
+    deps.categories.listLimitsByUser(userId, (await getBudgetPeriod(deps, userId)).mode),
   ])
   const sum = (list: Transaction[]) =>
     list.reduce((total, t) => total + t.amount.toMajor(), 0)
@@ -148,11 +148,11 @@ export async function notifyImportedMovements(
   movements: NotifiableMovement[],
   now = new Date()
 ): Promise<void> {
-  deps = await scopeBudgetPeriod(deps)
+  deps = await scopeBudgetPeriod(deps, userId)
   // Mes del presupuesto en curso según el modo (en modo tarjeta, el ciclo que contiene a hoy), con
   // el "hoy" del calendario del usuario, no el de UTC.
   const today = todayKey(now)
-  const current = await currentBudgetPeriod(deps, today)
+  const current = await currentBudgetPeriod(deps, userId, today)
   // Un solo movimiento se nombra: ahí valen la categoría que le puso la IA y el enlace directo a su
   // modal. Con varios el resumen no los lista, así que ni se consultan.
   const message = newMovementsMessage(

@@ -25,8 +25,8 @@ async function followMode(
   today: string,
   isViewMode: boolean
 ): Promise<FollowIncomeSeed | null> {
-  const { mode } = await getBudgetPeriod(deps)
-  const { year, month } = await currentBudgetPeriod(deps, today)
+  const { mode } = await getBudgetPeriod(deps, userId)
+  const { year, month } = await currentBudgetPeriod(deps, userId, today)
   const current = effectiveGlobalBudget(await deps.monthlyBudgets.listByUser(userId, mode), year, month)
   const limit = current ? current.globalLimit.toMajor() : null
   if (!current && !isViewMode) return null // no se le crea un tope a un modo que nadie usa
@@ -72,11 +72,11 @@ export async function alignGlobalLimit(
   const today = opts.today ?? todayKey()
   let seed: FollowIncomeSeed | null = null
   try {
-    const { mode } = await getBudgetPeriod(deps)
+    const { mode } = await getBudgetPeriod(deps, userId)
     const modes = opts.allModes ? [mode, ...PERIOD_MODES.filter((m) => m !== mode)] : [mode]
     for (const [i, m] of modes.entries()) {
       try {
-        const out = await followMode(await scopeBudgetPeriod(deps, m), userId, today, i === 0)
+        const out = await followMode(await scopeBudgetPeriod(deps, userId, m), userId, today, i === 0)
         if (i === 0) seed = out
       } catch (error) {
         console.error(`followIncome: no se pudo ajustar el tope (${m})`, error)
@@ -131,7 +131,7 @@ export async function setMonthlyBudgetFollowing(
   const saved = await setMonthlyBudget(deps, userId, input)
   if (!input.followIncome) return saved
   const today = opts.today ?? todayKey()
-  const { year, month } = await currentBudgetPeriod(deps, today)
+  const { year, month } = await currentBudgetPeriod(deps, userId, today)
   if (saved.year !== year || saved.month !== month) return saved
   const seed = await alignGlobalLimit(deps, userId, { today })
   return seed?.seeded && seed.total !== null ? { ...saved, globalLimit: Money.of(seed.total, "CLP") } : saved

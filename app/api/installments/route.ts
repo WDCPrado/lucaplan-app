@@ -21,7 +21,7 @@ export async function POST(req: Request) {
   return withUser(
     req,
     async (userId) => {
-      const settings = await getBudgetPeriod(financeDeps)
+      const settings = await getBudgetPeriod(financeDeps, userId)
       return createInstallmentPlan({ ...financeDeps, cardClosingOverrides: settings.overrides, cardHolidays: settings.holidays }, userId, {
         kind: (body.kind === "loan" ? "loan" : "card") as InstallmentKind,
         accountId: String(body.accountId),

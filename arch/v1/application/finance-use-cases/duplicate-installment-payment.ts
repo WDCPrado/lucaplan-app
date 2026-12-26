@@ -51,6 +51,7 @@ export async function isDuplicateInstallmentPayment(
   if (!candidates.length) return false
   const { range } = await currentBudgetPeriod(
     deps,
+    userId,
     tx.date.toISOString().slice(0, 10)
   )
   for (const plan of candidates) {

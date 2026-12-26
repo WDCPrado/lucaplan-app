@@ -56,21 +56,22 @@ export const notifyDueDeps = {
  * suscrito. La comparten el script `pnpm notify:due` y el endpoint `/api/cron/notify-due`: el
  * scheduler del despliegue elige cuál usar, la lógica es una sola.
  *
- * `windowDays` solo se pasa para pruebas puntuales; por defecto manda lo configurado en la app.
+ * `windowDays` solo se pasa para pruebas puntuales; por defecto manda lo que configuró cada persona.
  */
 export async function runDueReminders(
   windowDays?: number
-): Promise<{ users: number; sent: number; windowDays: number }> {
-  const days = windowDays ?? (await getDueDays(dueReminderDeps))
+): Promise<{ users: number; sent: number }> {
   const subscribed = await prisma.pushSubscription.findMany({
     distinct: ["userId"],
     select: { userId: true },
   })
   const now = new Date()
   let sent = 0
-  for (const { userId } of subscribed)
+  for (const { userId } of subscribed) {
+    const days = windowDays ?? (await getDueDays(dueReminderDeps, userId))
     sent += await notifyDueSoon(notifyDueDeps, userId, now, days)
-  return { users: subscribed.length, sent, windowDays: days }
+  }
+  return { users: subscribed.length, sent }
 }
 
 /** Hook que el sync de correo invoca con los movimientos recién importados (best-effort). */
@@ -92,8 +93,8 @@ export async function notifyBudgetForCategorized(
   userId: string,
   tx: Transaction
 ): Promise<void> {
-  const scopedDeps = await scopeBudgetPeriod(notifyDeps)
-  const current = await currentBudgetPeriod(scopedDeps, todayKey())
+  const scopedDeps = await scopeBudgetPeriod(notifyDeps, userId)
+  const current = await currentBudgetPeriod(scopedDeps, userId, todayKey())
   if (!inRange(tx.date, current.range)) return
   return notifyBudgetCrossing(scopedDeps, userId, current, (t) => t.id === tx.id)
 }

@@ -121,9 +121,8 @@ Todas llevan el prefijo `lucaplan_`. Cómo se navega: **buscar o listar → ver 
   generado se borra y queda el del banco. Corregir o desvincular el movimiento le quita la marca:
   ya no es un sustituto.
 - `ver_configuracion` muestra la misma fuente que usan la app, los cálculos y las notificaciones
-  (modo del período, cierres, ritmo, alertas, días de aviso). Es **solo lectura** desde el chat: hoy
-  esa configuración es común a toda la instalación (`app_setting`, `budget_alert`) y cambiarla desde
-  un usuario la cambiaría para todos. Escribirla por chat requiere antes hacerla por usuario.
+  (modo del período, cierres, ritmo, alertas, días de aviso). Es **solo lectura** desde el chat y
+  propia de cada persona (`user_setting`).
 
 ## Respuestas y errores
 

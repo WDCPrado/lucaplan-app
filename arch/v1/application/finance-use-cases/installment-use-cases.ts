@@ -147,6 +147,11 @@ export async function createInstallmentPlan(
   input: InstallmentPlanInput
 ): Promise<InstallmentPlan> {
   const { total } = await validateInput(deps, userId, input)
+  // La compra origen sale del presupuesto de su dueño: solo puede ser de quien crea el plan.
+  if (input.sourceTransactionId) {
+    const source = await deps.transactions?.findById(input.sourceTransactionId)
+    if (source?.userId !== userId) throw new NotOwnerError()
+  }
 
   const startIndex = input.startIndex ?? 1
   if (

@@ -10,16 +10,17 @@ import {
 export type PaceDeps = { paceFrequency: PaceFrequencyRepository }
 
 /** Frecuencia configurada; sin configurar, semanal (el valor por defecto). */
-export async function getPaceFrequency(deps: PaceDeps): Promise<PaceFrequency> {
-  return (await deps.paceFrequency.get()) ?? DEFAULT_PACE_FREQUENCY
+export async function getPaceFrequency(deps: PaceDeps, userId: string): Promise<PaceFrequency> {
+  return (await deps.paceFrequency.get(userId)) ?? DEFAULT_PACE_FREQUENCY
 }
 
 export async function setPaceFrequency(
   deps: PaceDeps,
+  userId: string,
   frequency: string
 ): Promise<PaceFrequency> {
   if (!(PACE_FREQUENCIES as readonly string[]).includes(frequency))
     throw new InvalidPaceFrequencyError()
-  await deps.paceFrequency.set(frequency as PaceFrequency)
+  await deps.paceFrequency.set(userId, frequency as PaceFrequency)
   return frequency as PaceFrequency
 }

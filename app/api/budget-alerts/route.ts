@@ -1,6 +1,5 @@
 // Umbrales de alerta del presupuesto (Configuración → Alertas de presupuesto).
-// Preferencia GLOBAL de la app: no cuelga del usuario. La sesión se exige igual — la configuración
-// no es pública —, pero cualquier usuario autenticado ve y edita los mismos umbrales.
+// Cada persona ve y edita solo los suyos.
 import { withUser } from "@/arch/v1/presentation/finance/finance-http"
 import {
   deleteBudgetAlert,
@@ -10,7 +9,7 @@ import {
 import { budgetAlertDeps } from "@/arch/v1/infrastructure/database/prisma/push-deps"
 
 export async function GET(req: Request) {
-  return withUser(req, () => listBudgetAlerts(budgetAlertDeps))
+  return withUser(req, (userId) => listBudgetAlerts(budgetAlertDeps, userId))
 }
 
 export async function POST(req: Request) {
@@ -26,7 +25,7 @@ export async function POST(req: Request) {
   const id = typeof body?.id === "string" ? body.id : undefined
   return withUser(
     req,
-    () => saveBudgetAlert(budgetAlertDeps, { id, percent }),
+    (userId) => saveBudgetAlert(budgetAlertDeps, userId, { id, percent }),
     id ? 200 : 201
   )
 }
@@ -34,8 +33,8 @@ export async function POST(req: Request) {
 export async function DELETE(req: Request) {
   const id = new URL(req.url).searchParams.get("id")
   if (!id) return Response.json({ error: "id requerido" }, { status: 400 })
-  return withUser(req, async () => {
-    await deleteBudgetAlert(budgetAlertDeps, id)
+  return withUser(req, async (userId) => {
+    await deleteBudgetAlert(budgetAlertDeps, userId, id)
     return { ok: true }
   })
 }

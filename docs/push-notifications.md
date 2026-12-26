@@ -55,11 +55,17 @@ configurar, se vuelve a ofrecer la próxima vez.
 | Alerta de presupuesto      | Cuando un gasto hace que **una categoría** cruce alguno de los porcentajes configurados de **su** límite del mes: al importarlo, o al **categorizarlo** (sin categoría reduce lo disponible del plan, pero no cruza ningún umbral de categoría). Al ser un cruce (antes debajo, después encima) no se repite ni hace falta guardar "ya avisé". Si un gasto cruza varios umbrales de una vez, avisa **solo el más alto**. |
 | Pagos por vencer           | Recurrentes y cuotas que vencen dentro de la ventana configurada (**Configuración → Pagos por vencer**, 0–14 días). Lo dispara el cron `pnpm notify:due`. |
 
+## Un dispositivo, una persona
+
+La suscripción es del navegador y su fila apunta a una sola cuenta. Al cerrar sesión el dispositivo
+deja de recibir avisos (`releasePush`) y al entrar pasan a ser de quien tiene la sesión
+(`claimPush`, `PUT /api/push`, sin aviso de bienvenida).
+
 ## Umbrales de presupuesto configurables
 
-Viven en la tabla `budget_alert` y se editan en **Configuración → Alertas de presupuesto**, con un
+Son de cada persona (`user_setting`, clave `budget_alerts`) y se editan en **Configuración → Alertas de presupuesto**, con un
 slider por umbral (5–100%, en pasos de 5). Puedes tener **los que quieras**: 50%, 80%, 100%…
-La migración siembra 80% y 100%, que eran los valores fijos anteriores.
+Quien nunca los tocó parte con 80% y 100%.
 
 Los umbrales son **globales en el sentido de que valen para todas las categorías**, pero cada una los
 mide contra **su propio límite** del mes (`category_limit`, con carry-forward). Gastar el 80% de
@@ -79,8 +85,7 @@ Cada aviso viaja con `tag: budget:<id>` y el service worker muestra con `renotif
 notificación de una categoría se reemplaza en vez de apilarse, pero **vuelve a sonar**. Sin
 `renotify` el reemplazo es mudo y parece que la app no avisó.
 
-La tabla es **global a propósito**: sin `userId` ni mes. Es una preferencia de la app, no un dato
-financiero de un usuario o un período. El `percent` es único — dos alertas iguales avisarían dos
+Los umbrales no dependen del mes. El `percent` es único — dos alertas iguales avisarían dos
 veces lo mismo, así que se rechaza con 409.
 
 Sin ningún umbral configurado no se envía ninguna alerta de presupuesto (los movimientos nuevos y
@@ -159,7 +164,7 @@ servicio web. Railway usa UTC. Para avisar a las 9:00 en Santiago usa `0 13 * * 
 pasada que el endpoint. Los scripts usan `--env-file-if-exists=.env` para no morir con ENOENT donde
 no hay archivo `.env`.
 
-La anticipación (0–14 días, 0 = el mismo día del cobro) vive en `app_setting.due_days` y se edita
+La anticipación (0–14 días, 0 = el mismo día del cobro) es de cada persona (`user_setting`, clave `due_days`) y se edita
 con un slider en **Configuración → Pagos por vencer**
 ([due-reminder.domain.ts](../arch/v1/domain/notifications/due-reminder.domain.ts) +
 [/api/due-reminder](../app/api/due-reminder/route.ts)). El script la lee en cada corrida, así que

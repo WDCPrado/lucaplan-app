@@ -373,9 +373,9 @@ export const transactionRepository: TransactionRepository = {
     })
     return rows.map(toTransaction)
   },
-  async listByCategoryPeriod(categoryId, range) {
+  async listByCategoryPeriod(userId, categoryId, range) {
     const rows = await prisma.transaction.findMany({
-      where: { categoryId, ...periodWhere(range) },
+      where: { userId, categoryId, ...periodWhere(range) },
       orderBy: [{ transactionDate: "desc" }, { createdAt: "desc" }],
     })
     return rows.map(toTransaction)

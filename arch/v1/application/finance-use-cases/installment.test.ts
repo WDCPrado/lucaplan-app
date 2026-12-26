@@ -68,6 +68,11 @@ const categories = {
       : null,
 } as CategoryRepository
 
+// La compra origen de quien crea el plan.
+const transactions = {
+  findById: async (id: string) => (id === "compra1" ? { id, userId: "u1" } : null),
+} as unknown as TransactionRepository
+
 type Registered = { itemId: string; date: Date; amount: Money }
 
 // Repo en memoria que respeta la regla que en producción impone el único de BD: un ítem tiene a lo
@@ -269,7 +274,7 @@ test("crear un plan genera el cronograma completo", async () => {
 
 test("card del MCP usa el cierre de cada mes, incluso al cambiar de año", async () => {
   const { repo, neutralized } = makeRepo()
-  const deps = { installments: repo, accounts: makeAccounts(), categories,
+  const deps = { installments: repo, accounts: makeAccounts(), categories, transactions,
     cardClosingOverrides: { "2027-01": "2027-01-20" } }
   const plan = await createInstallmentPlan(deps, "u1", {
     ...baseInput, totalAmount: 64840, installmentsCount: 3,
@@ -354,7 +359,7 @@ test("en loan el cronograma es estimación y no se exige que sume el total", asy
 
 test("transformar una compra la neutraliza", async () => {
   const { repo, neutralized } = makeRepo()
-  const deps = { installments: repo, accounts: makeAccounts(), categories }
+  const deps = { installments: repo, accounts: makeAccounts(), categories, transactions }
   await createInstallmentPlan(deps, "u1", {
     ...baseInput,
     sourceTransactionId: "compra1",
@@ -370,7 +375,7 @@ test("Si el cierre de la tarjeta se movió a mañana, marcar esa cuota y una ven
   const deps = {
     installments: repo,
     accounts: makeAccounts(),
-    categories,
+    categories, transactions,
     cardClosingOverrides: { "2026-08": "2026-08-28" },
   }
 
@@ -1238,7 +1243,7 @@ test("cambiar solo la fecha no redistribuye montos personalizados", async () => 
 
 test("borrar un plan card sin cuotas registradas des-neutraliza la compra origen", async () => {
   const { repo, restored } = makeRepo()
-  const deps = { installments: repo, accounts: makeAccounts(), categories }
+  const deps = { installments: repo, accounts: makeAccounts(), categories, transactions }
   const plan = await createInstallmentPlan(deps, "u1", {
     ...baseInput,
     sourceTransactionId: "compra1",
@@ -1249,7 +1254,7 @@ test("borrar un plan card sin cuotas registradas des-neutraliza la compra origen
 
 test("borrar un plan card con cuotas registradas conserva la neutralización", async () => {
   const { repo, restored } = makeRepo()
-  const deps = { installments: repo, accounts: makeAccounts(), categories }
+  const deps = { installments: repo, accounts: makeAccounts(), categories, transactions }
   const plan = await createInstallmentPlan(deps, "u1", {
     ...baseInput,
     sourceTransactionId: "compra1",
@@ -1300,7 +1305,7 @@ test("un plan de cuotas no acepta una categoría de ingreso", async () => {
 
 test("recategorizar la compra origen recategoriza el plan completo", async () => {
   const { repo, recategorized } = makeRepo()
-  const deps = { installments: repo, accounts: makeAccounts(), categories }
+  const deps = { installments: repo, accounts: makeAccounts(), categories, transactions }
   const plan = await createInstallmentPlan(deps, "u1", {
     ...baseInput,
     sourceTransactionId: "compra1",
@@ -1368,7 +1373,7 @@ test("recategorizar la cuota adoptada de un loan recategoriza el crédito comple
 
 test("un movimiento de un plan no puede quedar sin categoría", async () => {
   const { repo } = makeRepo()
-  const deps = { installments: repo, accounts: makeAccounts(), categories }
+  const deps = { installments: repo, accounts: makeAccounts(), categories, transactions }
   await createInstallmentPlan(deps, "u1", {
     ...baseInput,
     sourceTransactionId: "compra1",
@@ -1922,4 +1927,38 @@ test("La proyección sustituye únicamente una ocurrencia y confirma un cargo re
   assert.equal(registered.length, 0)
   assert.deepEqual(neutralized, ["tx"])
   await assert.rejects(confirmProjectedInstallment({...deps, transactions}, "u1", {planId: plan.id, transactionId: tx.id}), /proyectada pendiente/)
+})
+
+// Cada persona solo usa lo suyo: una compra ajena se rechaza y no deja rastro.
+function restriccionesDueno(intento: { persona: string; dueno: string }, resultado: { rechazado: boolean; cambio: boolean }) {
+  const ajeno = intento.persona !== intento.dueno
+  const errores = []
+  if (ajeno && !resultado.rechazado) errores.push("Se aceptó algo de otra persona")
+  if (ajeno && resultado.cambio) errores.push("Quedó un cambio")
+  if (!ajeno && resultado.rechazado) errores.push("Se rechazó algo propio")
+  return errores
+}
+
+async function intentar(accion: () => Promise<unknown>, cambio: () => boolean) {
+  const rechazado = await accion().then(() => false, (error) => error instanceof NotOwnerError)
+  return { rechazado, cambio: cambio() }
+}
+
+test("Modelo · una compra de otra persona se rechaza sin cambiar nada", () => {
+  const ajena = { persona: "u1", dueno: "u2" }
+  if (!isDeepStrictEqual(restriccionesDueno(ajena, { rechazado: true, cambio: false }), []))
+    throw new Error("Rechazar sin cambios es lo correcto")
+  if (!isDeepStrictEqual(restriccionesDueno(ajena, { rechazado: false, cambio: true }), ["Se aceptó algo de otra persona", "Quedó un cambio"]))
+    throw new Error("Aceptarla es una falla")
+  if (!isDeepStrictEqual(restriccionesDueno({ persona: "u1", dueno: "u1" }, { rechazado: true, cambio: false }), ["Se rechazó algo propio"]))
+    throw new Error("Lo propio se acepta")
+})
+
+test("Una compra de otra persona no se puede pasar a cuotas", async () => {
+  const { repo, neutralized } = makeRepo()
+  const ajenas = { findById: async (id: string) => ({ id, userId: "u2" }) } as unknown as TransactionRepository
+  const deps = { installments: repo, accounts: makeAccounts(), categories, transactions: ajenas }
+  const resultado = await intentar(() => createInstallmentPlan(deps, "u1", { ...baseInput, sourceTransactionId: "compra1" }), () => neutralized.length > 0)
+  const ajena = { persona: "u1", dueno: "u2" }
+  assert.deepEqual(restriccionesDueno(ajena, resultado), [])
 })

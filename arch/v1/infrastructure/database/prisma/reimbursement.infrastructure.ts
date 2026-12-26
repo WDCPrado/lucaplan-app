@@ -75,8 +75,8 @@ async function linkInTransaction(db: Prisma.TransactionClient, userId: string, i
   if (cents(expenseLinks._sum.amount) + cents(input.amount) > cents(expense.amount) ||
       cents(creditLinks._sum.amount) + cents(input.amount) > cents(credit.amount))
     throw new PluginRejection("La compensación excede el saldo libre del gasto o abono")
-  const settings = await budgetPeriodSettings(db)
-  const { year, month } = await currentBudgetPeriod({ periodSettings: settings }, expense.transactionDate.toISOString().slice(0, 10))
+  const settings = await budgetPeriodSettings(db, userId)
+  const { year, month } = await currentBudgetPeriod({ periodSettings: settings }, userId, expense.transactionDate.toISOString().slice(0, 10))
   const effect = { mode: settings.mode, year, month, categoryId: category.id, treatment: "automatic" }
   const linked = await db.expenseReimbursement.create({ data: {
     userId, expenseId: expense.id, creditId: credit.id, amount: input.amount,
@@ -224,14 +224,14 @@ export async function normalizeManualReimbursements(input: {
       include: { expense: { include: { category: true } }, budgetEffects: true },
     })
     if (rows.length !== new Set(input.reimbursementIds).size) throw new PluginReferenceError("reimbursementIds")
-    const settings = { ...await budgetPeriodSettings(db), mode: input.mode }
+    const settings = { ...await budgetPeriodSettings(db, input.userId), mode: input.mode }
     const changes = []
     for (const row of rows) {
       const current = row.budgetEffects.find(e => e.mode === input.mode)
       if (current?.treatment === "automatic") throw new PluginRejection("Un reembolso automático no se puede marcar como ajuste manual")
       if (!row.expense.category || row.expense.category.type !== "expense" || !row.expense.category.isActive)
         throw new PluginRejection("El gasto debe tener categoría de gasto activa")
-      const { year, month } = await currentBudgetPeriod({ periodSettings: settings }, row.expense.transactionDate.toISOString().slice(0, 10))
+      const { year, month } = await currentBudgetPeriod({ periodSettings: settings }, input.userId, row.expense.transactionDate.toISOString().slice(0, 10))
       const effect = { reimbursementId: row.id, mode: input.mode, year, month, categoryId: row.expense.categoryId!, treatment: "manual" }
       changes.push({ ...effect, amount: Number(row.amount), alreadyNormalized: !!current, budgetIncrease: 0 })
       if (input.apply && !current) await db.reimbursementBudgetEffect.create({ data: effect })

@@ -1,6 +1,6 @@
 // Período del presupuesto: mes calendario (débito) o ciclo de facturación de la tarjeta, más los
-// cierres corregidos a mano por mes. Preferencia GLOBAL de la app, como el ritmo y los umbrales:
-// la app tiene un usuario y hay un solo cierre por mes para todo el presupuesto.
+// cierres corregidos a mano por mes. Preferencia de cada persona, como el ritmo y los umbrales, con
+// un solo cierre por mes para todo su presupuesto.
 import type {
   ClosingOverrides,
   PeriodMode,
@@ -26,8 +26,8 @@ export class InvalidBudgetPeriodError extends Error {
 
 export interface BudgetPeriodRepository {
   /** `mode: null` = nunca se configuró; el caso de uso resuelve el valor por defecto. */
-  get(): Promise<{ mode: PeriodMode | null; overrides: ClosingOverrides; holidays?: string[] }>
-  setMode(mode: PeriodMode): Promise<void>
+  get(userId: string): Promise<{ mode: PeriodMode | null; overrides: ClosingOverrides; holidays?: string[] }>
+  setMode(userId: string, mode: PeriodMode): Promise<void>
   /** Fija el cierre de (year, month); `null` borra la corrección y vuelve al estimado. */
-  setClosing(year: number, month: number, date: string | null): Promise<void>
+  setClosing(userId: string, year: number, month: number, date: string | null): Promise<void>
 }

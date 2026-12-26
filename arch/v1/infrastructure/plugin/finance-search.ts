@@ -207,7 +207,7 @@ async function contextualViews(
   duplicateInstallment = false
 ) {
   if (!rows.length) return []
-  const settings = await getBudgetPeriod({ budgetPeriod: budgetPeriodRepository })
+  const settings = await getBudgetPeriod({ budgetPeriod: budgetPeriodRepository }, userId)
   const limits = await categoryRepository.listLimitsByUser(userId, settings.mode)
   const dates = [
     ...new Set(

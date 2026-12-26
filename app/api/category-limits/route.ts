@@ -10,7 +10,7 @@ export async function POST(req: Request) {
   const body = await req.json()
 
   return withUser(req, async (userId) => {
-      const scopedDeps = await financeForRequest(req)
+      const scopedDeps = await financeForRequest(req, userId)
     const parsed = categoryLimitSchema.parse({
       categoryId: body.categoryId,
       year: Number(body.year),

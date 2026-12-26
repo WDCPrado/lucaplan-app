@@ -6,9 +6,10 @@
 // plantilla produce crédito, cuotas, cupo internacional ni sobregiro — el único bucket que nace de
 // este adapter es `cash`. Una compra en dólares se cobra en pesos: el gasto es el "Monto CLP".
 //
-// Dos de las tres plantillas nombran el origen solo como "tu cuenta principal MACHBANK", sin
+// Varias plantillas nombran el origen solo como "tu cuenta principal MACHBANK", sin
 // número: van con la referencia `primary_checking`, que se resuelve fuera del parser.
 import type { BankEmailMessage } from "../../domain/finance/email-connection.domain.ts"
+import type { Money } from "../../domain/finance/money.ts"
 import {
   cleanupName,
   parseTransferDestination,
@@ -26,8 +27,8 @@ import {
 
 // Remitentes actuales y legacy. `contacto@` manda también marketing: el fail-closed no está en el
 // remitente sino en exigir asunto de la allowlist MÁS confirmación en el cuerpo.
-// `noreply@somosmach.com` (dominio anterior de MACH) solo trae abonos; entra para descartarlos con
-// su motivo propio en vez de que cuenten como correos ajenos al buzón. El legacy `contacto@mail.`
+// `noreply@somosmach.com` (dominio anterior de MACH) trae los giros en cajero y también abonos, que
+// se descartan con su motivo propio. El legacy `contacto@mail.`
 // también envía compras Visa Débito con asunto "Tu compra con MACH".
 export const MACHBANK_SENDERS = [
   "no-reply@mail.machbank.cl",
@@ -41,6 +42,8 @@ const SUBJECT_TRANSFERENCIA_PREFIX = "realizaste una transferencia a "
 // que cambiarlo o quitarlo no rompa el adapter.
 const SUBJECT_COMPRA_PREFIX = "tu compra con machbank"
 const SUBJECT_PAGO_PREFIX = "le pagaste a "
+const SUBJECT_BIP_PREFIX = "recarga bip!qr con mach"
+const SUBJECT_GIRO = "realizaste un giro con tarjeta"
 // Plata que entra: se reconoce para descartarla. Ver la regla universal del contrato.
 const SUBJECT_ABONO_PREFIX = "recibiste una transferencia de "
 
@@ -51,6 +54,12 @@ const SUBJECT_ABONO_PREFIX = "recibiste una transferencia de "
 function idDigits(raw: string | null, min: number): string | null {
   const digits = raw?.replace(/\D/g, "") ?? ""
   return digits.length >= min ? digits : null
+}
+
+// "Código de transacción MACH" es un UUID. Null si no viene completo: se cae al fallback de correo.
+function transactionCode(text: string): string | null {
+  const raw = labeled(text, "c[oó]digo de transacci[oó]n (?:machbank|mach)")
+  return raw?.match(/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i)?.[0].toLowerCase() ?? null
 }
 
 // Nombre que sigue al prefijo del asunto, que es más estable que la maqueta del cuerpo.
@@ -67,6 +76,20 @@ export function parseMachbankEmail(msg: BankEmailMessage): ParsedEmail {
   const subject = normalizeSubject(msg.subject)
   const text = htmlToText(msg.htmlBody)
   const date = parseDate(text, msg.receivedAt)
+  // Cargo de la cuenta principal en una plantilla que no numera cuenta ni tarjeta.
+  const mainAccountCharge = (amount: Money, description: string, txnId: string | null) =>
+    emailEvent({
+      date,
+      txnId,
+      tefId: null,
+      kind: "expense",
+      source: "cargo_cuenta",
+      amount,
+      description,
+      instrument: { kind: "primary_checking" },
+      paymentTarget: null,
+      msg,
+    })
 
   // Transferencia enviada a un tercero desde la cuenta principal.
   if (subject.startsWith(SUBJECT_TRANSFERENCIA_PREFIX)) {
@@ -107,6 +130,21 @@ export function parseMachbankEmail(msg: BankEmailMessage): ParsedEmail {
     subject.startsWith(SUBJECT_COMPRA_PREFIX) ||
     /^tu compra con mach(?:\s|$)/.test(subject)
   ) {
+    // Compra pagada desde la app: informa "Total" y ningún dato de tarjeta. Sale de la cuenta
+    // principal. Si menciona una tarjeta, manda la plantilla con los últimos 4.
+    if (
+      /detalle de tu compra\s+realizada con mach/i.test(text) &&
+      !/\bvisa\b|[uú]ltimos 4/i.test(text)
+    ) {
+      const amount = parseClp(labeled(text, "\\btotal") ?? "")
+      if (!amount) return { ok: false, reason: "sin_monto" }
+      return mainAccountCharge(
+        amount,
+        // Con el valor vacío, `labeled` devuelve la etiqueta siguiente.
+        cleanupName((labeled(text, "\\bcomercio") ?? "").replace(/^mensaje$/i, "")) ?? "Compra con MACH",
+        transactionCode(text)
+      )
+    }
     if (!/visa\s+d[eé]bito/i.test(text))
       return { ok: false, reason: "plantilla_desconocida" }
     // "Monto CLP" es lo cobrado. La plantilla trae antes "Monto (moneda original) $ 1 USD" y al pie
@@ -161,6 +199,27 @@ export function parseMachbankEmail(msg: BankEmailMessage): ParsedEmail {
       paymentTarget: null,
       msg,
     })
+  }
+
+  // Recarga de la tarjeta de transporte: la plata sale de MACH hacia la bip!.
+  if (subject.startsWith(SUBJECT_BIP_PREFIX)) {
+    if (!/detalle de tu recarga\s+realizada con mach/i.test(text))
+      return { ok: false, reason: "plantilla_desconocida" }
+    const amount = parseClp(labeled(text, "\\bmonto") ?? "")
+    if (!amount) return { ok: false, reason: "sin_monto" }
+    return mainAccountCharge(amount, "Recarga bip!QR", transactionCode(text))
+  }
+
+  // Giro en cajero. Su "Código de retiro" no se guarda: la identidad es la del correo.
+  if (subject.startsWith(SUBJECT_GIRO)) {
+    if (
+      !/acabas de realizar un giro con tarjeta/i.test(text) ||
+      !/cargo a tu cuenta principal/i.test(text)
+    )
+      return { ok: false, reason: "plantilla_desconocida" }
+    const amount = parseClp(labeled(text, "\\bmonto") ?? "")
+    if (!amount) return { ok: false, reason: "sin_monto" }
+    return mainAccountCharge(amount, "Giro en cajero", null)
   }
 
   if (subject.startsWith(SUBJECT_ABONO_PREFIX))

@@ -127,7 +127,7 @@ ejemplos en una revisión de tres meses del buzón, así que hasta tenerlos se o
 
 Remitentes permitidos (catálogo, clave `machbank`): `no-reply@mail.machbank.cl` (transferencias),
 `contacto@mail.machbank.cl` (compras y pagos, **también marketing**), `contacto@mail.somosmach.com`
-(compras antiguas) y `noreply@somosmach.com` (abonos antiguos). Que uno de ellos mande promociones no debilita nada: cada plantilla
+(compras antiguas) y `noreply@somosmach.com` (giros en cajero y abonos). Que uno de ellos mande promociones no debilita nada: cada plantilla
 exige asunto de la allowlist **y** confirmación en el cuerpo.
 
 MACHBANK se modela como **una cuenta principal CLP con su tarjeta Visa Débito**. No hay tarjeta de
@@ -138,6 +138,9 @@ crédito, cupos, cuotas, pago de tarjeta ni sobregiro: ninguna plantilla los pro
 | --- | --- | --- | --- | --- |
 | Realizaste una transferencia a *(destinatario)* | `transferencia` | Gasto o traspaso propio | Cuenta principal | Monto CLP (etiqueta `Monto`), destinatario del **asunto**, destino y `Código de confirmación`. |
 | Tu compra con MACHBANK 📲 o Tu compra con MACH 📲 | `cargo_cuenta` | Gasto | Cuenta corriente (últimos 4 de la Visa Débito) | `Comercio`, `Monto CLP`, últimos 4 e `Identificador Visa`. |
+| Tu compra con MACH, pagada desde la app | `cargo_cuenta` | Gasto | Cuenta principal | `Total`, `Comercio`, fecha y `Código de transaccion MACH`. No trae tarjeta. |
+| Recarga bip!QR con MACHBANK | `cargo_cuenta` | Gasto | Cuenta principal | `Monto`, `Fecha de Recarga` y `Código de transacción MACHBANK`. |
+| Realizaste un giro con tarjeta | `cargo_cuenta` | Gasto | Cuenta principal | `Monto` y `Fecha`. El `Código de retiro` no se guarda: la identidad es el `Message-ID`. |
 | Le pagaste a *(destinatario)* | `transferencia` | Gasto | Cuenta principal | Monto CLP de la frase `Le pagaste <monto> a <destinatario>` y el destinatario del asunto. Sin fecha ni ID propios: recepción y `Message-ID`. |
 | Recibiste una transferencia de *(remitente)* | — | **Descartado** (`abono_ignorado`) | — | Nada. El abono se registra al conciliar la cartola. |
 
@@ -152,7 +155,8 @@ Dos cosas que esta plantilla obliga a hacer bien:
 
 ### La cuenta principal, un instrumento sin número
 
-La transferencia y el pago directo nombran el origen solo como "tu cuenta principal MACHBANK". El
+La transferencia, el pago directo y el giro nombran el origen solo como "tu cuenta principal"; la
+recarga bip!QR y la compra desde la app, solo como "MACH". Ninguno trae número. El
 parser lo refiere tal cual (`primary_checking`) en vez de inventar dígitos, y la resolución contra
 los instrumentos confirmados exige que el vínculo tenga **exactamente una** cuenta corriente. Con
 cero o varias el movimiento se omite y suma a los omitidos del vínculo: elegir una escribiría el

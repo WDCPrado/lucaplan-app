@@ -6,6 +6,7 @@ export const pluginOAuthScopeSchema = z.enum([
   "offline_access",
   "finance:read",
   "finance:write",
+  "bank_notices:read",
 ])
 
 // oauth_query conserva la firma generada por Better Auth; el servidor la valida.

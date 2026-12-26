@@ -83,6 +83,9 @@ Remitentes permitidos (catálogo, clave `bancochile`): `enviodigital@bancochile.
 **Gasto** entra al presupuesto y se categoriza (con IA si no lo reclama una plantilla recurrente).
 **Interno** solo mueve saldos: fuera del presupuesto, fuera de la categorización.
 
+Un abono descartado se puede consultar desde el plugin, sin registrarlo:
+[Avisos del banco](plugin-luca-plan.md#avisos-del-banco).
+
 ### Motivos de omisión
 
 | Motivo | Cuándo |

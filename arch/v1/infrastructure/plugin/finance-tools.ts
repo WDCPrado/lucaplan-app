@@ -104,6 +104,8 @@ import {
   PluginRejection,
 } from "../../application/plugin-use-cases/plugin-tools.ts"
 import { InstallmentPlanNotFoundError } from "../../domain/finance/installment.domain.ts"
+import { listBankNotices } from "../../application/plugin-use-cases/bank-notices.ts"
+import { bankNoticesDeps, readBankNotices } from "./bank-notices.infrastructure.ts"
 import {
   getPluginTransaction,
   searchPluginTransactions,
@@ -206,7 +208,8 @@ async function assertCategoryNameFree(
 type Handlers = {
   [N in PluginToolName]: (
     userId: string,
-    input: Omit<PluginToolInput<N>, "operationId">
+    input: Omit<PluginToolInput<N>, "operationId">,
+    actor: PluginActor
   ) => Promise<unknown>
 }
 const handlers: Handlers = {
@@ -356,6 +359,8 @@ const handlers: Handlers = {
       dueDays,
     }
   },
+  lucaplan_consultar_avisos_banco: (userId, input, actor) =>
+    readBankNotices(actor, () => listBankNotices(bankNoticesDeps(), userId, input)),
   lucaplan_eliminar_categoria: async (userId, input) => {
     await deleteCategory(deps, userId, input.categoryId)
     return { ok: true }
@@ -526,9 +531,10 @@ export const pluginFinanceExecutor = {
     // El runner validó el esquema correspondiente antes de elegir el handler.
     const handler = handlers[name] as (
       userId: string,
-      input: Record<string, unknown>
+      input: Record<string, unknown>,
+      actor: PluginActor
     ) => Promise<unknown>
-    return pluginJson(await handler(actor.userId, args))
+    return pluginJson(await handler(actor.userId, args, actor))
   },
 }
 

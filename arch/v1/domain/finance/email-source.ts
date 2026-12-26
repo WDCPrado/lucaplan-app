@@ -39,6 +39,27 @@ export function assertNewInstruments(
   }
 }
 
+// Cuenta de una conexión anterior que vuelve a conectarse. Una terminación compartida no basta para
+// unir historias: se pide escribirla como antes.
+export function hiddenAccountFor<T extends { externalId: string | null }>(
+  incoming: Instrument | null,
+  hidden: T[]
+): T | null {
+  if (!incoming) return null
+  const matches = hidden.map((account) => {
+    const previous = instrumentFromExternalId(account.externalId)
+    return { account, previous, match: previous && compareInstrument(incoming, previous) }
+  })
+  const same = matches.find((m) => m.match === "same")
+  if (same) return same.account
+  const ref = matches.find((m) => m.match === "ambiguous")?.previous?.ref
+  if (ref)
+    throw new EmailSetupStateError(
+      `Ya conectaste antes la cuenta •••• ${ref.slice(-4)}. Escribe ${ref.length === 4 ? "solo sus últimos 4 dígitos" : "su número completo"} para recuperar su historia.`
+    )
+  return null
+}
+
 // Entre buzones solo se sugiere un cambio. Los pagos de cuenta principal sin número
 // se resuelven exclusivamente entre las cuentas del buzón que recibió el aviso.
 export function matchSource<T extends { mailboxId: string }>(

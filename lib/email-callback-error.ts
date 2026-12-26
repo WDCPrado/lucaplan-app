@@ -17,6 +17,8 @@ export function emailCallbackError(reason: string | null | undefined): string {
       return "Agrega una etiqueta para distinguir las cuentas del mismo banco."
     case "duplicate":
       return "Este banco ya está conectado a ese correo."
+    case "deletion":
+      return "Pediste borrar tus datos. Cancela la solicitud en Perfil para conectar tu correo."
     default:
       return "No se pudo conectar el correo. Intenta de nuevo."
   }

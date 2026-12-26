@@ -29,7 +29,7 @@ const faqs = [
   },
   {
     q: "¿Puedo desconectarme cuando quiera?",
-    a: "Sí. Al desconectar un banco se borran sus cuentas y movimientos importados. Si usas ese correo para otros bancos, la conexión sigue activa. El acceso se elimina al desconectar el buzón o su último banco. También puedes revocar el permiso en Google o Microsoft.",
+    a: "Sí. Al desconectar un banco dejamos de leer sus avisos y ocultamos sus cuentas; tus movimientos se conservan. Para borrar tu cuenta y todos tus datos, pídelo en Perfil: se borran a los 30 días y hasta entonces puedes cancelar. Si usas ese correo para otros bancos, la conexión sigue activa. El acceso se elimina al desconectar el buzón o su último banco. También puedes revocar el permiso en Google o Microsoft.",
   },
   {
     q: "¿Puedo instalarlo en mi propio servidor?",

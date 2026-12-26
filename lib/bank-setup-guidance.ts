@@ -143,6 +143,11 @@ export function scanGuidance(
   )
 }
 
+/** Qué pasa al desconectar un banco. */
+export const DISCONNECT_BANK =
+  "Dejaremos de leer sus avisos y ocultaremos sus cuentas. Tus movimientos se conservan, y si lo " +
+  "conectas de nuevo sus cuentas vuelven con su historia. Sus recurrentes y cuotas siguen en tu plan."
+
 /** "1 gasto" / "2 gastos": el conteo va en el texto, así que el plural también. */
 export function plural(n: number, singular: string, varios: string): string {
   return `${n} ${n === 1 ? singular : varios}`

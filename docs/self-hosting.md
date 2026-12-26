@@ -108,6 +108,7 @@ Programa aparte la [sincronización de feriados](../README.md#calendario-de-feri
 
 - `scripts/notify-due.ts` a las **00:00 UTC** (21:00 del día anterior en Chile durante UTC−3).
 - `scripts/follow-income.ts` a las **00:00 y 12:00 UTC**: actualiza el [tope que sigue al ingreso](product.md#capabilities-and-constraints) en el período en curso.
+- `scripts/delete-accounts.ts` **cada hora**: borra las cuentas cuya solicitud cumplió su plazo.
 - `POST http://app:3005/api/email-connection/renew` a las **00:00 y 12:00 UTC**, usando
   `OUTLOOK_RENEW_SECRET` como Bearer. Detecta errores HTTP y renovaciones parciales fallidas
   sin registrar el secreto ni respuestas del proveedor.
@@ -171,7 +172,7 @@ Si el último CI falla, se conserva la versión desplegada hasta corregirlo o re
 | Cambios | Servicios que se reconstruyen/recrean |
 | --- | --- |
 | `app/`, `components/`, `hooks/`, `public/`, configuración Next/PostCSS | `app` |
-| `scripts/local-cron.mjs`, `scripts/sync-email.ts`, `scripts/notify-due.ts`, `scripts/follow-income.ts` | `cron` |
+| `scripts/local-cron.mjs`, `scripts/sync-email.ts`, `scripts/notify-due.ts`, `scripts/follow-income.ts`, `scripts/delete-accounts.ts` | `cron` |
 | `arch/`, `lib/`, Prisma, Dockerfile, dependencias y otras rutas de runtime | `app` y `cron` |
 | Documentación, OpenSpec, tests, workflow y script de despliegue | Ninguno |
 | `compose.production.yml` | Se detiene para sincronización manual del manifiesto externo |

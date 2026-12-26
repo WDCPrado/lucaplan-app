@@ -296,7 +296,7 @@ test("La lectura incluye la huella completa de una cuenta conectada sin RUT ni d
       name: "Corriente",
       externalId: "email:bice:acct:12345678",
       cardLast4: "5678",
-      bank: { name: "BICE", provider: "bice" },
+      bank: { name: "BICE", provider: "bice", isActive: true },
     },
   ])
   const queries: Prisma.TransactionFindManyArgs[] = []

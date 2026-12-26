@@ -38,18 +38,18 @@ export async function readDirectory(db: DB, userId: string) {
         accountType: "checking",
         currency: "CLP",
         status: "active",
-        bank: { userId, isActive: true },
+        bank: { userId },
       },
       select: {
         id: true,
         name: true,
         externalId: true,
         cardLast4: true,
-        bank: { select: { name: true, provider: true } },
+        bank: { select: { name: true, provider: true, isActive: true } },
       },
     }),
   ])
-  const connected = accounts.map((a) => {
+  const own = accounts.map((a) => {
     const bankKey = a.bank.provider
     const prefix = "email:" + bankKey + ":acct:"
     const number =
@@ -62,15 +62,29 @@ export async function readDirectory(db: DB, userId: string) {
       bankKey,
       last4: number?.slice(-4) ?? a.cardLast4,
       numberHash: number ? numberHash(userId, number) : null,
+      active: a.bank.isActive,
     }
   })
+  const connected = own.filter((a) => a.active)
+  // Desconectada sigue siendo propia: el traspaso no es un gasto, pero tampoco mueve su saldo oculto.
+  const hidden = own.filter((a) => !a.active)
+  const recognized = hidden.flatMap(({ bankKey, numberHash, last4 }) =>
+    numberHash && last4 && !targets.some((t) => t.bankKey === bankKey && t.numberHash === numberHash)
+      ? [{ userId, bankKey, numberHash, last4, accountId: null }]
+      : []
+  )
   return transferDirectory(
     connected,
-    targets.filter(
-      (t) =>
-        !t.accountId ||
-        connected.some((a) => a.id === t.accountId && a.bankKey === t.bankKey)
-    ),
+    targets
+      .map((t) =>
+        hidden.some((a) => a.id === t.accountId) ? { ...t, accountId: null } : t
+      )
+      .filter(
+        (t) =>
+          !t.accountId ||
+          connected.some((a) => a.id === t.accountId && a.bankKey === t.bankKey)
+      )
+      .concat(recognized),
     rut?.value ?? null
   )
 }

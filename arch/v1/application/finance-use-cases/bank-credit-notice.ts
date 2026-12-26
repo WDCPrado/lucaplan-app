@@ -17,6 +17,7 @@ import {
   type EmailInstrumentRef,
   type EmailSkipReason,
 } from "./bank-email-map.ts"
+import { parseBiceDate } from "./bice-email-map.ts"
 
 export type CreditNotice = {
   type: "ingreso" | "devolucion" | "reversa"
@@ -39,13 +40,26 @@ function singleAmount(text: string): Money | null {
   return amounts[0]
 }
 
-// La cuenta que RECIBE. Si el aviso nombra un origen y no separa el destino, el número podría ser
-// de quien envió: no se adivina.
-function receivingAccount(text: string): string | null {
-  const destination = destinationSection(text)
-  if (destination) return parseAccountRef(destination)
-  return /\borigen\b/i.test(text) ? null : parseAccountRef(text)
+// Única cuenta que nombra el texto; con dos distintas no se sabe cuál es.
+function onlyAccount(text: string): string | null {
+  const refs = new Set(
+    [...text.matchAll(/cuenta[^\d$]{0,60}(\d[\d-]{3,})/gi)].map((m) => m[1].replace(/\D/g, ""))
+  )
+  return refs.size === 1 ? parseAccountRef(text) : null
 }
+
+// La cuenta que RECIBE. Si el aviso nombra de dónde viene la plata y no separa el destino, el número
+// podría ser de quien envió: no se adivina.
+function receivingAccount(text: string): string | null {
+  const destination = destinationSection(text)?.split(/\borigen\b/i)[0]
+  if (destination) return onlyAccount(destination)
+  return /\b(?:origen|desde|remitente)\b/i.test(text) ? null : onlyAccount(text)
+}
+
+// Sin plantilla conocida se exige que el banco diga que YA ocurrió, y se descarta lo que suena a
+// oferta, tope, solicitud o rechazo.
+const DONE = /\b(?:se (?:realiz[oó]|efectu[oó]|proces[oó]|abon[oó]|revers[oó]|anul[oó])|(?:te )?(?:abonamos|devolvimos|reembolsamos|reversamos)|(?:fue|hemos|ha sido) (?:reversad[oa]|anulad[oa]|devuelt[oa]|abonad[oa]|reembolsad[oa]))/i
+const NOT_A_FACT = /\bhasta\b|%|\btope\b|promoci|beneficio|rechazad|solicit|\bpodr[aá]s?\b|en proceso|pendiente/i
 
 export function parseCreditNotice(
   msg: BankEmailMessage,
@@ -54,7 +68,8 @@ export function parseCreditNotice(
 ): CreditNotice | null {
   const subject = normalizeSubject(msg.subject)
   const text = htmlToText(msg.htmlBody)
-  const base = { date: parseDate(text, msg.receivedAt), receivedAt: msg.receivedAt }
+  const date = (bank.key === "bice" ? parseBiceDate : parseDate)(text, msg.receivedAt)
+  const base = { date, receivedAt: msg.receivedAt }
   const externalId = (txnId: string | null) =>
     emailExternalId(txnId, null, msg.internetMessageId, msg.id)
 
@@ -86,14 +101,18 @@ export function parseCreditNotice(
     ? "reversa"
     : /\b(?:devoluci[oó]n|reembolso)\b/.test(subject) ? "devolucion" : null
   if (!type) return null
-  // Las promociones también dicen «devolución»: sin dígitos de una cuenta o tarjeta no hay aviso.
+  // Las promociones también dicen «devolución», a veces con los dígitos de la tarjeta.
+  if (!DONE.test(text) || NOT_A_FACT.test(`${subject}\n${text}`)) return null
   const amount = singleAmount(text)
-  const card = labeled(text, "[uú]ltimos 4 d[ií]gitos de la tarjeta")?.match(/^\d{4}$/)?.[0] ?? parseCardLast4(text)
-  const account = parseAccountRef(text)
-  if (!amount || (!card && !account)) return null
-  const instrument: EmailInstrumentRef =
-    account || bank.key === "machbank" // la tarjeta de MACH es de débito: identifica la cuenta
-      ? { kind: "checking", ref: (account ?? card)! }
+  const card = labeled(text, "[uú]ltimos 4 d[ií]gitos de la tarjeta")?.match(/^\d{4}$/)?.[0] ??
+    (/tarjeta/i.test(text) ? parseCardLast4(text) : null)
+  const account = onlyAccount(text)
+  // Con cuenta y tarjeta a la vez no se sabe cuál recibió la plata.
+  if (!amount || Boolean(card) === Boolean(account)) return null
+  const instrument: EmailInstrumentRef = account
+    ? { kind: "checking", ref: account }
+    : bank.key === "machbank" // su tarjeta es de débito: identifica la cuenta
+      ? { kind: "checking", ref: card! }
       : { kind: "credit_card", last4: card! }
   return {
     ...base, type, amount, instrument, knownTemplate: false,

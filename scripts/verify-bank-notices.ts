@@ -2,6 +2,7 @@
 // PostgreSQL, con un Gmail ficticio (WDC-259). Usa la base local de checks/auth.ts, ya sembrada.
 import assert from "node:assert/strict"
 import { createHash, randomBytes } from "node:crypto"
+import { readFileSync } from "node:fs"
 
 const db = new URL(process.env.DATABASE_URL ?? "http://missing")
 assert.ok(["localhost", "127.0.0.1"].includes(db.hostname) && db.pathname === "/card_correction_test", "usa la base local aislada")
@@ -63,11 +64,12 @@ const resource = `${origin}/api/mcp`
 const redirect_uri = "https://client.example.com/callback"
 
 // Conecta un asistente como lo hace un cliente MCP. `acepta` es lo que la persona dejó marcado.
-async function conectar(pide: string, acepta?: string) {
-  const { client_id } = await (await post("/oauth2/register", {
+// Con `registrado` reutiliza un asistente que ya estaba conectado.
+async function conectar(pide: string, acepta?: string, registrado?: string) {
+  const client_id: string = registrado ?? (await (await post("/oauth2/register", {
     client_name: "Asistente de prueba", redirect_uris: [redirect_uri], grant_types: ["authorization_code", "refresh_token"],
     response_types: ["code"], token_endpoint_auth_method: "none", scope: pide,
-  })).json()
+  })).json()).client_id
   const verifier = randomBytes(32).toString("base64url")
   const authorization = await post("/oauth2/authorize?" + new URLSearchParams({
     client_id, redirect_uri, response_type: "code", scope: pide, resource, state: "s",
@@ -123,21 +125,34 @@ try {
   ])
   const antes = await estado()
 
+  // --- Lo ya registrado puede pedir el permiso nuevo, sin recibirlo ---
+  const previa = await conectar(FINANZAS)
+  clientes.push(previa.client_id)
+  const VIEJOS = ["openid", "email", "offline_access", "finance:read", "finance:write"]
+  await prisma.oAuthResource.update({ where: { identifier: resource }, data: { allowedScopes: VIEJOS } })
+  await prisma.oAuthClient.update({ where: { clientId: previa.client_id }, data: { scopes: VIEJOS } })
+  const sql = readFileSync(new URL("../prisma/migrations/20261226060000_bank_notices_scope/migration.sql", import.meta.url), "utf8")
+  for (let vez = 0; vez < 2; vez++)
+    for (const sentencia of sql.replace(/^--.*$/gm, "").split(";").filter((s) => s.trim())) await prisma.$executeRawUnsafe(sentencia)
+  const { scopes } = await prisma.oAuthClient.findUniqueOrThrow({ where: { clientId: previa.client_id } })
+  assert.deepEqual(scopes, [...VIEJOS, "bank_notices:read"])
+
   // --- El permiso se acepta aparte ---
   const sinMarcar = await conectar(`${FINANZAS} bank_notices:read`, FINANZAS)
-  const previa = await conectar(FINANZAS)
-  clientes.push(sinMarcar.client_id, previa.client_id)
+  clientes.push(sinMarcar.client_id)
+  let pedido = ""
   for (const { token } of [sinMarcar, previa]) {
     const { result } = await consultar(token)
     assert.equal(result.isError, true)
     assert.match(result._meta["mcp/www_authenticate"][0], /insufficient_scope/)
-    assert.match(result._meta["mcp/www_authenticate"][0], /scope="bank_notices:read"/)
+    pedido = /scope="([^"]*)"/.exec(result._meta["mcp/www_authenticate"][0])![1]
+    assert.deepEqual(pedido.split(" ").sort(), ["bank_notices:read", ...FINANZAS.split(" ")].sort())
   }
   assert.equal(usados.size, 0, "sin permiso no se abre ningún correo")
 
   // --- Con permiso: lo propio, y nada más ---
-  const { token, client_id } = await conectar(`${FINANZAS} bank_notices:read`)
-  clientes.push(client_id)
+  // La conexión anterior pide exactamente lo que le indicó el rechazo.
+  const { token, client_id } = await conectar(pedido, undefined, previa.client_id)
   const { result } = await consultar(token, { type: "ingreso" })
   assert.ok(!result.isError, result.content?.[0]?.text)
   const { items, total, withheld } = result.structuredContent.result

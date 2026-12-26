@@ -127,7 +127,7 @@ export function ConsentForm({
               <strong className="font-semibold text-foreground">
                 Consultar los avisos de tu banco (opcional).
               </strong>{" "}
-              {clientName} podrá ver fecha, monto, comercio y cuenta de los
+              {clientName} podrá ver fecha, monto, comercio o persona y cuenta de los
               avisos que tus bancos conectados envían a tu correo. No verá el
               correo completo ni otros mensajes.
             </span>

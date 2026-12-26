@@ -35,6 +35,7 @@ export const bankNoticesDeps = (): BankNoticesDeps => ({
 
 // La constancia usa el registro de operaciones del plugin: quién, qué conexión, cuándo y cuántos
 // avisos salieron. Nunca fechas consultadas, montos, comercios ni cuentas.
+// ponytail: el candado vive en el proceso; con dos réplicas el tope podría pasarse por una consulta.
 export async function readBankNotices<T extends { items: unknown[] }>(
   { userId, clientId }: PluginActor,
   read: () => Promise<T>

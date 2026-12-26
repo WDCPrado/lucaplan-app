@@ -96,13 +96,14 @@ function assertRange({ from, to }: BankNoticesInput, today: string) {
 }
 
 // El nombre del comercio o de la contraparte lo escribe un tercero: sin enlaces, correos, números
-// largos (cuentas, RUT, códigos) ni símbolos de marcado, y corto.
+// largos (cuentas, RUT, códigos) ni símbolos de marcado, y corto. Los símbolos se quitan antes que
+// los números: si no, «123_456» se partiría en dos trozos que parecen cortos.
 export function safeText(raw: string): string {
   return raw
     .normalize("NFKC")
-    .replace(/https?:\S+|www\.\S+|\S+@\S+/gi, " ")
-    .replace(/\d(?:[\d.\s-]*\d){3,}(?:-?[kK]\b)?/g, " ")
+    .replace(/https?:\S+|\S+@\S+|\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b(?:\/\S*)?/gi, " ")
     .replace(/[^\p{L}\p{N} .,&'*•!/()+-]/gu, " ")
+    .replace(/\d(?:[\s.,&'*•!/()+-]*\d){3,}(?:-?[kK]\b)?/g, " ")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 60)
@@ -135,28 +136,40 @@ function accountFor(ref: EmailInstrumentRef, accounts: EmailStoredAccount[]) {
   return matches.length === 1 ? matches[0] : null
 }
 
-// Qué hay en Luca Plan para ese aviso. Solo la identidad exacta dice «importado»; un movimiento
-// parecido es una pista que la persona confirma.
-function ledgerOf(
-  notice: Notice,
-  accountId: string,
-  txs: Transaction[]
-): { status: BankNoticeStatus; movementIds: string[] } {
-  const ids = [notice.externalId, `${notice.externalId}:card`]
-  const own = txs.filter((t) => t.accountId === accountId)
-  const exact = own.filter((t) => t.externalId && ids.includes(t.externalId))
-  if (exact.length) return { status: "importado", movementIds: exact.map((t) => t.id) }
-  const entra = ["ingreso", "devolucion", "reversa"].includes(notice.type)
-  const similar = own.filter((t) =>
-    !t.externalId?.startsWith("email:") &&
-    t.status === "confirmed" &&
-    (notice.type === "pago" || t.direction === (entra ? "credit" : "debit")) &&
-    t.amount.toString() === notice.amount.toString() &&
-    Math.abs(t.date.getTime() - notice.date.getTime()) <= LATE_DAYS * DAY
-  )
-  return similar.length
-    ? { status: "posible_registro", movementIds: similar.map((t) => t.id) }
-    : { status: "no_registrado", movementIds: [] }
+type Found = { notice: Notice; account: EmailStoredAccount; bankName: string }
+type Ledger = { status: BankNoticeStatus; movementIds: string[] }
+
+// Qué hay en Luca Plan para cada aviso. Solo la identidad exacta dice «importado»; un movimiento
+// parecido es una pista que la persona confirma. Cada movimiento responde por UN aviso: con dos
+// abonos iguales y uno registrado, el otro tiene que aparecer como faltante.
+function ledgerOf(found: Found[], txs: Transaction[]): Map<Found, Ledger> {
+  const result = new Map<Found, Ledger>()
+  const taken = new Set<string>()
+  for (const f of found) {
+    const ids = [f.notice.externalId, `${f.notice.externalId}:card`]
+    const exact = txs.filter((t) => t.accountId === f.account.id && t.externalId && ids.includes(t.externalId))
+    if (!exact.length) continue
+    exact.forEach((t) => taken.add(t.id))
+    result.set(f, { status: "importado", movementIds: exact.map((t) => t.id) })
+  }
+  const pairs = found.filter((f) => !result.has(f)).flatMap((f) => {
+    const entra = ["ingreso", "devolucion", "reversa"].includes(f.notice.type)
+    return txs
+      .filter((t) =>
+        t.accountId === f.account.id &&
+        (f.notice.type === "pago" || t.direction === (entra ? "credit" : "debit")) &&
+        t.amount.toString() === f.notice.amount.toString()
+      )
+      .map((t) => ({ f, t, gap: Math.abs(t.date.getTime() - f.notice.date.getTime()) }))
+      .filter(({ gap }) => gap <= LATE_DAYS * DAY)
+  }).sort((a, b) => a.gap - b.gap)
+  for (const { f, t } of pairs) {
+    if (taken.has(t.id) || result.has(f)) continue
+    taken.add(t.id)
+    result.set(f, { status: "posible_registro", movementIds: [t.id] })
+  }
+  for (const f of found) if (!result.has(f)) result.set(f, { status: "no_registrado", movementIds: [] })
+  return result
 }
 
 export async function listBankNotices(
@@ -184,7 +197,7 @@ export async function listBankNotices(
   const until = new Date(Math.min(now.getTime(), Date.parse(input.to) + (LATE_DAYS + 1) * DAY))
   const unavailable = new Set<string>()
   const withheld = { unassigned: 0, unrecognized: 0 }
-  const found = new Map<string, { notice: Notice; account: EmailStoredAccount; bankName: string }>()
+  const found = new Map<string, Found>()
 
   for (const mailbox of new Map(links.map((l) => [l.mailboxId, l.mailbox])).values()) {
     const here = connected.filter((c) => c.link.mailboxId === mailbox.id)
@@ -202,12 +215,12 @@ export async function listBankNotices(
       const bank = routeEmail(msg, registry)
       if (!bank || !banks.includes(bank)) continue // no es de un banco conectado en este correo
       const notice = readNotice(msg, registry)
+      const day = notice ? dayOf(notice.date) : todayKey(msg.receivedAt)
+      if (day < input.from || day > input.to) continue
       if (!notice) {
         withheld.unrecognized++
         continue
       }
-      const day = dayOf(notice.date)
-      if (day < input.from || day > input.to) continue
       const sources = connected.filter((c) => c.link.bankProvider === bank.key)
       const owner = sourceForEvent(sources, mailbox.id, notice)
       const source = sources.find((c) => c.link === owner && c.link.mailboxId === mailbox.id)
@@ -225,8 +238,9 @@ export async function listBankNotices(
         start: addDays(input.from, -LATE_DAYS), end: addDays(input.to, LATE_DAYS),
       })
     : []
-  const items = [...found.values()]
-    .map(({ notice, account, bankName }) => ({
+  const ledger = ledgerOf([...found.values()], txs)
+  const items = [...ledger]
+    .map(([{ notice, account, bankName }, registro]) => ({
       noticeId: deps.opaque(`${userId}:${account.id}:${notice.externalId}`),
       evidence: "aviso_correo" as const,
       type: notice.type,
@@ -236,7 +250,7 @@ export async function listBankNotices(
       bank: bankName,
       account: { id: account.id, last4: last4Of(account) },
       knownTemplate: notice.knownTemplate,
-      ...ledgerOf(notice, account.id, txs),
+      ...registro,
     }))
     .filter((n) =>
       (!input.accountId || n.account.id === input.accountId) &&

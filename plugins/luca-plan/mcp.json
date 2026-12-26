@@ -18,7 +18,8 @@
               "email",
               "offline_access",
               "finance:read",
-              "finance:write"
+              "finance:write",
+              "bank_notices:read"
             ]
           }
         }

@@ -126,6 +126,15 @@ test("Un abono parecido en Luca Plan se informa como posible, nunca como importa
   assert.equal(importada.status, "importado")
 })
 
+test("Con dos abonos iguales y uno registrado, el otro aparece como faltante", async () => {
+  const correos = [abono("Ana Pérez", "$50.000", "111111111111"), abono("Ana Pérez", "$50.000", "222222222222")]
+  const { consultar } = mundo({ ana: { accounts: [cuenta("a-ana", "4321")], correos, txs: [movimiento({ status: "pending" })] } })
+  const salida = await consultar("ana")
+  assert.deepEqual(restriccionesConsulta(PROPIO, salida), [])
+  assert.deepEqual(salida.items.map((i) => i.status).sort(), ["no_registrado", "posible_registro"])
+  assert.equal((await consultar("ana", { status: "no_registrado" })).total, 1)
+})
+
 test("Un remitente falso y un correo personal no se muestran ni se cuentan", async () => {
   const falso = { ...abono(), from: "noreply@somosmach.com.example.test" }
   const personal = correo({ from: "amiga@example.test", subject: "Recibiste una transferencia de Ana", htmlBody: "Acabas de recibir una transferencia. Monto $1.000" })
@@ -168,15 +177,17 @@ test("Con varias cuentas, el aviso sin número se cuenta pero no se muestra; el 
 test("La devolución exige un solo monto y los dígitos de la cuenta; la promoción no entra", async () => {
   const aviso = (subject: string, htmlBody: string) => correo({ from: "contacto@mail.machbank.cl", subject, htmlBody })
   const { consultar } = mundo({ ana: { accounts: [cuenta("a-ana", "4321")], correos: [
-    aviso("Devolución de tu compra", tabla([["Monto", "$ 9.990"], ["Últimos 4 dígitos de la tarjeta", "4321"], ["Fecha", "21/12/2026"]])),
-    aviso("Reversa de tu compra", tabla([["Monto", "$ 1.000"], ["Últimos 4 dígitos de la tarjeta", "4321"]])),
+    aviso("Devolución de tu compra", "<p>Se realizó la devolución</p>" + tabla([["Monto", "$ 9.990"], ["Últimos 4 dígitos de la tarjeta", "4321"], ["Fecha", "21/12/2026"]])),
+    aviso("Reversa de tu compra", "<p>Tu compra fue reversada</p>" + tabla([["Monto", "$ 1.000"], ["Últimos 4 dígitos de la tarjeta", "4321"]])),
     aviso("¡20% de devolución en tus compras!", "<p>Hasta $20.000 de devolución</p>"),
-    aviso("Devolución", tabla([["Monto", "$ 1.000"], ["Tope", "$ 5.000"], ["Últimos 4 dígitos de la tarjeta", "4321"]])),
+    aviso("20% de devolución en restaurantes", "<p>Con tu tarjeta terminada en 4321 recibe hasta $20.000</p>"),
+    aviso("Solicitud de anulación rechazada", "<p>No se realizó la anulación por $20.000 de tu tarjeta terminada en 4321</p>"),
+    aviso("Devolución", "<p>Se realizó la devolución</p>" + tabla([["Monto", "$ 1.000"], ["Otro", "$ 5.000"], ["Últimos 4 dígitos de la tarjeta", "4321"]])),
   ] } })
   const salida = await consultar("ana")
   assert.deepEqual(restriccionesConsulta(PROPIO, salida), [])
   assert.deepEqual(salida.items.map((i) => [i.type, i.amount.toString(), i.knownTemplate]), [["devolucion", "9990 CLP", false], ["reversa", "1000 CLP", false]])
-  assert.equal(salida.withheld.unrecognized, 2)
+  assert.equal(salida.withheld.unrecognized, 4)
 })
 
 test("En un abono de otro banco no se toma la cuenta de quien envió la plata", async () => {
@@ -186,8 +197,15 @@ test("En un abono de otro banco no se toma la cuenta de quien envió la plata", 
   const salida = await consultar("Abono por $ 9.000 en cuenta terminada en 2345 el 20/12/2026.")
   assert.deepEqual(restriccionesConsulta(PROPIO, salida), [])
   assert.equal(salida.items[0].amount.toString(), "9000 CLP")
-  const conOrigen = await consultar("Abono por $ 9.000. Cuenta de origen terminada en 2345. 20/12/2026")
-  assert.deepEqual([conOrigen.total, conOrigen.withheld.unrecognized], [0, 1])
+  for (const dudoso of [
+    "Abono por $ 9.000. Cuenta de origen terminada en 2345. 20/12/2026",
+    "Recibiste $ 9.000 desde la cuenta terminada en 2345 a tu cuenta terminada en 8888",
+    "Recibiste $ 9.000. Cuenta terminada en 2345. Cuenta terminada en 8888",
+    "<p>Monto $ 9.000</p><p>Destino: Ana</p><p>Origen</p><p>Cuenta terminada en 2345</p>",
+  ]) {
+    const { total, withheld } = await consultar(dudoso)
+    assert.deepEqual([total, withheld.unrecognized], [0, 1], dudoso)
+  }
 })
 
 test("Las páginas recorren todos los avisos una vez, en orden y sin repetir", async () => {
@@ -230,5 +248,7 @@ test("El texto que escribe un tercero sale corto, sin enlaces, correos ni númer
   const salida = await consultar("ana")
   assert.deepEqual(restriccionesConsulta({ cuentas: ["a-ana"], prohibido: ["https", "@", "<", "`", "\u202e", "x".repeat(61)] }, salida), [])
   assert.equal(safeText("LIDER EXPRESS 12"), "LIDER EXPRESS 12")
-  assert.doesNotMatch(safeText("Ana 12.345.678-9 clave 123456"), /12\.345|123456/)
+  for (const largo of ["Ana 12.345.678-9", "CTA 123_456_789", "12/34/56/78", "clave 123456"])
+    assert.doesNotMatch(safeText(largo), /\d/, largo)
+  assert.equal(safeText("Ana sitio.cl/x"), "Ana")
 })

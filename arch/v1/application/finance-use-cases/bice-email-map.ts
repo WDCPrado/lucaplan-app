@@ -71,7 +71,7 @@ const MESES = [
 // Fecha del movimiento al pie de la plantilla: "28 Jul 2026, 17:12" | "03 ago 2026 - 09:15 h".
 // Sin ella, la de recepción. La letra chica escribe los meses completos y con "de" ("31 de agosto
 // de 2026"), que este patrón no acepta: pide día, mes abreviado y año seguidos.
-function parseBiceDate(text: string, receivedAt: Date): Date {
+export function parseBiceDate(text: string, receivedAt: Date): Date {
   const m = text.match(
     /\b(\d{1,2})\s+(ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)[a-z]*\.?\s+(\d{4})\b/i
   )

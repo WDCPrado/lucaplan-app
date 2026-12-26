@@ -7,10 +7,12 @@ import type { BudgetPeriodDeps } from "./budget-period-use-cases.ts"
 import {
   type Account,
   type AccountRepository,
+  type CategoryRepository,
   type TransactionRepository,
   type Transaction,
   type Direction,
   AccountNotFoundError,
+  CategoryNotFoundError,
   NotOwnerError,
   ConnectedAccountReadOnlyError,
 } from "../../domain/finance/finance.domain.ts"
@@ -84,13 +86,18 @@ export function deleteRejection(
 }
 
 export async function updateTransaction(
-  deps: Deps,
+  deps: Deps & { categories: CategoryRepository },
   userId: string,
   input: UpdateTransactionInput
 ): Promise<Transaction> {
   const { tx } = await loadEditable(deps, userId, input.transactionId)
   if (!input.categoryId && tx.recurringTemplateId)
     throw new RecurringCategoryRequiredError()
+  if (input.categoryId && input.categoryId !== tx.categoryId) {
+    const category = await deps.categories.findById(input.categoryId)
+    if (!category) throw new CategoryNotFoundError(input.categoryId)
+    if (category.userId !== userId) throw new NotOwnerError()
+  }
   // Conserva la moneda del movimiento: uno en USD en una tarjeta CLP sigue en USD (sin conversión).
   const amount = Money.of(input.amount, tx.amount.currency)
   // Movimiento de una cuota: la categoría es del plan (no puede quedar sin ella) y el monto es un

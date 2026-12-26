@@ -1139,7 +1139,7 @@ test("el ritmo semanal usa el modo capturado aunque cambie la configuración", a
       setMode: async () => {}, setClosing: async () => {},
     },
   }
-  const scoped = await scopeBudgetPeriod(deps)
+  const scoped = await scopeBudgetPeriod(deps, "u1")
   const pace = { frequency: "weekly" as const, today: "2026-08-15" }
   const expected = await getBudgetView(scoped, "u1", 2026, 8, pace)
   mode = "calendar"
@@ -1863,7 +1863,7 @@ test("pres-detalle-cuadra: el detalle de Hogar dice el mismo comprometido y «li
     categories: { ...base.categories, findById: async (id: string) => (id === "c-hogar" ? cat("c-hogar", "expense", "Hogar") : null) },
     transactions: {
       ...base.transactions,
-      listByCategoryPeriod: async (categoryId: string, range: PeriodRange) =>
+      listByCategoryPeriod: async (_userId: string, categoryId: string, range: PeriodRange) =>
         txs.filter((t) => t.categoryId === categoryId && inRange(t.date, range)),
     },
     accounts: { listByUser: async () => [] },

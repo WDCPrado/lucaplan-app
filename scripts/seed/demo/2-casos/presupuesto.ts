@@ -112,7 +112,7 @@ export async function seed(ctx: DemoContext) {
       origin: "email", creditKind: "reimbursement",
     },
   })
-  const { overrides } = await budgetPeriodSettings(prisma)
+  const { overrides } = await budgetPeriodSettings(prisma, userId)
   await prisma.expenseReimbursement.create({
     data: {
       userId, expenseId: cena.id, creditId: credito.id, amount: 20000,

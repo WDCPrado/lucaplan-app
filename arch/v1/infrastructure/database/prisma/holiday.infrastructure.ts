@@ -1,6 +1,6 @@
 import { fetchHolidays } from "../../http/holidays/boostr.ts"
 import { prisma } from "./client.ts"
-import { realignPendingCardItems } from "./budget-period.infrastructure.ts"
+import { budgetPeriodSettings, realignPendingCardItems } from "./budget-period.infrastructure.ts"
 import { runFollowIncome } from "./follow-income.infrastructure.ts"
 import { todayKey } from "../../../../shared/today.ts"
 
@@ -13,10 +13,15 @@ export async function syncHolidays() {
       await db.holiday.upsert({ where: { date: new Date(day.date) }, create: { date: new Date(day.date), name: day.name }, update: { name: day.name } })
     }
     let adjusted = 0
-    for (const y of [year, year + 1]) {
-      for (let month = 1; month <= 12; month++) {
-        adjusted += (await realignPendingCardItems(db, y, month)).count
-      }
+    // El cierre corregido es de cada persona: sus cuotas se mueven con el suyo.
+    const owners = await db.installmentPlan.findMany({
+      where: { kind: "card", completedAt: null }, distinct: ["userId"], select: { userId: true },
+    })
+    for (const { userId } of owners) {
+      const settings = await budgetPeriodSettings(db, userId)
+      for (const y of [year, year + 1])
+        for (let month = 1; month <= 12; month++)
+          adjusted += (await realignPendingCardItems(db, userId, settings, y, month)).count
     }
     return adjusted
   }, { isolationLevel: "Serializable", timeout: 60000 })

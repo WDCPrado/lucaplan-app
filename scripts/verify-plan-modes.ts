@@ -68,8 +68,8 @@ try {
   const { alignGlobalLimit, setMonthlyBudgetFollowing } = await import("../arch/v1/application/finance-use-cases/follow-income.ts")
   const { planTotal } = await import("../lib/plan-total.ts")
   const base = { budgetPeriod: undefined, accounts: accountRepository, banks: bankRepository, categories: categoryRepository, monthlyBudgets: monthlyBudgetRepository, transactions: transactionRepository, exchangeRates: { clpPerUsdAt: async () => 950 } }
-  const debit = await scopeBudgetPeriod(base, "calendar")
-  const credit = await scopeBudgetPeriod(base, "card_cycle")
+  const debit = await scopeBudgetPeriod(base, "plan-modes", "calendar")
+  const credit = await scopeBudgetPeriod(base, "plan-modes", "card_cycle")
   // WDC-183: el cobro histórico quedó como abono de ingreso (backfill) y el ingreso sale de los abonos.
   const legacy = await prisma.transaction.findUniqueOrThrow({ where: { id: "legacy" } })
   assert.deepEqual([legacy.origin, legacy.creditKind], ["legacy", "income"])

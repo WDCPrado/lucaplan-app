@@ -19,7 +19,7 @@ export default async function RecurringPage() {
 
   const userId = session.user.id
   // Mes del presupuesto en curso según el modo (calendario o ciclo de la tarjeta).
-  const now = await currentBudgetPeriod(financePageDeps, todayKey())
+  const now = await currentBudgetPeriod(financePageDeps, userId, todayKey())
   const [templates, plans, accounts, budget] = await Promise.all([
     listRecurringView(financePageDeps, userId),
     listInstallmentsView(financePageDeps, userId),

@@ -12,7 +12,7 @@ export async function GET(
 ) {
   const { id } = await ctx.params
   return withUser(req, async (userId) => {
-    const { year, month } = await periodOf(req)
+    const { year, month } = await periodOf(req, userId)
     return getCategoryDetail(financeDeps, userId, id, year, month)
   })
 }

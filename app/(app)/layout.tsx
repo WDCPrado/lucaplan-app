@@ -39,7 +39,7 @@ export default async function AppLayout({
   const userId = session.user.id
   // El período en curso, como lo calcula el Inicio: el marco lo muestra en el MonthNav deshabilitado
   // de las vistas sin selector de mes.
-  const { mode, overrides, holidays } = await getBudgetPeriod(financeDeps)
+  const { mode, overrides, holidays } = await getBudgetPeriod(financeDeps, userId)
   const now = periodOfDay(todayKey(), mode, overrides, holidays)
   // Los topes del slider de monto de la búsqueda global, que vive en el marco.
   const [accounts, budget, amountBounds, { settings, stored }, deletion] =

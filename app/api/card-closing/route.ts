@@ -17,9 +17,9 @@ export async function PUT(req: Request) {
       { error: "date debe ser YYYY-MM-DD o null" },
       { status: 400 }
     )
-  return withUser(req, async () => {
-    const result = await setCardClosing(financeDeps, Number(body?.year), Number(body?.month), date)
-    await runFollowIncome()
+  return withUser(req, async (userId) => {
+    const result = await setCardClosing(financeDeps, userId, Number(body?.year), Number(body?.month), date)
+    await runFollowIncome(userId)
     return result
   })
 }

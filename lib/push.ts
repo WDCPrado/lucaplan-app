@@ -68,6 +68,42 @@ export async function enablePush(vapidPublicKey: string): Promise<EnableResult> 
   }
 }
 
+// Sin service worker registrado `ready` no resuelve nunca: no puede frenar el cierre de sesión.
+async function currentSubscription() {
+  if (!pushSupported()) return null
+  const reg = await navigator.serviceWorker.getRegistration()
+  return (await reg?.pushManager.getSubscription()) ?? null
+}
+
+/**
+ * Al entrar: los avisos de este dispositivo pasan a ser de quien tiene la sesión. Sin esto, en un
+ * dispositivo compartido seguirían llegando los de la persona anterior.
+ */
+export async function claimPush(): Promise<void> {
+  const sub = await currentSubscription().catch(() => null)
+  if (!sub) return
+  await fetch("/api/push", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(sub.toJSON()),
+  }).catch(() => {})
+}
+
+/**
+ * Antes de cerrar sesión (necesita la sesión): este dispositivo deja de recibir los avisos de la
+ * cuenta. El permiso del navegador se conserva y `claimPush` los retoma al volver a entrar.
+ */
+export async function releasePush(): Promise<void> {
+  const sub = await currentSubscription().catch(() => null)
+  if (!sub) return
+  await fetch("/api/push", {
+    method: "DELETE",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ endpoint: sub.endpoint }),
+    signal: AbortSignal.timeout(5_000),
+  }).catch(() => {})
+}
+
 /** Da de baja este dispositivo (servidor y navegador). */
 export async function disablePush(): Promise<boolean> {
   if (!pushSupported()) return false

@@ -26,7 +26,7 @@ export async function setMonthlyBudget(
   if (!Number.isInteger(year) || year < 2000 || year > 2100)
     throw new InvalidMonthlyBudgetError("Año inválido")
   return deps.monthlyBudgets.set({
-    mode: (await getBudgetPeriod(deps)).mode,
+    mode: (await getBudgetPeriod(deps, userId)).mode,
     userId,
     year,
     month,

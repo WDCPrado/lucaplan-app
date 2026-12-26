@@ -229,7 +229,7 @@ const handlers: Handlers = {
   lucaplan_crear_cuenta: (userId, input) => createAccount(deps, userId, input),
   lucaplan_listar_categorias: (userId) => deps.categories.listByUser(userId),
   lucaplan_resumen_mes: async (userId, input) => {
-    const range = await rangeOf(deps, input.year, input.month)
+    const range = await rangeOf(deps, userId, input.year, input.month)
     const [summary, totals] = await Promise.all([
       getMonthlySummary(deps, userId, input.year, input.month),
       prisma.transaction.groupBy({
@@ -322,9 +322,9 @@ const handlers: Handlers = {
   lucaplan_eliminar_cuenta: (userId, input) =>
     deleteManualAccount(deletionDeps, userId, input),
   lucaplan_planificar_periodo: async (userId, input) => {
-    const scopedDeps = await scopeBudgetPeriod(deps)
+    const scopedDeps = await scopeBudgetPeriod(deps, userId)
     const plan = await getPeriodPlan(scopedDeps, userId, input.year, input.month)
-    const periodConfig = await getBudgetPeriod(scopedDeps)
+    const periodConfig = await getBudgetPeriod(scopedDeps, userId)
     if (periodConfig.mode !== "card_cycle") return plan
     const previousYear = input.month === 1 ? input.year - 1 : input.year
     const previousMonth = input.month === 1 ? 12 : input.month - 1
@@ -339,16 +339,16 @@ const handlers: Handlers = {
       },
     }
   },
-  lucaplan_ver_configuracion: async () => {
+  lucaplan_ver_configuracion: async (userId) => {
     const [period, paceFrequency, budgetAlerts, dueDays] = await Promise.all([
-      getBudgetPeriod(deps),
-      getPaceFrequency(deps),
-      listBudgetAlerts(deps),
-      getDueDays(deps),
+      getBudgetPeriod(deps, userId),
+      getPaceFrequency(deps, userId),
+      listBudgetAlerts(deps, userId),
+      getDueDays(deps, userId),
     ])
     return {
       scope:
-        "Configuración común a toda la instalación de Luca Plan (la que usan la app, los cálculos y las notificaciones). Solo lectura desde el chat: se cambia en Configuración",
+        "Configuración de esta persona en Luca Plan (la que usan la app, los cálculos y las notificaciones). Solo lectura desde el chat: se cambia en Configuración",
       periodMode: period.mode,
       closingOverrides: period.overrides,
       paceFrequency,
@@ -361,10 +361,10 @@ const handlers: Handlers = {
     return { ok: true }
   },
   lucaplan_medidor_financiero: async (userId, input) => {
-    const scopedDeps = await scopeBudgetPeriod(deps)
+    const scopedDeps = await scopeBudgetPeriod(deps, userId)
     const [budget, range, summary] = await Promise.all([
       getBudgetView(scopedDeps, userId, input.year, input.month),
-      rangeOf(scopedDeps, input.year, input.month),
+      rangeOf(scopedDeps, userId, input.year, input.month),
       getMonthlySummary(scopedDeps, userId, input.year, input.month),
     ])
     return {
@@ -485,7 +485,7 @@ const handlers: Handlers = {
       })
       if (!source) throw new NotOwnerError()
     }
-    const settings = await getBudgetPeriod(deps)
+    const settings = await getBudgetPeriod(deps, userId)
     const creationDeps = input.kind === "card"
       ? { ...deps, cardClosingOverrides: settings.overrides, cardHolidays: settings.holidays }
       : deps

@@ -67,12 +67,12 @@ async function toDTOs(
   period: { year?: number; month?: number },
   opts: Opts
 ): Promise<IncomeSourceDTO[]> {
-  const scoped = await scopeBudgetPeriod(deps)
+  const scoped = await scopeBudgetPeriod(deps, userId)
   const today = opts.today ?? todayKey()
-  const current = await currentBudgetPeriod(scoped, today)
+  const current = await currentBudgetPeriod(scoped, userId, today)
   const year = period.year ?? current.year
   const month = period.month ?? current.month
-  const range = await rangeOf(scoped, year, month)
+  const range = await rangeOf(scoped, userId, year, month)
   const [txs, categories] = await Promise.all([
     deps.transactions.listByUserPeriod(userId, range),
     deps.categories.listByUser(userId),

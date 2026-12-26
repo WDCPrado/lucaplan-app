@@ -150,14 +150,6 @@ export type CardForm = {
   movementCount?: number
 }
 
-// Lo que se pierde al desconectar un banco: sus cuentas arrastran lo que el usuario creó sobre ellas.
-type Dependents = {
-  accounts: number
-  movements: number
-  recurring: number
-  installments: number
-}
-
 const nowLocal = () => {
   const d = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000)
   return d.toISOString().slice(0, 16)
@@ -578,7 +570,7 @@ export function OutlookBankConnection({
     pendingOnly?: true
   }) {
     setBusy(true)
-    haptic("heavy") // acción destructiva confirmada
+    haptic("heavy")
     const res = await fetch("/api/email-connection/disconnect", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -1262,7 +1254,7 @@ function MailboxSection({
         label="Desconectar este correo"
         ariaLabel={`Desconectar este correo: ${mailboxLabel(mailbox, status)}`}
         title="¿Desconectar el correo?"
-        description={`Se desconectarán todos los bancos de ${mailboxLabel(mailbox, status)}, con sus cuentas y movimientos importados.`}
+        description={`Dejaremos de leer ${mailboxLabel(mailbox, status)} y ocultaremos las cuentas de sus bancos. Tus movimientos se conservan.`}
         onConfirm={onDisconnect}
       />
     </ModalSection>
@@ -1327,8 +1319,7 @@ function FirstBankPicker({
   )
 }
 
-// Desconectar un banco: enumera lo que se pierde ANTES de ejecutar (las cuentas arrastran ingresos,
-// recurrentes y planes de cuotas que el usuario creó sobre ellas).
+// Desconectar un banco no borra nada: deja de leer sus avisos y oculta sus cuentas.
 function DisconnectBankButton({
   busy,
   bank,
@@ -1338,30 +1329,8 @@ function DisconnectBankButton({
   bank: OutlookBankDTO
   onConfirm: () => void
 }) {
-  const [dependents, setDependents] = useState<Dependents | null>(null)
-
-  async function loadDependents() {
-    setDependents(null)
-    const res = await fetch(
-      `/api/email-connection/disconnect?link=${encodeURIComponent(bank.id)}`,
-      { cache: "no-store" }
-    )
-    if (res.ok) setDependents(await res.json())
-  }
-
-  const lines = dependents
-    ? [
-        [dependents.accounts, "cuenta", "cuentas"],
-        [dependents.movements, "movimiento", "movimientos"],
-        [dependents.recurring, "recurrente", "recurrentes"],
-        [dependents.installments, "plan de cuotas", "planes de cuotas"],
-      ]
-        .filter(([n]) => (n as number) > 0)
-        .map(([n, one, many]) => `${n} ${n === 1 ? one : many}`)
-    : []
-
   return (
-    <AlertDialog onOpenChange={(open) => open && loadDependents()}>
+    <AlertDialog>
       <AlertDialogTrigger asChild>
         <Button
           type="button"
@@ -1377,11 +1346,9 @@ function DisconnectBankButton({
         <AlertDialogHeader>
           <AlertDialogTitle>¿Desconectar {bank.bankName}?</AlertDialogTitle>
           <AlertDialogDescription>
-            {dependents === null
-              ? "Revisando qué se eliminará…"
-              : lines.length === 0
-                ? "No hay datos asociados a este banco todavía."
-                : `Se eliminarán ${lines.join(", ")}. Los demás bancos de este correo no se tocan.`}
+            Dejaremos de leer sus avisos y ocultaremos sus cuentas. Tus
+            movimientos se conservan, y si lo conectas de nuevo sus cuentas
+            vuelven con su historia.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

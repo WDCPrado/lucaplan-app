@@ -85,8 +85,8 @@ export const LEGAL = {
         </p>
         <H>8. Término</H>
         <p>
-          Puedes cerrar tu cuenta en cualquier momento; al hacerlo se eliminarán
-          tus datos conforme a la Política de Privacidad. Podremos suspender
+          Puedes pedir el borrado de tu cuenta en cualquier momento desde Perfil;
+          tus datos se eliminarán conforme a la Política de Privacidad. Podremos suspender
           cuentas que infrinjan estos términos o la ley.
         </p>
         <H>9. Ley aplicable</H>
@@ -107,7 +107,7 @@ export const LEGAL = {
           Esta política describe cómo Luca Plan trata tus datos personales,
           conforme a la Ley N.º 19.628 sobre Protección de la Vida Privada y a
           la Ley N.º 21.719 de Protección de Datos Personales de Chile (en
-          vigencia desde diciembre de 2026), a cuyo estándar esta política ya se
+          vigencia desde el 15 de octubre de 2027), a cuyo estándar esta política ya se
           anticipa.
         </p>
         <H>1. Responsable del tratamiento</H>
@@ -159,9 +159,12 @@ export const LEGAL = {
         <H>5. Conservación y supresión</H>
         <p>
           Conservamos tus datos mientras mantengas tu cuenta. Al desconectar un
-          banco se eliminan sus cuentas y movimientos asociados; al cerrar tu
-          cuenta se eliminan tus datos personales, salvo aquellos que debamos
-          conservar por obligación legal.
+          banco dejamos de leer sus avisos y ocultamos sus cuentas, pero
+          conservamos los movimientos ya registrados. Puedes pedir el borrado de
+          tu cuenta y de todos tus datos en Perfil, sin costo: se ejecuta 30 días
+          corridos después de la solicitud y hasta entonces puedes cancelarla.
+          Durante ese plazo no leemos tu correo. Tras el borrado solo guardamos
+          la constancia de la solicitud y sus fechas, sin tu nombre ni tu correo.
         </p>
         <H>6. Tus derechos</H>
         <p>
@@ -170,7 +173,7 @@ export const LEGAL = {
           de la Ley 21.719, también la portabilidad de tus datos; asimismo
           puedes revocar tu consentimiento sin efecto retroactivo. Podrás además
           reclamar ante la Agencia de Protección de Datos Personales una vez que
-          entre en funciones (diciembre de 2026).
+          entre en funciones.
         </p>
         <H>7. Seguridad</H>
         <p>

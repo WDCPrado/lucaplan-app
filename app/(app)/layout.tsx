@@ -11,6 +11,7 @@ import {
   getBudgetView,
   getAmountBounds,
 } from "@/arch/v1/application/finance-use-cases/finance-read"
+import { dataDeletionRepository } from "@/arch/v1/infrastructure/database/prisma/data-deletion.infrastructure"
 import { AppFrame } from "@/components/finance/app-shell"
 import { CardCalendarProvider } from "@/components/finance/card-calendar"
 import { AppearanceProvider } from "@/components/appearance-provider"
@@ -41,12 +42,13 @@ export default async function AppLayout({
   const { mode, overrides, holidays } = await getBudgetPeriod(financeDeps)
   const now = periodOfDay(todayKey(), mode, overrides, holidays)
   // Los topes del slider de monto de la búsqueda global, que vive en el marco.
-  const [accounts, budget, amountBounds, { settings, stored }] =
+  const [accounts, budget, amountBounds, { settings, stored }, deletion] =
     await Promise.all([
       listAccounts(financeDeps, userId),
       getBudgetView(financeDeps, userId, now.year, now.month),
       getAmountBounds(financeDeps, userId),
       getUserSettingsState(userSettingsDeps, userId),
+      dataDeletionRepository.findPending(userId),
     ])
 
   // Los datos de la cuenta del marco: el menú del sidebar y la hoja del perfil, que edita el
@@ -67,6 +69,7 @@ export default async function AppLayout({
             name: session.user.name ?? "",
             initial: label.charAt(0).toUpperCase(),
             email: session.user.email,
+            deletionDate: deletion?.scheduledFor.toISOString() ?? null,
           }}
           accounts={accounts}
           categories={budget.categories}

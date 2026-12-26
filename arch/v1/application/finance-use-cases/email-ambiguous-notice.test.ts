@@ -154,8 +154,7 @@ test("un aviso ambiguo frente a altas conciliadas se salta y queda omitido para 
       },
       setAccountBalance: async () => {},
       markBankSynced: async () => {},
-      countBankDependents: async () => ({ accounts: 0, movements: 0, recurring: 0, installments: 0, incomes: 0 }),
-      deleteBank: async () => {},
+      disconnectLink: async () => {},
     },
   } as EmailConnectionDeps
 

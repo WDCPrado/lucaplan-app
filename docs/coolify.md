@@ -48,6 +48,7 @@ En la Application configura **Scheduled Tasks** con timezone del servidor **UTC*
 | `node /app/scripts/notify-due.ts` | `0 0 * * *` | Recordatorios diarios |
 | `node /app/scripts/follow-income.ts` | `0 0,12 * * *` | Tope que sigue al ingreso al empezar un período |
 | `node /app/scripts/local-cron.mjs --renew-once` | `0 0,12 * * *` | Renovar Outlook |
+| `node /app/scripts/delete-accounts.ts` | `0 * * * *` | Borrar las cuentas con solicitud vencida |
 | `node /app/scripts/sync-holidays.ts` | `0 8 1 * *` | Actualizar el calendario de feriados |
 
 Ejecuta la [carga inicial de feriados](../README.md#calendario-de-feriados-y-cierre-de-tarjeta)

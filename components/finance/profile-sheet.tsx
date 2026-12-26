@@ -8,6 +8,8 @@ import { toast } from "sonner"
 import { authClient } from "@/lib/auth-client"
 import { PROFILE_NAME_MAX, profileNameSchema } from "@/lib/schemas/profile"
 import { ModalActions, ResponsiveModal } from "@/components/ui/responsive-modal"
+import { DELETION_GRACE_DAYS } from "@/arch/v1/domain/privacy/data-deletion.domain"
+import { DataDeletionSection } from "./data-deletion-section"
 import { FinanceField } from "./finance-form-field"
 import { Input } from "@/components/ui/input"
 
@@ -21,7 +23,12 @@ export function ProfileSheet({
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  user: { name: string; email?: string; initial: string }
+  user: {
+    name: string
+    email?: string
+    initial: string
+    deletionDate?: string | null
+  }
 }) {
   return (
     <ResponsiveModal
@@ -30,7 +37,13 @@ export function ProfileSheet({
       title="Perfil"
       className="sm:max-w-md"
     >
-      <NameForm key={user.name} user={user} />
+      <div className="flex flex-col gap-6">
+        <NameForm key={user.name} user={user} />
+        <DataDeletionSection
+          scheduledFor={user.deletionDate ?? null}
+          graceDays={DELETION_GRACE_DAYS}
+        />
+      </div>
     </ResponsiveModal>
   )
 }

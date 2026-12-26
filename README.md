@@ -360,6 +360,7 @@ Agenda estas llamadas HTTP con el secreto correspondiente en la cabecera
 | --- | --- | --- |
 | Una vez al día | `POST /api/cron/notify-due` con `CRON_SECRET` | Avisa los pagos por vencer. |
 | Una vez al día, pasada la medianoche de Chile | `POST /api/cron/follow-income` con `CRON_SECRET` | Actualiza el [tope que sigue al ingreso](docs/product.md#capabilities-and-constraints) al empezar un período sin movimientos. |
+| Cada hora | `POST /api/cron/delete-accounts` con `CRON_SECRET` | Borra las cuentas cuya solicitud cumplió 30 días. |
 | Cada 12 horas | `POST /api/email-connection/renew` con `OUTLOOK_RENEW_SECRET` | Renueva las suscripciones de Outlook y Gmail si usas el webhook. |
 | Tras la migración inicial y luego cada mes (`0 8 1 * *` UTC) | `POST /api/cron/sync-holidays` con `CRON_SECRET` | Actualiza los feriados nacionales para estimar el cierre de la tarjeta. |
 

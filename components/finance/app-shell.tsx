@@ -131,7 +131,12 @@ function shortcutBlocked(e: KeyboardEvent) {
   )
 }
 
-type User = { name: string; initial: string; email?: string }
+type User = {
+  name: string
+  initial: string
+  email?: string
+  deletionDate?: string | null // ISO; hay una solicitud de borrado pendiente
+}
 
 // Marco de las pantallas con sesión (layout de app/(app)): sidebar, topbar, fila superior móvil,
 // barra inferior y búsqueda viven aquí una sola vez y no se desmontan entre rutas, así sus

@@ -152,21 +152,14 @@ export type ResolvedEmailMovement = {
   internalKind?: InternalKind | null
 }
 
-// Lo que se pierde al desconectar un banco: sus cuentas arrastran en cascada datos que el usuario
-// creó a mano, así que la UI los enumera antes de ejecutar.
-export type BankDependents = {
-  accounts: number
-  movements: number
-  recurring: number
-  installments: number
-}
-
 export interface EmailSetupStore {
   priorNotices?(accountId: string, date: Date, changedAt: Date): Promise<PriorNotice[]>
   clearReplay?(linkId: string, mailboxId: string, since: Date): Promise<void>
   listActiveLinks?(userId: string): Promise<EmailBankLink[]>
-  disconnectLink?(userId: string, linkId: string, mailboxId: string, pendingOnly?: boolean): Promise<void>
-  // Confirmación ATÓMICA: crea banco (con su provider y método email), cuentas, tarjetas y buckets,
+  // Borra el vínculo y oculta su banco: las cuentas y sus movimientos se conservan.
+  disconnectLink(userId: string, linkId: string, mailboxId: string, pendingOnly?: boolean): Promise<void>
+  // Confirmación ATÓMICA: crea banco (con su provider y método email), cuentas, tarjetas y buckets
+  // (una cuenta oculta por una desconexión anterior se recupera con su historia),
   // e importa los movimientos del mes vinculados. Todo o nada.
   confirmSetup(input: EmailConfirmPersistInput): Promise<{
     bankId: string
@@ -190,8 +183,6 @@ export interface EmailSetupStore {
   ): Promise<void>
   setAccountBalance(accountId: string, amount: Money): Promise<void>
   markBankSynced(bankId: string): Promise<void>
-  countBankDependents(bankId: string): Promise<BankDependents>
-  deleteBank(bankId: string): Promise<void>
 }
 
 export type EmailConnectionDeps = {
@@ -222,6 +213,8 @@ export type EmailConnectionDeps = {
   // anterior, vínculos a recurrentes o cuotas). Best-effort: no falla la sincronización.
   followIncome?: (userId: string) => Promise<void>
   notifyConnectionError?: (userId: string, message: PushMessage) => Promise<void>
+  // La persona pidió borrar sus datos: mientras espera, no se lee su correo.
+  isPaused?: (userId: string) => Promise<boolean>
   // Escaneos en curso o recién terminados, por vínculo. Sin él cada llamada relee el buzón.
   scans?: ScanCache
 }
@@ -250,6 +243,13 @@ async function requireLink(
   const link = await deps.links.findById(linkId)
   if (!link || link.userId !== userId) throw new EmailConnectionNotFoundError()
   return link
+}
+
+async function assertReading(deps: Pick<EmailConnectionDeps, "isPaused">, userId: string) {
+  if (await deps.isPaused?.(userId))
+    throw new EmailSetupStateError(
+      "Pediste borrar tus datos y no estamos leyendo tu correo. Cancela la solicitud en Perfil para continuar."
+    )
 }
 
 async function requireMailbox(
@@ -452,11 +452,12 @@ export type AddBankLinkInput = {
 export async function addBankLink(
   deps: Pick<
     EmailConnectionDeps,
-    "mailboxes" | "links" | "methods" | "registry"
+    "mailboxes" | "links" | "methods" | "registry" | "isPaused"
   >,
   userId: string,
   input: AddBankLinkInput
 ): Promise<EmailBankLink> {
+  await assertReading(deps, userId)
   const bank = bankByKey(input.bankProvider, registryOf(deps))
   await requireMailbox(deps, userId, input.mailboxId)
 
@@ -597,6 +598,7 @@ export async function pollEmailScan(
   linkId: string,
   waitMs: number
 ): Promise<ScanResult | PendingScan> {
+  await assertReading(deps, userId)
   const link = await requireLink(deps, userId, linkId)
   if (!link.bankId) {
     const scan = sharedScan(deps, link, new Date())
@@ -665,11 +667,12 @@ async function parseBankMonth(
 }
 
 export async function scanEmailCandidates(
-  deps: Pick<EmailConnectionDeps, "links" | "mail" | "registry" | "scans"> & { store?: EmailSetupStore },
+  deps: Pick<EmailConnectionDeps, "links" | "mail" | "registry" | "scans" | "isPaused"> & { store?: EmailSetupStore },
   userId: string,
   linkId: string,
   opts: { now?: Date } = {}
 ): Promise<ScanResult> {
+  await assertReading(deps, userId)
   const link = await requireLink(deps, userId, linkId)
   if (link.bankId)
     throw new EmailSetupStateError(
@@ -750,6 +753,7 @@ export async function confirmEmailSetup(
   input: EmailSnapshotInput,
   opts: { now?: Date } = {}
 ): Promise<ConfirmResult> {
+  await assertReading(deps, userId)
   const link = await requireLink(deps, userId, linkId)
   if (link.bankId)
     throw new EmailSetupStateError("Ese banco ya fue configurado")
@@ -1140,6 +1144,9 @@ export async function syncMailbox(
   if (!mailbox)
     throw new EmailConnectionNotFoundError("No existe ese correo conectado")
   if (mailbox.status === "reauth_required") throw new EmailReauthRequiredError()
+  // Sin avanzar el cursor: si cancela, la próxima lectura trae lo que llegó en la espera.
+  if (await deps.isPaused?.(mailbox.userId))
+    return { imported: 0, created: 0, skipped: 0, discarded: 0 }
   const links = deps.store.listActiveLinks
     ? await deps.store.listActiveLinks(mailbox.userId)
     : (await deps.links.listByMailbox(mailboxId)).filter(l => l.bankId !== null)
@@ -1338,6 +1345,7 @@ export async function syncUserMailboxes(
   userId: string,
   opts: { now?: Date; reprocessSince?: Date } = {}
 ): Promise<EmailSyncResult> {
+  await assertReading(deps, userId)
   const mailboxes = await deps.mailboxes.listByUser(userId)
   if (mailboxes.length === 0) throw new EmailConnectionNotFoundError()
   const total: EmailSyncResult = {
@@ -1638,6 +1646,7 @@ export async function renewMailboxSubscriptions(
 }
 
 export async function syncWebhookMessages(deps: EmailConnectionDeps, mailbox: EmailMailbox, messageIds: string[]) {
+  if (await deps.isPaused?.(mailbox.userId)) return
   try {
     const messages: BankEmailMessage[] = []
     for (const id of new Set(messageIds)) {
@@ -1654,26 +1663,8 @@ export async function syncWebhookMessages(deps: EmailConnectionDeps, mailbox: Em
 
 // --- Desconexión segura ---
 
-// Qué se pierde al desconectar este banco. Las cuentas arrastran en cascada lo que el usuario creó
-// sobre ellas (recurrentes, cuotas): la UI lo enumera antes de ejecutar.
-export async function describeBankRemoval(
-  deps: Pick<EmailConnectionDeps, "links" | "store">,
-  userId: string,
-  linkId: string
-): Promise<BankDependents> {
-  const link = await requireLink(deps, userId, linkId)
-  if (!link.bankId)
-    return {
-      accounts: 0,
-      movements: 0,
-      recurring: 0,
-      installments: 0,
-    }
-  return deps.store.countBankDependents(link.bankId)
-}
-
-// Desconecta UN banco: borra su vínculo y sus datos financieros. Los demás bancos del buzón siguen
-// vivos; si era el último, el buzón se va con su suscripción y su token.
+// Desconecta UN banco: deja de leer sus avisos y oculta sus cuentas, sin borrar movimientos. Los
+// demás bancos del buzón siguen vivos; si era el último, el buzón se va con su suscripción y su token.
 export async function disconnectBankLink(
   deps: Pick<
     EmailConnectionDeps,
@@ -1726,17 +1717,14 @@ export async function disconnectMailbox(
 }
 
 async function removeLink(
-  deps: Pick<EmailConnectionDeps, "links" | "methods" | "store">,
+  deps: Pick<EmailConnectionDeps, "store">,
   userId: string,
   link: EmailBankLink,
   pendingOnly = false
 ) {
   if (pendingOnly && (link.bankId || link.status !== "pending_setup"))
     throw new EmailSetupStateError("El banco ya fue confirmado. Actualiza la lista de correos.")
-  if (deps.store.disconnectLink) return deps.store.disconnectLink(userId, link.id, link.mailboxId, pendingOnly)
-  if (link.bankId) await deps.store.deleteBank(link.bankId)
-  await deps.links.delete(link.id)
-  await deps.methods.release(userId, link.bankProvider, link.mailboxId, "email").catch(() => {})
+  await deps.store.disconnectLink(userId, link.id, link.mailboxId, pendingOnly)
 }
 
 async function removeMailbox(

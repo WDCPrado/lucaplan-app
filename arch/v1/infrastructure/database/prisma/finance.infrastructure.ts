@@ -55,6 +55,7 @@ function toAccount(row: any): Account {
     provider: (row.provider ?? "manual") as Provider,
     externalId: row.externalId ?? null,
     reconciledUntil: row.reconciledUntil ?? null,
+    hidden: row.bank?.isActive === false,
   }
 }
 
@@ -143,9 +144,11 @@ export const bankRepository: BankRepository = {
 
 export const accountRepository: AccountRepository = {
   async listByUser(userId) {
-    return (await prisma.financialAccount.findMany({ where: { userId } })).map(
-      toAccount
-    )
+    const rows = await prisma.financialAccount.findMany({
+      where: { userId },
+      include: { bank: { select: { isActive: true } } },
+    })
+    return rows.map(toAccount)
   },
   async findById(id) {
     const row = await prisma.financialAccount.findUnique({ where: { id } })

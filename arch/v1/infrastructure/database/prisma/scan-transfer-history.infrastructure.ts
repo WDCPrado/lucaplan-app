@@ -1,3 +1,4 @@
+import { hasPendingDeletion } from "./data-deletion-pending.ts"
 import {
   scanTransferHistory as scanHistory,
   TransferHistoryError,
@@ -242,6 +243,7 @@ export function makeTransferHistoryStore(
 }
 
 export async function scanTransferHistory(userId: string): Promise<void> {
+  if (await hasPendingDeletion(userId)) return
   try {
     await scanHistory(
       { mail: makeEmailMailRouter(), store: makeTransferHistoryStore(prisma) },

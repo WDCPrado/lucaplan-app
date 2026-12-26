@@ -25,6 +25,7 @@ import {
   applyEventToProjection,
   applyEventToStoredBuckets,
   confirmEmailSetup,
+  syncWebhookMessages,
   pollEmailScan,
   directionOf,
   disconnectBankById,
@@ -131,13 +132,6 @@ const methodsFake = {
   release: async () => {},
 }
 
-const noDependents = {
-  accounts: 0,
-  movements: 0,
-  recurring: 0,
-  installments: 0,
-  incomes: 0,
-}
 
 test("parser fail-closed extrae gastos CLP/USD y excluye remitentes/asuntos no permitidos", () => {
   const clp = parseBancoChileEmail(message())
@@ -859,8 +853,7 @@ test("confirmación vincula al bucket y no redescuenta movimientos anteriores al
       updateBucketAmounts: async () => {},
       setAccountBalance: async () => {},
       markBankSynced: async () => {},
-      countBankDependents: async () => noDependents,
-      deleteBank: async () => {},
+      disconnectLink: async () => {},
     },
     categorize: async () => ++categorized,
   } satisfies EmailConnectionDeps
@@ -1145,8 +1138,7 @@ async function assertSyncIdempotent(expiredDelta: boolean) {
       },
       setAccountBalance: async () => {},
       markBankSynced: async () => {},
-      countBankDependents: async () => noDependents,
-      deleteBank: async () => {},
+      disconnectLink: async () => {},
     },
     categorize: async () => ++categorized,
   } satisfies EmailConnectionDeps
@@ -1240,8 +1232,7 @@ test("reproceso: relee desde la fecha, acota por remitente y no mueve el cursor 
       updateBucketAmounts: async () => {},
       setAccountBalance: async () => {},
       markBankSynced: async () => {},
-      countBankDependents: async () => noDependents,
-      deleteBank: async () => {},
+      disconnectLink: async () => {},
     },
     categorize: async () => 0,
   } satisfies EmailConnectionDeps
@@ -1365,8 +1356,7 @@ const syncDepsForCardPayment = (
       },
       setAccountBalance: async () => {},
       markBankSynced: async () => {},
-      countBankDependents: async () => noDependents,
-      deleteBank: async () => {},
+      disconnectLink: async () => {},
     },
     notify: async (_userId: string, movements: { description: string }[]) => {
       captured.notified?.push(...movements.map((m) => m.description))
@@ -1891,8 +1881,7 @@ async function confirmarVentana(otraCuenta?: string) {
         updateBucketAmounts: async () => {},
         setAccountBalance: async () => {},
         markBankSynced: async () => {},
-        countBankDependents: async () => noDependents,
-        deleteBank: async () => {},
+        disconnectLink: async () => {},
       },
     } satisfies EmailConnectionDeps,
     "user-1",
@@ -1952,7 +1941,7 @@ test("el escaneo le pide al proveedor solo los correos del banco, no el mes ente
 
 const disconnectDeps = (
   links: EmailBankLinkWithMailbox[],
-  deletedBanks: string[]
+  disconnected: string[]
 ) => ({
   ...repos(links),
   methods: methodsFake,
@@ -1969,25 +1958,45 @@ const disconnectDeps = (
     updateBucketAmounts: async () => {},
     setAccountBalance: async () => {},
     markBankSynced: async () => {},
-    countBankDependents: async () => noDependents,
-    deleteBank: async (bankId: string) => {
-      deletedBanks.push(bankId)
+    disconnectLink: async (_userId: string, linkId: string) => {
+      disconnected.push(linkId)
     },
   },
 })
 
-test("desconectar por banco borra ese banco y no otro del mismo correo", async () => {
-  const deleted: string[] = []
+async function desconectarPorBanco(bankId: string) {
+  const disconnected: string[] = []
   const links = [
     link({ id: "link-chile", bankId: "bank-chile" }),
     link({ id: "link-mach", bankId: "bank-mach", bankProvider: "machbank" }),
   ]
-  await disconnectBankById(
-    disconnectDeps(links, deleted),
-    "user-1",
-    "bank-mach"
-  )
-  assert.deepEqual(deleted, ["bank-mach"])
+  await disconnectBankById(disconnectDeps(links, disconnected), "user-1", bankId)
+  return disconnected
+}
+
+test("desconectar por banco desconecta ese banco y no otro del mismo correo", async () => {
+  const disconnected = await desconectarPorBanco("bank-mach")
+  assert.deepEqual(disconnected, ["link-mach"])
+})
+
+test("Mientras hay una solicitud de borrado no se lee el correo", async () => {
+  let lecturas = 0
+  const pendiente = link({ id: "link-pausa" })
+  const mail = {
+    ...mailWith([]),
+    listMessagesSince: async () => { lecturas++; return [] },
+    runDelta: async () => { lecturas++; return { messages: [], deltaLink: "x" } },
+    fetchMessage: async () => { lecturas++; return null },
+  }
+  const deps = {
+    ...disconnectDeps([pendiente], []), mail, isPaused: async () => true,
+  } satisfies EmailConnectionDeps
+  const resultado = await syncMailbox(deps, pendiente.mailboxId)
+  assert.deepEqual(resultado, { imported: 0, created: 0, skipped: 0, discarded: 0 })
+  await syncWebhookMessages(deps, pendiente.mailbox, ["aviso"])
+  await assert.rejects(pollEmailScan(deps, "user-1", "link-pausa", 5), /Cancela la solicitud/)
+  await assert.rejects(syncUserMailboxes(deps, "user-1"), /Cancela la solicitud/)
+  assert.equal(lecturas, 0)
 })
 
 test("desconectar un banco sin conexión de correo falla explícito", async () => {

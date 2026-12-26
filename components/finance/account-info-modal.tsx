@@ -42,8 +42,8 @@ const TYPE_LABEL: Record<string, string> = {
   investment: "Inversión",
 }
 
-// Detalle de una cuenta/banco. Para las conectadas ofrece "Desconectar", que elimina el banco,
-// sus movimientos y las credenciales guardadas en Luca Plan.
+// Detalle de una cuenta/banco. Para las conectadas ofrece "Desconectar", que deja de leer sus avisos
+// y oculta sus cuentas sin borrar movimientos.
 export function AccountInfoModal({
   account,
   onOpenChange,
@@ -215,9 +215,9 @@ export function AccountInfoModal({
                       ¿Desconectar {account.bankName}?
                     </AlertDialogTitle>
                     <AlertDialogDescription>
-                      Se elimina la conexión y sus credenciales, y se borran sus
-                      cuentas y todos sus movimientos de Luca Plan. No se puede
-                      deshacer.
+                      Dejaremos de leer sus avisos y ocultaremos sus cuentas.
+                      Tus movimientos se conservan, y si lo conectas de nuevo
+                      sus cuentas vuelven con su historia.
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>

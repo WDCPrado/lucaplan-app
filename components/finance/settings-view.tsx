@@ -10,7 +10,7 @@ import type { PaceFrequency } from "@/arch/v1/domain/finance/pace.domain"
 import { authClient } from "@/lib/auth-client"
 import { haptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
-import { releasePush } from "@/lib/push"
+import { claimPush, releasePush } from "@/lib/push"
 import { useAppearance } from "@/components/appearance-provider"
 import { PushToggle } from "@/components/pwa/push-toggle"
 import { InstallAppItem } from "@/components/pwa/install-app-item"
@@ -201,6 +201,7 @@ function SignOutRow() {
       if (error) throw error
       router.push("/login")
     } catch {
+      void claimPush() // sigue dentro: recupera sus avisos
       toast.error("No se pudo cerrar la sesión. Inténtalo de nuevo.")
       setPending(false)
     }

@@ -185,7 +185,10 @@ export function AppFrame({
     const { error } = await authClient
       .signOut()
       .catch(() => ({ error: true }))
-    if (error) return toast.error("No se pudo cerrar la sesión. Inténtalo de nuevo.")
+    if (error) {
+      void claimPush() // sigue dentro: recupera sus avisos
+      return toast.error("No se pudo cerrar la sesión. Inténtalo de nuevo.")
+    }
     router.push("/login")
   }
 

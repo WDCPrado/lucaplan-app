@@ -5,7 +5,7 @@ import type { ReactNode } from "react"
 
 function H(props: { children: ReactNode }) {
   return (
-    <h3 className="pt-2 text-body font-semibold text-foreground">{props.children}</h3>
+    <h2 className="pt-2 text-body font-semibold text-foreground">{props.children}</h2>
   )
 }
 

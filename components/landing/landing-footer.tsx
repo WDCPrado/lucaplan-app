@@ -1,10 +1,4 @@
-"use client"
-
 import Link from "next/link"
-import { useState } from "react"
-import { ResponsiveModal } from "@/components/ui/responsive-modal"
-import { ScrollArea } from "@/components/ui/scroll-area"
-import { LEGAL, type LegalKey } from "./legal-content"
 import { GitHubIcon, LinkedInIcon } from "./brand-icons"
 import { LogoMark } from "@/components/logo-mark"
 import styles from "./landing.module.css"
@@ -26,7 +20,6 @@ const linkClass =
   "inline-flex min-h-11 items-center text-left transition-colors duration-150 hover:text-primary"
 
 export function LandingFooter() {
-  const [legal, setLegal] = useState<LegalKey | null>(null)
   return (
     <footer className="bg-secondary">
       <div
@@ -66,22 +59,14 @@ export function LandingFooter() {
             <p className="font-semibold">Legal</p>
             <ul className="mt-2 text-ink-2">
               <li>
-                <button
-                  type="button"
-                  onClick={() => setLegal("terminos")}
-                  className={linkClass}
-                >
+                <Link href="/terminos" className={linkClass}>
                   Términos y Condiciones
-                </button>
+                </Link>
               </li>
               <li>
-                <button
-                  type="button"
-                  onClick={() => setLegal("privacidad")}
-                  className={linkClass}
-                >
+                <Link href="/privacidad" className={linkClass}>
                   Política de Privacidad
-                </button>
+                </Link>
               </li>
             </ul>
           </nav>
@@ -89,8 +74,8 @@ export function LandingFooter() {
           <div className="text-callout">
             <p className="font-semibold">Seguridad</p>
             <p className="mt-3 max-w-xs text-ink-2">
-              El acceso al correo es de solo lectura y puedes revocarlo.
-              Luca Plan nunca recibe tus claves bancarias ni puede mover tu dinero.
+              El acceso al correo es de solo lectura y puedes revocarlo. Luca
+              Plan nunca recibe tus claves bancarias ni puede mover tu dinero.
             </p>
           </div>
         </div>
@@ -143,18 +128,6 @@ export function LandingFooter() {
           </div>
         </div>
       </div>
-
-      {legal && (
-        <ResponsiveModal
-          open
-          onOpenChange={(o) => !o && setLegal(null)}
-          title={LEGAL[legal].title}
-        >
-          <ScrollArea className="max-h-[62dvh]">
-            <div>{LEGAL[legal].body}</div>
-          </ScrollArea>
-        </ResponsiveModal>
-      )}
     </footer>
   )
 }

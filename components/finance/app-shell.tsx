@@ -232,7 +232,7 @@ export function AppFrame({
             />
           }
         >
-          {policyNotice && <PrivacyNotice />}
+          <PrivacyNotice show={policyNotice} />
           {children}
         </Chrome>
         <TransactionSearch

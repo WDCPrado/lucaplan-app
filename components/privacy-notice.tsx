@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { useState } from "react"
 import { toast } from "sonner"
 
@@ -8,17 +9,30 @@ import { Button } from "@/components/ui/button"
 
 // Aviso de cambio de la política de privacidad. Quién lo ve lo decide el servidor
 // (arch/v1/domain/privacy/policy-notice.domain.ts); aquí va el texto del último cambio.
-export function PrivacyNotice() {
+// El botón desaparece al cerrar: sin esto el foco del teclado y del lector de pantalla se pierde.
+const focusOn = (el: HTMLElement | null) => el?.focus({ preventScroll: true })
+
+export function PrivacyNotice({ show }: { show: boolean }) {
+  const router = useRouter()
   const [closed, setClosed] = useState(false)
   const [pending, setPending] = useState(false)
-  if (closed) return null
+  if (closed)
+    return (
+      <p ref={focusOn} tabIndex={-1} role="status" className="sr-only">
+        Aviso cerrado
+      </p>
+    )
+  if (!show) return null
 
   async function dismiss() {
+    if (pending) return
     setPending(true)
     const res = await fetch("/api/policy-notice", { method: "POST" }).catch(() => null)
     setPending(false)
-    if (res?.ok) setClosed(true)
-    else toast.error("No se pudo cerrar el aviso. Inténtalo de nuevo.")
+    if (res?.ok) {
+      setClosed(true)
+      router.refresh() // «atrás» reutiliza el marco guardado, que todavía trae el aviso
+    } else toast.error("No se pudo cerrar el aviso. Inténtalo de nuevo.")
   }
 
   return (
@@ -42,7 +56,7 @@ export function PrivacyNotice() {
           <Button variant="secondary" asChild>
             <Link href="/privacidad">Ver la política</Link>
           </Button>
-          <Button onClick={dismiss} disabled={pending}>
+          <Button onClick={dismiss} aria-disabled={pending}>
             Entendido
           </Button>
         </div>

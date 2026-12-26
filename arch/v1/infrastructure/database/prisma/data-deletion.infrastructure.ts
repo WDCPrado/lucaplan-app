@@ -1,3 +1,4 @@
+import { LastAdminError } from "../../../domain/privacy/data-deletion.domain.ts"
 import type {
   DataDeletionRepository,
   DataDeletionRequest,
@@ -6,6 +7,7 @@ import type { DataDeletionDeps } from "../../../application/privacy-use-cases/da
 import { makeEmailMailRouter } from "../../http/email/provider-registry.ts"
 import { dataDeletionMailer } from "../../email/resend/data-deletion.mailer.ts"
 import { prisma } from "./client.ts"
+import type { Prisma } from "./generated/client.ts"
 import { PENDING_DELETION } from "./data-deletion-pending.ts"
 import { emailMailboxRepository } from "./email-connection.infrastructure.ts"
 import { lockBank } from "./own-transfer.infrastructure.ts"
@@ -35,15 +37,20 @@ export const dataDeletionRepository: DataDeletionRepository = {
       orderBy: { scheduledFor: "asc" },
     })
   },
-  async isLastAdmin(userId) {
-    const admins = await prisma.user.findMany({
-      where: { role: "ADMIN", NOT: { banned: true } },
-      select: { id: true },
-      take: 2,
-    })
-    return admins.length === 1 && admins[0].id === userId
-  },
+  isLastAdmin: (userId) => isLastAdmin(prisma, userId),
   erase: (request, now) => eraseUser(request, now),
+}
+
+// Quien también pidió borrarse no cuenta como reemplazo.
+async function isLastAdmin(db: Prisma.TransactionClient, userId: string): Promise<boolean> {
+  const [admins, leaving] = await Promise.all([
+    db.user.findMany({ where: { role: "ADMIN", NOT: { banned: true } }, select: { id: true } }),
+    db.dataDeletionRequest.findMany({ where: PENDING_DELETION, select: { userId: true } }),
+  ])
+  return (
+    admins.some((a) => a.id === userId) &&
+    !admins.some((a) => a.id !== userId && !leaving.some((l) => l.userId === a.id))
+  )
 }
 
 // Los modelos financieros guardan `userId` sin relación con User, así que no caen en cascada: un
@@ -57,6 +64,9 @@ async function eraseUser({ id, userId }: DataDeletionRequest, now: Date): Promis
         data: { completedAt: now },
       })
       if (!claimed.count) return false
+      // Pudo quedar sola administrando durante la espera. De a un borrado por vez para no cruzarse.
+      await db.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('data-deletion'))::text`
+      if (await isLastAdmin(db, userId)) throw new LastAdminError()
       const user = await db.user.findUnique({ where: { id: userId }, select: { email: true } })
       const where = { userId }
       await db.expenseReimbursement.deleteMany({ where }) // sus efectos bloquean borrar categorías

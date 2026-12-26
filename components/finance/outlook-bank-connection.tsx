@@ -52,6 +52,7 @@ import { useMoneyInput } from "@/hooks/use-money-input"
 import type { CardVariant } from "@/lib/bank-cards"
 import {
   confirmBlocker,
+  DISCONNECT_BANK,
   plural,
   proposedChecking,
   refComplete,
@@ -275,12 +276,14 @@ export function OutlookBankConnection({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ provider, ...(bank ?? { mailboxOnly: true }) }),
       })
-      const data: { ok?: boolean; url?: string } = await res.json()
+      const data: { ok?: boolean; url?: string; error?: string } =
+        await res.json()
       if (!res.ok || !data.url) {
         toast.error(
           data.ok === false
             ? "Revisa la configuración de correo en Ajustes → Integraciones."
-            : "No se pudo iniciar la conexión. Intenta de nuevo."
+            : (data.error ??
+                "No se pudo iniciar la conexión. Intenta de nuevo.")
         )
         return
       }
@@ -1345,11 +1348,7 @@ function DisconnectBankButton({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>¿Desconectar {bank.bankName}?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Dejaremos de leer sus avisos y ocultaremos sus cuentas. Tus
-            movimientos se conservan, y si lo conectas de nuevo sus cuentas
-            vuelven con su historia.
-          </AlertDialogDescription>
+          <AlertDialogDescription>{DISCONNECT_BANK}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancelar</AlertDialogCancel>

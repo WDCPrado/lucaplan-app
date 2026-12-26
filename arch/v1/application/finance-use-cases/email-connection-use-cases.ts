@@ -245,7 +245,7 @@ async function requireLink(
   return link
 }
 
-async function assertReading(deps: Pick<EmailConnectionDeps, "isPaused">, userId: string) {
+export async function assertReading(deps: Pick<EmailConnectionDeps, "isPaused">, userId: string) {
   if (await deps.isPaused?.(userId))
     throw new EmailSetupStateError(
       "Pediste borrar tus datos y no estamos leyendo tu correo. Cancela la solicitud en Perfil para continuar."

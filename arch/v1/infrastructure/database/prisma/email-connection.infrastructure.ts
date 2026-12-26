@@ -446,6 +446,46 @@ function toStoredBucket(row: any): EmailStoredBucket {
 }
 
 type ConfirmedAccount = EmailConfirmPersistInput["accounts"][number]
+type Notice = Pick<ResolvedEmailMovement, "date" | "direction" | "amount" | "description">
+
+const noticeKey = (m: Notice): BankMovementKey => ({
+  date: m.date.toISOString().slice(0, 10),
+  direction: m.direction,
+  amount: m.amount.toMajor(),
+  currency: m.amount.currency,
+  description: m.description,
+})
+
+// Un alta conciliada sin externalId puede recibir su aviso después: candidatas para enlazarlo.
+async function nearbyStatementRows(
+  db: Prisma.TransactionClient,
+  userId: string,
+  accountId: string,
+  m: Notice
+) {
+  const start = new Date(m.date)
+  start.setUTCDate(start.getUTCDate() - STATEMENT_PAIR_DAYS)
+  const end = new Date(m.date)
+  end.setUTCDate(end.getUTCDate() + STATEMENT_PAIR_DAYS)
+  const rows = await db.transaction.findMany({
+    where: {
+      userId,
+      accountId,
+      externalId: null,
+      reconciliation: { not: Prisma.DbNull },
+      transactionDate: { gte: start, lte: end },
+      direction: m.direction,
+    },
+  })
+  return rows.map((c) => ({
+    id: c.id,
+    date: c.transactionDate.toISOString().slice(0, 10),
+    direction: m.direction,
+    amount: Number(c.amount),
+    currency: c.currency,
+    description: c.description,
+  }))
+}
 
 // Una cuenta oculta vuelve bajo el banco nuevo con el saldo recién confirmado. Conserva su id, y con
 // él sus movimientos, recurrentes y cuotas.
@@ -635,6 +675,17 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
                 select: { id: true },
               })
               if (known) continue
+              const decision = decideEmailNotice(
+                noticeKey(m),
+                null,
+                await nearbyStatementRows(db, input.userId, accountId, m)
+              )
+              if (decision.kind === "link")
+                await db.transaction.update({
+                  where: { id: decision.id, userId: input.userId },
+                  data: { externalId: m.externalId, bankReceivedAt: m.bankReceivedAt },
+                })
+              if (decision.kind !== "create") continue
             }
             const transfer = transferForEmail(
               input.userId,
@@ -793,54 +844,10 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
                   },
                 },
               })
-              const key = (
-                date: Date,
-                amount: number,
-                currency: string,
-                description: string
-              ) => ({
-                date: date.toISOString().slice(0, 10),
-                direction: m.direction,
-                amount,
-                currency,
-                description,
-              })
-              // Un alta conciliada sin externalId puede recibir su aviso después.
-              let nearby: Parameters<typeof decideEmailNotice>[2] = []
-              if (!previous) {
-                const start = new Date(m.date)
-                start.setUTCDate(start.getUTCDate() - STATEMENT_PAIR_DAYS)
-                const end = new Date(m.date)
-                end.setUTCDate(end.getUTCDate() + STATEMENT_PAIR_DAYS)
-                const rows = await db.transaction.findMany({
-                  where: {
-                    userId,
-                    accountId: m.accountId,
-                    externalId: null,
-                    reconciliation: { not: Prisma.DbNull },
-                    transactionDate: { gte: start, lte: end },
-                    direction: m.direction,
-                  },
-                })
-                nearby = rows.map((c) => ({
-                  id: c.id,
-                  ...key(
-                    c.transactionDate,
-                    Number(c.amount),
-                    c.currency,
-                    c.description
-                  ),
-                }))
-              }
               const decision = decideEmailNotice(
-                key(
-                  m.date,
-                  m.amount.toMajor(),
-                  m.amount.currency,
-                  m.description
-                ),
+                noticeKey(m),
                 previous && { reconciled: !!previous.reconciliation },
-                nearby
+                previous ? [] : await nearbyStatementRows(db, userId, m.accountId, m)
               )
               if (decision.kind === "keep") return
               if (decision.kind === "link") {

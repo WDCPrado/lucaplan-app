@@ -82,8 +82,11 @@ Un mismo buzón puede alimentar varios bancos. Los pendientes están en
 - **Cuentas detectadas solas.** Al conectar, propone tus cuentas y tarjetas desde los propios
   avisos. La carga inicial trae los **últimos 3 meses** (si el banco casi no se usa, retrocede
   hasta 6 para encontrar algo) y la IA los categoriza.
-- **Desconexión.** Se eliminan las cuentas y movimientos importados del banco elegido. El token
-  de renovación, cifrado con AES-256-GCM, se elimina al desconectar el buzón o su último banco.
+- **Desconexión.** Se dejan de leer los avisos del banco elegido y se ocultan sus cuentas; los
+  movimientos se conservan. El token de renovación, cifrado con AES-256-GCM, se elimina al
+  desconectar el buzón o su último banco.
+- **Borrado de datos.** En Perfil cada persona puede pedir el borrado de su cuenta y de todos sus
+  datos. Se ejecuta a los 30 días y hasta entonces puede cancelarlo.
 
 La app no tiene alta manual de movimientos en pantalla. Lo que el correo no avisa (saldos, cupos,
 cargos sin aviso) se corrige desde el [asistente MCP](#asistente-mcp).

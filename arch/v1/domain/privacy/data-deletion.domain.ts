@@ -20,6 +20,14 @@ export class DataDeletionError extends Error {
   }
 }
 
+// Sin administrador nadie podría manejar las integraciones; sin usuarios, /setup queda abierto.
+export class LastAdminError extends DataDeletionError {
+  constructor() {
+    super("Eres la única persona que administra Luca Plan. Nombra a otra antes de borrar tus datos.")
+    this.name = "LastAdminError"
+  }
+}
+
 export interface DataDeletionRepository {
   findPending(userId: string): Promise<DataDeletionRequest | null>
   // Con una pendiente devuelve esa misma: pedirlo dos veces no corre la fecha.

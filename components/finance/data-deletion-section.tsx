@@ -35,6 +35,8 @@ export function DataDeletionSection({
 }) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
+  // Al cambiar de estado se reemplaza el botón que tenía el foco: lo recibe el que aparece.
+  const [changed, setChanged] = useState(false)
 
   async function send(method: "POST" | "DELETE") {
     setBusy(true)
@@ -55,6 +57,7 @@ export function DataDeletionSection({
       return
     }
     haptic("success")
+    setChanged(true)
     toast.success(
       data?.scheduledFor
         ? `Tus datos se borrarán el ${longDate(data.scheduledFor)}.`
@@ -83,10 +86,11 @@ export function DataDeletionSection({
           variant="secondary"
           disabled={busy}
           aria-busy={busy || undefined}
+          autoFocus={changed}
           onClick={() => send("DELETE")}
           className="min-h-11 w-full"
         >
-          Cancelar solicitud
+          {busy ? "Cancelando…" : "Cancelar solicitud"}
         </Button>
       </section>
     )
@@ -94,7 +98,13 @@ export function DataDeletionSection({
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>
-        <ModalDangerRow disabled={busy}>Borrar mis datos</ModalDangerRow>
+        <ModalDangerRow
+          disabled={busy}
+          aria-busy={busy || undefined}
+          autoFocus={changed}
+        >
+          {busy ? "Guardando la solicitud…" : "Borrar mis datos"}
+        </ModalDangerRow>
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>

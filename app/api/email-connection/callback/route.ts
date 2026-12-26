@@ -11,6 +11,7 @@ import { sessionGateway } from "@/arch/v1/infrastructure/auth/session.gateway"
 import { OAuthStateError } from "@/arch/v1/domain/finance/email-connection.domain"
 import {
   addBankLink,
+  assertReading,
   connectMailbox,
   syncMailbox,
 } from "@/arch/v1/application/finance-use-cases/email-connection-use-cases"
@@ -63,6 +64,7 @@ export async function GET(req: Request) {
 
   try {
     const intent = verifyOAuthState(state, userId)
+    await assertReading(makeEmailConnectionDeps(), userId)
     // El proveedor sale del estado FIRMADO, no de la query: es lo que decide con qué consola de
     // OAuth se canjea el código. Los estados emitidos antes de que existiera no lo traen.
     const provider = emailProvider(intent.provider ?? DEFAULT_EMAIL_PROVIDER)

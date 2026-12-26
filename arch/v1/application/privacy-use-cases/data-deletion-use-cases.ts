@@ -1,6 +1,7 @@
 import {
   DataDeletionError,
   deletionDate,
+  LastAdminError,
   type DataDeletionMailer,
   type DataDeletionRepository,
   type DataDeletionRequest,
@@ -13,7 +14,7 @@ import type {
 export type DataDeletionDeps = {
   deletions: DataDeletionRepository
   mailer: DataDeletionMailer
-  mailboxes: Pick<EmailMailboxRepository, "listByUser">
+  mailboxes: Pick<EmailMailboxRepository, "listByUser" | "update">
   mail: Pick<BankMailProvider, "deleteSubscription">
 }
 
@@ -24,11 +25,7 @@ export async function requestDataDeletion(
 ): Promise<DataDeletionRequest> {
   const pending = await deps.deletions.findPending(userId)
   if (pending) return pending
-  // Sin administrador nadie podría manejar las integraciones; sin usuarios, /setup queda abierto.
-  if (await deps.deletions.isLastAdmin(userId))
-    throw new DataDeletionError(
-      "Eres la única persona que administra Luca Plan. Nombra a otra antes de borrar tus datos."
-    )
+  if (await deps.deletions.isLastAdmin(userId)) throw new LastAdminError()
   const request = await deps.deletions.request(userId, now, deletionDate(now))
   // El correo es un aviso: si falla, la solicitud ya quedó guardada y la fecha se ve en el Perfil.
   await deps.mailer.requested(userId, request.scheduledFor).catch(() => {})
@@ -51,14 +48,21 @@ export async function runDueDeletions(deps: DataDeletionDeps, now = new Date()) 
   let deleted = 0
   let failed = 0
   for (const request of await deps.deletions.listDue(now)) {
+    let erased = false
+    const mailboxes = await deps.mailboxes.listByUser(request.userId).catch(() => [])
+    // Antes de borrar los permisos: después ya no hay con qué pedir la baja de los avisos.
+    for (const mailbox of mailboxes)
+      await deps.mail.deleteSubscription(mailbox.id).catch(() => {})
     try {
-      // Antes de borrar los permisos: después ya no hay con qué pedir la baja de los avisos.
-      for (const mailbox of await deps.mailboxes.listByUser(request.userId))
-        await deps.mail.deleteSubscription(mailbox.id).catch(() => {})
-      if (await deps.deletions.erase(request, now)) deleted++
+      erased = await deps.deletions.erase(request, now)
+      if (erased) deleted++
     } catch {
       failed++
     }
+    // La cuenta sigue viva y sus avisos ya se dieron de baja: que la renovación los active de nuevo.
+    if (!erased)
+      for (const mailbox of mailboxes)
+        await deps.mailboxes.update(mailbox.id, { subscriptionExpiresAt: null }).catch(() => {})
   }
   return { deleted, failed }
 }

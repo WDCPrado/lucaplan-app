@@ -31,7 +31,10 @@ export async function readDirectory(db: DB, userId: string) {
     db.userSetting.findUnique({
       where: { userId_key: { userId, key: RUT_KEY } },
     }),
-    db.ownTransferTarget.findMany({ where: { userId } }),
+    db.ownTransferTarget.findMany({
+      where: { userId },
+      include: { account: { select: { bank: { select: { isActive: true } } } } },
+    }),
     db.financialAccount.findMany({
       where: {
         userId,
@@ -66,11 +69,16 @@ export async function readDirectory(db: DB, userId: string) {
   })
   return transferDirectory(
     connected,
-    targets.filter(
-      (t) =>
-        !t.accountId ||
-        connected.some((a) => a.id === t.accountId && a.bankKey === t.bankKey)
-    ),
+    targets
+      // Desconectada sigue siendo propia: el traspaso no es un gasto, pero tampoco mueve su saldo oculto.
+      .map(({ account, ...t }) =>
+        account?.bank.isActive === false ? { ...t, accountId: null } : t
+      )
+      .filter(
+        (t) =>
+          !t.accountId ||
+          connected.some((a) => a.id === t.accountId && a.bankKey === t.bankKey)
+      ),
     rut?.value ?? null
   )
 }

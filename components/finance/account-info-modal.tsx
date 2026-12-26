@@ -1,5 +1,6 @@
 "use client"
 
+import { DISCONNECT_BANK } from "@/lib/bank-setup-guidance"
 import { cn } from "@/lib/utils"
 import * as React from "react"
 import { useState } from "react"
@@ -215,9 +216,7 @@ export function AccountInfoModal({
                       ¿Desconectar {account.bankName}?
                     </AlertDialogTitle>
                     <AlertDialogDescription>
-                      Dejaremos de leer sus avisos y ocultaremos sus cuentas.
-                      Tus movimientos se conservan, y si lo conectas de nuevo
-                      sus cuentas vuelven con su historia.
+                      {DISCONNECT_BANK}
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>

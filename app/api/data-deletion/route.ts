@@ -13,7 +13,12 @@ import { withUser } from "@/arch/v1/presentation/finance/finance-http"
 
 export async function POST(req: Request) {
   return withUser(req, async (userId) => {
-    const { scheduledFor } = await requestDataDeletion(dataDeletionDeps, userId)
+    // El aviso por correo sale después de responder: el proveedor puede tardar.
+    const mailer = {
+      requested: async (id: string, date: Date) =>
+        after(() => dataDeletionDeps.mailer.requested(id, date).catch(() => {})),
+    }
+    const { scheduledFor } = await requestDataDeletion({ ...dataDeletionDeps, mailer }, userId)
     return { scheduledFor }
   })
 }

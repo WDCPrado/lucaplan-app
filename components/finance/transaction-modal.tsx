@@ -260,7 +260,9 @@ function EditForm({
   const [makeInstallments, setMakeInstallments] = useState(false)
   const [assignInstallment, setAssignInstallment] = useState(false)
   // La conversión usa el movimiento guardado: nunca adopta un borrador sin guardar.
+  // Sin cuenta a la vista (su banco se desconectó) no hay dónde crear el plan.
   const showConversions =
+    !!account &&
     tx.direction === "debit" &&
     !tx.isInternal &&
     !!tx.categoryId &&
@@ -732,7 +734,9 @@ function ConnectedDetail({
     !!tx.installmentItemId || !!tx.installmentSourceCount
   // Acciones de conversión del footer (recurrente / cuotas): solo gastos categorizados que no
   // pertenecen ya a un plan.
+  // Sin cuenta a la vista (su banco se desconectó) no hay dónde crear el plan.
   const showConversions =
+    !!account &&
     !tx.recurringTemplateId &&
     !income &&
     !!tx.categoryId &&

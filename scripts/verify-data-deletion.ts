@@ -9,6 +9,7 @@ const { prisma } = await import("../arch/v1/infrastructure/database/prisma/clien
 const { emailSetupStore } = await import("../arch/v1/infrastructure/database/prisma/email-connection.infrastructure.ts")
 const { dataDeletionRepository: deletions } = await import("../arch/v1/infrastructure/database/prisma/data-deletion.infrastructure.ts")
 const { accountRepository, balanceBucketRepository, bankRepository } = await import("../arch/v1/infrastructure/database/prisma/finance.infrastructure.ts")
+const { readDirectory } = await import("../arch/v1/infrastructure/database/prisma/own-transfer.infrastructure.ts")
 const { getCurrentLiquidity, listAccounts } = await import("../arch/v1/application/finance-use-cases/finance-read.ts")
 const { deletionDate } = await import("../arch/v1/domain/privacy/data-deletion.domain.ts")
 const { Money } = await import("../arch/v1/domain/finance/money.ts")
@@ -66,29 +67,40 @@ try {
   // Una cartola conciliada hasta el 25-11 dejó un cargo que el correo también avisó.
   await prisma.transaction.create({ data: {
     userId: ana, accountId: cuenta.id, transactionDate: dia("2026-11-24"), description: "cartola", amount: 3000,
-    currency: "CLP", direction: "debit", status: "confirmed", origin: "statement",
+    currency: "CLP", direction: "debit", status: "confirmed", origin: "statement", reconciliation: { token: "x" },
   } })
+  // El mismo día del corte: el aviso llegó después, así que solo lo distingue el movimiento mismo.
+  await prisma.transaction.create({ data: {
+    userId: ana, accountId: cuenta.id, transactionDate: dia("2026-11-25"), description: "tarde", amount: 5500,
+    currency: "CLP", direction: "debit", status: "confirmed", origin: "statement", reconciliation: { token: "x" },
+  } })
+  // Una cuenta manual en el mismo banco no se oculta con la conexión.
+  await prisma.financialAccount.create({ data: { userId: ana, bankId: cuenta.bankId, name: "Efectivo", accountType: "wallet", currency: "CLP" } })
+  await prisma.ownTransferTarget.create({ data: { userId: ana, bankKey: "machbank", numberHash: "hash", last4: "4321", accountId: cuenta.id } })
   await prisma.financialAccount.update({ where: { id: cuenta.id }, data: { reconciledUntil: new Date("2026-11-25T12:00:00Z") } })
 
   assert.equal((await getCurrentLiquidity(reads, ana)).activeCash, 50000)
   await emailSetupStore.disconnectLink(ana, primera.link.id, primera.mailbox.id)
   await prisma.emailMailbox.delete({ where: { id: primera.mailbox.id } })
-  assert.deepEqual(await listAccounts(reads, ana), [], "la cuenta desconectada no se muestra")
+  assert.deepEqual((await listAccounts(reads, ana)).map((a) => a.name), ["Efectivo"], "solo se oculta la cuenta desconectada")
+  const propio = (await readDirectory(prisma, ana)).targets.find((t) => t.numberHash === "hash")
+  assert.ok(propio && propio.accountId === null, "transferirse a la cuenta desconectada no es un gasto")
   assert.equal((await getCurrentLiquidity(reads, ana)).activeCash, 0, "su saldo viejo no cuenta")
-  assert.deepEqual(await descripciones(ana), ["a1", "a2", "cartola"], "los movimientos se conservan")
+  assert.deepEqual(await descripciones(ana), ["a1", "a2", "cartola", "tarde"], "los movimientos se conservan")
   assert.equal((await listAccounts(reads, luis)).length, 1)
 
   // --- Volver a conectar recupera la historia sin duplicar ---
   await conectar(ana, "4321", [
     ["a1", "2026-11-10", 1000], // ya estaba
     ["a3", "2026-11-24", 3000], // lo cubrió la cartola
+    ["tarde", "2026-11-25", 5500], // la cartola ya lo trajo: se enlaza
     ["a4", "2026-12-02", 4000], // llegó mientras estaba desconectada
   ], 40000, "2026-12-03T12:00:00Z")
-  assert.deepEqual(await descripciones(ana), ["a1", "a2", "a4", "cartola"])
-  const [vuelta] = await listAccounts(reads, ana)
+  assert.deepEqual(await descripciones(ana), ["a1", "a2", "a4", "cartola", "tarde"])
+  const vuelta = (await listAccounts(reads, ana)).find((a) => a.name !== "Efectivo")!
   assert.equal(vuelta.id, cuenta.id, "vuelve la misma cuenta")
   assert.equal((await getCurrentLiquidity(reads, ana)).activeCash, 40000, "con el saldo recién confirmado")
-  assert.equal(await prisma.bank.count({ where: { userId: ana } }), 1, "sin bancos vacíos de sobra")
+  assert.equal(await prisma.bank.count({ where: { userId: ana, accounts: { none: {} } } }), 0, "sin bancos vacíos de sobra")
   assert.equal(await prisma.balanceBucket.count({ where: { userId: ana } }), 1)
   const a1 = await prisma.transaction.findFirstOrThrow({ where: { userId: ana, description: "a1" } })
   assert.equal(a1.categoryId, categoria.id, "conserva la categoría elegida")
@@ -104,7 +116,15 @@ try {
   const vencida = new Date("2027-01-25T02:30:00Z")
   assert.deepEqual(await deletions.listDue(antes), [])
   assert.equal(await deletions.erase(solicitud, antes), false)
-  assert.equal((await listAccounts(reads, ana)).length, 1)
+  assert.equal((await listAccounts(reads, ana)).length, 2)
+
+  // Dos administran y ambas piden borrarse: la segunda no puede dejar la instalación sola.
+  await prisma.user.updateMany({ data: { role: "ADMIN" } })
+  assert.equal(await deletions.isLastAdmin(luis), true, "quien ya se va no cuenta como reemplazo")
+  await prisma.user.update({ where: { id: luis }, data: { role: "USER" } })
+  await assert.rejects(deletions.erase(solicitud, new Date("2027-01-25T02:30:00Z")), /única persona/)
+  assert.equal((await listAccounts(reads, ana)).length, 2, "si no procede, no se borra nada")
+  await prisma.user.update({ where: { id: luis }, data: { role: "ADMIN" } })
 
   // Lo que no nace con la conexión: sesión, código de acceso, avisos, plan y plugin.
   await prisma.session.create({ data: { id: "s1", token: "t1", userId: ana, expiresAt: vencida } })

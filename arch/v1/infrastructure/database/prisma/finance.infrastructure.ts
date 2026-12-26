@@ -55,7 +55,8 @@ function toAccount(row: any): Account {
     provider: (row.provider ?? "manual") as Provider,
     externalId: row.externalId ?? null,
     reconciledUntil: row.reconciledUntil ?? null,
-    hidden: row.bank?.isActive === false,
+    // Una cuenta manual no depende de la conexión que se desconectó.
+    hidden: row.bank?.isActive === false && row.provider !== "manual",
   }
 }
 

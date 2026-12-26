@@ -37,6 +37,7 @@ function escenario({ ultimoAdmin = false, falla = [] as string[] } = {}) {
   const pendiente = (userId: string) => filas.find((f) => f.userId === userId && !f.cancelada && !f.lista) ?? null
   const avisos: string[] = []
   const bajas: string[] = []
+  const porRenovar: string[] = []
   const borradas: string[] = []
   const deps: DataDeletionDeps = {
     deletions: {
@@ -61,10 +62,11 @@ function escenario({ ultimoAdmin = false, falla = [] as string[] } = {}) {
       },
     },
     mailer: { requested: async (userId) => { avisos.push(userId); throw new Error("sin correo") } },
-    mailboxes: { listByUser: async (userId) => [{ id: `buzon-${userId}` }] as never },
+    mailboxes: { listByUser: async (userId) => [{ id: `buzon-${userId}` }] as never,
+      update: async (id) => { porRenovar.push(id); return {} as never } },
     mail: { deleteSubscription: async (id) => { bajas.push(id); throw new Error("sin red") } },
   }
-  return { deps, filas, avisos, bajas, borradas }
+  return { deps, filas, avisos, bajas, porRenovar, borradas }
 }
 
 async function alPasar(dias: number, cancelada: boolean): Promise<Caso> {
@@ -108,6 +110,7 @@ test("Si una cuenta no se puede borrar, las demás sí y ella se reintenta", asy
   for (const persona of ["ana", "luis"]) await requestDataDeletion(e.deps, persona, pedido)
   const vencido = new Date(pedido.getTime() + 30 * DIA)
   assert.deepEqual(await runDueDeletions(e.deps, vencido), { deleted: 1, failed: 1 })
+  assert.deepEqual(e.porRenovar, ["buzon-ana"], "la cuenta que sigue viva recupera sus avisos")
   falla.pop()
   assert.deepEqual(await runDueDeletions(e.deps, vencido), { deleted: 1, failed: 0 })
   assert.deepEqual(e.borradas, ["luis", "ana"])

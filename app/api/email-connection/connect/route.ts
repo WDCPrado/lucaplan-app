@@ -4,6 +4,8 @@
 // token se genera aquí.
 import { cookies } from "next/headers"
 import { withUser } from "@/arch/v1/presentation/finance/finance-http"
+import { assertReading } from "@/arch/v1/application/finance-use-cases/email-connection-use-cases"
+import { makeEmailConnectionDeps } from "@/arch/v1/infrastructure/database/prisma/email-connection.infrastructure"
 import { bankByKey } from "@/arch/v1/application/finance-use-cases/bank-email-registry"
 import {
   PKCE_COOKIE,
@@ -22,6 +24,7 @@ export async function POST(req: Request) {
     label?: string
   }
   return withUser(req, async (userId) => {
+    await assertReading(makeEmailConnectionDeps(), userId)
     // Proveedor desconocido o sin credenciales en el servidor: se responde igual que antes, sin
     // mandar al usuario a una pantalla de consentimiento que va a fallar. El mensaje NO repite la
     // clave que mandó el cliente: es entrada de usuario y no hay nada que ganar devolviéndola.

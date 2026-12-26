@@ -52,6 +52,7 @@ import { useMoneyInput } from "@/hooks/use-money-input"
 import type { CardVariant } from "@/lib/bank-cards"
 import {
   confirmBlocker,
+  DISCONNECT_BANK,
   plural,
   proposedChecking,
   refComplete,
@@ -148,14 +149,6 @@ export type CardForm = {
   internationalLimit: number
   internationalAvailable: number
   movementCount?: number
-}
-
-// Lo que se pierde al desconectar un banco: sus cuentas arrastran lo que el usuario creó sobre ellas.
-type Dependents = {
-  accounts: number
-  movements: number
-  recurring: number
-  installments: number
 }
 
 const nowLocal = () => {
@@ -283,12 +276,14 @@ export function OutlookBankConnection({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ provider, ...(bank ?? { mailboxOnly: true }) }),
       })
-      const data: { ok?: boolean; url?: string } = await res.json()
+      const data: { ok?: boolean; url?: string; error?: string } =
+        await res.json()
       if (!res.ok || !data.url) {
         toast.error(
           data.ok === false
             ? "Revisa la configuración de correo en Ajustes → Integraciones."
-            : "No se pudo iniciar la conexión. Intenta de nuevo."
+            : (data.error ??
+                "No se pudo iniciar la conexión. Intenta de nuevo.")
         )
         return
       }
@@ -578,7 +573,7 @@ export function OutlookBankConnection({
     pendingOnly?: true
   }) {
     setBusy(true)
-    haptic("heavy") // acción destructiva confirmada
+    haptic("heavy")
     const res = await fetch("/api/email-connection/disconnect", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -1262,7 +1257,7 @@ function MailboxSection({
         label="Desconectar este correo"
         ariaLabel={`Desconectar este correo: ${mailboxLabel(mailbox, status)}`}
         title="¿Desconectar el correo?"
-        description={`Se desconectarán todos los bancos de ${mailboxLabel(mailbox, status)}, con sus cuentas y movimientos importados.`}
+        description={`Dejaremos de leer ${mailboxLabel(mailbox, status)} y ocultaremos las cuentas de sus bancos. Tus movimientos se conservan.`}
         onConfirm={onDisconnect}
       />
     </ModalSection>
@@ -1327,8 +1322,7 @@ function FirstBankPicker({
   )
 }
 
-// Desconectar un banco: enumera lo que se pierde ANTES de ejecutar (las cuentas arrastran ingresos,
-// recurrentes y planes de cuotas que el usuario creó sobre ellas).
+// Desconectar un banco no borra nada: deja de leer sus avisos y oculta sus cuentas.
 function DisconnectBankButton({
   busy,
   bank,
@@ -1338,30 +1332,8 @@ function DisconnectBankButton({
   bank: OutlookBankDTO
   onConfirm: () => void
 }) {
-  const [dependents, setDependents] = useState<Dependents | null>(null)
-
-  async function loadDependents() {
-    setDependents(null)
-    const res = await fetch(
-      `/api/email-connection/disconnect?link=${encodeURIComponent(bank.id)}`,
-      { cache: "no-store" }
-    )
-    if (res.ok) setDependents(await res.json())
-  }
-
-  const lines = dependents
-    ? [
-        [dependents.accounts, "cuenta", "cuentas"],
-        [dependents.movements, "movimiento", "movimientos"],
-        [dependents.recurring, "recurrente", "recurrentes"],
-        [dependents.installments, "plan de cuotas", "planes de cuotas"],
-      ]
-        .filter(([n]) => (n as number) > 0)
-        .map(([n, one, many]) => `${n} ${n === 1 ? one : many}`)
-    : []
-
   return (
-    <AlertDialog onOpenChange={(open) => open && loadDependents()}>
+    <AlertDialog>
       <AlertDialogTrigger asChild>
         <Button
           type="button"
@@ -1376,13 +1348,7 @@ function DisconnectBankButton({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>¿Desconectar {bank.bankName}?</AlertDialogTitle>
-          <AlertDialogDescription>
-            {dependents === null
-              ? "Revisando qué se eliminará…"
-              : lines.length === 0
-                ? "No hay datos asociados a este banco todavía."
-                : `Se eliminarán ${lines.join(", ")}. Los demás bancos de este correo no se tocan.`}
-          </AlertDialogDescription>
+          <AlertDialogDescription>{DISCONNECT_BANK}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancelar</AlertDialogCancel>

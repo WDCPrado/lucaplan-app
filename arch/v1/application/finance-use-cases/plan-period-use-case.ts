@@ -16,6 +16,7 @@ import type {
   MonthlyBudgetRepository,
   TransactionRepository,
 } from "../../domain/finance/finance.domain.ts"
+import { visibleAccounts } from "../../domain/finance/finance.domain.ts"
 import type { RecurringTemplateRepository } from "../../domain/finance/recurring.domain.ts"
 import {
   isSettled,
@@ -231,7 +232,7 @@ export async function getPeriodPlan(
     period: { year, month, range, today },
     notice:
       "Solo lectura: planificar no crea movimientos, no registra pagos ni cambia saldos. CLP y USD van separados y no se suman. El presupuesto es un tope del mes, no un gasto adicional. La línea de sobregiro y el cupo de tarjeta no son caja.",
-    positionToday: currencyPositions(accounts, buckets),
+    positionToday: currencyPositions(visibleAccounts(accounts), buckets),
     byCurrency: CURRENCIES.map((currency) => {
       const c = totals(currency)
       // Cambio esperado por lo que AÚN falta: ingresos y cobros pendientes menos lo que falta pagar.

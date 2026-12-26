@@ -1,5 +1,7 @@
 import { lockBank, readDirectory } from "./own-transfer.infrastructure.ts"
 import { creditOwnTransfer, transferForEmail } from "./email-transfer.ts"
+import { ownCreditEffect } from "../../../domain/finance/transfer-review.ts"
+import { hasPendingDeletion } from "./data-deletion-pending.ts"
 // Persistencia Prisma de la conexión por CORREO: repositorios de buzones (tokens cifrados) y de
 // vínculos con bancos, método de conexión exclusivo por (usuario, banco, buzón) y el store del
 // setup/sync (creación atómica de instrumentos + importación idempotente). El dominio nunca ve
@@ -16,6 +18,7 @@ import { Money, type CurrencyCode } from "../../../domain/finance/money.ts"
 import type { BucketKind } from "../../../domain/finance/finance.domain.ts"
 import {
   assertNewInstruments,
+  hiddenAccountFor,
   instrumentFromExternalId,
   type PriorNotice,
 } from "../../../domain/finance/email-source.ts"
@@ -442,6 +445,85 @@ function toStoredBucket(row: any): EmailStoredBucket {
   }
 }
 
+type ConfirmedAccount = EmailConfirmPersistInput["accounts"][number]
+type Notice = Pick<ResolvedEmailMovement, "date" | "direction" | "amount" | "description">
+
+const noticeKey = (m: Notice): BankMovementKey => ({
+  date: m.date.toISOString().slice(0, 10),
+  direction: m.direction,
+  amount: m.amount.toMajor(),
+  currency: m.amount.currency,
+  description: m.description,
+})
+
+// Un alta conciliada sin externalId puede recibir su aviso después: candidatas para enlazarlo.
+async function nearbyStatementRows(
+  db: Prisma.TransactionClient,
+  userId: string,
+  accountId: string,
+  m: Notice
+) {
+  const start = new Date(m.date)
+  start.setUTCDate(start.getUTCDate() - STATEMENT_PAIR_DAYS)
+  const end = new Date(m.date)
+  end.setUTCDate(end.getUTCDate() + STATEMENT_PAIR_DAYS)
+  const rows = await db.transaction.findMany({
+    where: {
+      userId,
+      accountId,
+      externalId: null,
+      reconciliation: { not: Prisma.DbNull },
+      transactionDate: { gte: start, lte: end },
+      direction: m.direction,
+    },
+  })
+  return rows.map((c) => ({
+    id: c.id,
+    date: c.transactionDate.toISOString().slice(0, 10),
+    direction: m.direction,
+    amount: Number(c.amount),
+    currency: c.currency,
+    description: c.description,
+  }))
+}
+
+// Una cuenta oculta vuelve bajo el banco nuevo con el saldo recién confirmado. Conserva su id, y con
+// él sus movimientos, recurrentes y cuotas.
+async function restoreAccount(
+  db: Prisma.TransactionClient,
+  accountId: string,
+  bankId: string,
+  asOf: Date,
+  acc: ConfirmedAccount,
+  now: Date
+) {
+  const account = await db.financialAccount.update({
+    where: { id: accountId },
+    data: { bankId, balance: acc.balance.toDecimalString(), lastSyncedAt: now },
+    select: { userId: true, cards: { select: { id: true }, take: 1 } },
+  })
+  const kept: string[] = []
+  for (const b of acc.buckets) {
+    const key = { accountId, kind: b.kind, currency: b.currency }
+    const data = {
+      limitAmount: b.limitAmount.toDecimalString(),
+      used: b.used.toDecimalString(),
+      available: b.available.toDecimalString(),
+      asOf,
+      reconciledAt: null,
+    }
+    const existing = await db.balanceBucket.findFirst({ where: key, select: { id: true } })
+    const bucket = existing
+      ? await db.balanceBucket.update({ where: { id: existing.id }, data })
+      : await db.balanceBucket.create({
+          data: { ...key, ...data, userId: account.userId, cardId: account.cards[0]?.id ?? null },
+        })
+    kept.push(bucket.id)
+  }
+  // Un cupo que la persona ya no declaró no puede quedar mostrando su saldo anterior.
+  await db.balanceBucket.deleteMany({ where: { accountId, id: { notIn: kept } } })
+}
+
 export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupStore {
   const client = tx ?? prisma
   const atomic = (run: (db: Prisma.TransactionClient) => Promise<void>) =>
@@ -460,9 +542,22 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
                 userId: input.userId,
                 provider: input.bankProvider,
                 connectionMethod: "email",
+                isActive: true,
               },
             },
             select: { externalId: true },
+          })
+          const hidden = await db.financialAccount.findMany({
+            where: {
+              userId: input.userId,
+              bank: {
+                userId: input.userId,
+                provider: input.bankProvider,
+                connectionMethod: "email",
+                isActive: false,
+              },
+            },
+            select: { id: true, externalId: true, reconciledUntil: true },
           })
           assertNewInstruments(instruments(input.accounts), instruments(existing))
           const now = new Date()
@@ -478,7 +573,24 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
           const accountIdByKey = new Map<string, string>()
           const bucketIdByKey = new Map<string, string>() // `${accountKey}:${kind}`
           let cards = 0
+          const restored = new Map<string, Date | null>() // cuenta recuperada → corte de su cartola
           for (const acc of input.accounts) {
+            const previous = hiddenAccountFor(
+              instrumentFromExternalId(acc.externalId),
+              hidden
+            )
+            if (previous) {
+              await restoreAccount(db, previous.id, bank.id, input.snapshotAt, acc, now)
+              restored.set(previous.id, previous.reconciledUntil)
+              accountIdByKey.set(acc.key, previous.id)
+              if (acc.card) cards++
+              for (const bucket of await db.balanceBucket.findMany({
+                where: { accountId: previous.id },
+                select: { id: true, kind: true },
+              }))
+                bucketIdByKey.set(`${acc.key}:${bucket.kind}`, bucket.id)
+              continue
+            }
             const account = await db.financialAccount.create({
               data: {
                 userId: input.userId,
@@ -527,6 +639,11 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
               bucketIdByKey.set(`${acc.key}:${b.kind}`, bucket.id)
             }
           }
+          // Lo recuperado cambió de banco: los ocultos que quedaron sin cuentas sobran.
+          if (restored.size)
+            await db.bank.deleteMany({
+              where: { userId: input.userId, isActive: false, accounts: { none: {} } },
+            })
           // El vínculo adopta su banco dentro de la MISMA transacción: si algo falla, no queda un
           // vínculo apuntando a un banco a medio crear.
           await db.emailBankLink.update({
@@ -545,9 +662,33 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
             ? await readDirectory(db, input.userId)
             : null
           let movements = 0
+          let ambiguous = 0 // se parecen a uno de la cartola: no se escriben, como al sincronizar
           for (const m of input.movements) {
             const accountId = accountIdByKey.get(m.accountKey)
             if (!accountId) continue // movimiento de un instrumento no confirmado: no se importa
+            if (restored.has(accountId)) {
+              // Ya está en la historia, o la cartola conciliada ya cubrió ese día.
+              const cutoff = [restored.get(accountId)]
+              if (ownCreditEffect(m.date, m.bankReceivedAt ?? m.date, cutoff, input.snapshotAt) === "skip")
+                continue
+              const known = await db.transaction.findUnique({
+                where: { accountId_externalId: { accountId, externalId: m.externalId } },
+                select: { id: true },
+              })
+              if (known) continue
+              const decision = decideEmailNotice(
+                noticeKey(m),
+                null,
+                await nearbyStatementRows(db, input.userId, accountId, m)
+              )
+              if (decision.kind === "link")
+                await db.transaction.update({
+                  where: { id: decision.id, userId: input.userId },
+                  data: { externalId: m.externalId, bankReceivedAt: m.bankReceivedAt },
+                })
+              if (decision.kind === "ambiguous") ambiguous++
+              if (decision.kind !== "create") continue
+            }
             const transfer = transferForEmail(
               input.userId,
               directory,
@@ -599,6 +740,7 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
             accounts: input.accounts.length,
             cards,
             movements,
+            ambiguous,
           }
         },
         { timeout: 60_000 }
@@ -705,54 +847,10 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
                   },
                 },
               })
-              const key = (
-                date: Date,
-                amount: number,
-                currency: string,
-                description: string
-              ) => ({
-                date: date.toISOString().slice(0, 10),
-                direction: m.direction,
-                amount,
-                currency,
-                description,
-              })
-              // Un alta conciliada sin externalId puede recibir su aviso después.
-              let nearby: Parameters<typeof decideEmailNotice>[2] = []
-              if (!previous) {
-                const start = new Date(m.date)
-                start.setUTCDate(start.getUTCDate() - STATEMENT_PAIR_DAYS)
-                const end = new Date(m.date)
-                end.setUTCDate(end.getUTCDate() + STATEMENT_PAIR_DAYS)
-                const rows = await db.transaction.findMany({
-                  where: {
-                    userId,
-                    accountId: m.accountId,
-                    externalId: null,
-                    reconciliation: { not: Prisma.DbNull },
-                    transactionDate: { gte: start, lte: end },
-                    direction: m.direction,
-                  },
-                })
-                nearby = rows.map((c) => ({
-                  id: c.id,
-                  ...key(
-                    c.transactionDate,
-                    Number(c.amount),
-                    c.currency,
-                    c.description
-                  ),
-                }))
-              }
               const decision = decideEmailNotice(
-                key(
-                  m.date,
-                  m.amount.toMajor(),
-                  m.amount.currency,
-                  m.description
-                ),
+                noticeKey(m),
                 previous && { reconciled: !!previous.reconciliation },
-                nearby
+                previous ? [] : await nearbyStatementRows(db, userId, m.accountId, m)
               )
               if (decision.kind === "keep") return
               if (decision.kind === "link") {
@@ -857,36 +955,6 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
       })
     },
 
-    // Lo que el borrado del banco arrastra en cascada desde sus cuentas. Se cuenta ANTES de ejecutar
-    // para que la UI pueda decir qué se pierde: son datos que el usuario creó a mano.
-    async countBankDependents(bankId) {
-      const accountIds = (
-        await client.financialAccount.findMany({
-          where: { bankId },
-          select: { id: true },
-        })
-      ).map((a) => a.id)
-      if (accountIds.length === 0)
-        return {
-          accounts: 0,
-          movements: 0,
-          recurring: 0,
-          installments: 0,
-        }
-      const where = { accountId: { in: accountIds } }
-      const [movements, recurring, installments] = await Promise.all([
-        client.transaction.count({ where }),
-        client.recurringTemplate.count({ where }),
-        client.installmentPlan.count({ where }),
-      ])
-      return {
-        accounts: accountIds.length,
-        movements,
-        recurring,
-        installments,
-      }
-    },
-
     async disconnectLink(userId, linkId, mailboxId, pendingOnly) {
       await atomic(async (db) => {
         await lockBank(db, userId)
@@ -901,21 +969,18 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
             "El banco ya no está pendiente. Actualiza la lista de correos antes de desconectarlo."
           )
         await db.emailBankLink.delete({ where })
+        // Solo se oculta: borrar los datos es un pedido aparte (ver data-deletion).
         if (link.bankId)
-          await db.bank.delete({ where: { id: link.bankId, userId } })
+          await db.bank.update({
+            where: { id: link.bankId, userId },
+            data: { isActive: false },
+          })
         await releaseIfUnused(
           db,
           { userId, mailboxId, bankProvider: link.bankProvider },
           "email"
         )
       })
-    },
-
-    async deleteBank(bankId) {
-      // FK ON DELETE CASCADE: borra cuentas y, con ellas, tarjetas, buckets, movimientos y lo que el
-      // usuario colgó de esas cuentas (recurrentes, planes de cuotas). Por eso la UI lo
-      // enumera antes: ver countBankDependents.
-      await client.bank.delete({ where: { id: bankId } })
     },
   }
 }
@@ -937,6 +1002,7 @@ export function makeEmailConnectionDeps(): EmailConnectionDeps {
     sources: emailSourceStore,
     methods: connectionMethodRepository,
     mail: makeEmailMailRouter(),
+    isPaused: hasPendingDeletion,
     scans: emailScans,
     store: emailSetupStore,
     matchRecurring: matchRecurringForImported,

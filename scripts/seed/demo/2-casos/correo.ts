@@ -22,6 +22,14 @@ export async function seed({ prisma, userId, checkingId }: DemoContext) {
     where: { id: checkingId, userId },
     data: { provider: "bancochile", externalId: "email:bancochile:acct:12345001" },
   })
+  // La tarjeta del mismo banco también es conectada: al desconectarlo se ocultan juntas.
+  const card = await prisma.financialAccount.findFirstOrThrow({
+    where: { userId, bankId: bank.id, accountType: "credit_card" },
+  })
+  await prisma.financialAccount.update({
+    where: { id: card.id },
+    data: { provider: "bancochile", externalId: `email:bancochile:card:${card.cardLast4}` },
+  })
   const cash = await prisma.balanceBucket.findFirstOrThrow({
     where: { userId, accountId: checkingId, kind: "cash" },
   })

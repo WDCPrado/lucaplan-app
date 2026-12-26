@@ -17,6 +17,7 @@ import type {
 import {
   NotOwnerError,
   CategoryNotFoundError,
+  visibleAccounts,
 } from "../../domain/finance/finance.domain.ts"
 import {
   executionDateFor,
@@ -370,10 +371,11 @@ export async function getCurrentLiquidity(
   deps: Pick<ReadDeps, "accounts" | "balanceBuckets">,
   userId: string
 ) {
-  const [accounts, buckets] = await Promise.all([
+  const [all, buckets] = await Promise.all([
     deps.accounts.listByUser(userId),
     deps.balanceBuckets?.listByUser(userId) ?? [],
   ])
+  const accounts = visibleAccounts(all)
   const byAccount = Map.groupBy(buckets, b => b.accountId)
   return {
     ...liquidityInPesos(accounts, buckets),
@@ -395,7 +397,7 @@ export async function getMonthlySummary(
   today = todayKey()
 ): Promise<MonthlySummaryDTO> {
   deps = await scopeBudgetPeriod(deps)
-  const accounts = await deps.accounts.listByUser(userId)
+  const accounts = visibleAccounts(await deps.accounts.listByUser(userId))
   const range = await rangeOf(deps, year, month)
   const [txs, sources] = await Promise.all([
     deps.transactions.listByUserPeriod(userId, range),
@@ -463,7 +465,7 @@ export async function listAccounts(
     })
     bucketsByAccount.set(b.accountId, arr)
   }
-  return accounts.map((a: Account): AccountDTO => {
+  return visibleAccounts(accounts).map((a: Account): AccountDTO => {
     const bank = bankById.get(a.bankId)
     return {
       id: a.id,

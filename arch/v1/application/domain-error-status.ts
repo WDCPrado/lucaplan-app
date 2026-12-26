@@ -81,6 +81,7 @@ import {
   StalePreviewError,
   StatementReadError,
 } from "../domain/finance/bank-reconciliation.domain.ts"
+import { DataDeletionError } from "../domain/privacy/data-deletion.domain.ts"
 import {
   AmbiguousCategoryNameError,
   OnboardingCompletedError,
@@ -147,6 +148,7 @@ export function domainErrorStatus(e: unknown): number | null {
     e instanceof AccountBalanceError ||
     e instanceof BankLabelRequiredError ||
     e instanceof SelfTargetError ||
+    e instanceof DataDeletionError ||
     e instanceof AmbiguousCategoryNameError ||
     e instanceof InvalidIncomeSourceError ||
     e instanceof PluginRejection // regla validada en un adapter compartido con el MCP (reembolsos)

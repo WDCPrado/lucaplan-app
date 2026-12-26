@@ -90,7 +90,7 @@ export function RecurringModal({
   open,
   onOpenChange,
   onSaved,
-  accounts,
+  accounts: visibleAccounts,
   categories,
   template,
   preset,
@@ -108,6 +108,19 @@ export function RecurringModal({
   // puede montar otro igual.
   const formId = `recurring-form-${useId()}`
   const [label, setLabel] = useState(template?.label ?? preset?.label ?? "")
+  // La cuenta de una recurrente existente puede estar oculta porque su banco se desconectó: se
+  // conserva como opción, para no moverla de cuenta al guardar otro cambio.
+  const accounts: Pick<AccountDTO, "id" | "name" | "currency">[] =
+    template && !visibleAccounts.some((a) => a.id === template.accountId)
+      ? [
+          {
+            id: template.accountId,
+            name: `${template.accountName} (desconectada)`,
+            currency: template.currency,
+          },
+          ...visibleAccounts,
+        ]
+      : visibleAccounts
   const [accountId, setAccountId] = useState(
     template?.accountId ?? preset?.accountId ?? accounts[0]?.id ?? ""
   )

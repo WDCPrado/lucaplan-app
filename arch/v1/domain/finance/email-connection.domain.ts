@@ -306,3 +306,11 @@ export class EmailSetupStateError extends Error {
     this.name = "EmailSetupStateError"
   }
 }
+
+// La persona pidió borrar sus datos: no se lee su correo hasta que cancele.
+export class ReadingPausedError extends EmailSetupStateError {
+  constructor(message: string) {
+    super(message)
+    this.name = "ReadingPausedError"
+  }
+}

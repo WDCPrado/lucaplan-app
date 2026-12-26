@@ -167,6 +167,13 @@ export type Account = {
   externalId: string | null // id de la cuenta en el banco (número de cuenta / últimos 4)
   // Corte de la última cartola conciliada; lo anterior no se reprocesa. Opcional para no romper fixtures.
   reconciledUntil?: Date | null
+  // Su banco se desconectó: conserva los movimientos, pero ya no recibe avisos y su saldo quedó viejo.
+  hidden?: boolean
+}
+
+// Cuentas que se muestran y cuyo saldo cuenta. Las ocultas siguen dando nombre a sus movimientos.
+export function visibleAccounts(accounts: Account[]): Account[] {
+  return accounts.filter((account) => !account.hidden)
 }
 
 // Tarjeta física de una cuenta. Una cuenta corriente tiene una tarjeta de débito; una cuenta de

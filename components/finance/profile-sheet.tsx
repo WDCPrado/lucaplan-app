@@ -8,6 +8,8 @@ import { toast } from "sonner"
 import { authClient } from "@/lib/auth-client"
 import { PROFILE_NAME_MAX, profileNameSchema } from "@/lib/schemas/profile"
 import { ModalActions, ResponsiveModal } from "@/components/ui/responsive-modal"
+import { DELETION_GRACE_DAYS } from "@/arch/v1/domain/privacy/data-deletion.domain"
+import { DataDeletionSection } from "./data-deletion-section"
 import { FinanceField } from "./finance-form-field"
 import { Input } from "@/components/ui/input"
 
@@ -21,7 +23,12 @@ export function ProfileSheet({
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  user: { name: string; email?: string; initial: string }
+  user: {
+    name: string
+    email?: string
+    initial: string
+    deletionDate?: string | null
+  }
 }) {
   return (
     <ResponsiveModal
@@ -30,14 +37,21 @@ export function ProfileSheet({
       title="Perfil"
       className="sm:max-w-md"
     >
-      <NameForm key={user.name} user={user} />
+      <NameForm key={user.name} user={user}>
+        <DataDeletionSection
+          scheduledFor={user.deletionDate ?? null}
+          graceDays={DELETION_GRACE_DAYS}
+        />
+      </NameForm>
     </ResponsiveModal>
   )
 }
 
 function NameForm({
   user,
+  children,
 }: {
+  children: React.ReactNode // lo que va entre el formulario y su pie fijo
   user: { name: string; email?: string; initial: string }
 }) {
   const initialName = user.name
@@ -64,40 +78,46 @@ function NameForm({
   }
 
   return (
-    <form
-      id={NAME_FORM}
-      onSubmit={form.handleSubmit(save)}
-      noValidate
-      className="flex min-w-0 flex-col gap-5"
-    >
-      {user.email && (
-        <div className="min-w-0">
-          <p className="text-callout font-semibold">Correo de acceso</p>
-          <p className="mt-1 wrap-anywhere text-ink-2">{user.email}</p>
-        </div>
-      )}
-      {errors.root && (
-        <p role="alert" className="text-callout wrap-anywhere text-destructive">
-          {errors.root.message}
-        </p>
-      )}
-      <FinanceField
-        id="profile-name"
-        label="Nombre"
-        required
-        error={errors.name?.message}
+    <div className="flex min-w-0 flex-col gap-6">
+      <form
+        id={NAME_FORM}
+        onSubmit={form.handleSubmit(save)}
+        noValidate
+        className="flex min-w-0 flex-col gap-5"
       >
-        <Input
-          {...form.register("name")}
+        {user.email && (
+          <div className="min-w-0">
+            <p className="text-callout font-semibold">Correo de acceso</p>
+            <p className="mt-1 wrap-anywhere text-ink-2">{user.email}</p>
+          </div>
+        )}
+        {errors.root && (
+          <p
+            role="alert"
+            className="text-callout wrap-anywhere text-destructive"
+          >
+            {errors.root.message}
+          </p>
+        )}
+        <FinanceField
           id="profile-name"
-          autoComplete="name"
-          inputMode="text"
-          maxLength={PROFILE_NAME_MAX}
+          label="Nombre"
           required
-          aria-invalid={!!errors.name}
-          aria-describedby={errors.name ? "profile-name-error" : undefined}
-        />
-      </FinanceField>
+          error={errors.name?.message}
+        >
+          <Input
+            {...form.register("name")}
+            id="profile-name"
+            autoComplete="name"
+            inputMode="text"
+            maxLength={PROFILE_NAME_MAX}
+            required
+            aria-invalid={!!errors.name}
+            aria-describedby={errors.name ? "profile-name-error" : undefined}
+          />
+        </FinanceField>
+      </form>
+      {children}
       <ModalActions
         primary={{
           label: "Guardar",
@@ -106,6 +126,6 @@ function NameForm({
           disabled: !dirty || isSubmitting,
         }}
       />
-    </form>
+    </div>
   )
 }

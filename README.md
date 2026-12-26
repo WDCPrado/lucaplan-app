@@ -82,8 +82,11 @@ Un mismo buzón puede alimentar varios bancos. Los pendientes están en
 - **Cuentas detectadas solas.** Al conectar, propone tus cuentas y tarjetas desde los propios
   avisos. La carga inicial trae los **últimos 3 meses** (si el banco casi no se usa, retrocede
   hasta 6 para encontrar algo) y la IA los categoriza.
-- **Desconexión.** Se eliminan las cuentas y movimientos importados del banco elegido. El token
-  de renovación, cifrado con AES-256-GCM, se elimina al desconectar el buzón o su último banco.
+- **Desconexión.** Se dejan de leer los avisos del banco elegido y se ocultan sus cuentas; los
+  movimientos se conservan. El token de renovación, cifrado con AES-256-GCM, se elimina al
+  desconectar el buzón o su último banco.
+- **Borrado de datos.** En Perfil cada persona puede pedir el borrado de su cuenta y de todos sus
+  datos. Se ejecuta a los 30 días y hasta entonces puede cancelarlo.
 
 La app no tiene alta manual de movimientos en pantalla. Lo que el correo no avisa (saldos, cupos,
 cargos sin aviso) se corrige desde el [asistente MCP](#asistente-mcp).
@@ -360,6 +363,7 @@ Agenda estas llamadas HTTP con el secreto correspondiente en la cabecera
 | --- | --- | --- |
 | Una vez al día | `POST /api/cron/notify-due` con `CRON_SECRET` | Avisa los pagos por vencer. |
 | Una vez al día, pasada la medianoche de Chile | `POST /api/cron/follow-income` con `CRON_SECRET` | Actualiza el [tope que sigue al ingreso](docs/product.md#capabilities-and-constraints) al empezar un período sin movimientos. |
+| Cada hora | `POST /api/cron/delete-accounts` con `CRON_SECRET` | Borra las cuentas cuya solicitud cumplió 30 días. |
 | Cada 12 horas | `POST /api/email-connection/renew` con `OUTLOOK_RENEW_SECRET` | Renueva las suscripciones de Outlook y Gmail si usas el webhook. |
 | Tras la migración inicial y luego cada mes (`0 8 1 * *` UTC) | `POST /api/cron/sync-holidays` con `CRON_SECRET` | Actualiza los feriados nacionales para estimar el cierre de la tarjeta. |
 

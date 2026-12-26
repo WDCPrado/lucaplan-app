@@ -892,6 +892,21 @@ model BankReconciliation {
   @@map("bank_reconciliation")
 }
 
+// Pedido de borrar la cuenta y todos sus datos. Se ejecuta en `scheduledFor`; hasta entonces se puede
+// cancelar. La fila sobrevive al borrado como constancia, sin nombre ni correo. Un índice único
+// parcial en SQL permite una sola solicitud pendiente por usuario.
+model DataDeletionRequest {
+  id           String    @id @default(uuid())
+  userId       String
+  requestedAt  DateTime  @default(now())
+  scheduledFor DateTime
+  cancelledAt  DateTime?
+  completedAt  DateTime?
+
+  @@index([userId])
+  @@map("data_deletion_request")
+}
+
 // Calendario nacional de Chile, compartido por los presupuestos.
 model Holiday {
   date DateTime @id @db.Date

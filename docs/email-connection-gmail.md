@@ -47,6 +47,6 @@ La entrega autenticada despierta la lectura de historial desde el último cursor
 
 ## Cambiar dónde llegan los avisos
 
-Actualiza primero el destinatario en tu banco. En **Inicio → Conectar banco → Cambiar correo** elige otro buzón activo o autoriza uno nuevo y confirma el traslado. La cuenta y las tarjetas asociadas mantienen el historial, los saldos y los pagos internos. El buzón anterior queda disponible para los demás bancos. **Desconectar** es una acción diferente que sí borra datos.
+Actualiza primero el destinatario en tu banco. En **Inicio → Conectar banco → Cambiar correo** elige otro buzón activo o autoriza uno nuevo y confirma el traslado. La cuenta y las tarjetas asociadas mantienen el historial, los saldos y los pagos internos. El buzón anterior queda disponible para los demás bancos. **Desconectar** es una acción diferente. Deja de leer el correo y oculta las cuentas, sin borrar movimientos; al conectar de nuevo la misma cuenta vuelve su historia.
 
 Dos cuentas distintas del mismo banco pueden usar correos distintos. Si un aviso aparece en otro buzón autorizado, se sugiere revisar el destinatario sin importar desde allí hasta que confirmes. Una terminación ambigua requiere comprobar el número completo. Luca Plan no puede detectar avisos de buzones sin autorización. Durante el cambio revisa los avisos omitidos y concilia con tu cartola si las dos copias del banco no se pueden distinguir de compras repetidas.

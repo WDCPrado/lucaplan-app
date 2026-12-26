@@ -27,7 +27,7 @@ case "$1" in
     runuser -u postgres -- initdb -D /tmp/db -A trust >/dev/null
     runuser -u postgres -- pg_ctl -D /tmp/db -o '-h 127.0.0.1 -k /tmp' -w start
     trap 'runuser -u postgres -- pg_ctl -D /tmp/db -m fast -w stop' EXIT
-    for db in card_correction_test loan_correction_test reimbursement_test; do
+    for db in card_correction_test loan_correction_test reimbursement_test data_deletion_test; do
       createdb -h 127.0.0.1 -U postgres "$db"
       export DATABASE_URL="postgresql://postgres@127.0.0.1:5432/$db"
       pnpm exec prisma migrate deploy
@@ -44,6 +44,9 @@ case "$1" in
           ;;
         reimbursement_test)
           REIMBURSEMENT_TEST_DATABASE_URL="$DATABASE_URL" node scripts/verify-reimbursement-budgets.ts
+          ;;
+        data_deletion_test)
+          DATA_DELETION_TEST_DATABASE_URL="$DATABASE_URL" node scripts/verify-data-deletion.ts
           ;;
       esac
     done

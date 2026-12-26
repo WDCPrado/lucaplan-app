@@ -15,8 +15,10 @@ Mantén los tres conceptos separados aun cuando los montos coincidan.
   Conserva las acciones en su sección. Un aviso de categoría lleva a esa categoría.
 - «Por revisar» va bajo el plan y reúne el exceso del mes, los topes superados y el saldo neto
   negativo, cada uno en su fila y sin sumarse. Sin pendientes no aparece.
-- Categorías pone primero las que pasaron su tope y muestra todas las categorías de gasto,
-  incluidas las sin tope. Solo los movimientos del día muestran cinco filas y «Ver más».
+- Categorías pone primero las que pasaron su tope y muestra todas las del plan: las que
+  tienen tope y, si hay algún tope definido, las sin tope con gasto o compromiso. Las demás van en
+  el grupo «Sin tope», con su cuenta, que parte cerrado al entrar. Solo los movimientos del día
+  muestran cinco filas y «Ver más».
 - En Inicio el total de ingresos abre el desglose cuando hay diferencias. El reparto de los
   topes se consulta y edita en Ajustar plan. El saldo neto está encima de la billetera y
   abre el detalle de cuentas.

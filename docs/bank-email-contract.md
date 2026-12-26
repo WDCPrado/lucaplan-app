@@ -192,6 +192,9 @@ Los bancos soportados viven en un catálogo (`bank-email-registry.ts`), una entr
 { key: "bancochile", name: "Banco de Chile", senders: [...], parse: (msg) => ParsedEmail }
 ```
 
+Un banco que solo tiene cuenta con débito lleva `debitOnly: true`: su configuración no ofrece ni acepta
+sobregiro o tarjetas de crédito (MACHBANK).
+
 Agregar un banco es agregar su entrada y su archivo de parseo. Los use-cases no se tocan: piden el
 parser por clave y enrutan cada correo **por remitente** antes de parsearlo. Ese enrutado es lo que
 permite que un mismo buzón alimente varios bancos sin que los correos de uno cuenten como omitidos

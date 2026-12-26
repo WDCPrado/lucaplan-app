@@ -16,6 +16,8 @@ export type BankEmailDefinition = {
   name: string // nombre visible al crear el banco
   senders: string[] // remitentes exactos, en minúsculas
   parse: (msg: BankEmailMessage) => ParsedEmail
+  // Solo una cuenta con su tarjeta de débito: su configuración no admite sobregiro ni crédito.
+  debitOnly?: true
 }
 
 // Variantes de la misma institución (por ejemplo avisos de una cuenta empresa) van como remitentes
@@ -44,6 +46,7 @@ export const MACHBANK: BankEmailDefinition = {
   name: "MACHBANK",
   senders: MACHBANK_SENDERS,
   parse: parseMachbankEmail,
+  debitOnly: true,
 }
 
 export type BankEmailRegistry = readonly BankEmailDefinition[]

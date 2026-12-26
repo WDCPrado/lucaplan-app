@@ -186,7 +186,7 @@ export function ConflictRows({
         {ambiguous ? (
           <p className="mt-1 text-warning">
             {checked
-              ? "Aún no se puede distinguir la cuenta. Revisa el número o quita la cuenta para importar otras tarjetas."
+              ? "Aún no se puede distinguir la cuenta. Revisa el número o quita la cuenta."
               : "Para distinguir la cuenta, escribe el número completo y pulsa Comprobar cuenta."}
           </p>
         ) : (

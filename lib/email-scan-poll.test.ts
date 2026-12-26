@@ -53,6 +53,21 @@ test("Si el teléfono apaga la pantalla durante la revisión, al volver se muest
   assert.equal(real.reanudaciones, 3)
 })
 
+async function avancesVistos(respuestas: object[]) {
+  const vistos: unknown[] = []
+  await pollScan(async () => Response.json(respuestas.shift()), { resume: async () => false, stop: () => {} }, (p) => vistos.push(p))
+  return vistos
+}
+
+test("Cada consulta actualiza en pantalla cuántos avisos van", async () => {
+  const vistos = await avancesVistos([
+    { pending: true, progress: null },
+    { pending: true, progress: { read: 40, total: 118 } },
+    { listo: true },
+  ])
+  assert.deepEqual(vistos, [null, { read: 40, total: 118 }])
+})
+
 test("Un error de la app se muestra al tiro, sin reintentar", async () => {
   const pasos: Paso[] = ["sigue", "error", "listo"]
   const real = await esperar(pasos)

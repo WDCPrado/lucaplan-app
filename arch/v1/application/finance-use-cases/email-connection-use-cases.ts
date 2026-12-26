@@ -33,6 +33,7 @@ import {
   EmailSetupStateError,
   type BankEmailMessage,
   type BankMailProvider,
+  type ReadProgress,
   type ConnectionMethodRepository,
   type EmailBankLink,
   type EmailBankLinkRepository,
@@ -226,7 +227,9 @@ export type EmailConnectionDeps = {
 }
 
 type ScanWindow = { since: Date; parsed: ParsedEmail[] }
-export type ScanCache = Map<string, Promise<ScanWindow>>
+// El avance es un objeto compartido: la lectura lo actualiza y cada consulta de la pantalla lo mira.
+type RunningScan = { window: Promise<ScanWindow>; progress: { current: ReadProgress | null } }
+export type ScanCache = Map<string, RunningScan>
 
 function registryOf(deps: { registry?: BankEmailRegistry }): BankEmailRegistry {
   return deps.registry ?? BANK_EMAIL_REGISTRY
@@ -501,6 +504,7 @@ export type ScanResult = EmailScanSummary & {
   emailAddress: string
   bankProvider: string
   bankName: string
+  debitOnly: boolean
   since: string
 }
 
@@ -525,51 +529,107 @@ const FALLBACK_MONTHS = 6
 
 // Leer tres meses de Gmail puede tomar minutos por su cuota. Quien vuelve a consultar se une al
 // escaneo en curso (dos a la vez competirían por la cuota) y la confirmación usa lo ya leído. Solo
-// guarda avisos parseados, nunca cuerpos. Un escaneo fallido se olvida para poder reintentar.
+// guarda avisos parseados, nunca cuerpos. Un escaneo fallido se olvida al avisarlo para poder reintentar.
 // ponytail: en memoria del proceso; tras un reinicio o 30 min la confirmación relee y con muchos avisos
 // puede pasar los 125 s de Cloudflare. Si ocurre, o con varias réplicas, llevarlo a la base.
 const SCAN_TTL_MS = 30 * 60_000
+const SCAN_ERROR_TTL_MS = 60_000
 
 const scanKey = (link: { id: string; mailboxId: string }) => `${link.mailboxId}:${link.id}`
 
-function sharedScanWindow(
+function sharedScan(
   deps: Pick<EmailConnectionDeps, "mail" | "registry" | "scans">,
-  link: { id: string; mailboxId: string },
-  bank: BankEmailDefinition,
-  scanUntil: Date
-): Promise<ScanWindow> {
+  link: EmailBankLinkWithMailbox,
+  now: Date
+): RunningScan {
   const { scans } = deps
   const key = scanKey(link)
   const running = scans?.get(key)
   if (running) return running
-  const scan = resolveScanWindow(deps, link.mailboxId, bank, scanUntil)
+  const bank = bankByKey(link.bankProvider, registryOf(deps))
+  const scanUntil = link.createdAt.getTime() <= now.getTime() ? link.createdAt : now
+  const progress: RunningScan["progress"] = { current: null }
+  const window = resolveScanWindow(deps, link.mailboxId, bank, scanUntil, (p) => { progress.current = p })
+  const scan = { window, progress }
   if (scans) {
     scans.set(key, scan)
     const forget = () => { if (scans.get(key) === scan) scans.delete(key) }
-    scan.then(() => { setTimeout(forget, SCAN_TTL_MS).unref() }, forget)
+    window.then(
+      () => { setTimeout(forget, SCAN_TTL_MS).unref() },
+      // La falla espera a la próxima consulta: si se olvidara aquí, esa consulta releería el buzón
+      // y la persona nunca vería el error.
+      () => { setTimeout(forget, SCAN_ERROR_TTL_MS).unref() }
+    )
   }
   return scan
+}
+
+// Entrega una falla una sola vez: olvidarla al entregarla permite reintentar.
+async function deliverScan<T>(
+  deps: Pick<EmailConnectionDeps, "scans">,
+  link: EmailBankLinkWithMailbox,
+  scan: RunningScan,
+  result: Promise<T>
+): Promise<T> {
+  try {
+    return await result
+  } catch (error) {
+    if (deps.scans?.get(scanKey(link)) === scan) deps.scans.delete(scanKey(link))
+    throw error
+  }
+}
+
+function sharedScanWindow(
+  deps: Pick<EmailConnectionDeps, "mail" | "registry" | "scans">,
+  link: EmailBankLinkWithMailbox,
+  now: Date
+): Promise<ScanWindow> {
+  const scan = sharedScan(deps, link, now)
+  return deliverScan(deps, link, scan, scan.window)
+}
+
+export type PendingScan = { pending: true; progress: ReadProgress | null }
+
+// Espera la lectura hasta `waitMs`. Si no terminó, responde en qué va (null = buscando los avisos).
+export async function pollEmailScan(
+  deps: Parameters<typeof scanEmailCandidates>[0],
+  userId: string,
+  linkId: string,
+  waitMs: number
+): Promise<ScanResult | PendingScan> {
+  const link = await requireLink(deps, userId, linkId)
+  if (!link.bankId) {
+    const scan = sharedScan(deps, link, new Date())
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<false>((resolve) => { timer = setTimeout(resolve, waitMs, false) })
+    const ready = await deliverScan(deps, link, scan, Promise.race([scan.window.then(() => true), timeout]))
+      .finally(() => clearTimeout(timer))
+    if (!ready) return { pending: true, progress: scan.progress.current }
+  }
+  return scanEmailCandidates(deps, userId, linkId)
 }
 
 async function resolveScanWindow(
   deps: Pick<EmailConnectionDeps, "mail" | "registry">,
   mailboxId: string,
   bank: BankEmailDefinition,
-  scanUntil: Date
+  scanUntil: Date,
+  onProgress: (progress: ReadProgress | null) => void
 ): Promise<ScanWindow> {
   const window = {
     since: monthsBefore(scanUntil, SCAN_LOOKBACK_MONTHS),
-    parsed: await parseBankMonth(deps, mailboxId, bank, monthsBefore(scanUntil, SCAN_LOOKBACK_MONTHS), scanUntil),
+    parsed: await parseBankMonth(deps, mailboxId, bank, monthsBefore(scanUntil, SCAN_LOOKBACK_MONTHS), scanUntil, onProgress),
   }
   const floor = monthsBefore(scanUntil, FALLBACK_MONTHS)
   let { since, parsed } = window
   while (!parsed.some((p) => p.ok)) {
     const until = new Date(since.getTime() - 1)
+    onProgress(null) // vuelve a buscar, más atrás
     const last = await deps.mail.lastMessageDate(mailboxId, bank.senders, floor, until)
     // Nada que produzca movimientos ni siquiera más atrás: la ventana de 3 meses, tal cual.
     if (!last) return window
     since = firstDayOfMonth(last)
-    parsed = [...(await parseBankMonth(deps, mailboxId, bank, since, until)), ...parsed]
+    parsed = [...(await parseBankMonth(deps, mailboxId, bank, since, until, onProgress)), ...parsed]
   }
   return { since, parsed }
 }
@@ -586,13 +646,15 @@ async function parseBankMonth(
   mailboxId: string,
   bank: BankEmailDefinition,
   since: Date,
-  until: Date
+  until: Date,
+  onProgress?: (progress: ReadProgress) => void
 ): Promise<ParsedEmail[]> {
   const messages = await deps.mail.listMessagesSince(
     mailboxId,
     since,
     until,
-    bank.senders
+    bank.senders,
+    onProgress
   )
   return messages
     .filter((message) => message.receivedAt.getTime() <= until.getTime())
@@ -614,10 +676,7 @@ export async function scanEmailCandidates(
       "Ese banco ya fue configurado; usa el refresco manual"
     )
   const bank = bankByKey(link.bankProvider, registryOf(deps))
-  const now = opts.now ?? new Date()
-  const scanUntil =
-    link.createdAt.getTime() <= now.getTime() ? link.createdAt : now
-  const { since, parsed } = await sharedScanWindow(deps, link, bank, scanUntil)
+  const { since, parsed } = await sharedScanWindow(deps, link, opts.now ?? new Date())
   const summary = detectCandidates(parsed)
   return {
     ...summary,
@@ -625,6 +684,7 @@ export async function scanEmailCandidates(
     emailAddress: link.mailbox.emailAddress,
     bankProvider: bank.key,
     bankName: bankDisplayName(bank.name, link.label),
+    debitOnly: bank.debitOnly ?? false,
     since: since.toISOString(),
   }
 }
@@ -698,6 +758,10 @@ export async function confirmEmailSetup(
       "Confirma al menos un instrumento (cuenta o tarjeta)"
     )
   const bank = bankByKey(link.bankProvider, registryOf(deps))
+  if (bank.debitOnly && (input.checking?.overdraft || input.cards.length > 0))
+    throw new EmailSetupStateError(
+      `${bank.name} se configura solo con la cuenta y su tarjeta de débito`
+    )
   const now = opts.now ?? new Date()
   const scanUntil =
     link.createdAt.getTime() <= now.getTime() ? link.createdAt : now
@@ -792,7 +856,7 @@ export async function confirmEmailSetup(
     ? await deps.mail.startDelta(link.mailboxId, now)
     : link.mailbox.deltaLink
   // Copia: abajo se agregan avisos y el escaneo es compartido.
-  const parsed = [...(await sharedScanWindow(deps, link, bank, scanUntil)).parsed]
+  const parsed = [...(await sharedScanWindow(deps, link, now)).parsed]
   if (gmail && now > scanUntil)
     parsed.push(...await parseBankMonth(deps, link.mailboxId, bank, scanUntil, new Date()))
 

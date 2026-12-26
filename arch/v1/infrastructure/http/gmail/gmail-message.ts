@@ -37,6 +37,16 @@ export function gmailMetadata(raw: GmailMessage): GmailMetadata | null {
   return { id: raw.id, from, receivedAt }
 }
 
+// Gmail entrega el cuerpo ya convertido a UTF-8 pero conserva el charset original del encabezado
+// (MACH declara iso-8859-1). El declarado solo sirve si los bytes no son UTF-8 válido.
+function decode(bytes: Buffer, charset?: string) {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes)
+  } catch {
+    return new TextDecoder(charset).decode(bytes)
+  }
+}
+
 // Recorre solo contenedores multipart. Un message/rfc822 puede incluir un
 // mensaje entero con su propio HTML, que no pertenece al aviso original.
 function bodyText(part: Part): { text: string; html: boolean } | null {
@@ -63,7 +73,7 @@ function bodyText(part: Part): { text: string; html: boolean } | null {
   if (!data || !/^[\w-]+={0,2}$/.test(data)) return null
   const charset = header(part, "content-type")?.match(/charset\s*=\s*["']?([^"';\s]+)/i)?.[1]
   try {
-    const text = new TextDecoder(charset).decode(Buffer.from(data, "base64url"))
+    const text = decode(Buffer.from(data, "base64url"), charset)
     return text.trim() ? { text, html: type === "text/html" } : null
   } catch {
     return null // codificación desconocida

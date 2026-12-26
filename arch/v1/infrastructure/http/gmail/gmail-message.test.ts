@@ -152,3 +152,14 @@ test("Ni la vista previa ni los adjuntos ni un correo reenviado sustituyen un cu
     assert.deepEqual(restriccionesAviso(null, mensaje), [], JSON.stringify(parts))
   }
 })
+
+test("Los acentos se leen bien aunque el banco declare otra codificación que la que entrega Gmail", async () => {
+  const { gmailMessage } = await import("./gmail-message.ts")
+  const raw = correo([banco])
+  const headers = [...raw.payload.headers, { name: "Content-Type", value: "text/html; charset=iso-8859-1" }]
+  for (const codificacion of ["utf8", "latin1"] as const) {
+    const body = { data: Buffer.from(compra, codificacion).toString("base64url") }
+    const mensaje = gmailMessage({ ...raw, payload: { ...raw.payload, headers, body } })
+    assert.deepEqual(restriccionesAviso({ ...aviso, internetMessageId: null }, mensaje), [], codificacion)
+  }
+})

@@ -234,7 +234,7 @@ export function Dashboard({
     (c) => c.type === "expense"
   )
   // En el plan: con tope, o sin tope pero con gasto en el período (tope $0: todo es exceso). Las
-  // demás van aparte, todas visibles bajo «Sin tope».
+  // demás van aparte, en el grupo «Sin tope», que parte cerrado.
   const planCategories = overLimitFirst(
     expenseCategories.filter((c) => c.inPlan)
   )
@@ -501,18 +501,21 @@ export function Dashboard({
                     </div>
                   )}
                   {outOfPlanCategories.length > 0 && (
-                    <div className={planCategories.length > 0 ? "mt-3" : undefined}>
-                      <h3 className="flex min-h-11 items-center gap-2 font-semibold">
-                        Sin tope
-                        <span className="text-caption text-ink-3">{outOfPlanCategories.length}</span>
-                      </h3>
+                    <details className={cn("group", planCategories.length > 0 && "mt-3")}>
+                      <summary className="press -mx-3 flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 hover:bg-secondary [&::-webkit-details-marker]:hidden">
+                        <h3 className="flex flex-1 items-center gap-2 font-semibold">
+                          Sin tope
+                          <span className="text-caption text-ink-3">{outOfPlanCategories.length}</span>
+                        </h3>
+                        <Chevron className="group-open:rotate-180" />
+                      </summary>
                       <p className="pb-1 text-caption text-ink-3">
                         Estas categorías no tienen un tope propio. Sus gastos también cuentan en el plan.
                       </p>
                       <div className="grid grid-cols-1 gap-x-8 gap-y-1 @min-[41rem]/activity:grid-cols-2">
                         {outOfPlanCategories.map(renderExpenseCat)}
                       </div>
-                    </div>
+                    </details>
                   )}
                 </>
               )}

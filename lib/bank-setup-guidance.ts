@@ -24,6 +24,7 @@ export type SetupCard = {
 
 /** Lo que hay en el formulario de confirmación: `checkingRef` null = no hay cuenta corriente. */
 export type SetupForm = {
+  debitOnly?: boolean // el banco solo tiene cuenta con débito: no se le habla de tarjetas de crédito
   checkingRef: string | null
   cards: SetupCard[]
 }
@@ -44,8 +45,13 @@ const FALTAN_DIGITOS = "Escribe los últimos 4 dígitos de cada cuenta y tarjeta
  */
 export function confirmBlocker(form: SetupForm): string | null {
   if (form.checkingRef === null && form.cards.length === 0)
-    return "Agrega tu cuenta corriente o tu tarjeta para poder importar."
-  if (refsIncompletos(form)) return FALTAN_DIGITOS
+    return form.debitOnly
+      ? "Agrega tu cuenta para poder importar."
+      : "Agrega tu cuenta corriente o tu tarjeta para poder importar."
+  if (refsIncompletos(form))
+    return form.debitOnly
+      ? "Escribe los últimos 4 dígitos de tu tarjeta de débito."
+      : FALTAN_DIGITOS
   // Una tarjeta sin ningún cupo no se puede crear: no tendría bucket que llevar la deuda.
   if (form.cards.some((card) => !card.national && !card.international))
     return "Enciende el cupo nacional o el internacional de cada tarjeta."
@@ -101,7 +107,7 @@ export type ScanFacts = {
  */
 export function scanGuidance(
   scan: ScanFacts,
-  { checkingRef, cards }: SetupForm
+  { checkingRef, cards, debitOnly }: SetupForm
 ): string | null {
   // Los movimientos sin número se importan solo si termina existiendo UNA cuenta corriente
   // confirmada: mientras le falten los últimos 4, hay algo concreto en juego.
@@ -123,8 +129,8 @@ export function scanGuidance(
   if (scan.totalMessages === 0)
     return (
       `No hay avisos de ${scan.bankName} en este correo. Revisa que sea el banco correcto y que ` +
-      `sus notificaciones por correo estén activadas. Si es el correcto, agrega tu cuenta o ` +
-      `tarjeta: los movimientos que lleguen después quedan asociados.`
+      `sus notificaciones por correo estén activadas. Si es el correcto, agrega tu ` +
+      `${debitOnly ? "cuenta" : "cuenta o tarjeta"}: los movimientos que lleguen después quedan asociados.`
     )
   if (checkingRef !== null || cards.length > 0) return null
   const ninguno =
@@ -132,8 +138,8 @@ export function scanGuidance(
       ? "El único correo revisado no identifica"
       : `Ninguno de los ${scan.totalMessages} correos revisados identifica`
   return (
-    `${ninguno} una cuenta o tarjeta de ${scan.bankName}. Agrégala con sus últimos 4 dígitos ` +
-    `para que sus movimientos se importen.`
+    `${ninguno} ${debitOnly ? "tu cuenta" : "una cuenta o tarjeta"} de ${scan.bankName}. ` +
+    `Agrégala con ${debitOnly ? "los últimos 4 dígitos de tu tarjeta de débito" : "sus últimos 4 dígitos"} para que sus movimientos se importen.`
   )
 }
 

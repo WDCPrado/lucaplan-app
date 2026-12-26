@@ -1,4 +1,4 @@
-import { EmailDeltaExpiredError } from "../../../domain/finance/email-connection.domain.ts"
+import { EmailDeltaExpiredError, type ReadProgress } from "../../../domain/finance/email-connection.domain.ts"
 import { gmailMessage, gmailMetadata, type GmailMessage, type GmailMetadata } from "./gmail-message.ts"
 
 type RequestGmail = (path: string, init?: RequestInit) => Promise<Response>
@@ -141,9 +141,12 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
     })
   }
 
-  function messagesFor(matches: GmailMetadata[]) {
+  function messagesFor(matches: GmailMetadata[], onProgress?: (progress: ReadProgress) => void) {
+    let read = 0
+    onProgress?.({ read, total: matches.length })
     return inBatches(matches, async (meta) => {
       const full = await get(meta.id, "full")
+      onProgress?.({ read: ++read, total: matches.length })
       const message = full && gmailMessage(full)
       if (!message || message.from !== meta.from || +message.receivedAt !== +meta.receivedAt)
         return null
@@ -152,11 +155,16 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
   }
 
   return {
-    async listMessagesSince(since: Date, until?: Date, senders: string[] = []) {
+    async listMessagesSince(
+      since: Date,
+      until?: Date,
+      senders: string[] = [],
+      onProgress?: (progress: ReadProgress) => void
+    ) {
       const allowed = allowedSenders(senders)
       if (!allowed.size) return []
       const { ids } = await list("messages", search(allowed, since, until))
-      return messagesFor(await metadata(ids, allowed, since, until))
+      return messagesFor(await metadata(ids, allowed, since, until), onProgress)
     },
 
     async lastMessageDate(senders: string[], since: Date, until: Date) {

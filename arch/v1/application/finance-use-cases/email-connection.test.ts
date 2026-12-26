@@ -25,6 +25,7 @@ import {
   applyEventToProjection,
   applyEventToStoredBuckets,
   confirmEmailSetup,
+  pollEmailScan,
   directionOf,
   disconnectBankById,
   resolveEventTarget,
@@ -966,6 +967,91 @@ test("Si la revisión del correo falla, Reintentar vuelve a leer el buzón", asy
   const resultado = await e.escanear()
   assert.deepEqual(restriccionesLecturaCompartida(1, e.lecturas()), [])
   assert.equal(resultado.candidates.length, 1)
+})
+
+// Consultar a una lectura en curso entrega su avance; consultar a una que ya falló, su error.
+function restriccionesConsulta(estado: "leyendo" | "falló", respuesta: unknown, lecturas: number) {
+  const errores = []
+  if (lecturas !== 1) errores.push("Volvió a leer el buzón")
+  if (estado === "leyendo" && !isDeepStrictEqual(respuesta, { pending: true, progress: { read: 40, total: 118 } }))
+    errores.push("No informó en qué va")
+  if (estado === "falló" && !(respuesta instanceof Error)) errores.push("Escondió la falla")
+  return errores
+}
+
+test("Modelo · consultar la revisión informa el avance o la falla sin releer", () => {
+  const avance = { pending: true, progress: { read: 40, total: 118 } }
+  if (!isDeepStrictEqual(restriccionesConsulta("leyendo", avance, 1), []))
+    throw new Error("Informar el avance es correcto")
+  if (!isDeepStrictEqual(restriccionesConsulta("falló", avance, 2), ["Volvió a leer el buzón", "Escondió la falla"]))
+    throw new Error("Una falla no se puede tapar con una lectura nueva")
+})
+
+test("Mientras se lee el correo la pantalla sabe en qué va y, si la lectura falla entre dos consultas, muestra el error", async () => {
+  const creado = link({ id: "link-avance" })
+  let lecturas = 0
+  let fallar: (motivo: Error) => void = () => {}
+  const deps = {
+    ...repos([creado]),
+    scans: new Map() as ScanCache,
+    mail: {
+      ...mailWith([]),
+      listMessagesSince: (
+        _id: string, _since: Date, _until?: Date, _senders?: string[],
+        onProgress?: (p: { read: number; total: number }) => void
+      ) => {
+        lecturas++
+        onProgress?.({ read: 40, total: 118 })
+        return new Promise<never>((_, reject) => { fallar = reject })
+      },
+    },
+  }
+  const consultar = (persona = "user-1") =>
+    pollEmailScan(deps, persona, "link-avance", 5).catch((e: unknown) => e)
+  assert.deepEqual(restriccionesConsulta("leyendo", await consultar(), lecturas), [])
+  assert.ok((await consultar("otra-persona")) instanceof Error)
+  fallar(new Error("Gmail respondió 403"))
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(restriccionesConsulta("falló", await consultar(), lecturas), [])
+  // Ya avisada, «Reintentar» lee de nuevo.
+  await consultar()
+  assert.equal(lecturas, 2)
+})
+
+// Tabla de decisión: MACHBANK es una cuenta con débito; todo lo demás se rechaza antes de crear nada.
+test("MACHBANK se configura con su cuenta, nunca con sobregiro ni tarjeta de crédito", async () => {
+  const clp = (n: number) => Money.of(n, "CLP")
+  const cupo = { limit: clp(100_000), used: clp(0) }
+  const cuenta = (overdraft: typeof cupo | null) => ({ ref: "2345", cash: clp(10_000), overdraft })
+  const tarjeta = { last4: "2120", national: cupo, international: null }
+  const casos = [
+    { banco: "machbank", checking: cuenta(null), cards: [], acepta: true },
+    { banco: "machbank", checking: cuenta(cupo), cards: [], acepta: false },
+    { banco: "machbank", checking: cuenta(null), cards: [tarjeta], acepta: false },
+    { banco: "machbank", checking: null, cards: [tarjeta], acepta: false },
+    { banco: "bancochile", checking: cuenta(cupo), cards: [tarjeta], acepta: true },
+  ]
+  for (const { banco, checking, cards, acepta } of casos) {
+    let creado = false
+    const vinculo = link({ id: "link-mach", bankProvider: banco })
+    const deps = {
+      ...repos([vinculo]),
+      methods: methodsFake,
+      mail: mailWith([]),
+      store: {
+        confirmSetup: async () => {
+          creado = true
+          return { bankId: "bank-1", accounts: 1, cards: 0, movements: 0 }
+        },
+      } as unknown as EmailSetupStore,
+    } satisfies EmailConnectionDeps
+    const confirmar = confirmEmailSetup(deps, "user-1", "link-mach", {
+      snapshotAt: vinculo.createdAt, checking, cards,
+    })
+    if (acepta) await confirmar
+    else await assert.rejects(confirmar, /solo con la cuenta/)
+    assert.equal(creado, acepta)
+  }
 })
 
 async function assertSyncIdempotent(expiredDelta: boolean) {

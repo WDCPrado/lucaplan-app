@@ -11,6 +11,8 @@ const PUBLIC_ROUTES = [
   "/reset-password",
   "/.well-known",
   "/plugin/consent",
+  "/privacidad",
+  "/terminos",
 ]
 
 // Sin sesión, las rutas protegidas vuelven a la portada en vez de /login.

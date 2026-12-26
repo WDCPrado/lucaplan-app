@@ -17,6 +17,7 @@ import { CardCalendarProvider } from "@/components/finance/card-calendar"
 import { AppearanceProvider } from "@/components/appearance-provider"
 import { appearanceScript } from "@/lib/appearance"
 import { getUserSettingsState } from "@/arch/v1/application/user-use-cases/user-settings-use-cases"
+import { pendingPolicyNotice } from "@/arch/v1/application/user-use-cases/policy-notice-use-cases"
 import { userSettingsDeps } from "@/arch/v1/infrastructure/database/prisma/user-settings.infrastructure"
 
 // Marco de las pantallas con sesión: sidebar, barras superior e inferior y la búsqueda se
@@ -42,13 +43,14 @@ export default async function AppLayout({
   const { mode, overrides, holidays } = await getBudgetPeriod(financeDeps, userId)
   const now = periodOfDay(todayKey(), mode, overrides, holidays)
   // Los topes del slider de monto de la búsqueda global, que vive en el marco.
-  const [accounts, budget, amountBounds, { settings, stored }, deletion] =
+  const [accounts, budget, amountBounds, { settings, stored }, deletion, policyNotice] =
     await Promise.all([
       listAccounts(financeDeps, userId),
       getBudgetView(financeDeps, userId, now.year, now.month),
       getAmountBounds(financeDeps, userId),
       getUserSettingsState(userSettingsDeps, userId),
       dataDeletionRepository.findPending(userId),
+      pendingPolicyNotice(userSettingsDeps, userId, session.user.createdAt),
     ])
 
   // Los datos de la cuenta del marco: el menú del sidebar y la hoja del perfil, que edita el
@@ -74,6 +76,7 @@ export default async function AppLayout({
           accounts={accounts}
           categories={budget.categories}
           amountBounds={amountBounds}
+          policyNotice={policyNotice}
           currentPeriod={{
             ...now,
             cycleRange:

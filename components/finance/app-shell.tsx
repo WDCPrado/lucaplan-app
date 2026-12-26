@@ -40,6 +40,7 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 import { ResponsivePopover, modalActionRow } from "@/components/ui/responsive-modal"
 
 import { cn } from "@/lib/utils"
+import { PrivacyNotice } from "@/components/privacy-notice"
 import { claimPush, releasePush } from "@/lib/push"
 import { haptic } from "@/lib/haptics"
 import { authClient } from "@/lib/auth-client"
@@ -148,6 +149,7 @@ export function AppFrame({
   categories,
   amountBounds,
   currentPeriod,
+  policyNotice = false,
   children,
 }: {
   user: User
@@ -160,6 +162,7 @@ export function AppFrame({
     month: number
     cycleRange?: { start: string; end: string }
   }
+  policyNotice?: boolean // cambió la política de privacidad y esta persona aún no cierra el aviso
   children: React.ReactNode
 }) {
   const router = useRouter()
@@ -229,6 +232,7 @@ export function AppFrame({
             />
           }
         >
+          {policyNotice && <PrivacyNotice />}
           {children}
         </Chrome>
         <TransactionSearch

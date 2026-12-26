@@ -6,6 +6,7 @@ import { ResponsiveModal } from "@/components/ui/responsive-modal"
 import {
   ScanGuidance,
   ScanSummary,
+  ScanWaiting,
   SnapshotForm,
   type CardForm,
   type CheckingForm,
@@ -40,6 +41,7 @@ type Escenario = {
     primaryCheckingCount: number
     skippedCount: number
     since: string
+    debitOnly?: boolean
   }
 }
 
@@ -73,6 +75,7 @@ const ESCENARIOS: Escenario[] = [
     desc: "MACHBANK no numera la cuenta en sus transferencias: la cuenta se propone vacía.",
     bankName: "MACHBANK",
     scan: {
+      debitOnly: true,
       candidates: [],
       totalMessages: 19,
       expenseCount: 7,
@@ -88,6 +91,7 @@ const ESCENARIOS: Escenario[] = [
     desc: "Correos del banco que no identifican ningún instrumento.",
     bankName: "MACHBANK",
     scan: {
+      debitOnly: true,
       candidates: [],
       totalMessages: 14,
       expenseCount: 0,
@@ -171,6 +175,7 @@ export default function EmailSnapshotMock() {
   }
 
   const blocker = confirmBlocker({
+    debitOnly: escenario.scan.debitOnly,
     checkingRef: checking ? checking.ref : null,
     cards: cards.map((card) => ({
       ref: card.last4,
@@ -201,6 +206,12 @@ export default function EmailSnapshotMock() {
           ))}
         </div>
         <p className="text-sm text-muted-foreground">{escenario.desc}</p>
+        <h2 className="pt-4 font-semibold">Mientras se lee el correo</h2>
+        {[null, { read: 40, total: 118 }].map((progress, i) => (
+          <div key={i} className="rounded-xl bg-card">
+            <ScanWaiting bankName="MACHBANK" progress={progress} />
+          </div>
+        ))}
       </div>
 
       <ResponsiveModal
@@ -218,6 +229,7 @@ export default function EmailSnapshotMock() {
           />
           <SnapshotForm
             bankName={escenario.bankName}
+            debitOnly={escenario.scan.debitOnly}
             snapshotAt={snapshotAt}
             setSnapshotAt={setSnapshotAt}
             checking={checking}

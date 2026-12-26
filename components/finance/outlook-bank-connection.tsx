@@ -60,7 +60,7 @@ import {
   type SetupForm,
 } from "@/lib/bank-setup-guidance"
 import { formatMoney, monthName } from "@/lib/finance-format"
-import { pollScan } from "@/lib/email-scan-poll"
+import { pollScan, type ScanProgress } from "@/lib/email-scan-poll"
 import { importStep } from "@/lib/import-progress"
 import { cn } from "@/lib/utils"
 import { ImportProgressTimeline } from "./import-progress-timeline"
@@ -128,6 +128,7 @@ type Scan = {
   skippedCount: number
   since: string // primer día del mes desde el que se escanea (ISO)
   bankName: string
+  debitOnly?: boolean // el banco no tiene sobregiro ni tarjetas de crédito que configurar
 }
 export type CheckingForm = {
   ref: string
@@ -166,8 +167,10 @@ const nowLocal = () => {
 // en lib/, para que se pruebe sin montar la UI.
 const formOf = (
   checking: CheckingForm | null,
-  cards: CardForm[]
+  cards: CardForm[],
+  debitOnly?: boolean
 ): SetupForm => ({
+  debitOnly,
   checkingRef: checking ? checking.ref : null,
   cards: cards.map((card) => ({
     ref: card.last4,
@@ -249,6 +252,7 @@ export function OutlookBankConnection({
   const [checking, setChecking] = useState<CheckingForm | null>(null)
   const [cards, setCards] = useState<CardForm[]>([])
   const [scanError, setScanError] = useState<string | null>(null)
+  const [scanProgress, setScanProgress] = useState<ScanProgress | null>(null)
   const [importing, setImporting] = useState(false)
   const [importStepIdx, setImportStepIdx] = useState(0)
   const scannedLink = useRef<string | null>(null)
@@ -331,13 +335,17 @@ export function OutlookBankConnection({
   const detect = useCallback(async (linkId: string) => {
     setBusy(true)
     setScanError(null)
+    setScanProgress(null)
     try {
-      const { ok, data } = await pollScan<Scan & { error?: string }>(() =>
-        fetch(
-          `/api/email-connection/candidates?link=${encodeURIComponent(linkId)}`,
-          // El servidor responde a los 50 s: más que esto es una conexión muerta.
-          { cache: "no-store", signal: AbortSignal.timeout(60_000) }
-        )
+      const { ok, data } = await pollScan<Scan & { error?: string }>(
+        () =>
+          fetch(
+            `/api/email-connection/candidates?link=${encodeURIComponent(linkId)}`,
+            // El servidor responde a los pocos segundos: más que esto es una conexión muerta.
+            { cache: "no-store", signal: AbortSignal.timeout(60_000) }
+          ),
+        undefined,
+        setScanProgress
       )
       if (!ok) {
         setScanError(data.error ?? "No se pudo revisar el correo")
@@ -653,16 +661,10 @@ export function OutlookBankConnection({
                 {scanError}
               </Notice>
             ) : (
-              <div role="status" className={ROW}>
-                <Loader
-                  className="size-5 shrink-0 animate-spin text-primary"
-                  aria-hidden
-                />
-                <span className="text-callout text-muted-foreground">
-                  Revisando las notificaciones de tu banco. Si son muchas, puede
-                  tardar unos minutos: deja la pantalla abierta.
-                </span>
-              </div>
+              <ScanWaiting
+                bankName={pending.bankName}
+                progress={scanProgress}
+              />
             )}
           </ModalSection>
           {children}
@@ -702,8 +704,10 @@ export function OutlookBankConnection({
       : askAccountNumber && !checked
         ? "Comprueba la cuenta antes de importar."
         : checked?.conflicts.length
-          ? "Resuelve la coincidencia o quita la cuenta para importar otras tarjetas."
-          : confirmBlocker(formOf(checking, cards))
+          ? scan.debitOnly
+            ? "Resuelve la coincidencia para poder importar."
+            : "Resuelve la coincidencia o quita la cuenta para importar otras tarjetas."
+          : confirmBlocker(formOf(checking, cards, scan.debitOnly))
     // Si comprobamos la cuenta y también apareció una tarjeta del mismo vínculo,
     // basta una confirmación junto al número recién comprobado.
     const conflicts = scan.conflicts?.filter(
@@ -717,7 +721,7 @@ export function OutlookBankConnection({
         {conflicts?.length ? (
           <ModalSection
             title="Avisos de otras conexiones"
-            footer="Puedes seguir abajo para configurar una cuenta o tarjeta distinta."
+            footer={`Puedes seguir abajo para configurar una cuenta ${scan.debitOnly ? "" : "o tarjeta "}distinta.`}
           >
             <ConflictRows
               conflicts={conflicts}
@@ -737,6 +741,7 @@ export function OutlookBankConnection({
         )}
         <SnapshotForm
           bankName={pending.bankName}
+          debitOnly={scan.debitOnly}
           accountReview={
             askAccountNumber &&
             checking && (
@@ -1433,6 +1438,7 @@ function DisconnectButton({
 
 export function SnapshotForm({
   bankName,
+  debitOnly = false,
   accountReview,
   snapshotAt,
   setSnapshotAt,
@@ -1442,6 +1448,7 @@ export function SnapshotForm({
   setCards,
 }: {
   bankName: string // el banco que se está configurando: da nombre a cada instrumento
+  debitOnly?: boolean
   accountReview?: React.ReactNode
   snapshotAt: string
   setSnapshotAt: (value: string) => void
@@ -1482,13 +1489,19 @@ export function SnapshotForm({
           onRemove={() => setChecking(null)}
           refValue={checking.ref}
           onRef={(ref) => setChecking({ ...checking, ref })}
-          refPlaceholder={askAccountNumber ? "Número completo" : "Cuenta"}
+          refPlaceholder={
+            askAccountNumber ? "Número completo" : debitOnly ? "1234" : "Cuenta"
+          }
           refLabel={
             askAccountNumber
               ? "Número completo de cuenta"
-              : "Número de cuenta o últimos 4"
+              : debitOnly
+                ? "Últimos 4 de tu tarjeta de débito"
+                : "Número de cuenta o últimos 4"
           }
-          refMaxLength={askAccountNumber ? FULL_ACCOUNT_MAX : undefined}
+          refMaxLength={
+            askAccountNumber ? FULL_ACCOUNT_MAX : debitOnly ? 4 : undefined
+          }
           askAccountNumber={askAccountNumber}
         >
           {accountReview}
@@ -1501,14 +1514,16 @@ export function SnapshotForm({
               kind="primary"
             />
           </MoneyRow>
-          <SwitchRow
-            checked={checking.hasOverdraft}
-            onChecked={(hasOverdraft) =>
-              setChecking({ ...checking, hasOverdraft })
-            }
-          >
-            Línea de sobregiro
-          </SwitchRow>
+          {!debitOnly && (
+            <SwitchRow
+              checked={checking.hasOverdraft}
+              onChecked={(hasOverdraft) =>
+                setChecking({ ...checking, hasOverdraft })
+              }
+            >
+              Línea de sobregiro
+            </SwitchRow>
+          )}
           {checking.hasOverdraft && (
             <>
               <MoneyRow label="Cupo total">
@@ -1584,47 +1599,51 @@ export function SnapshotForm({
           />
         </CandidateCard>
       ))}
-      <ModalSection>
-        {!checking && (
-          <button
-            type="button"
-            onClick={() =>
-              setChecking({
-                ref: "",
-                cash: 0,
-                hasOverdraft: false,
-                overdraftLimit: 0,
-                overdraftAvailable: 0,
-              })
-            }
-            className={ACTION_ROW}
-          >
-            <Plus className="size-5 shrink-0" aria-hidden /> Agregar cuenta
-            corriente
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={() =>
-            setCards([
-              ...cards,
-              {
-                id: crypto.randomUUID(),
-                last4: "",
-                national: true,
-                nationalLimit: 0,
-                nationalAvailable: 0,
-                international: false,
-                internationalLimit: 0,
-                internationalAvailable: 0,
-              },
-            ])
-          }
-          className={ACTION_ROW}
-        >
-          <Plus className="size-5 shrink-0" aria-hidden /> Agregar tarjeta
-        </button>
-      </ModalSection>
+      {(!checking || !debitOnly) && (
+        <ModalSection>
+          {!checking && (
+            <button
+              type="button"
+              onClick={() =>
+                setChecking({
+                  ref: "",
+                  cash: 0,
+                  hasOverdraft: false,
+                  overdraftLimit: 0,
+                  overdraftAvailable: 0,
+                })
+              }
+              className={ACTION_ROW}
+            >
+              <Plus className="size-5 shrink-0" aria-hidden /> Agregar{" "}
+              {debitOnly ? "cuenta" : "cuenta corriente"}
+            </button>
+          )}
+          {!debitOnly && (
+            <button
+              type="button"
+              onClick={() =>
+                setCards([
+                  ...cards,
+                  {
+                    id: crypto.randomUUID(),
+                    last4: "",
+                    national: true,
+                    nationalLimit: 0,
+                    nationalAvailable: 0,
+                    international: false,
+                    internationalLimit: 0,
+                    internationalAvailable: 0,
+                  },
+                ])
+              }
+              className={ACTION_ROW}
+            >
+              <Plus className="size-5 shrink-0" aria-hidden /> Agregar tarjeta
+            </button>
+          )}
+        </ModalSection>
+      )}
     </div>
   )
 }
@@ -1921,6 +1940,56 @@ function Notice({
   )
 }
 
+// La lectura inicial puede pasar del minuto por la cuota de Gmail: muestra los avisos leídos de
+// verdad. Sin avance (se están buscando, o el proveedor no lo informa) queda en el primer paso.
+export function ScanWaiting({
+  bankName,
+  progress,
+}: {
+  bankName: string
+  progress: ScanProgress | null
+}) {
+  const reading = progress && progress.total > 0 ? progress : null
+  return (
+    <div className="flex flex-col gap-3 px-4 py-3">
+      <div className="flex items-center gap-3">
+        <Loader
+          className="size-5 shrink-0 animate-spin text-primary motion-reduce:animate-none"
+          aria-hidden
+        />
+        <p role="status" className="min-w-0 font-semibold wrap-anywhere">
+          {reading ? "Leyendo" : "Buscando"} los avisos de {bankName}
+        </p>
+      </div>
+      {reading && (
+        <div className="flex flex-col gap-1.5">
+          <div
+            role="progressbar"
+            aria-label="Avisos leídos"
+            aria-valuemin={0}
+            aria-valuemax={reading.total}
+            aria-valuenow={reading.read}
+            aria-valuetext={`${reading.read} de ${reading.total}`}
+            className="h-1 overflow-hidden rounded-full bg-track"
+          >
+            <span
+              className="block h-full origin-left rounded-full bg-primary transition-transform duration-240 ease-(--ease-out) motion-reduce:transition-none"
+              style={{ transform: `scaleX(${reading.read / reading.total})` }}
+            />
+          </div>
+          <p className="tabular text-callout text-ink-2">
+            {reading.read} de {plural(reading.total, "aviso", "avisos")}
+          </p>
+        </div>
+      )}
+      <p className="text-callout text-pretty text-ink-2">
+        Suele tardar uno o dos minutos; con muchos avisos, un poco más. Si sales
+        de la app, la revisión sigue al volver.
+      </p>
+    </div>
+  )
+}
+
 // Qué se leyó y qué salió de ahí. La procedencia —cuántos correos, de qué mes— va junto al dato:
 // sin ella, una revisión que llega sin candidatos parece un error de la app.
 export function ScanSummary({
@@ -1968,13 +2037,16 @@ export function ScanGuidance({
   checking,
   cards,
 }: {
-  scan: Pick<Scan, "totalMessages" | "primaryCheckingCount">
+  scan: Pick<Scan, "totalMessages" | "primaryCheckingCount" | "debitOnly">
   bankName: string
   checking: CheckingForm | null
   cards: CardForm[]
 }) {
   // bankName va DESPUÉS del spread: el `scan` de producción trae el suyo y pisaría la prop.
-  const aviso = scanGuidance({ ...scan, bankName }, formOf(checking, cards))
+  const aviso = scanGuidance(
+    { ...scan, bankName },
+    formOf(checking, cards, scan.debitOnly)
+  )
   if (!aviso) return null
   return (
     <Notice icon={CircleAlert} tone="warning" boxed>

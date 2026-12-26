@@ -80,6 +80,8 @@ export type BankEmailMessage = {
 
 // --- Ports ---
 
+export type ReadProgress = { read: number; total: number }
+
 // Proveedor de correo. La infraestructura resuelve tokens internamente por
 // mailboxId; la aplicación nunca ve credenciales. Todos los métodos pueden lanzar
 // EmailReauthRequiredError si el proveedor rechaza la renovación del token.
@@ -95,7 +97,9 @@ export interface BankMailProvider {
     mailboxId: string,
     since: Date,
     until?: Date,
-    senders?: string[]
+    senders?: string[],
+    // Avisos leídos del total encontrado. Un proveedor que no sabe el total no lo llama.
+    onProgress?: (progress: ReadProgress) => void
   ): Promise<BankEmailMessage[]>
   // Fecha del mensaje más reciente de esos remitentes dentro de [since, until]; null si no hay.
   // Solo la fecha: NO descarga cuerpos. Sirve para ubicar qué mes escanear sin traerse el buzón.

@@ -1,6 +1,8 @@
 // Espera el escaneo inicial del correo, que puede tardar minutos. El servidor responde `pending` y
 // sigue leyendo; si el teléfono apaga la pantalla o cambia de app, la consulta se corta pero el
 // escaneo no: se vuelve a preguntar al regresar en vez de mostrar un error.
+export type ScanProgress = { read: number; total: number }
+
 const MAX_CUTS = 5
 const RETRY_MS = 3_000
 
@@ -32,21 +34,31 @@ export function appVisibility() {
 async function read<T>(request: () => Promise<Response>) {
   try {
     const res = await request()
-    const data = (await res.json()) as T & { pending?: boolean; error?: string }
+    const data = (await res.json()) as T & {
+      pending?: boolean
+      progress?: ScanProgress | null
+      error?: string
+    }
     return res.ok || data.error ? { ok: res.ok, data } : null
   } catch {
     return null
   }
 }
 
-export async function pollScan<T>(request: () => Promise<Response>, app = appVisibility()) {
+export async function pollScan<T>(
+  request: () => Promise<Response>,
+  app = appVisibility(),
+  onProgress?: (progress: ScanProgress | null) => void
+) {
   let cuts = 0
   try {
     for (;;) {
       const answer = await read<T>(request)
       if (answer && !(answer.ok && answer.data.pending)) return answer
-      if (answer) cuts = 0
-      else if (cuts === MAX_CUTS) throw new Error("Sin conexión con el servidor")
+      if (answer) {
+        cuts = 0
+        onProgress?.(answer.data.progress ?? null)
+      } else if (cuts === MAX_CUTS) throw new Error("Sin conexión con el servidor")
       else cuts = (await app.resume()) ? 0 : cuts + 1
     }
   } finally {

@@ -1,6 +1,7 @@
 // Corre con: node --test lib/bank-setup-guidance.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { isDeepStrictEqual } from "node:util"
 import {
   confirmBlocker,
   plural,
@@ -10,6 +11,7 @@ import {
   type ScanCandidate,
   type ScanFacts,
   type SetupCard,
+  type SetupForm,
 } from "./bank-setup-guidance.ts"
 
 const mach: ScanFacts = {
@@ -38,6 +40,35 @@ test("sin instrumentos no se puede importar, y se dice por qué", () => {
     confirmBlocker(vacio),
     "Agrega tu cuenta corriente o tu tarjeta para poder importar."
   )
+})
+
+// En un banco solo de débito, ningún texto puede pedir una tarjeta de crédito ni quedar vacío.
+function restriccionesSoloDebito(textos: (string | null)[]) {
+  const errores = []
+  if (textos.some((t) => !t)) errores.push("No explica qué falta")
+  if (textos.some((t) => t && /o (tu )?tarjeta|corriente/.test(t))) errores.push("Ofrece un producto que no existe")
+  return errores
+}
+
+test("Modelo · un banco solo de débito pide únicamente la cuenta", () => {
+  if (!isDeepStrictEqual(restriccionesSoloDebito(["Agrega tu cuenta."]), []))
+    throw new Error("Pedir la cuenta es correcto")
+  if (!isDeepStrictEqual(restriccionesSoloDebito(["Agrega tu cuenta o tarjeta."]), ["Ofrece un producto que no existe"]))
+    throw new Error("No hay tarjeta de crédito que agregar")
+})
+
+function textosDe(sinCuenta: SetupForm) {
+  return [
+    confirmBlocker(sinCuenta),
+    confirmBlocker({ ...sinCuenta, checkingRef: "12" }),
+    scanGuidance({ ...mach, totalMessages: 0, primaryCheckingCount: 0 }, sinCuenta),
+    scanGuidance({ ...mach, primaryCheckingCount: 0 }, sinCuenta),
+  ]
+}
+
+test("al configurar MACHBANK los avisos solo piden la cuenta y su débito", () => {
+  const textos = textosDe({ ...vacio, debitOnly: true })
+  assert.deepEqual(restriccionesSoloDebito(textos), [])
 })
 
 test("un instrumento a medio escribir bloquea la importación", () => {

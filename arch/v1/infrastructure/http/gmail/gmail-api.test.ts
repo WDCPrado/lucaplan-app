@@ -80,6 +80,36 @@ test("Al importar el mes se traen las dos páginas de avisos sin leer un correo 
   assert.deepEqual(mensajes.map((m) => m.id).sort(), ["a", "b"])
 })
 
+type Avance = { read: number; total: number }
+function restriccionesAvance(avisosDelBanco: number, avance: Avance[]) {
+  const errores = []
+  if (avance.some((p) => p.total !== avisosDelBanco)) errores.push("El total incluye correos ajenos")
+  if (avance.some((p, i) => p.read !== i)) errores.push("El avance salta o retrocede")
+  if (avance.at(-1)?.read !== avisosDelBanco) errores.push("Terminó sin contar todos los avisos")
+  return errores
+}
+
+test("Modelo · el avance parte en cero y sube de a uno hasta el total de avisos del banco", () => {
+  const de = (...read: number[]) => read.map((r) => ({ read: r, total: 2 }))
+  if (!isDeepStrictEqual(restriccionesAvance(2, de(0, 1, 2)), []))
+    throw new Error("Leer dos avisos de dos es un avance completo")
+  if (!isDeepStrictEqual(restriccionesAvance(2, de(0, 1)), ["Terminó sin contar todos los avisos"]))
+    throw new Error("Falta un aviso")
+})
+
+async function avanceAlLeer(ids: string[]) {
+  const { createGmailApi } = await import("./gmail-api.ts")
+  const { request } = buzon(() => Response.json({ messages: ids.map((id) => ({ id })) }))
+  const avance: Avance[] = []
+  await createGmailApi(request).listMessagesSince(desde, hasta, [banco], (p) => avance.push(p))
+  return avance
+}
+
+test("Al leer el correo, el avance cuenta los avisos del banco y no un correo ajeno", async () => {
+  const avance = await avanceAlLeer(["b", "ajeno", "a"])
+  assert.deepEqual(restriccionesAvance(2, avance), [])
+})
+
 test("Al sincronizar se importa una sola vez cada aviso nuevo y se conserva el cursor de la última página", async () => {
   const { createGmailApi } = await import("./gmail-api.ts")
   const nuevo = (id: string) => ({ message: { id, labelIds: ["INBOX"] } })

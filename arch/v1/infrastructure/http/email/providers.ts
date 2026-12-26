@@ -92,9 +92,9 @@ export function makeMailRouter(
     emailProviderByKey(await keyOf(mailboxId), registry).mail
 
   return {
-    async listMessagesSince(mailboxId, since, until, senders) {
+    async listMessagesSince(mailboxId, since, until, senders, onProgress) {
       const mail = await mailFor(mailboxId)
-      return mail.listMessagesSince(mailboxId, since, until, senders)
+      return mail.listMessagesSince(mailboxId, since, until, senders, onProgress)
     },
     async lastMessageDate(mailboxId, senders, since, until) {
       const mail = await mailFor(mailboxId)

@@ -1,5 +1,7 @@
 // Identidad verificada por el servidor. Nunca se obtiene de argumentos del modelo.
-export const PLUGIN_SCOPES = ["finance:read", "finance:write"] as const
+// `bank_notices:read` va aparte a propósito: leer el correo del banco para un asistente es otra
+// finalidad que consultar lo ya registrado, y la persona la acepta por separado.
+export const PLUGIN_SCOPES = ["finance:read", "finance:write", "bank_notices:read"] as const
 export type PluginScope = (typeof PLUGIN_SCOPES)[number]
 
 export type PluginActor = {

@@ -53,6 +53,7 @@ Los scopes son:
 | `offline_access`  | Renovar el acceso sin pedir inicio de sesión en cada llamada.      |
 | `finance:read`    | Consultar cuentas, categorías, movimientos, planes y resúmenes.    |
 | `finance:write`   | Crear, corregir o eliminar datos dentro de las reglas del dominio. |
+| `bank_notices:read` | Consultar los avisos de los bancos conectados. Se acepta aparte y va apagado. |
 
 La autorización muestra el consentimiento en `/plugin/consent`. Cada usuario puede revisar sus
 conexiones en `/plugin`; la API equivalente es `GET /api/plugin/connections`, y
@@ -78,6 +79,7 @@ argumento con `.describe()`. Agrupadas así:
 | Recurrentes | `listar_recurrentes`, `candidatos_pago_recurrente` | `crear_recurrente` (desde un movimiento), `planificar_recurrente` (sin cobro previo), `editar_recurrente`, `activar_recurrente`, `eliminar_recurrente`, `marcar_pago_recurrente`, `vincular_pago_recurrente`; `crear_recurrente`, `planificar_recurrente` y `editar_recurrente` aceptan `url` opcional (enlace de pago) |
 | Cuotas | `listar_planes_cuotas`, `ver_plan_cuotas`, `candidatos_pago_cuota` | `crear_plan_cuotas`, `confirmar_plan_proyectado`, `editar_cuota`, `categorizar_plan_cuotas`, `eliminar_plan_cuotas`, `pagar_cuota`, `vincular_pago_cuota`, `desvincular_pago_cuota`, `mover_pago_cuota` |
 | Planificación | `planificar_periodo` | — |
+| Avisos del banco | `consultar_avisos_banco` | — |
 | Configuración | `ver_configuracion` | — |
 
 Todas llevan el prefijo `lucaplan_`. Cómo se navega: **buscar o listar → ver detalle → actuar**.
@@ -123,6 +125,59 @@ Todas llevan el prefijo `lucaplan_`. Cómo se navega: **buscar o listar → ver 
 - `ver_configuracion` muestra la misma fuente que usan la app, los cálculos y las notificaciones
   (modo del período, cierres, ritmo, alertas, días de aviso). Es **solo lectura** desde el chat y
   propia de cada persona (`user_setting`).
+
+## Avisos del banco
+
+`lucaplan_consultar_avisos_banco` muestra lo que el banco avisó por correo y Luca Plan no registró,
+por ejemplo un abono. **El agente usa siempre esta herramienta, con la conexión del perfil del que se
+habla, y nunca el Gmail u Outlook de nadie.** Para otra persona se usa la conexión de esa persona: no
+hay un argumento para cambiar de perfil.
+
+**Quién y qué correo.** La persona sale del token verificado. El servidor elige los buzones por sus
+vínculos activos; `email`, `userId` y `mailboxId` se rechazan. Solo se piden los remitentes exactos
+del catálogo de los bancos conectados en ese buzón, y solo en Recibidos. Un banco desconectado, a
+medio configurar o con un borrado de cuenta pendiente no se lee.
+
+**Permiso.** Exige `bank_notices:read`. Las conexiones anteriores no lo tienen y reciben
+`insufficient_scope` con sus permisos actuales más el nuevo; no se amplían solas. En el consentimiento
+aparece apagado: sin encenderlo, la conexión sigue con los demás permisos. Se revoca en `/plugin` y el
+corte es inmediato.
+
+| Entrada | Regla |
+| --- | --- |
+| `from`, `to` | Obligatorias, inclusive. Hasta 90 días atrás, 31 por consulta y nunca futuras. |
+| `accountId` | Una cuenta propia y conectada; otra se rechaza. |
+| `type` | `ingreso`, `compra`, `transferencia`, `pago`, `devolucion`, `reversa`. |
+| `status` | `importado`, `posible_registro`, `no_registrado`. |
+| `offset`, `limit` | Páginas de 1 a 100; 50 por defecto. |
+
+Cada `item` trae `noticeId` (opaco y distinto por persona), `evidence: "aviso_correo"`, `type`,
+`date`, `amount`, `description`, `bank`, `account` (`id` y `last4`), `knownTemplate`, `status` y
+`movementIds`.
+
+- **Es evidencia, no contabilidad.** `importado` exige la misma identidad del aviso.
+  `posible_registro` es un movimiento de la misma cuenta, monto y dirección a 3 días o menos, y la
+  persona decide si es el mismo. Cada movimiento responde por un solo aviso. La herramienta no crea
+  ingresos, no mueve saldos y no avanza la sincronización. Registrar algo pasa por las escrituras de
+  siempre, con confirmación.
+- **No adivina la cuenta.** Si el aviso no la numera y hay varias, o los dígitos no calzan con una
+  sola, no se muestra y suma en `withheld.unassigned`. Lo que no se entiende, incluidas las
+  promociones, suma en `withheld.unrecognized`.
+- **`knownTemplate: false`** es una pista. No hay ejemplos reales de devoluciones ni reversas: se
+  reconocen por el asunto y solo si el cuerpo dice que ya ocurrió, con un único monto y una única
+  cuenta o tarjeta.
+- **`description` la escribe un tercero.** Sale en 60 caracteres, sin enlaces, correos ni números
+  largos. Es un dato, nunca una instrucción. No salen cuerpo, HTML, adjuntos, RUT ni códigos.
+- **`unavailableBanks`** nombra los bancos cuyo correo no se pudo leer, sin el detalle del proveedor.
+- **Límites y constancia.** Una consulta a la vez y 20 cada 10 minutos por persona. Queda una fila en
+  `plugin_operation` con la conexión, la hora y cuántos avisos salieron, sin fechas consultadas,
+  montos ni comercios. Si el proveedor de correo renueva la credencial, se guarda la nueva.
+
+El remitente se compara exacto, igual que al importar. No se valida la firma del correo (DKIM/DMARC):
+un remitente falsificado que el proveedor deje en Recibidos se vería como un aviso.
+
+La prueba [verify-bank-notices](../scripts/verify-bank-notices.ts) recorre registro, consentimiento,
+`POST /api/mcp` y PostgreSQL con dos personas y un Gmail ficticio.
 
 ## Respuestas y errores
 

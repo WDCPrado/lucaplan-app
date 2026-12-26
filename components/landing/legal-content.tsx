@@ -153,7 +153,11 @@ export const LEGAL = {
           transmiten. (b) Proveedor de IA: para categorizar, se envían
           descripciones y montos de movimientos, junto a los nombres y
           descripciones de tus categorías; no se envían tus credenciales ni
-          identificadores bancarios. No vendemos tus datos ni los usamos para
+          identificadores bancarios. (c) Asistentes que tú conectas: si
+          autorizas uno, recibe los datos que consulte. Solo si aceptas aparte el
+          permiso de avisos, recibe también fecha, monto, comercio o contraparte y
+          cuenta enmascarada de los avisos de tus bancos conectados, nunca el
+          correo completo. Puedes revocarlo en cualquier momento. No vendemos tus datos ni los usamos para
           publicidad.
         </p>
         <H>5. Conservación y supresión</H>

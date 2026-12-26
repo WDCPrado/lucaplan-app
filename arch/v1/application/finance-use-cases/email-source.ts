@@ -77,7 +77,7 @@ export function accountIdentities(accounts: EmailStoredAccount[]) {
 export function sourceForEvent(
   sources: { link: EmailBankLink; instruments: Instrument[] }[],
   mailboxId: string,
-  event: EmailEvent
+  event: Pick<EmailEvent, "instrument" | "receivedAt" | "cashLeg">
 ) {
   const ref = event.instrument
   if (!ref) return null

@@ -102,7 +102,7 @@ export const LEGAL = {
     title: "Política de Privacidad",
     body: (
       <div className="space-y-4 text-callout text-ink-2">
-        <p className="text-caption text-ink-3">{UPDATED}</p>
+        <p className="text-caption text-ink-3">Última actualización: diciembre de 2026</p>
         <p>
           Esta política describe cómo Luca Plan trata tus datos personales,
           conforme a la Ley N.º 19.628 sobre Protección de la Vida Privada y a
@@ -114,8 +114,14 @@ export const LEGAL = {
         <p>
           Luca Plan actúa como responsable del tratamiento de los datos
           personales que entregas al usar la aplicación. Puedes contactarnos
-          para cualquier asunto de privacidad a través del correo indicado en la
-          aplicación.
+          para cualquier asunto de privacidad en{" "}
+          <a
+            href="mailto:wellitondacostaprado@gmail.com"
+            className="font-semibold text-primary underline underline-offset-2"
+          >
+            wellitondacostaprado@gmail.com
+          </a>
+          .
         </p>
         <H>2. Qué datos tratamos</H>
         <p>

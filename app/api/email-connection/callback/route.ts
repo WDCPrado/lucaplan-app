@@ -116,6 +116,8 @@ export async function GET(req: Request) {
     if (e instanceof OAuthStateError)
       return redirectTo(req, { outlook: "error", reason: "state" })
     const name = (e as Error).name
+    if (name === "ReadingPausedError")
+      return redirectTo(req, { outlook: "error", reason: "deletion" })
     if (name === "UnknownEmailProviderError")
       return redirectTo(req, { outlook: "error", reason: "provider" })
     if (name === "ConnectionMethodConflictError")

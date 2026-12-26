@@ -48,6 +48,11 @@ export async function runDueDeletions(deps: DataDeletionDeps, now = new Date()) 
   let deleted = 0
   let failed = 0
   for (const request of await deps.deletions.listDue(now)) {
+    // Quedó sola administrando durante la espera: se informa como falla, sin tocar sus avisos.
+    if (await deps.deletions.isLastAdmin(request.userId)) {
+      failed++
+      continue
+    }
     let erased = false
     const mailboxes = await deps.mailboxes.listByUser(request.userId).catch(() => [])
     // Antes de borrar los permisos: después ya no hay con qué pedir la baja de los avisos.

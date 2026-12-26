@@ -662,6 +662,7 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
             ? await readDirectory(db, input.userId)
             : null
           let movements = 0
+          let ambiguous = 0 // se parecen a uno de la cartola: no se escriben, como al sincronizar
           for (const m of input.movements) {
             const accountId = accountIdByKey.get(m.accountKey)
             if (!accountId) continue // movimiento de un instrumento no confirmado: no se importa
@@ -685,6 +686,7 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
                   where: { id: decision.id, userId: input.userId },
                   data: { externalId: m.externalId, bankReceivedAt: m.bankReceivedAt },
                 })
+              if (decision.kind === "ambiguous") ambiguous++
               if (decision.kind !== "create") continue
             }
             const transfer = transferForEmail(
@@ -738,6 +740,7 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
             accounts: input.accounts.length,
             cards,
             movements,
+            ambiguous,
           }
         },
         { timeout: 60_000 }

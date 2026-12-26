@@ -32,6 +32,7 @@ import {
   EmailReauthRequiredError,
   EmailSetupStateError,
   type BankEmailMessage,
+  ReadingPausedError,
   type BankMailProvider,
   type ReadProgress,
   type ConnectionMethodRepository,
@@ -166,6 +167,8 @@ export interface EmailSetupStore {
     accounts: number
     cards: number
     movements: number
+    // Avisos de una cuenta recuperada que se parecen a uno de su cartola: no se escriben.
+    ambiguous?: number
   }>
   listInstruments(
     bankId: string
@@ -247,7 +250,7 @@ async function requireLink(
 
 export async function assertReading(deps: Pick<EmailConnectionDeps, "isPaused">, userId: string) {
   if (await deps.isPaused?.(userId))
-    throw new EmailSetupStateError(
+    throw new ReadingPausedError(
       "Pediste borrar tus datos y no estamos leyendo tu correo. Cancela la solicitud en Perfil para continuar."
     )
 }
@@ -961,7 +964,7 @@ export async function confirmEmailSetup(
     acc.balance = cash ? cash.available : nat ? nat.used.negate() : acc.balance
   }
 
-  const result = await deps.store.confirmSetup({
+  const { ambiguous = 0, ...result } = await deps.store.confirmSetup({
     linkId: link.id,
     userId,
     bankProvider: bank.key,
@@ -970,6 +973,7 @@ export async function confirmEmailSetup(
     accounts,
     movements,
   })
+  skipped += ambiguous
   deps.scans?.delete(scanKey(link)) // ya importado: no dejar los avisos en memoria
 
   // Estado delta desde AHORA (el mes ya quedó importado) + suscripción webhook best-effort. Ambos

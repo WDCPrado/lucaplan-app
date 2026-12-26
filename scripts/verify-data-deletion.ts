@@ -10,6 +10,7 @@ const { emailSetupStore } = await import("../arch/v1/infrastructure/database/pri
 const { dataDeletionRepository: deletions } = await import("../arch/v1/infrastructure/database/prisma/data-deletion.infrastructure.ts")
 const { accountRepository, balanceBucketRepository, bankRepository } = await import("../arch/v1/infrastructure/database/prisma/finance.infrastructure.ts")
 const { readDirectory } = await import("../arch/v1/infrastructure/database/prisma/own-transfer.infrastructure.ts")
+const { numberHash } = await import("../arch/v1/infrastructure/database/prisma/transfer-identifiers.ts")
 const { getCurrentLiquidity, listAccounts } = await import("../arch/v1/application/finance-use-cases/finance-read.ts")
 const { deletionDate } = await import("../arch/v1/domain/privacy/data-deletion.domain.ts")
 const { Money } = await import("../arch/v1/domain/finance/money.ts")
@@ -83,6 +84,19 @@ try {
   await emailSetupStore.disconnectLink(ana, primera.link.id, primera.mailbox.id)
   await prisma.emailMailbox.delete({ where: { id: primera.mailbox.id } })
   assert.deepEqual((await listAccounts(reads, ana)).map((a) => a.name), ["Efectivo"], "solo se oculta la cuenta desconectada")
+  // Un banco que numera su cuenta la reconoce sin que nadie la haya registrado como propia.
+  const chile = await prisma.bank.create({ data: { userId: ana, name: "Banco de Chile", provider: "bancochile", connectionMethod: "email" } })
+  await prisma.financialAccount.create({ data: { userId: ana, bankId: chile.id, name: "Corriente", accountType: "checking", currency: "CLP", provider: "bancochile", externalId: "email:bancochile:acct:12345001" } })
+  const aChile = async () => {
+    const directorio = await readDirectory(prisma, ana)
+    const hash = numberHash(ana, "12345001")
+    const conectada = directorio.accounts.some((a) => a.numberHash === hash)
+    return { conectada, propia: directorio.targets.some((t) => t.numberHash === hash) }
+  }
+  assert.equal((await aChile()).conectada, true)
+  await prisma.bank.update({ where: { id: chile.id }, data: { isActive: false } })
+  assert.deepEqual(await aChile(), { conectada: false, propia: true }, "desconectada sigue siendo propia")
+  await prisma.bank.delete({ where: { id: chile.id } })
   const propio = (await readDirectory(prisma, ana)).targets.find((t) => t.numberHash === "hash")
   assert.ok(propio && propio.accountId === null, "transferirse a la cuenta desconectada no es un gasto")
   assert.equal((await getCurrentLiquidity(reads, ana)).activeCash, 0, "su saldo viejo no cuenta")

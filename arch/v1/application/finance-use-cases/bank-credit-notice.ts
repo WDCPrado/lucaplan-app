@@ -42,24 +42,25 @@ function singleAmount(text: string): Money | null {
 
 // Única cuenta que nombra el texto; con dos distintas no se sabe cuál es.
 function onlyAccount(text: string): string | null {
-  const refs = new Set(
-    [...text.matchAll(/cuenta[^\d$]{0,60}(\d[\d-]{3,})/gi)].map((m) => m[1].replace(/\D/g, ""))
-  )
-  return refs.size === 1 ? parseAccountRef(text) : null
+  const refs = [...text.matchAll(/cuenta[^\d$]{0,60}(\d[\d-]{3,})/gi)].map((m) => m[1].replace(/\D/g, ""))
+  // La misma cuenta puede venir completa y también como «terminada en».
+  const longest = refs.reduce((a, b) => (b.length > a.length ? b : a), "")
+  return longest && refs.every((r) => longest.endsWith(r)) ? parseAccountRef(text) : null
 }
 
 // La cuenta que RECIBE. Si el aviso nombra de dónde viene la plata y no separa el destino, el número
 // podría ser de quien envió: no se adivina.
+const SENDER_SIDE = /\borigen\b|\bremitente\b|\bdesde (?:la |su |una )?cuenta\b/i
 function receivingAccount(text: string): string | null {
-  const destination = destinationSection(text)?.split(/\borigen\b/i)[0]
+  const destination = destinationSection(text)?.split(SENDER_SIDE)[0]
   if (destination) return onlyAccount(destination)
-  return /\b(?:origen|desde|remitente)\b/i.test(text) ? null : onlyAccount(text)
+  return SENDER_SIDE.test(text) ? null : onlyAccount(text)
 }
 
 // Sin plantilla conocida se exige que el banco diga que YA ocurrió, y se descarta lo que suena a
 // oferta, tope, solicitud o rechazo.
-const DONE = /\b(?:se (?:realiz[oó]|efectu[oó]|proces[oó]|abon[oó]|revers[oó]|anul[oó])|(?:te )?(?:abonamos|devolvimos|reembolsamos|reversamos)|(?:fue|hemos|ha sido) (?:reversad[oa]|anulad[oa]|devuelt[oa]|abonad[oa]|reembolsad[oa]))/i
-const NOT_A_FACT = /\bhasta\b|%|\btope\b|promoci|beneficio|rechazad|solicit|\bpodr[aá]s?\b|en proceso|pendiente/i
+const DONE = /\b(?:recibiste una (?:devoluci[oó]n|reversa)|(?:se ha|hemos) (?:realizado|procesado|efectuado)|se (?:realiz[oó]|efectu[oó]|proces[oó]|abon[oó]|revers[oó]|anul[oó])|(?:te )?(?:abonamos|devolvimos|reembolsamos|reversamos)|(?:fue|hemos|ha sido) (?:reversad[oa]|anulad[oa]|devuelt[oa]|abonad[oa]|reembolsad[oa]))/i
+const NOT_A_FACT = /\bhasta\b|%|\btope\b|promoci|beneficio|rechazad|solicit|\bpodr[aá]|\bno (?:se|fue|ha|hemos|pudimos|recibiste)\b|en proceso|pendiente/i
 
 export function parseCreditNotice(
   msg: BankEmailMessage,

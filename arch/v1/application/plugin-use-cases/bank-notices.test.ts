@@ -135,6 +135,20 @@ test("Con dos abonos iguales y uno registrado, el otro aparece como faltante", a
   assert.equal((await consultar("ana", { status: "no_registrado" })).total, 1)
 })
 
+test("Cada abono toma un movimiento de su ventana sin dejar faltantes falsos ni usar los de otro correo", async () => {
+  const dias = ["15/12/2026", "18/12/2026"]
+  const correos = dias.map((dia, i) => abono("Ana Pérez", "$50.000", `33333333333${i}`, dia))
+  const el = (id: string, dia: string, externalId: string | null = null) => movimiento({ id, externalId, date: new Date(`${dia}T00:00:00Z`) })
+  const estados = async (txs: Transaction[]) => {
+    const salida = await mundo({ ana: { accounts: [cuenta("a-ana", "4321")], correos, txs } }).consultar("ana")
+    return salida.items.map((i) => i.movementIds.join())
+  }
+  const salida = await mundo({ ana: { accounts: [cuenta("a-ana", "4321")], correos } }).consultar("ana")
+  assert.deepEqual(restriccionesConsulta(PROPIO, salida), [])
+  assert.deepEqual(await estados([el("t20", "2026-12-20"), el("t17", "2026-12-17")]), ["t20", "t17"])
+  assert.deepEqual(await estados([el("t17", "2026-12-17", "email:mid:otro")]), ["", ""])
+})
+
 test("Un remitente falso y un correo personal no se muestran ni se cuentan", async () => {
   const falso = { ...abono(), from: "noreply@somosmach.com.example.test" }
   const personal = correo({ from: "amiga@example.test", subject: "Recibiste una transferencia de Ana", htmlBody: "Acabas de recibir una transferencia. Monto $1.000" })
@@ -182,12 +196,14 @@ test("La devolución exige un solo monto y los dígitos de la cuenta; la promoci
     aviso("¡20% de devolución en tus compras!", "<p>Hasta $20.000 de devolución</p>"),
     aviso("20% de devolución en restaurantes", "<p>Con tu tarjeta terminada en 4321 recibe hasta $20.000</p>"),
     aviso("Solicitud de anulación rechazada", "<p>No se realizó la anulación por $20.000 de tu tarjeta terminada en 4321</p>"),
+    aviso("Anulación de tu compra", "<p>Tu compra no fue anulada: $20.000 en tu tarjeta terminada en 4321</p>"),
+    aviso("Devolución de tu compra", "<p>Por la compra que se realizó, el comercio podrá devolverte $20.000 en tu tarjeta terminada en 4321</p>"),
     aviso("Devolución", "<p>Se realizó la devolución</p>" + tabla([["Monto", "$ 1.000"], ["Otro", "$ 5.000"], ["Últimos 4 dígitos de la tarjeta", "4321"]])),
   ] } })
   const salida = await consultar("ana")
   assert.deepEqual(restriccionesConsulta(PROPIO, salida), [])
   assert.deepEqual(salida.items.map((i) => [i.type, i.amount.toString(), i.knownTemplate]), [["devolucion", "9990 CLP", false], ["reversa", "1000 CLP", false]])
-  assert.equal(salida.withheld.unrecognized, 4)
+  assert.equal(salida.withheld.unrecognized, 6)
 })
 
 test("En un abono de otro banco no se toma la cuenta de quien envió la plata", async () => {
@@ -202,6 +218,8 @@ test("En un abono de otro banco no se toma la cuenta de quien envió la plata", 
     "Recibiste $ 9.000 desde la cuenta terminada en 2345 a tu cuenta terminada en 8888",
     "Recibiste $ 9.000. Cuenta terminada en 2345. Cuenta terminada en 8888",
     "<p>Monto $ 9.000</p><p>Destino: Ana</p><p>Origen</p><p>Cuenta terminada en 2345</p>",
+    "<p>Monto $ 9.000</p><p>Destino: Ana</p><p>Desde la cuenta terminada en 2345</p>",
+    "<p>Monto $ 9.000</p><p>Destinatario: Ana</p><p>Remitente: Luis</p><p>Cuenta terminada en 2345</p>",
   ]) {
     const { total, withheld } = await consultar(dudoso)
     assert.deepEqual([total, withheld.unrecognized], [0, 1], dudoso)
@@ -248,7 +266,9 @@ test("El texto que escribe un tercero sale corto, sin enlaces, correos ni númer
   const salida = await consultar("ana")
   assert.deepEqual(restriccionesConsulta({ cuentas: ["a-ana"], prohibido: ["https", "@", "<", "`", "\u202e", "x".repeat(61)] }, salida), [])
   assert.equal(safeText("LIDER EXPRESS 12"), "LIDER EXPRESS 12")
-  for (const largo of ["Ana 12.345.678-9", "CTA 123_456_789", "12/34/56/78", "clave 123456"])
-    assert.doesNotMatch(safeText(largo), /\d/, largo)
+  for (const largo of ["Ana 12.345.678-9", "CTA 123_456_789", "12/34/56/78", "clave 123456", "١٢٣٤٥٦٧٨"])
+    assert.doesNotMatch(safeText(largo), /\p{Nd}/u, largo)
   assert.equal(safeText("Ana sitio.cl/x"), "Ana")
+  assert.equal(safeText("NETFLIX.COM"), "NETFLIX COM")
+  assert.equal(safeText("PAYU*UBER.COM 12"), "PAYU*UBER COM 12")
 })

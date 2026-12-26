@@ -100,10 +100,12 @@ function assertRange({ from, to }: BankNoticesInput, today: string) {
 // los números: si no, «123_456» se partiría en dos trozos que parecen cortos.
 export function safeText(raw: string): string {
   return raw
+    .slice(0, 300) // antes de las regex: el largo también lo decide un tercero
     .normalize("NFKC")
-    .replace(/https?:\S+|\S+@\S+|\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b(?:\/\S*)?/gi, " ")
+    .replace(/https?:\S+|www\.\S+|\S+@\S+|\S+\.[a-z]{2,}\/\S*/gi, " ")
+    .replace(/\.(?=[\p{L}]{2})/gu, " ") // NETFLIX.COM se lee igual y deja de ser un enlace
     .replace(/[^\p{L}\p{N} .,&'*•!/()+-]/gu, " ")
-    .replace(/\d(?:[\s.,&'*•!/()+-]*\d){3,}(?:-?[kK]\b)?/g, " ")
+    .replace(/\p{Nd}(?:[\s.,&'*•!/()+-]*\p{Nd}){3,}(?:-?[kK]\b)?/gu, " ")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 60)
@@ -152,21 +154,26 @@ function ledgerOf(found: Found[], txs: Transaction[]): Map<Found, Ledger> {
     exact.forEach((t) => taken.add(t.id))
     result.set(f, { status: "importado", movementIds: exact.map((t) => t.id) })
   }
-  const pairs = found.filter((f) => !result.has(f)).flatMap((f) => {
+  // En orden de fecha, cada aviso toma el primer movimiento libre de su ventana: así ninguno queda
+  // sin pareja si había una combinación que calzaba. Lo que entró por correo ya tiene su aviso.
+  const byDate = [...txs]
+    .filter((t) => !t.externalId?.startsWith("email:"))
+    .sort((a, b) => a.date.getTime() - b.date.getTime())
+  const pending = found
+    .filter((f) => !result.has(f))
+    .sort((a, b) => a.notice.date.getTime() - b.notice.date.getTime())
+  for (const f of pending) {
     const entra = ["ingreso", "devolucion", "reversa"].includes(f.notice.type)
-    return txs
-      .filter((t) =>
-        t.accountId === f.account.id &&
-        (f.notice.type === "pago" || t.direction === (entra ? "credit" : "debit")) &&
-        t.amount.toString() === f.notice.amount.toString()
-      )
-      .map((t) => ({ f, t, gap: Math.abs(t.date.getTime() - f.notice.date.getTime()) }))
-      .filter(({ gap }) => gap <= LATE_DAYS * DAY)
-  }).sort((a, b) => a.gap - b.gap)
-  for (const { f, t } of pairs) {
-    if (taken.has(t.id) || result.has(f)) continue
-    taken.add(t.id)
-    result.set(f, { status: "posible_registro", movementIds: [t.id] })
+    const match = byDate.find((t) =>
+      !taken.has(t.id) &&
+      t.accountId === f.account.id &&
+      (f.notice.type === "pago" || t.direction === (entra ? "credit" : "debit")) &&
+      t.amount.toString() === f.notice.amount.toString() &&
+      Math.abs(t.date.getTime() - f.notice.date.getTime()) <= LATE_DAYS * DAY
+    )
+    if (!match) continue
+    taken.add(match.id)
+    result.set(f, { status: "posible_registro", movementIds: [match.id] })
   }
   for (const f of found) if (!result.has(f)) result.set(f, { status: "no_registrado", movementIds: [] })
   return result

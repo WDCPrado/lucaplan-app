@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import { isDeepStrictEqual } from "node:util"
 import type { BankEmailMessage } from "../../domain/finance/email-connection.domain.ts"
 import { parseMachbankEmail } from "./machbank-email-map.ts"
 import { routeEmail } from "./bank-email-registry.ts"
@@ -238,4 +239,113 @@ test("fail-closed: cuerpo que no confirma la plantilla, sin monto y sin tarjeta 
     ),
     { ok: false, reason: "sin_instrumento" }
   )
+})
+
+// --- Avisos sin número de cuenta ni de tarjeta: bip!QR, giro y compra desde la app ---
+
+type Cargo = { monto: string; descripcion: string; dia: string }
+
+// Lo que siempre debe cumplir un aviso que solo dice "MACH": un gasto de la cuenta principal.
+function restriccionesCargoPrincipal(aviso: Cargo, real: ReturnType<typeof parseMachbankEmail>) {
+  if (!real.ok) return [`Se omitió por ${real.reason}`]
+  const { event } = real
+  const errores = []
+  if (event.kind !== "expense") errores.push("No quedó como gasto")
+  if (event.instrument?.kind !== "primary_checking") errores.push("No salió de la cuenta principal")
+  if (event.amount.toString() !== aviso.monto) errores.push("Cambió el monto")
+  if (event.description !== aviso.descripcion) errores.push("Cambió la descripción")
+  if (event.date.toISOString().slice(0, 10) !== aviso.dia) errores.push("Cambió la fecha")
+  return errores
+}
+
+const CODIGO = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+const tabla = (filas: [string, string][]) =>
+  `<table>${filas.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("")}</table>`
+
+const BIP = {
+  from: "no-reply@mail.machbank.cl",
+  subject: "Recarga bip!QR con MACHBANK",
+  receivedAt: new Date("2026-12-11T12:00:00Z"),
+  htmlBody: `<p>¡Hola Ana, a continuación el detalle de tu recarga<br>realizada con MACHBANK</p>${tabla([
+    ["Rut de cuenta", "11.111.111-1"],
+    ["Monto", "$5.000"],
+    ["Número de tarjeta virtual bip!QR", "1234567890"],
+    ["Identificador del pago", "1234567890123456"],
+    ["Código de transacción MACHBANK", CODIGO],
+    ["Fecha de Recarga", "10-12-2026, 08:15:30"],
+  ])}`,
+}
+const COMPRA_APP = {
+  from: "contacto@mail.machbank.cl",
+  subject: "Tu compra con MACH",
+  receivedAt: new Date("2026-12-11T12:00:00Z"),
+  htmlBody: `<p>Hola Ana, a continuación el detalle de tu compra<br>realizada con MACH.</p>${tabla([
+    ["Total", "$8.990"],
+    ["Comercio", "Tienda Ficticia"],
+    ["Mensaje", ""],
+    ["Código de transaccion MACH", CODIGO],
+    ["Código de autorizacion", "a1b2c3d4e5"],
+    ["Fecha y hora de pago", "10/12/2026 - 21:40"],
+  ])}<p>Guarda el código de transacción MACH y el código del comercio. Revisa la garantía en tu banco.</p>`,
+}
+const GIRO = {
+  from: "noreply@somosmach.com",
+  subject: "Realizaste un giro con tarjeta",
+  receivedAt: new Date("2026-12-11T12:00:00Z"),
+  htmlBody: `<p>Hola Ana. Acabas de realizar un giro con tarjeta en un cajero automático, con cargo a tu cuenta principal MACH.</p>${tabla([
+    ["Monto", "$20000"],
+    ["Fecha", "10/12/2026 - 13:05:10"],
+    ["ID de cajero", "12345"],
+    ["Código de retiro", "9876543210"],
+  ])}`,
+}
+
+test("Modelo · un aviso sin número es un gasto de la cuenta principal con su monto, fecha y nombre", () => {
+  const giro = { monto: "20000 CLP", descripcion: "Giro en cajero", dia: "2026-12-10" }
+  const aMano = parseMachbankEmail(message())
+  if (!aMano.ok) throw new Error("La transferencia conocida debe leerse")
+  const event = { ...aMano.event, description: "Giro en cajero", date: new Date("2026-12-10T00:00:00Z") }
+  if (!isDeepStrictEqual(restriccionesCargoPrincipal({ ...giro, monto: "1000 CLP" }, { ok: true, event }), []))
+    throw new Error("Un cargo de la cuenta principal es válido")
+  if (!isDeepStrictEqual(restriccionesCargoPrincipal(giro, { ok: true, event }), ["Cambió el monto"]))
+    throw new Error("El monto debe salir del aviso")
+  if (!isDeepStrictEqual(restriccionesCargoPrincipal(giro, { ok: false, reason: "asunto_desconocido" }), ["Se omitió por asunto_desconocido"]))
+    throw new Error("Omitir el aviso es una falla")
+})
+
+test("La recarga bip!QR, la compra desde la app y el giro en cajero entran como gasto sin pedir la tarjeta", () => {
+  for (const [aviso, esperado] of [
+    [BIP, { monto: "5000 CLP", descripcion: "Recarga bip!QR", dia: "2026-12-10" }],
+    [COMPRA_APP, { monto: "8990 CLP", descripcion: "Tienda Ficticia", dia: "2026-12-10" }],
+    [GIRO, { monto: "20000 CLP", descripcion: "Giro en cajero", dia: "2026-12-10" }],
+    [
+      { ...COMPRA_APP, htmlBody: COMPRA_APP.htmlBody.replace("Tienda Ficticia", "") },
+      { monto: "8990 CLP", descripcion: "Compra con MACH", dia: "2026-12-10" },
+    ],
+  ] as const)
+    assert.deepEqual(restriccionesCargoPrincipal(esperado, parseMachbankEmail(message(aviso))), [], aviso.subject)
+})
+
+test("Releer una recarga, compra o giro conserva su identidad y no guarda el código de retiro", () => {
+  const id = (aviso: Partial<BankEmailMessage>) => {
+    const parsed = parseMachbankEmail(message({ ...aviso, id: "otro-id" }))
+    return parsed.ok ? parsed.event.externalId : parsed.reason
+  }
+  assert.equal(id(BIP), `email:txn:${CODIGO}`)
+  assert.equal(id(COMPRA_APP), `email:txn:${CODIGO}`)
+  assert.equal(id(GIRO), "email:mid:<m-1@example.test>")
+})
+
+test("Una recarga, compra o giro que no confirma su plantilla o no trae monto se omite", () => {
+  const motivo = (aviso: Partial<BankEmailMessage>) => {
+    const parsed = parseMachbankEmail(message(aviso))
+    return parsed.ok ? "entró" : parsed.reason
+  }
+  for (const aviso of [BIP, COMPRA_APP, GIRO]) {
+    assert.equal(motivo({ ...aviso, htmlBody: PROMOCION_HTML }), "plantilla_desconocida", aviso.subject)
+    assert.equal(motivo({ ...aviso, htmlBody: aviso.htmlBody.replace(/\$[\d.]+/, "") }), "sin_monto", aviso.subject)
+  }
+  assert.equal(motivo({ ...GIRO, htmlBody: GIRO.htmlBody.replace("cuenta principal", "tarjeta de crédito") }), "plantilla_desconocida")
+  // Si el aviso menciona una tarjeta, no se carga a la cuenta principal a ciegas.
+  assert.equal(motivo({ ...COMPRA_APP, htmlBody: `${COMPRA_APP.htmlBody}<p>Tarjeta Visa Crédito</p>` }), "plantilla_desconocida")
 })

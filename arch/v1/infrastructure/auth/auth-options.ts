@@ -48,6 +48,7 @@ const pluginScopes = [
   "offline_access",
   "finance:read",
   "finance:write",
+  "bank_notices:read",
 ]
 
 export const authOptions = {

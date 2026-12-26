@@ -7,7 +7,7 @@ export function GET() {
       {
         resource: config.resource,
         authorization_servers: [config.issuer],
-        scopes_supported: ["finance:read", "finance:write", "offline_access"],
+        scopes_supported: ["finance:read", "finance:write", "bank_notices:read", "offline_access"],
         bearer_methods_supported: ["header"],
         resource_name: "Luca Plan",
       },

@@ -145,6 +145,12 @@ export function ConnectionsView({
                   Crear, editar y eliminar datos financieros.
                 </p>
               )}
+              {connection.scopes.includes("bank_notices:read") && (
+                <p className="text-callout">
+                  Consultar los avisos que tus bancos conectados envían a tu
+                  correo.
+                </p>
+              )}
               {(connection.scopes.includes("openid") ||
                 connection.scopes.includes("email")) && (
                 <p className="text-callout text-ink-2">

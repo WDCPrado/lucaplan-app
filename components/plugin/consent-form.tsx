@@ -1,5 +1,6 @@
 "use client"
 
+import { useState } from "react"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import Link from "next/link"
@@ -9,6 +10,9 @@ import {
   type PluginConsentInput,
 } from "@/lib/schemas/plugin-auth"
 import { Button } from "@/components/ui/button"
+import { Switch } from "@/components/ui/switch"
+
+const NOTICES = "bank_notices:read"
 
 export function ConsentForm({
   email,
@@ -26,10 +30,19 @@ export function ConsentForm({
     defaultValues: { accept: true, oauth_query: oauthQuery },
   })
   const pending = form.formState.isSubmitting
+  // Leer avisos del correo es otra finalidad: va apagado y se acepta aparte. Sin marcarlo, la
+  // conexión se crea con los demás permisos.
+  const asksNotices = scopes.includes(NOTICES)
+  const [notices, setNotices] = useState(false)
   async function submit(values: PluginConsentInput) {
     form.clearErrors("root")
     try {
-      const result = await authClient.oauth2.consent(values)
+      const result = await authClient.oauth2.consent({
+        ...values,
+        ...(asksNotices && !notices && {
+          scope: scopes.filter((scope) => scope !== NOTICES).join(" "),
+        }),
+      })
       if (result.error || !result.data?.redirect || !result.data.url) {
         form.setError("root", {
           message:
@@ -99,6 +112,27 @@ export function ConsentForm({
             </li>
           )}
         </ul>
+        {asksNotices && (
+          <label
+            htmlFor="plugin-bank-notices"
+            className="flex items-start gap-3 rounded-xl bg-card p-(--pad-card) text-callout text-ink-2"
+          >
+            <Switch
+              id="plugin-bank-notices"
+              checked={notices}
+              disabled={pending}
+              onCheckedChange={setNotices}
+            />
+            <span>
+              <strong className="font-semibold text-foreground">
+                Consultar los avisos de tu banco (opcional).
+              </strong>{" "}
+              {clientName} podrá ver fecha, monto, comercio y cuenta de los
+              avisos que tus bancos conectados envían a tu correo. No verá el
+              correo completo ni otros mensajes.
+            </span>
+          </label>
+        )}
         <p className="text-callout text-ink-2">
           El acceso corresponde solo a tu cuenta. No permite mover dinero en tu
           banco ni acceder a las claves bancarias.

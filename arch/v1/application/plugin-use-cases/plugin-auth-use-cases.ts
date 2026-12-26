@@ -70,6 +70,7 @@ export function authorizePluginClaims(
     "offline_access",
     "finance:read",
     "finance:write",
+    "bank_notices:read",
   ]
   if (
     !scopes.some(

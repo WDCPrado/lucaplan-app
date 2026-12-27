@@ -18,6 +18,8 @@ export type ReimbursementRead = {
   effects?: ReimbursementEffect[]
 }
 
+export const REIMBURSABLE_CREDIT_KINDS: string[] = ["income", "reimbursement"]
+
 export type ReimbursementConversion = { clpPerUsd: number; date: string }
 
 export type ReimbursementLink = Omit<ReimbursementRead, "effects"> & {
@@ -58,10 +60,15 @@ export function maxReimbursementCredit(expenseFree: Money, creditCurrency: Curre
 }
 
 export function suggestedReimbursementCredit(expenseFree: Money, creditFree: Money, clpPerUsd: number): Money {
-  if (creditFree.compare(maxReimbursementCredit(expenseFree, creditFree.currency, clpPerUsd)) <= 0) return creditFree
+  const max = maxReimbursementCredit(expenseFree, creditFree.currency, clpPerUsd)
+  if (creditFree.compare(max) <= 0) return creditFree
   if (expenseFree.currency === creditFree.currency) return expenseFree
   const reference = toClp(expenseFree, clpPerUsd)
-  return creditFree.currency === "CLP" ? reference : largestUsdWithin(reference, clpPerUsd)
+  if (creditFree.currency === "CLP") return reference
+  const below = largestUsdWithin(reference, clpPerUsd)
+  if (toClp(below, clpPerUsd).compare(reference) === 0) return below
+  const above = below.add(Money.fromMinor(1, "USD"))
+  return above.compare(max) <= 0 ? above : below
 }
 
 export function reimbursedExpense(expenseFree: Money, credit: Money, clpPerUsd: number): Money | null {

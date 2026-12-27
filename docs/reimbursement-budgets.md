@@ -33,8 +33,8 @@ completo: el gasto neto queda en US$0, el abono deja de contar como ingreso y la
   para que un abono grande no pierda su parte de ingreso; se vincula solo lo que corresponde al gasto.
 
 Las [reglas](../arch/v1/domain/finance/reimbursement.domain.ts) son las mismas para la app y el MCP.
-En la app se vincula desde el abono («Es reembolso») o desde el gasto («Me lo devolvieron»), que ofrece los
-abonos ya registrados en cualquier moneda. Un abono que aún no aparece llega al conciliar la cartola.
+En la app se vincula desde el abono («Es reembolso») o desde el gasto («Me lo devolvieron»), que ofrece hasta
+50 abonos ya registrados en cualquier moneda, desde 7 días antes hasta 120 después del gasto. Un abono que aún no aparece llega al conciliar la cartola.
 
 ## Cambios posteriores
 

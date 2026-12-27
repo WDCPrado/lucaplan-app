@@ -9,6 +9,7 @@ import { Money, type CurrencyCode } from "../../../domain/finance/money.ts"
 import {
   compareReimbursement,
   creditUsed,
+  REIMBURSABLE_CREDIT_KINDS,
   reimbursedExpense,
   sumMoney,
   type ReimbursementConversion,
@@ -52,6 +53,10 @@ function exactMoney(amount: number, currency: CurrencyCode): Money {
   return Money.of(amount, currency)
 }
 
+async function rateOfExpense(rates: ExchangeRateProvider, expenseDate: Date) {
+  return { clpPerUsd: await rates.clpPerUsdAt(expenseDate), date: expenseDate.toISOString().slice(0, 10) }
+}
+
 async function reimbursementConversion(
   userId: string, expenseId: string, creditCurrency: string,
   explicit: ReimbursementConversion | undefined, rates: ExchangeRateProvider
@@ -65,8 +70,8 @@ async function reimbursementConversion(
     where: { id: expenseId, userId }, select: { currency: true, transactionDate: true },
   })
   if (!expense || expense.currency === creditCurrency) return undefined
-  const clpPerUsd = await rates.clpPerUsdAt(expense.transactionDate)
-  return clpPerUsd === null ? undefined : { clpPerUsd, date: expense.transactionDate.toISOString().slice(0, 10) }
+  const { clpPerUsd, date } = await rateOfExpense(rates, expense.transactionDate)
+  return clpPerUsd === null ? undefined : { clpPerUsd, date }
 }
 
 export async function linkReimbursement(userId: string, input: LinkInput, rates = exchangeRateProvider) {
@@ -258,7 +263,7 @@ export async function listReimbursementCandidates(userId: string, transactionId:
   if (!source) throw new PluginReferenceError("transactionId")
   const isCredit = source.direction === "credit"
   if (source.status !== "confirmed" || source.isInternal ||
-      (isCredit && !["income", "reimbursement"].includes(source.creditKind ?? "")))
+      (isCredit && !REIMBURSABLE_CREDIT_KINDS.includes(source.creditKind ?? "")))
     throw new PluginRejection("Solo un gasto, o un abono de ingreso o reembolso, confirmado y no interno se puede vincular")
   if (!isCredit && (source.category?.type !== "expense" || !source.category.isActive))
     throw new PluginRejection("Asigna primero una categoría de gasto activa a la compra")
@@ -281,13 +286,13 @@ export async function listReimbursementCandidates(userId: string, transactionId:
         : source.reimbursementsPaid.map(link => link.creditId) },
       ...(isCredit
         ? { direction: "debit", category: { userId, type: "expense", isActive: true } }
-        : { direction: "credit", creditKind: { in: ["income", "reimbursement"] } }),
+        : { direction: "credit", creditKind: { in: REIMBURSABLE_CREDIT_KINDS } }),
     },
     include: { category: { select: { name: true } }, account: { select: { name: true } },
       reimbursementsPaid: true, reimbursementsReceived: true },
   })
   const candidates = await Promise.all(rows.map(async row => {
-    const rateDate = (isCredit ? row : source).transactionDate
+    const rate = row.currency === currency ? null : await rateOfExpense(rates, (isCredit ? row : source).transactionDate)
     return {
       id: row.id, date: row.transactionDate.toISOString().slice(0, 10), description: row.description,
       amount: Number(row.amount), currency: row.currency as CurrencyCode,
@@ -295,9 +300,7 @@ export async function listReimbursementCandidates(userId: string, transactionId:
         ? row.reimbursementsPaid.reduce((sum, link) => sum + Number(link.amount), 0)
         : row.reimbursementsReceived.reduce((sum, link) => sum + creditUsed(link), 0),
       ...(isCredit ? { categoryName: row.category?.name ?? "" } : { accountName: row.account.name }),
-      ...(row.currency === currency ? {} : {
-        rateDate: rateDate.toISOString().slice(0, 10), clpPerUsd: await rates.clpPerUsdAt(rateDate),
-      }),
+      ...(rate ? { rateDate: rate.date, clpPerUsd: rate.clpPerUsd } : {}),
     }
   }))
   return {

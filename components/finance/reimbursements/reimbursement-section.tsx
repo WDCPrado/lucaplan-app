@@ -16,6 +16,7 @@ import { Money, type CurrencyCode } from "@/arch/v1/domain/finance/money"
 import {
   compareReimbursement,
   maxReimbursementCredit,
+  REIMBURSABLE_CREDIT_KINDS,
   reimbursedExpense,
   suggestedReimbursementCredit,
 } from "@/arch/v1/domain/finance/reimbursement.domain"
@@ -61,9 +62,10 @@ export function ReimbursementSection({
   const [undoing, setUndoing] = useState<string | null>(null)
 
   const isCredit = tx.direction === "credit"
-  const canLink =
+  const linkable =
     tx.status === "confirmed" && !tx.isInternal &&
-    (isCredit ? tx.creditKind !== "reversal" : !!tx.categoryId && !tx.installmentForecast)
+    (!isCredit || REIMBURSABLE_CREDIT_KINDS.includes(tx.creditKind ?? ""))
+  const canLink = linkable && (isCredit || !!tx.categoryId)
   const txCurrency = tx.currency as CurrencyCode
   const linked = Money.of(
     links.reduce((sum, l) => sum + (isCredit ? (l.creditAmount ?? l.amount) : l.amount), 0),
@@ -100,7 +102,7 @@ export function ReimbursementSection({
     }
   }
 
-  if (!links.length && !canLink) return null
+  if (!links.length && !linkable) return null
 
   return (
     <section className="flex min-w-0 flex-col gap-2">
@@ -158,6 +160,9 @@ export function ReimbursementSection({
           </button>
         )}
       </div>
+      {linkable && !canLink && (
+        <p className="text-caption text-ink-3">Asigna una categoría de gasto para vincular su devolución.</p>
+      )}
       {canLink && !links.length && (
         <p className="text-caption text-ink-3">
           {isCredit
@@ -194,7 +199,7 @@ function ConversionNote({
   if (!c) return null
   return (
     <span className="block text-caption text-ink-2">
-      Gasto {formatCLP(c.expenseClp)}, abono {formatCLP(c.creditClp)} al dólar de {rateText(c.clpPerUsd)} del{" "}
+      Cubre {formatMoney(link.amount, expenseCurrency)} ({formatCLP(c.expenseClp)}) con {formatCLP(c.creditClp)}, al dólar de {rateText(c.clpPerUsd)} del{" "}
       {shortDate(c.date)}.{" "}
       <span className="whitespace-nowrap">
         {c.expensePending > 0
@@ -321,7 +326,11 @@ function ReimbursementPicker({
               <p className="py-8 text-callout text-ink-2">
                 {isCredit
                   ? q ? "Ningún gasto calza con la búsqueda." : "No hay gastos con saldo para devolver"
-                  : q ? "Ningún abono calza con la búsqueda." : "No hay abonos disponibles. Concilia la cartola de la cuenta donde lo recibiste para que aparezca."}
+                  : q
+                    ? "Ningún abono calza con la búsqueda."
+                    : data.free <= 0
+                      ? "Este gasto ya está devuelto por completo."
+                      : "No hay abonos hasta 120 días después del gasto. Si ya lo recibiste, concilia la cartola de esa cuenta para que aparezca."}
               </p>
             ) : (
               <ul className="-mx-3 flex flex-col gap-1">
@@ -446,7 +455,7 @@ function AmountForm({
       <fieldset disabled={form.formState.isSubmitting} className="contents">
         <FinanceField
           id={fieldId}
-          label={currency === "CLP" ? "Pesos del abono que devuelven el gasto" : "Dólares del abono que devuelven el gasto"}
+          label={!candidate.clpPerUsd ? "Monto que devuelve" : currency === "CLP" ? "Pesos del abono que devuelven el gasto" : "Dólares del abono que devuelven el gasto"}
           required
           error={errors.amount?.message}
           hint={candidate.clpPerUsd
@@ -513,7 +522,7 @@ function ConversionPreview({
   ]
   return (
     <div className="flex flex-col gap-2">
-      <p className="font-semibold">{pending.isZero ? "Reembolso total" : "Reembolso parcial"}</p>
+      <p aria-live="polite" className="font-semibold">{pending.isZero ? "Reembolso total" : "Reembolso parcial"}</p>
       <dl className="flex flex-col gap-1 text-callout">
         {rows.map(([label, value]) => (
           <div key={label} className="flex justify-between gap-3">

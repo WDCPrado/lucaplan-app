@@ -73,6 +73,9 @@ test("El monto propuesto es el abono completo si calza, o el equivalente si el a
   assert.equal(maxReimbursementCredit(gasto, "CLP", 950).toMajor(), 10_450)
   assert.equal(suggestedReimbursementCredit(gasto, Money.of(9700, "CLP"), 950).toMajor(), 9700)
   assert.equal(suggestedReimbursementCredit(gasto, Money.of(80_000, "CLP"), 950).toMajor(), 9500)
+  const propuesto = suggestedReimbursementCredit(Money.of(9505, "CLP"), Money.of(100, "USD"), 950)
+  assert.equal(propuesto.toMajor(), 10.01, "en dólares sube un centavo para no dejar $5 pendientes")
+  assert.equal(reimbursedExpense(Money.of(9505, "CLP"), propuesto, 950)?.toMajor(), 9505)
   assert.equal(suggestedReimbursementCredit(Money.of(8000, "CLP"), Money.of(80_000, "CLP"), 1).toMajor(), 8000)
 })
 

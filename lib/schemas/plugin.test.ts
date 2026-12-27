@@ -172,6 +172,7 @@ test("vincular y registrar aceptan el importe del abono en su propia moneda", ()
     const ok = (extra: object) => schema.safeParse({ ...base, amount: 9700, ...extra }).success
     assert.equal(ok({ conversion }), true)
     assert.equal(ok({ currency: "EUR" }), false)
+    assert.equal(ok({ amount: 1e308, currency: "USD" }), false)
     assert.equal(ok({ conversion: { clpPerUsd: 950 } }), false, "la tasa va siempre con su fecha")
     assert.equal(ok({ conversion: { ...conversion, clpPerUsd: 0 } }), false)
   }

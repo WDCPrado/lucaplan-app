@@ -9,7 +9,7 @@ const { linkReimbursement, listReimbursementCandidates, normalizeManualReimburse
 const { accountRepository, bankRepository, categoryRepository, monthlyBudgetRepository, transactionRepository } = await import("../arch/v1/infrastructure/database/prisma/finance.infrastructure.ts")
 const { reimbursementReadRepository } = await import("../arch/v1/infrastructure/database/prisma/reimbursement-read.infrastructure.ts")
 const { budgetPeriodRepository } = await import("../arch/v1/infrastructure/database/prisma/budget-period.infrastructure.ts")
-const { getBudgetView } = await import("../arch/v1/application/finance-use-cases/finance-read.ts")
+const { getBudgetView, getCategoryDetail, getReimbursementLinks, listTransactions } = await import("../arch/v1/application/finance-use-cases/finance-read.ts")
 const { Money } = await import("../arch/v1/domain/finance/money.ts")
 const userId = `refund-test-${crypto.randomUUID()}`
 const deps = { accounts: accountRepository, banks: bankRepository, categories: categoryRepository,
@@ -352,6 +352,20 @@ try {
   assert.equal(Number((await prisma.financialAccount.findUniqueOrThrow({ where: { id: connected.id } })).balance), 300000)
   const [shown] = (await reimbursementReadRepository.listLinksForTransaction(userId, usdExpense.id))
   assert.deepEqual([shown.amount, shown.creditAmount, shown.conversion], [10, 9700, { clpPerUsd: 950, date: "2026-10-20" }])
+
+  const octoberDeps = { ...deps, periodSettings: { mode: "calendar" as const, overrides: {} } }
+  const detail = await getCategoryDetail(octoberDeps, userId, usd.id, 2026, 10)
+  assert.deepEqual([detail.used, detail.available], [0, 50000])
+  for (const rows of [detail.transactions, await listTransactions(octoberDeps, userId, 2026, 10)]) {
+    const row = rows.find(t => t.id === usdExpense.id)!
+    assert.deepEqual([row.amount, row.currency, row.amountClp, row.remaining], [10, "USD", 9500, 50000],
+      "la fila muestra el importe bruto y lo que queda usa el neto")
+  }
+  for (const id of [usdExpense.id, cross.creditId]) {
+    const [link] = (await getReimbursementLinks(deps, userId, id)).links
+    assert.deepEqual([link.amount, link.creditAmount, link.conversion], [10, 9700, {
+      clpPerUsd: 950, date: "2026-10-20", expenseClp: 9500, creditClp: 9700, differenceClp: 200, expensePending: 0 }])
+  }
 
   const crossStatement = await proponerConciliacion(reconciliation, userId, connected.id, {
     snapshotAt: "2026-11-06T21:00:00Z", source: "Cartola demo",

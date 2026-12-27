@@ -427,7 +427,7 @@ function AmountForm({
   }
 
   return (
-    <form id={formId} onSubmit={form.handleSubmit(submit)} className="flex flex-col gap-6">
+    <form id={formId} noValidate onSubmit={form.handleSubmit(submit)} className="flex flex-col gap-6">
       {errors.root && (
         <p role="alert" className="rounded-md bg-destructive-soft px-3 py-2 text-callout text-destructive">
           {errors.root.message}

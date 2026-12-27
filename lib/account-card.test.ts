@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { isDeepStrictEqual } from "node:util"
 import { test } from "node:test"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
@@ -141,6 +142,38 @@ test("La billetera separa el cupo de la tarjeta del saldo de la siguiente cuenta
   assert.match(html, /US\$2\.194,60/)
 })
 
+const pila = (total: number) => ({
+  delante: Math.min(total, 1),
+  ocultas: Math.max(0, total - 3),
+})
+
+const contarTarjetas = (html: string) => ({
+  delante: html.split("data-front=").length - 1,
+  ocultas: html.split("data-hidden=").length - 1,
+})
+
+test("Fórmula · la billetera muestra una tarjeta delante, hasta dos detrás y oculta el resto", () => {
+  if (!isDeepStrictEqual(pila(5), { delante: 1, ocultas: 2 }))
+    throw new Error("Con cinco cuentas se ven tres tarjetas y se ocultan dos")
+})
+
+test("La billetera apila hasta tres tarjetas y oculta las demás", async () => {
+  const { AccountWallet } =
+    await import("../components/finance/account-wallet.tsx")
+  for (const total of [1, 2, 3, 4, 7]) {
+    const esperado = pila(total)
+    const accounts = Array.from({ length: total }, (_, i) => ({
+      ...account,
+      id: `cuenta-${i}`,
+    }))
+    const html = renderToStaticMarkup(
+      createElement(AccountWallet, { accounts, onOpen() {} })
+    )
+    const real = contarTarjetas(html)
+    assert.deepEqual(real, esperado)
+  }
+})
+
 test("El disponible de la portada coincide con la curva y la cuarta cuota sigue pendiente", async () => {
   const { plan, pace, installments } =
     await import("../components/landing/landing-data.ts")
@@ -164,12 +197,12 @@ test("La misma tarjeta conserva su fondo delante y detrás de la billetera", asy
     )
   for (const card of [...accounts, manual]) {
     const other = card.id === accounts[0].id ? accounts[1] : accounts[0]
-    const front = render(card, other).match(
-      /class="account-card [^"]*"[^>]*style="([^"]+)"/
-    )?.[1]
-    const back = render(other, card).match(
-      /class="wallet-tab"[^>]*style="([^"]+)"/
-    )?.[1]
+    const backgrounds = (html: string) =>
+      [...html.matchAll(/class="account-card [^"]*"[^>]*style="([^"]+)"/g)].map(
+        (match) => match[1]
+      )
+    const front = backgrounds(render(card, other))[0]
+    const back = backgrounds(render(other, card))[1]
     assert.ok(front)
     assert.equal(back, front, card.name)
   }

@@ -315,7 +315,7 @@ function SheetHeader({
 // No ocultar el `::after` de vaul: además de rellenar bajo la hoja al tirarla hacia arriba, es lo
 // que hace que `shouldDrag` reconozca la hoja (role=dialog con overflow).
 const sheetContentClass =
-  "h-auto rounded-t-(--radius-sheet) bg-card p-0 text-body shadow-sheet outline-none before:hidden data-[vaul-drawer-direction=bottom]:mt-0 data-[vaul-drawer-direction=bottom]:max-h-[calc(96dvh-env(safe-area-inset-top))] motion-reduce:transition-none! motion-reduce:[animation-duration:1ms]"
+  "h-auto rounded-t-(--radius-sheet) bg-card p-0 text-body shadow-sheet outline-none before:hidden data-[vaul-drawer-direction=bottom]:mt-0 data-[vaul-drawer-direction=bottom]:max-h-[calc(96dvh-env(safe-area-inset-top))] motion-reduce:transition-none! motion-reduce:[animation-duration:1ms]!"
 // Cuerpo de la hoja: margen --pad-sheet y, sin pie, aire más el espacio seguro del home indicator.
 const sheetBodyClass =
   "flex min-h-0 min-w-0 flex-1 scroll-pb-24 flex-col overflow-x-hidden overflow-y-auto overscroll-contain px-(--pad-sheet) pt-2 pb-[calc(1.5rem+env(safe-area-inset-bottom))] has-[[data-slot=modal-footer]]:pb-0 [&>*]:min-w-0 [&>*]:shrink-0"

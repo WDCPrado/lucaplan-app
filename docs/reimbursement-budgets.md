@@ -12,6 +12,30 @@ Al deshacer el vínculo se recupera el gasto y, si corresponde, el abono vuelve 
 El historial de `ReimbursementBudgetEffect` conserva la categoría, el modo y el tratamiento
 para proteger los movimientos y ajustes anteriores. No se incrementa el tope al vincular.
 
+## Gasto y abono en monedas distintas
+
+Los dos movimientos conservan su importe y su moneda. El vínculo guarda cuánto se devolvió en la
+moneda del gasto (`amount`), cuánto se usó del abono en la suya (`creditAmount`) y la tasa con su fecha
+(`clpPerUsd`, `rateDate`). Con la misma moneda, los tres últimos quedan en `null`.
+
+Ejemplo: un gasto de US$10,00 con el dólar a $950 equivale a $9.500. Un abono de $9.700 lo devuelve
+completo: el gasto neto queda en US$0, el abono deja de contar como ingreso y la diferencia es +$200.
+
+- **Tasa.** Por defecto es el dólar observado de la fecha del gasto, la misma con que el plan lo lleva a
+  pesos. El MCP admite una tasa y fecha explícitas. Sin dólar observado ni tasa explícita no se vincula.
+- **Total o parcial.** Lo devuelto es el mayor importe del gasto cuyo equivalente no supera el abono, con
+  tope en lo que falta por devolver. Un abono de $4.750 devuelve US$5,00 y deja US$5,00 pendientes.
+- **Disponible.** La categoría recupera `devuelto × tasa del plan` en el período del gasto. Nunca recupera
+  más de lo consumido, aunque el abono sea mayor o llegue en otro ciclo.
+- **Diferencia.** Lo que el abono trae de más es informativo: no baja otra vez el gasto ni cuenta como
+  ingreso. Lo que trae de menos sigue como gasto pendiente de devolver, una sola vez.
+- **Margen.** El importe usado puede superar el equivalente pendiente hasta en 10 %. Sobre eso se rechaza,
+  para que un abono grande no pierda su parte de ingreso; se vincula solo lo que corresponde al gasto.
+
+Las [reglas](../arch/v1/domain/finance/reimbursement.domain.ts) son las mismas para la app y el MCP.
+En la app se vincula desde el abono («Es reembolso») o desde el gasto («Me lo devolvieron»), que ofrece los
+abonos ya registrados en cualquier moneda. Un abono que aún no aparece llega al conciliar la cartola.
+
 ## Cambios posteriores
 
 - Borrar el vínculo, gasto o abono elimina el efecto por cascada y conserva el tope de categoría.

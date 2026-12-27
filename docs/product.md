@@ -61,7 +61,7 @@ Reglas de dominio — no son detalles de UI; romper una rompe los números:
   sigue abierto. Al cierre solo cuentan los abonos reales. Los abonos sueltos cuentan una vez.
 - El gasto del plan incluye todo gasto confirmado, con o sin categoría o tope. Un
   [reembolso](reimbursement-budgets.md) reduce el gasto de la compra y la parte del abono
-  que cuenta como ingreso, incluso si pertenecen a períodos distintos.
+  que cuenta como ingreso, incluso si pertenecen a períodos o monedas distintos.
 - En el período abierto, el disponible para gastar es el menor entre el margen (ingresos menos gastos y compromisos)
   y lo que queda de los topes de categoría tras descontar todos los gastos y compromisos,
   incluso sin categoría. Sin topes manda el margen. El disponible puede ser negativo.

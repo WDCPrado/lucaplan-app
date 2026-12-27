@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util"
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { pluginTools } from "./plugin.ts"
@@ -136,4 +137,42 @@ test("registra un reembolso sin requerir ni admitir un saldo", () => {
   for (const invalid of [{ balance: 1 }, { buckets: [] }, { evidence: "" }, { amount: 0 },
     { amount: 1.5 }, { operationId: "" }, { date: "2026-02-30" }, { creditId: "ya-existe" }])
     assert.equal(tool.inputSchema.safeParse({ ...input, ...invalid }).success, false)
+})
+
+type ImporteReembolso = { amount: number; currency: "CLP" | "USD" }
+
+function restriccionesImporte({ amount, currency }: ImporteReembolso, { success }: { success: boolean }): string[] {
+  const decimales = String(amount).split(".")[1]?.length ?? 0
+  const valido = amount > 0 && decimales <= (currency === "CLP" ? 0 : 2)
+  return success === valido ? [] : [valido ? "rechaza un importe exacto" : "acepta un importe que su moneda no admite"]
+}
+
+test("Modelo · un reembolso va en pesos enteros o en dólares con centavos", () => {
+  if (!isDeepStrictEqual(restriccionesImporte({ amount: 10.25, currency: "USD" }, { success: true }), [])) throw new Error("US$10,25 es exacto")
+  if (!isDeepStrictEqual(restriccionesImporte({ amount: 10.25, currency: "CLP" }, { success: true }), ["acepta un importe que su moneda no admite"]))
+    throw new Error("$10,25 no existe en pesos")
+})
+
+test("vincular y registrar aceptan el importe del abono en su propia moneda", () => {
+  const vincular = { expenseId: "gasto", creditId: "abono", operationId: "op" }
+  const registrar = { expenseId: "gasto", accountId: "cuenta", date: "2026-11-05", description: "Abono",
+    evidence: "Comprobante demo", operationId: "op" }
+  for (const [schema, base] of [
+    [pluginTools.lucaplan_vincular_reembolso.inputSchema, vincular],
+    [pluginTools.lucaplan_registrar_reembolso.inputSchema, registrar],
+  ] as const) {
+    for (const currency of ["CLP", "USD"] as const) {
+      for (const amount of [-1, 0, 0.01, 1, 10.25, 10.255, 9700, 9700.5]) {
+        const entrada = { amount, currency }
+        const real = schema.safeParse({ ...base, ...entrada })
+        assert.deepEqual(restriccionesImporte(entrada, real), [], JSON.stringify(entrada))
+      }
+    }
+    const conversion = { clpPerUsd: 950, date: "2026-11-03" }
+    const ok = (extra: object) => schema.safeParse({ ...base, amount: 9700, ...extra }).success
+    assert.equal(ok({ conversion }), true)
+    assert.equal(ok({ currency: "EUR" }), false)
+    assert.equal(ok({ conversion: { clpPerUsd: 950 } }), false, "la tasa va siempre con su fecha")
+    assert.equal(ok({ conversion: { ...conversion, clpPerUsd: 0 } }), false)
+  }
 })

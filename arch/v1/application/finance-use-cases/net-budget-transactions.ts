@@ -1,5 +1,5 @@
 import type { Transaction } from "../../domain/finance/finance.domain.ts"
-import type { ReimbursementRead } from "../../domain/finance/reimbursement.domain.ts"
+import { creditUsed, type ReimbursementRead } from "../../domain/finance/reimbursement.domain.ts"
 import { Money } from "../../domain/finance/money.ts"
 
 export type ReimbursementLookup = {
@@ -14,13 +14,13 @@ export async function netBudgetTransactions(deps: ReimbursementLookup, userId: s
   const credits = new Map<string, number>()
   for (const link of links) {
     expenses.set(link.expenseId, (expenses.get(link.expenseId) ?? 0) + link.amount)
-    credits.set(link.creditId, (credits.get(link.creditId) ?? 0) + link.amount)
+    credits.set(link.creditId, (credits.get(link.creditId) ?? 0) + creditUsed(link))
   }
   return txs.map(t => {
-    if (t.status !== "confirmed" || t.isInternal || t.amount.currency !== "CLP") return t
+    if (t.status !== "confirmed" || t.isInternal) return t
     const deduction = (t.direction === "debit" ? expenses : credits).get(t.id) ?? 0
     if (!deduction) return t
-    const amount = Money.of(Math.max(0, t.amount.toMajor() - deduction), "CLP")
+    const amount = Money.of(Math.max(0, t.amount.toMajor() - deduction), t.amount.currency)
     // Un ingreso completamente compensado no sustituye una expectativa programada por cero.
     return { ...t, amount, ...(t.direction === "credit" && amount.isZero ? { creditKind: "reimbursement" as const } : {}) }
   })

@@ -24,7 +24,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
-import { AccountCard } from "./account-card"
+import { FlyingAccountCard } from "./flying-account-card"
 import { OwnTransfersEntry } from "./own-transfers/own-transfers-entry"
 import {
   ReconcileStatementModal,
@@ -46,13 +46,15 @@ const TYPE_LABEL: Record<string, string> = {
 // Detalle de una cuenta/banco. Para las conectadas ofrece "Desconectar", que deja de leer sus avisos
 // y oculta sus cuentas sin borrar movimientos.
 export function AccountInfoModal({
-  account,
+  account: selected,
   onOpenChange,
 }: {
   account: AccountDTO | null
   onOpenChange: (o: boolean) => void
 }) {
   const router = useRouter()
+  const [account, setAccount] = useState(selected)
+  if (selected && selected !== account) setAccount(selected)
   const [reconciling, setReconciling] = useState(false)
   const [disconnecting, setDisconnecting] = useState(false)
   const [disconnectError, setDisconnectError] = useState<string | null>(null)
@@ -102,13 +104,13 @@ export function AccountInfoModal({
 
   return (
     <ResponsiveModal
-      open={account !== null}
+      open={selected !== null}
       onOpenChange={onOpenChange}
       title="Detalle de la cuenta"
     >
       {account && (
         <div className="flex flex-col gap-6">
-          <AccountCard account={account} />
+          <FlyingAccountCard account={account} open={selected !== null} />
 
           <dl className="tabular-nums">
             <ModalDataRow label="Banco" value={account.bankName} />

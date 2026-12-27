@@ -1,13 +1,11 @@
 "use client"
 
-import { useRef, useState } from "react"
+import { useRef, useState, type CSSProperties } from "react"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import type { AccountDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
-import {
-  AccountCard,
-  accountCardBackground,
-  accountTypeLabel,
-} from "./account-card"
+import { AccountCard, accountTypeLabel } from "./account-card"
+
+const VISIBLE_CARDS = 3
 
 type Props = { accounts: AccountDTO[]; onOpen: (id: string) => void }
 
@@ -47,25 +45,62 @@ export function AccountWallet({ accounts, onOpen }: Props) {
             setSelectedId(adjacent(dx < 0 ? 1 : -1).id)
         }}
       >
-        {many && (
-          <button
-            type="button"
-            className="wallet-tab"
-            style={accountCardBackground(next)}
-            onClick={() => setSelectedId(next.id)}
-          >
-            <span className="sr-only">Mostrar </span>
-            <span className="truncate">{next.bankName || next.name}</span>
-            <span className="shrink-0">
-              {accountTypeLabel(next.accountType)}{" "}
-              {next.cardLast4 && <span className="ml-2">{next.cardLast4}</span>}
-            </span>
-          </button>
-        )}
-        <div className="wallet-face" key={active.id}>
-          <AccountCard account={active} onClick={() => onOpen(active.id)} />
+        <div
+          className="wallet-cards"
+          style={
+            {
+              "--behind": Math.min(accounts.length, VISIBLE_CARDS) - 1,
+            } as CSSProperties
+          }
+        >
+          {accounts.map((account, i) => {
+            const depth = (i - index + accounts.length) % accounts.length
+            const front = depth === 0
+            return (
+              <div
+                key={account.id}
+                className="wallet-card"
+                data-front={front || undefined}
+                data-hidden={depth >= VISIBLE_CARDS || undefined}
+                style={
+                  {
+                    "--depth": Math.min(depth, VISIBLE_CARDS - 1),
+                    zIndex: accounts.length - depth,
+                  } as CSSProperties
+                }
+              >
+                <AccountCard
+                  account={account}
+                  onClick={() =>
+                    front ? onOpen(account.id) : setSelectedId(account.id)
+                  }
+                  actionLabel={
+                    front
+                      ? undefined
+                      : `Mostrar ${[account.bankName, account.name, account.cardLast4].filter(Boolean).join(" ")}`
+                  }
+                  aside={
+                    front ? undefined : (
+                      <span className="shrink-0 self-center text-caption font-semibold">
+                        {accountTypeLabel(account.accountType)}{" "}
+                        {account.cardLast4 && (
+                          <span className="tabular ml-2">
+                            {account.cardLast4}
+                          </span>
+                        )}
+                      </span>
+                    )
+                  }
+                />
+              </div>
+            )
+          })}
         </div>
-        <div className="wallet-pocket" aria-hidden="true">
+        <div
+          className="wallet-pocket"
+          style={{ zIndex: accounts.length + 1 }}
+          aria-hidden="true"
+        >
           <i />
           <i />
           <i />
@@ -84,7 +119,7 @@ export function AccountWallet({ accounts, onOpen }: Props) {
           <span
             aria-live="polite"
             aria-atomic="true"
-            className="truncate text-callout text-ink-2"
+            className="min-w-0 flex-1 truncate text-center text-callout text-ink-2"
           >
             {active.name}{" "}
             <span className="tabular ml-1 text-ink-3">

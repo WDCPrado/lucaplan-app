@@ -1,4 +1,4 @@
-import type { CSSProperties, KeyboardEvent } from "react"
+import type { CSSProperties, KeyboardEvent, ReactNode } from "react"
 import type { AccountDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
 import type { CurrencyCode } from "@/arch/v1/domain/finance/money"
 import { formatMoney } from "@/lib/finance-format"
@@ -71,15 +71,17 @@ export function accountCardBackground(account: AccountDTO): CSSProperties {
 // (opcional) para abrir su detalle.
 export function AccountCard({
   account,
-  showConnected = false,
+  aside,
   variant = "art",
   onClick,
+  actionLabel,
 }: {
   account: AccountDTO
-  showConnected?: boolean // distintivo «Conectado»: solo la landing (en la app lo dice la línea de sincronización)
+  aside?: ReactNode
   // «tone» muestra las mismas cifras sobre una superficie sólida.
   variant?: "art" | "tone"
   onClick?: () => void
+  actionLabel?: string
 }) {
   const art = resolveCardArt(account.bankName, account.accountType)
   // Conectada = importada por un banco, cualquiera sea. Comparar contra un banco concreto
@@ -113,6 +115,7 @@ export function AccountCard({
     ? {
         role: "button" as const,
         tabIndex: 0,
+        "aria-label": actionLabel,
         onClick,
         onKeyDown: (e: KeyboardEvent) => {
           if (e.key === "Enter" || e.key === " ") {
@@ -232,12 +235,7 @@ export function AccountCard({
         <div className="min-w-0 truncate text-body font-semibold [text-shadow:0_1px_3px_rgb(0_0_0/0.45)]">
           {account.bankName || account.name}
         </div>
-        {showConnected && connected && (
-          <span className="flex shrink-0 items-center gap-1 rounded-lg bg-white/15 px-2 py-0.5 text-caption font-semibold">
-            <span aria-hidden className="size-1.5 rounded-full bg-card-art-ok" />
-            Conectado
-          </span>
-        )}
+        {aside}
       </div>
 
       {isCredit && primary ? (

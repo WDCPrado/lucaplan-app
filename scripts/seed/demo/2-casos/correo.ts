@@ -12,7 +12,9 @@ function tokenFalso() {
 }
 
 export async function seed({ prisma, userId, checkingId }: DemoContext) {
-  const bank = await prisma.bank.findFirstOrThrow({ where: { userId } })
+  const bank = await prisma.bank.findFirstOrThrow({
+    where: { userId, accounts: { some: { id: checkingId } } },
+  })
   await prisma.bank.update({
     where: { id: bank.id },
     data: { provider: "bancochile", connectionMethod: "email", lastSyncedAt: new Date() },

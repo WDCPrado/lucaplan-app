@@ -93,6 +93,10 @@ se ejecutan al cambiar el arte, fuera del build de Next.
 - El [cambio de tema](../../lib/theme-transition.ts) parte del icono pulsado. Con movimiento
   reducido o sin transiciones de vista se aplica directamente. Las cifras de Inicio se leen
   desde el primer render. Solo los encabezados que aparecen al bajar tienen una entrada breve.
+- La [billetera](../../components/finance/account-wallet.tsx) apila hasta tres tarjetas y conserva su
+  alto al cambiar de cuenta. Al abrir el detalle, la
+  [tarjeta de adelante viaja](../../components/finance/flying-account-card.tsx) hasta su lugar en la
+  hoja o el diálogo y vuelve al cerrar. Con movimiento reducido el detalle abre sin ese viaje.
 - Mantén foco visible, nombres accesibles y alternativas de teclado a los gestos.
   Prueba con teclado, movimiento reducido y ambos temas. Las [reglas de componentes](../development.md#ui--frontend)
   definen tamaños táctiles y comportamiento de las hojas. La [rueda de fechas](liquid-glass.md)

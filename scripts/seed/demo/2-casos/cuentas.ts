@@ -25,6 +25,15 @@ export async function seed({ prisma, userId, checkingId }: DemoContext) {
     where: { userId, accountId: checkingId, currency: "CLP", bucketId: null, isInternal: false },
     data: { bucketId: cash.id },
   })
+  const [bice, global] = await Promise.all(
+    ["Banco BICE", "Global66"].map((name) => prisma.bank.create({ data: { userId, name } }))
+  )
+  await prisma.financialAccount.createMany({
+    data: [
+      { userId, bankId: bice.id, name: "Ahorro vacaciones", accountType: "savings", currency: "CLP", balance: 1250000, cardLast4: "3056" },
+      { userId, bankId: global.id, name: "Dólares", accountType: "wallet", currency: "USD", balance: 320.5 },
+    ],
+  })
   const hoy = new Date()
   await prisma.transaction.create({
     data: {

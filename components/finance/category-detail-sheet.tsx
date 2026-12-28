@@ -5,7 +5,7 @@ import { Pencil } from "lucide-react"
 
 import { ResponsiveModal } from "@/components/ui/responsive-modal"
 import { MovementRow } from "./movement-row"
-import { ProgressBar } from "./blocks"
+import { ProgressBar, statusTone } from "./blocks"
 import { cn } from "@/lib/utils"
 import { formatCLP } from "@/lib/finance-format"
 import type {
@@ -71,7 +71,9 @@ export function CategoryDetailSheet({
                   ? "plain"
                   : amounts.free < 0
                     ? "alert"
-                    : "remaining",
+                    : statusTone(category.status) === "warn"
+                      ? "warn"
+                      : "remaining",
               note: category.type !== "income" && !capped ? "Sin tope definido" : undefined,
               children: category.type !== "income" && capped && (
                 <ProgressBar

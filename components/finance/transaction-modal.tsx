@@ -937,7 +937,7 @@ function ConnectedDetail({
   return (
     <div className="flex flex-col gap-6">
       <dl className="empty:hidden">
-        <ModalDataRow label="Aviso del banco" value={tx.description} />
+        <ModalDataRow label={tx.status === "pending" && (tx.recurringTemplateId || tx.installmentForecast) ? "Descripción" : "Aviso del banco"} value={tx.description} />
         {tx.recurringTemplateId && (
           <ModalDataRow
             label="Recurrencia"

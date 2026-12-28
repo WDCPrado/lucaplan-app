@@ -259,13 +259,14 @@ export type ModalHero = {
   label: React.ReactNode
   amount: React.ReactNode
   note?: React.ReactNode
-  tone?: "remaining" | "plain" | "alert"
+  tone?: "remaining" | "plain" | "warn" | "alert"
   children?: React.ReactNode
 }
 
 const heroTone = {
   remaining: "text-remaining",
   plain: "text-foreground",
+  warn: "text-warning",
   alert: "text-destructive",
 }
 

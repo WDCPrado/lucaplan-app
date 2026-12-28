@@ -840,7 +840,7 @@ export function OutlookBankConnection({
                   <InstrumentList bank={bank} />
                   <p className="text-callout text-ink-2">{mailboxLabel(bank.mailbox, status)}</p>
                 </div>
-                {bank.mailbox.status === "active" && !bank.pendingSetup && (
+                {bank.mailbox.status === "active" && !bank.mailbox.lastError && !bank.pendingSetup && (
                   <Check aria-label="Conectado" className="size-5 shrink-0 text-success" />
                 )}
               </div>

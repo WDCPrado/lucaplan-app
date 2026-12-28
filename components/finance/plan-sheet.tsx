@@ -96,6 +96,13 @@ export function PlanSheet({
   const [refreshing, startRefresh] = useTransition()
   if (!open && Object.keys(drafts).length > 0) setDrafts({})
   if (!open && Object.keys(errors).length > 0) setErrors({})
+  const scope = `${mode}-${period.year}-${period.month}`
+  const [draftScope, setDraftScope] = useState(scope)
+  if (draftScope !== scope) {
+    setDraftScope(scope)
+    setDrafts({})
+    setErrors({})
+  }
   const draftOf = (c: CategoryDTO) => drafts[c.id] ?? c.limit
   const changed = expenseCategories.filter((c) => draftOf(c) !== c.limit)
   const assigned = expenseCategories.reduce((sum, c) => sum + draftOf(c), 0)
@@ -155,7 +162,7 @@ export function PlanSheet({
   }
 
   async function saveLimits() {
-    if (savingLimits) return
+    if (savingLimits || refreshing || changed.length === 0) return
     setSavingLimits(true)
     const failed: Record<string, string> = {}
     for (const category of changed) {
@@ -185,7 +192,9 @@ export function PlanSheet({
     }
     setSavingLimits(false)
     setErrors(failed)
-    const saved = changed.length - Object.keys(failed).length
+    const missed = changed.filter((c) => failed[c.id])
+    const saved = changed.length - missed.length
+    if (missed.length > 0) toast.error(`No se guardó el tope de ${missed.map((c) => c.name).join(", ")}`)
     haptic(saved === changed.length ? "success" : "error")
     if (saved > 0) {
       toast.success(saved === 1 ? "Tope guardado" : `${saved} topes guardados`)
@@ -227,25 +236,34 @@ export function PlanSheet({
         {expenseCategories.length > 0 && (
           <section>
             <h3 className="text-title font-semibold">Topes por categoría</h3>
-            <ul className="mt-1">
-              {expenseCategories.map((c) => (
-                <LimitRow
-                  key={c.id}
-                  category={c}
-                  value={draftOf(c)}
-                  error={errors[c.id]}
-                  active={activeId === c.id}
-                  disabled={savingLimits}
-                  onFocus={() => setActiveId(c.id)}
-                  onChange={(value) => {
-                    setDrafts((d) => ({ ...d, [c.id]: value }))
-                    setErrors((current) =>
-                      Object.fromEntries(Object.entries(current).filter(([id]) => id !== c.id))
-                    )
-                  }}
-                />
-              ))}
-            </ul>
+            <form
+              id="plan-limits"
+              noValidate
+              onSubmit={(event) => {
+                event.preventDefault()
+                void saveLimits()
+              }}
+            >
+              <ul className="mt-1">
+                {expenseCategories.map((c) => (
+                  <LimitRow
+                    key={c.id}
+                    category={c}
+                    value={draftOf(c)}
+                    error={errors[c.id]}
+                    active={activeId === c.id}
+                    disabled={savingLimits}
+                    onFocus={() => setActiveId(c.id)}
+                    onChange={(value) => {
+                      setDrafts((d) => ({ ...d, [c.id]: value }))
+                      setErrors((current) =>
+                        Object.fromEntries(Object.entries(current).filter(([id]) => id !== c.id))
+                      )
+                    }}
+                  />
+                ))}
+              </ul>
+            </form>
           </section>
         )}
         <ModalSection
@@ -333,6 +351,11 @@ export function PlanSheet({
                   Faltan {formatCLP(incomeProgress.pending)} por recibir
                 </span>
               )}
+              {income.error && (
+                <span role="alert" className="block text-caption text-destructive">
+                  {income.error}
+                </span>
+              )}
             </span>
             <span className="text-title font-semibold whitespace-nowrap">{formatCLP(activeIncomeTotal)}</span>
             <ChevronDown aria-hidden className="size-5 shrink-0 text-ink-3 transition-transform group-open/income:rotate-180 motion-reduce:transition-none" />
@@ -348,7 +371,7 @@ export function PlanSheet({
           }
         >
           {income.error && (
-            <div role="alert" className="flex min-h-11 flex-wrap items-center gap-x-3 pr-1 pl-4 text-callout text-destructive">
+            <div className="flex min-h-11 flex-wrap items-center gap-x-3 pr-1 pl-4 text-callout text-destructive">
               <span className="min-w-0 flex-1 py-2">{income.error}</span>
               <button
                 type="button"
@@ -468,7 +491,7 @@ export function PlanSheet({
           primary={{
             label: changed.length === 1 ? "Guardar tope" : `Guardar ${changed.length} topes`,
             busy: savingLimits || refreshing,
-            onClick: saveLimits,
+            form: "plan-limits",
           }}
         />
       )}

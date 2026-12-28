@@ -1,7 +1,7 @@
 "use client"
 
 import { Info } from "lucide-react"
-import { ResponsiveModal } from "@/components/ui/responsive-modal"
+import { ResponsiveModal, type ModalHero } from "@/components/ui/responsive-modal"
 import { formatCLP } from "@/lib/finance-format"
 import { cn } from "@/lib/utils"
 import type { LiquidityDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
@@ -42,6 +42,14 @@ export function NetBalanceButton({
   )
 }
 
+export function liquidityHero(summary: LiquidityDTO): ModalHero {
+  return {
+    label: "Saldo neto hoy",
+    amount: formatCLP(summary.netPosition),
+    tone: summary.netPosition < 0 ? "alert" : "remaining",
+  }
+}
+
 export function LiquidityDetailModal({
   open,
   onOpenChange,
@@ -56,11 +64,7 @@ export function LiquidityDetailModal({
       open={open}
       onOpenChange={onOpenChange}
       title="Detalle de cuentas"
-      hero={{
-        label: "Saldo neto hoy",
-        amount: formatCLP(summary.netPosition),
-        tone: summary.netPosition < 0 ? "alert" : "remaining",
-      }}
+      hero={liquidityHero(summary)}
       className="sm:max-w-md"
     >
       <LiquidityDetail summary={summary} />

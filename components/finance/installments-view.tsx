@@ -3,9 +3,10 @@
 import { useState } from "react"
 import { Check, Plus } from "lucide-react"
 
-import { inPeriod, installmentsDue } from "@/lib/plan-bars"
+import { installmentsDue, isItemSettled } from "@/lib/plan-bars"
 import { cn } from "@/lib/utils"
-import { formatAmounts, formatCLP } from "@/lib/finance-format"
+import { formatAmounts, formatMoney } from "@/lib/finance-format"
+import type { CurrencyCode } from "@/arch/v1/domain/finance/money"
 import { CategoryIcon } from "./category-icons"
 import {
   Chevron,
@@ -25,7 +26,7 @@ import type {
   InstallmentPlanDTO,
 } from "@/arch/v1/application/finance-use-cases/finance-read"
 import type { PeriodCommitmentsDTO } from "@/arch/v1/application/finance-use-cases/plan-period-use-case"
-import type { PeriodRange } from "@/arch/shared/billing-cycle"
+import { inPeriod, type PeriodRange } from "@/arch/shared/billing-cycle"
 
 function shortDate(iso: string): string {
   return new Date(iso).toLocaleDateString("es-CL", {
@@ -36,15 +37,12 @@ function shortDate(iso: string): string {
   })
 }
 
-const isSettled = (i: InstallmentPlanDTO["items"][number]) =>
-  i.status === "paid" || i.status === "outside_app"
-
 function currentItem(p: InstallmentPlanDTO, range: PeriodRange) {
   const inRange = p.items.filter((i) => inPeriod(i.dueDate, range))
   return (
-    inRange.find((i) => !isSettled(i)) ??
+    inRange.find((i) => !isItemSettled(i)) ??
     inRange[0] ??
-    p.items.find((i) => !isSettled(i))
+    p.items.find((i) => !isItemSettled(i))
   )
 }
 
@@ -73,8 +71,6 @@ export function InstallmentsSection({
 
   const active = plans.filter((p) => p.completedAt === null)
   const done = plans.filter((p) => p.completedAt !== null)
-  // Lo que falta pagar en total: la pregunta que trae a alguien a esta sección.
-  const debt = active.filter(p => !p.projected).reduce((sum, p) => sum + p.outstanding, 0)
 
   return (
     // scroll-mt: los enlaces a /recurring#cuotas no quedan bajo el header fijo.
@@ -112,7 +108,7 @@ export function InstallmentsSection({
             <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-callout">
               <span className="text-ink-2">Deuda pendiente</span>
               <span className="font-semibold whitespace-nowrap">
-                {formatCLP(debt)}
+                {formatAmounts(commitments.debt)}
               </span>
             </p>
           </div>
@@ -203,7 +199,7 @@ function PlanRow({
 }) {
   const completed = p.completedAt !== null
   const item = currentItem(p, range)
-  const periodPaid = !completed && !!item && isSettled(item)
+  const periodPaid = !completed && !!item && isItemSettled(item)
   const count = (status: "overdue" | "billed") =>
     completed ? 0 : p.items.filter((i) => i.status === status).length
   const overdue = count("overdue")
@@ -246,8 +242,9 @@ function PlanRow({
         }
         value={
           <span className={cn(completed && "text-ink-3")}>
-            {formatCLP(
-              completed ? p.totalAmount : item ? (item.paidAmount ?? item.amount) : p.outstanding
+            {formatMoney(
+              completed ? p.totalAmount : item ? (item.paidAmount ?? item.amount) : p.outstanding,
+              p.currency as CurrencyCode
             )}
           </span>
         }

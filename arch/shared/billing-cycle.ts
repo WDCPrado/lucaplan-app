@@ -96,6 +96,11 @@ export function periodOfDay(
   return nextMonth(year, month)
 }
 
+export function inPeriod(iso: string, range: PeriodRange): boolean {
+  const day = iso.slice(0, 10)
+  return day >= range.start && day <= range.end
+}
+
 /** Días del rango, en orden: "YYYY-MM-DD"[]. */
 export function daysOf(range: PeriodRange): string[] {
   const out: string[] = []

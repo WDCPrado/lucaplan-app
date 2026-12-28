@@ -16,6 +16,7 @@ type Cuota = {
   vence: string
   nominal: number
   pagado?: number
+  fuera?: boolean
 }
 type Resumen = { total: number; proyectado: number; facturadoAntes: number; atrasadoAntes: number }
 
@@ -85,36 +86,31 @@ test("Modelo · el asistente separa el valor esperado, lo pagado y lo pendiente"
     throw new Error("El modelo acepta el valor nominal como pagado")
 })
 
-type Cobro = { vence: string; monto: number }
+type Cobro = { vence: string; monto: number; enCuotas?: boolean }
 
-function restriccionesRecurrentes(cobros: Cobro[], rango: PeriodRange, r: { recurrente: number; recurrenteAntes: number }): string[] {
-  let dentro = 0, antes = 0
-  for (const c of cobros) {
-    if (c.vence < rango.start) antes += c.monto
-    else if (c.vence <= rango.end) dentro += c.monto
-  }
-  return [
-    ...(r.recurrente === dentro ? [] : ["por cobrar son los cobros del período"]),
-    ...(r.recurrenteAntes === antes ? [] : ["lo no cobrado antes va aparte"]),
-  ]
+function restriccionesRecurrentes(cobros: Cobro[], rango: PeriodRange, r: { recurrente: number }): string[] {
+  let dentro = 0
+  for (const c of cobros) if (c.vence >= rango.start && c.vence <= rango.end && !c.enCuotas) dentro += c.monto
+  return r.recurrente === dentro ? [] : ["por cobrar son los cobros del período que no pasaron a cuotas"]
 }
 
 const COBROS = [
   { vence: "2026-12-30", monto: 20_000 }, { vence: "2026-12-20", monto: 7_000 }, { vence: "2027-01-20", monto: 7_000 },
+  { vence: "2027-01-10", monto: 400_000, enCuotas: true },
 ]
 
-test("Modelo · un cobro recurrente cuenta en su período y lo no cobrado antes va aparte", () => {
-  if (!isDeepStrictEqual(restriccionesRecurrentes(COBROS, CICLO_ENE, { recurrente: 27_000, recurrenteAntes: 7_000 }), []))
+test("Modelo · un cobro recurrente cuenta en su período salvo que pase a cuotas", () => {
+  if (!isDeepStrictEqual(restriccionesRecurrentes(COBROS, CICLO_ENE, { recurrente: 27_000 }), []))
     throw new Error("El modelo rechaza los cobros calculados a mano")
-  if (!isDeepStrictEqual(restriccionesRecurrentes(COBROS, CICLO_ENE, { recurrente: 34_000, recurrenteAntes: 7_000 }), ["por cobrar son los cobros del período"]))
-    throw new Error("El modelo acepta sumar el cobro anterior")
+  if (!isDeepStrictEqual(restriccionesRecurrentes(COBROS, CICLO_ENE, { recurrente: 427_000 }), ["por cobrar son los cobros del período que no pasaron a cuotas"]))
+    throw new Error("El modelo acepta reservar dos veces lo que pasó a cuotas")
 })
 
 const clp = (n: number) => Money.of(n, "CLP")
 const dia = (s: string) => new Date(`${s}T00:00:00.000Z`)
 
 function preparar(cuotas: Cuota[], mode: PeriodMode, recurrentes: RecurringTemplate[] = [], pagoEl?: string) {
-  const pagos = cuotas.flatMap((c, i) => c.pagado === undefined ? [] : [{
+  const pagos = cuotas.flatMap((c, i) => c.pagado === undefined || c.fuera ? [] : [{
     id: `pago-${i}`, userId: "u1", accountId: "a1", categoryId: "c1", date: dia(pagoEl ?? c.vence),
     description: c.deuda, amount: clp(c.pagado), direction: "debit", status: "confirmed",
     isInternal: false, externalId: null, installmentItemId: `cuota-${i}`,
@@ -122,7 +118,7 @@ function preparar(cuotas: Cuota[], mode: PeriodMode, recurrentes: RecurringTempl
   const planes = [...new Set(cuotas.map((c) => c.deuda))].map((deuda): InstallmentPlan => {
     const items = cuotas.flatMap((c, i) => c.deuda !== deuda ? [] : [{
       id: `cuota-${i}`, index: 0, dueDate: dia(c.vence), amount: clp(c.nominal),
-      transactionId: c.pagado === undefined ? null : `pago-${i}`, paidOutsideApp: false,
+      transactionId: c.pagado === undefined || c.fuera ? null : `pago-${i}`, paidOutsideApp: !!c.fuera,
     }]).map((item, i) => ({ ...item, index: i + 1 }))
     const { clase, proyectada = false } = cuotas.find((c) => c.deuda === deuda)!
     return {
@@ -160,7 +156,6 @@ async function resumen(deps: ReturnType<typeof preparar>, hoy: string) {
   return {
     range: r.range,
     recurrente: pesos(r.recurringPending),
-    recurrenteAntes: pesos(r.recurringBefore),
     total: pesos(r.installments),
     proyectado: pesos(r.projected),
     facturadoAntes: pesos(r.billedBefore),
@@ -200,7 +195,7 @@ test("Cualquier combinación de cuotas, bordes y modos cumple el reparto por per
       const proyectada = clase === "tarjeta" && azar(3) === 0
       const nominal = 1 + azar(99_999)
       return { deuda: `d${i}`, clase, proyectada, vence: fechas[azar(fechas.length)], nominal,
-        pagado: !proyectada && azar(2) ? nominal + azar(5_000) : undefined }
+        ...(proyectada ? {} : [{}, { pagado: nominal + azar(5_000) }, { pagado: nominal, fuera: true }][azar(3)]) }
     })
     for (const [mode, rango] of [["card_cycle", CICLO_ENE], ["calendar", DICIEMBRE]] as const)
       assert.deepEqual(
@@ -239,14 +234,34 @@ test("Al planificar cada ciclo, el asistente ve lo mismo que la app y lo pagado 
   assert.deepEqual([pagado(diciembre), pagado(enero)], [265_000, null])
 })
 
-test("Lo recurrente por cobrar usa el mismo ciclo y lo no cobrado del anterior va aparte", async () => {
+test("Lo recurrente por cobrar usa el mismo ciclo y no repite el arriendo que pasó a cuotas", async () => {
   const base = {
     userId: "u1", accountId: "a1", categoryId: "c1", direction: "debit", currency: "CLP", tolerancePct: 0,
     periodicity: "monthly", startDate: dia("2026-12-01"), endDate: null, isActive: true, url: null,
   }
   const plantilla = (id: string, dayOfMonth: number, monto: number) =>
     ({ ...base, id, label: id, description: id, dayOfMonth, baseAmount: clp(monto) }) as RecurringTemplate
-  const deps = preparar([], "card_cycle", [plantilla("gimnasio", 30, 20_000), plantilla("luz", 20, 7_000)])
+  const deps = preparar(CASO, "card_cycle", [plantilla("gimnasio", 30, 20_000), plantilla("luz", 20, 7_000),
+    plantilla("alquiler", 10, 400_000)])
+  const arriendo = (await deps.installments.listByUser("u1")).find((p) => p.id === "arriendo")!
+  arriendo.projectedRecurringId = "alquiler"
+  arriendo.projectedRecurringKey = "2027-01"
   const r = await resumen(deps, "2026-12-28")
   assert.deepEqual(restriccionesRecurrentes(COBROS, CICLO_ENE, r), [])
+})
+
+test("Una cuota en dólares se informa en dólares y no se suma a los pesos", async () => {
+  const deps = preparar(CASO, "card_cycle")
+  const plan = (await deps.installments.listByUser("u1")).find((p) => p.id === "auto")!
+  plan.currency = "USD"
+  plan.totalAmount = Money.of(100, "USD")
+  plan.items.forEach((i) => { i.amount = Money.of(50, "USD") })
+  const enPesos = CASO.filter((c) => c.deuda !== "auto")
+  assert.deepEqual(restriccionesPeriodo(enPesos, CICLO_ENE, await resumen(deps, "2026-12-28")), [])
+  const r = await getPeriodCommitments(deps, "u1", "2026-12-28")
+  assert.deepEqual([r.installments, r.overdueBefore, r.debt], [
+    [{ currency: "CLP", amount: 466_010 }, { currency: "USD", amount: 50 }],
+    [{ currency: "USD", amount: 50 }],
+    [{ currency: "CLP", amount: 457_011 }, { currency: "USD", amount: 100 }],
+  ])
 })

@@ -113,20 +113,14 @@ export function RecurringView({
               <EmptyState />
             ) : (
               <div className="flex flex-col gap-4">
-                {[
-                  { label: `Por cobrar ${periodName}`, amounts: commitments.recurringPending },
-                  { label: "Sin cobro de períodos anteriores", amounts: commitments.recurringBefore },
-                ].map(({ label, amounts }) => amounts.length > 0 && (
-                  <p
-                    key={label}
-                    className="flex flex-wrap items-baseline justify-between gap-x-3 text-callout text-ink-2"
-                  >
-                    {label}
+                {commitments.recurringPending.length > 0 && (
+                  <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-callout text-ink-2">
+                    Por cobrar {periodName}
                     <span className="font-semibold text-committed">
-                      {formatAmounts(amounts)}
+                      {formatAmounts(commitments.recurringPending)}
                     </span>
                   </p>
-                ))}
+                )}
 
                 {active.length > 0 && (
                   <ul className="flex flex-col gap-1">

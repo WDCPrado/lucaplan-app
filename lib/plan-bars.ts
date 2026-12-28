@@ -1,5 +1,5 @@
 import type { InstallmentPlanDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
-import type { PeriodRange } from "@/arch/shared/billing-cycle"
+import { inPeriod, type PeriodRange } from "../arch/shared/billing-cycle.ts"
 
 export function limitShares(value: number, committed: number, max: number) {
   const share = (n: number) =>
@@ -8,10 +8,8 @@ export function limitShares(value: number, committed: number, max: number) {
   return { spent, committed: Math.min(share(committed), 100 - spent), over: value > Math.max(0, max) }
 }
 
-export function inPeriod(iso: string, range: PeriodRange) {
-  const day = iso.slice(0, 10)
-  return day >= range.start && day <= range.end
-}
+export const isItemSettled = (item: Pick<InstallmentPlanDTO["items"][number], "status">) =>
+  item.status === "paid" || item.status === "outside_app"
 
 export function installmentsDue(
   plan: Pick<InstallmentPlanDTO, "projected"> & {

@@ -9,6 +9,7 @@ import { ModalActions, ResponsiveModal } from "@/components/ui/responsive-modal"
 import { haptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
 import { formatCLP } from "@/lib/finance-format"
+import { isItemSettled } from "@/lib/plan-bars"
 import { CategoryIcon } from "./category-icons"
 import type { InstallmentPlanDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
 
@@ -21,8 +22,7 @@ function shortDate(iso: string): string {
   })
 }
 
-const isPending = (item: InstallmentPlanDTO["items"][number]) =>
-  item.status !== "paid" && item.status !== "outside_app"
+const isPending = (item: InstallmentPlanDTO["items"][number]) => !isItemSettled(item)
 
 /**
  * Marca un movimiento existente como la cuota de un plan, desde el propio movimiento. Es el camino

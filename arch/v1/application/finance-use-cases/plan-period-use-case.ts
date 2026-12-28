@@ -30,7 +30,7 @@ import { todayKey } from "../../../shared/today.ts"
 import { currentBudgetPeriod, rangeOf, scopeBudgetPeriod } from "./budget-period-use-cases.ts"
 import { inRange, isPlanIncome, planIncome } from "./budget-formulas.ts"
 import { expectedAt, type IncomeSourceRepository } from "../../domain/finance/income-source.domain.ts"
-import { getBudgetView, listInstallmentsView, listRecurringView, readPeriodFlows } from "./finance-read.ts"
+import { getBudgetView, listInstallmentsView, readPeriodFlows } from "./finance-read.ts"
 
 const CURRENCIES: CurrencyCode[] = ["CLP", "USD"]
 
@@ -304,11 +304,11 @@ export type CurrencyAmount = { currency: CurrencyCode; amount: number }
 export type PeriodCommitmentsDTO = {
   range: PeriodRange
   recurringPending: CurrencyAmount[]
-  recurringBefore: CurrencyAmount[]
   installments: CurrencyAmount[]
   projected: CurrencyAmount[]
   billedBefore: CurrencyAmount[]
   overdueBefore: CurrencyAmount[]
+  debt: CurrencyAmount[]
 }
 
 const byCurrencyOf = (rows: { currency: string; amount: number }[]): CurrencyAmount[] =>
@@ -327,10 +327,9 @@ export async function getPeriodCommitments(
 ): Promise<PeriodCommitmentsDTO> {
   deps = await scopeBudgetPeriod(deps, userId)
   const { year, month, range } = await currentBudgetPeriod(deps, userId, today)
-  const [plan, plans, templates] = await Promise.all([
+  const [plan, plans] = await Promise.all([
     getPeriodPlan(deps, userId, year, month, today),
     listInstallmentsView(deps, userId, new Date(`${today}T00:00:00.000Z`)),
-    listRecurringView(deps, userId, new Date(`${today}T12:00:00.000Z`)),
   ])
   const before = (status: "billed" | "overdue") =>
     byCurrencyOf(plans.flatMap((p) => p.items
@@ -341,10 +340,6 @@ export async function getPeriodCommitments(
     recurringPending: byCurrencyOf(plan.byCurrency.map((c) => ({
       currency: c.currency, amount: c.recurringExpenses.pending,
     }))),
-    recurringBefore: byCurrencyOf(templates
-      .filter((t) => t.direction === "debit" && t.isActive && !t.hasEnded && !t.currentPeriodPaid &&
-        t.nextExecution.slice(0, 10) < range.start)
-      .map((t) => ({ currency: t.currency, amount: t.baseAmount }))),
     installments: byCurrencyOf(plan.byCurrency.map((c) => ({
       currency: c.currency, amount: c.installments.done + c.installments.pending,
     }))),
@@ -353,5 +348,8 @@ export async function getPeriodCommitments(
       .map((i) => ({ currency: i.currency, amount: i.amount }))),
     billedBefore: before("billed"),
     overdueBefore: before("overdue"),
+    debt: byCurrencyOf(plans
+      .filter((p) => p.completedAt === null)
+      .map((p) => ({ currency: p.currency, amount: p.outstanding }))),
   }
 }

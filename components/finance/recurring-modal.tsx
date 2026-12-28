@@ -436,10 +436,7 @@ export function RecurringModal({
                   ? "Pausada: no se descuenta de tu plan"
                   : template.possiblePayment
                     ? "Revisa el pago con otra descripción antes de confirmar."
-                    : periodNote ??
-                      (template.currentPeriodPaid
-                        ? "Pagado este período"
-                        : "Cobro pendiente este período"),
+                    : periodNote,
               children: template.isActive &&
                 !template.hasEnded &&
                 (!template.currentPeriodPaid || template.currentPeriodPaidManually) && (

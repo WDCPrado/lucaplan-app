@@ -24,10 +24,10 @@ function CapacityBar({ usedPct }: { usedPct: number }) {
           ? "bg-card-art-warn"
           : "bg-card-art-danger"
   return (
-    <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/25">
+    <div className="mx-0.5 mt-2 h-1.5 -skew-x-[14deg] overflow-hidden bg-white/25">
       <div
         className={cn(
-          "h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none",
+          "h-full transition-[width] duration-500 motion-reduce:transition-none",
           color
         )}
         style={{ width: `${100 - pct}%` }}

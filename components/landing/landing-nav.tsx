@@ -11,10 +11,10 @@ import styles from "./landing.module.css"
 import { LogoMark } from "@/components/logo-mark"
 
 const links = [
-  ["#plan", "El plan"],
-  ["#empieza", "Cómo empiezas"],
-  ["#conecta", "Conexión"],
-  ["#open-source", "Código abierto"],
+  ["#como-funciona", "Cómo funciona"],
+  ["#plan", "La app"],
+  ["#asistente", "Tu asistente"],
+  ["#conecta", "Seguridad"],
   ["#preguntas", "Preguntas"],
 ] as const
 
@@ -36,7 +36,7 @@ export function LandingNav({ signupOpen }: { signupOpen: boolean }) {
   return (
     <nav
       aria-label="Principal"
-      className="sticky top-0 z-40 border-b bg-background pt-[env(safe-area-inset-top)]"
+      className="cobalt sticky top-0 z-40 bg-background text-foreground pt-[env(safe-area-inset-top)]"
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
       }}

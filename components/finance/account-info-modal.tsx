@@ -8,7 +8,6 @@ import { useRouter } from "next/navigation"
 import { FileCheck } from "lucide-react"
 import {
   ModalDangerRow,
-  ModalDataRow,
   ModalSection,
   modalActionRow,
   ResponsiveModal,
@@ -30,26 +29,24 @@ import {
   ReconcileStatementModal,
   snapshotLabel,
 } from "./reconciliation/reconcile-statement-modal"
-import { formatCLP, formatMoney } from "@/lib/finance-format"
-import type { CurrencyCode } from "@/arch/v1/domain/finance/money"
-import type { AccountDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
-
-const TYPE_LABEL: Record<string, string> = {
-  checking: "Cuenta corriente / débito",
-  savings: "Ahorro",
-  credit_card: "Tarjeta de crédito",
-  credit_line: "Línea de crédito",
-  wallet: "Billetera",
-  investment: "Inversión",
-}
+import { AccountActivity } from "./account-activity"
+import type { AccountDTO, TransactionDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
 
 // Detalle de una cuenta/banco. Para las conectadas ofrece "Desconectar", que deja de leer sus avisos
 // y oculta sus cuentas sin borrar movimientos.
 export function AccountInfoModal({
   account: selected,
+  transactions,
+  periodName,
+  onOpenTx,
   onOpenChange,
+  children,
 }: {
   account: AccountDTO | null
+  transactions: TransactionDTO[]
+  periodName: string
+  onOpenTx: (tx: TransactionDTO) => void
+  children?: React.ReactNode
   onOpenChange: (o: boolean) => void
 }) {
   const router = useRouter()
@@ -60,13 +57,6 @@ export function AccountInfoModal({
   const [disconnectError, setDisconnectError] = useState<string | null>(null)
   // Conectada = importada por un banco, cualquiera sea (ver account-card.tsx).
   const connected = !!account && account.provider !== "manual"
-  const buckets = account?.buckets ?? []
-  const cash = buckets.find((b) => b.kind === "cash")
-  const overdraft = buckets.find((b) => b.kind === "overdraft")
-  const nat = buckets.find((b) => b.kind === "credit_national")
-  const intl = buckets.find((b) => b.kind === "credit_international")
-  // Tarjeta de crédito: el "saldo" útil es el CUPO DISPONIBLE, no la deuda (account.balance negativo).
-  const isCreditCupo = account?.accountType === "credit_card" && !!nat
   // La conciliación existe solo para corriente y tarjeta conectadas.
   const canReconcile =
     connected &&
@@ -106,93 +96,30 @@ export function AccountInfoModal({
     <ResponsiveModal
       open={selected !== null}
       onOpenChange={onOpenChange}
-      title="Detalle de la cuenta"
+      title={account?.accountType === "credit_card" ? "Gastos de la tarjeta" : "Movimientos de la cuenta"}
     >
       {account && (
         <div className="flex flex-col gap-6">
           <FlyingAccountCard account={account} open={selected !== null} />
 
-          <dl className="tabular-nums">
-            <ModalDataRow label="Banco" value={account.bankName} />
-            <ModalDataRow label="Nombre" value={account.name} />
-            <ModalDataRow
-              label="Tipo"
-              value={TYPE_LABEL[account.accountType] ?? account.accountType}
-            />
-            <ModalDataRow label="Moneda" value={account.currency} />
-            {isCreditCupo && nat ? (
-              <>
-                {/* Crédito: cupo disponible de total (el usado ya se ve en la tarjeta de arriba). */}
-                <ModalDataRow
-                  label="Cupo nacional"
-                  value={`${formatCLP(nat.available)} de ${formatCLP(nat.limit)}`}
-                />
-                {intl && (
-                  <ModalDataRow
-                    label="Cupo internacional"
-                    value={`${formatMoney(intl.available, "USD")} de ${formatMoney(intl.limit, "USD")}`}
-                  />
-                )}
-              </>
-            ) : !cash ? (
-              <ModalDataRow
-                label={account.balance < 0 ? "Deuda" : "Saldo disponible"}
-                value={formatMoney(
-                  Math.abs(account.balance),
-                  account.currency as CurrencyCode
-                )}
-              />
-            ) : null}
-            {cash && (
-              <ModalDataRow
-                label="Caja disponible"
-                value={formatMoney(
-                  cash.available,
-                  cash.currency as CurrencyCode
-                )}
-              />
-            )}
-            {overdraft && overdraft.used > 0 && (
-              <ModalDataRow
-                label="Deuda de sobregiro"
-                value={formatMoney(
-                  overdraft.used,
-                  overdraft.currency as CurrencyCode
-                )}
-              />
-            )}
-            {account.cardLast4 && (
-              <ModalDataRow
-                label="Tarjeta"
-                value={`•••• ${account.cardLast4}`}
-              />
-            )}
-            <ModalDataRow
-              label="Origen"
-              value={connected ? "Conectado al banco" : "Manual"}
-            />
-            {account.connectionMethod === "email" && (
-              <ModalDataRow
-                label="Cobertura"
-                value={`Saldo estimado desde ${account.buckets?.find((bucket) => bucket.asOf)?.asOf ? new Date(account.buckets.find((bucket) => bucket.asOf)!.asOf!).toLocaleString("es-CL") : "sin fecha"}`}
-              />
-            )}
-            {canReconcile && (
-              <ModalDataRow
-                label="Conciliada hasta"
-                value={
-                  account.reconciledUntil
-                    ? snapshotLabel(account.reconciledUntil)
-                    : "Sin conciliar"
-                }
-              />
-            )}
-          </dl>
+          <AccountActivity
+            key={`gastos-${account.id}`}
+            accountId={account.id}
+            transactions={transactions}
+            periodName={periodName}
+            onOpenTx={onOpenTx}
+          />
 
           <OwnTransfersEntry key={account.id} accountId={account.id} />
 
           {canReconcile && (
-            <ModalSection footer="Revisa las diferencias y confirma qué movimientos cambiar.">
+            <ModalSection
+              footer={
+                account.reconciledUntil
+                  ? `Conciliada hasta ${snapshotLabel(account.reconciledUntil)}.`
+                  : "Aún sin conciliar. Revisas las diferencias antes de cambiar algo."
+              }
+            >
               <button
                 type="button"
                 onClick={() => setReconciling(true)}
@@ -251,6 +178,7 @@ export function AccountInfoModal({
           onOpenChange={setReconciling}
         />
       )}
+      {children}
     </ResponsiveModal>
   )
 }

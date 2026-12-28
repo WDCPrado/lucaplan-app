@@ -1,11 +1,10 @@
 "use client"
 
-import { type ReactNode, useOptimistic, useState, useTransition } from "react"
+import { useOptimistic, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { es } from "date-fns/locale"
 import { toast } from "sonner"
-import { ArrowDown, ArrowUpRight, ChevronRight } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { ChevronRight } from "lucide-react"
 import { Calendar } from "@/components/ui/calendar"
 import { ResponsivePopover } from "@/components/ui/responsive-modal"
 import { haptic } from "@/lib/haptics"
@@ -14,52 +13,6 @@ import { closedPeriodLine } from "@/lib/period-status"
 import { estimateClosing, type PeriodMode } from "@/arch/shared/billing-cycle"
 import { PlanSummary, type PlanInput } from "./financial-health-meter"
 import { Segmented } from "./segmented"
-
-export function MonthStatus({
-  period,
-  globalLimit,
-  children,
-  onOpenPlan,
-}: {
-  period: { year: number; month: number }
-  globalLimit: number | null
-  children: ReactNode
-  onOpenPlan: () => void
-}) {
-  return (
-    <section aria-labelledby="plan-title" className="min-w-0">
-      <div className="mb-3 flex min-h-11 flex-wrap items-center justify-between gap-x-3">
-        <h2 id="plan-title" className="text-screen-title font-semibold tracking-tight">
-          Mi plan
-        </h2>
-        <div className="flex items-center gap-3 text-callout font-semibold text-primary">
-          <a
-            href="#cuentas"
-            className="inline-flex min-h-11 items-center gap-1 hover:underline @min-[50rem]/home:hidden"
-          >
-            Cuentas <ArrowDown aria-hidden className="size-4" />
-          </a>
-          {globalLimit !== null && (
-            <Button
-              variant="link"
-              onClick={onOpenPlan}
-              aria-haspopup="dialog"
-              className="min-h-11 gap-1 px-0 text-callout hover:bg-transparent hover:underline"
-            >
-              Ajustar plan <ArrowUpRight aria-hidden />
-            </Button>
-          )}
-        </div>
-      </div>
-      {globalLimit === null && (
-        <Button onClick={onOpenPlan} className="mb-4 self-start">
-          Definir tope de {monthName(period.month).toLowerCase()}
-        </Button>
-      )}
-      {children}
-    </section>
-  )
-}
 
 export function PeriodSummary({
   period,

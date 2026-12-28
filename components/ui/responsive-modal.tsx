@@ -153,7 +153,7 @@ export function ModalFooter({
       data-slot="modal-footer"
       data-modal-owner={scope?.id}
       className={cn(
-        "sticky bottom-0 z-10 -mx-(--pad-sheet) mt-4 flex flex-wrap items-center justify-end gap-2 bg-card px-(--pad-sheet) pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:pb-5 max-md:*:flex-1 [&_button]:min-h-11 [&_button]:whitespace-normal",
+        "sticky bottom-0 z-10 -mx-(--pad-sheet) mt-4 flex flex-wrap items-center justify-end gap-2 bg-card px-(--pad-sheet) pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:pb-5 max-md:*:flex-1 [&_button]:min-h-12 [&_button]:whitespace-normal",
         className
       )}
     >
@@ -186,7 +186,7 @@ export function ModalActions({
         <Button
           {...actionProps(primary)}
           variant={primary.plain ? "secondary" : "default"}
-          className="h-auto min-h-(--ctl) min-w-28 py-2 whitespace-normal"
+          className="h-auto min-h-(--ctl) min-w-36 py-2 whitespace-normal max-md:grow-[2]!"
         >
           {primary.busy
             ? busySpinner("size-4")
@@ -223,7 +223,7 @@ export function ModalSection({
       {(title || action) && (
         <div className="flex min-h-8 items-center justify-between gap-3">
           {title && (
-            <h3 className="min-w-0 flex-1 text-body font-semibold">{title}</h3>
+            <h3 className="min-w-0 flex-1 text-title font-semibold">{title}</h3>
           )}
           {action && <div className="-mr-2 flex shrink-0 items-center">{action}</div>}
         </div>
@@ -248,9 +248,45 @@ export function ModalDataRow({
   value: React.ReactNode
 }) {
   return (
-    <div className="flex min-h-10 flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2">
+    <div className="flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-border py-2 last:border-b-0">
       <dt className="text-callout text-ink-2">{label}</dt>
-      <dd className="ml-auto min-w-0 text-right text-callout font-semibold wrap-anywhere tabular-nums">{value}</dd>
+      <dd className="ml-auto min-w-0 text-right text-body font-semibold wrap-anywhere tabular-nums">{value}</dd>
+    </div>
+  )
+}
+
+export type ModalHero = {
+  label: React.ReactNode
+  amount: React.ReactNode
+  note?: React.ReactNode
+  tone?: "remaining" | "plain" | "warn" | "alert"
+  children?: React.ReactNode
+}
+
+const heroTone = {
+  remaining: "text-remaining",
+  plain: "text-foreground",
+  warn: "text-warning",
+  alert: "text-destructive",
+}
+
+function ModalHeroBand({ hero }: { hero: ModalHero }) {
+  return (
+    <div
+      data-slot="modal-hero"
+      className="cobalt @container -mx-(--pad-sheet) -mt-2 mb-6 bg-background px-(--pad-sheet) pb-6 text-foreground md:mt-0"
+    >
+      <p className="text-body text-ink-2 wrap-anywhere">{hero.label}</p>
+      <p
+        className={cn(
+          "font-heading text-[min(3.25rem,14cqi)] leading-[1.05] font-semibold tracking-[-0.03em] whitespace-nowrap",
+          heroTone[hero.tone ?? "plain"]
+        )}
+      >
+        {hero.amount}
+      </p>
+      {hero.note && <div className="mt-1.5 text-callout text-ink-2 wrap-anywhere">{hero.note}</div>}
+      {hero.children && <div className="mt-4">{hero.children}</div>}
     </div>
   )
 }
@@ -328,6 +364,7 @@ export function ResponsiveModal({
   open,
   onOpenChange,
   title,
+  hero,
   children,
   className,
   headerClassName,
@@ -338,6 +375,7 @@ export function ResponsiveModal({
   open: boolean
   onOpenChange: (o: boolean) => void
   title: string
+  hero?: ModalHero
   children: React.ReactNode
   className?: string
   headerClassName?: string
@@ -396,15 +434,16 @@ export function ResponsiveModal({
             data-modal-depth={scope.depth}
             onClick={isolateModalEvent}
             onSubmit={isolateModalEvent}
-            className={cn(sheetContentClass, className)}
+            className={cn(sheetContentClass, hero && "bg-hero after:bg-card!", className)}
           >
-            <div className={cn(headerClassName)}>
+            <div className={cn(hero && "cobalt relative z-1 -mb-px bg-background text-foreground", headerClassName)}>
               <SheetHeader
                 title={title}
                 onClose={dismissible ? () => handleOpenChange(false) : undefined}
               />
             </div>
-            <div className={sheetBodyClass}>
+            <div className={cn(sheetBodyClass, hero && "bg-[linear-gradient(var(--hero)_0_2px,var(--card)_2px)]")}>
+              {hero && <ModalHeroBand hero={hero} />}
               {children}
               {actions}
             </div>
@@ -436,7 +475,7 @@ export function ResponsiveModal({
             className
           )}
         >
-          <DialogHeader className={cn("sticky top-0 z-10 flex-row items-center justify-between gap-3 bg-card pt-4 pr-4 pb-3 pl-(--pad-sheet)", headerClassName)}>
+          <DialogHeader className={cn("sticky top-0 z-10 flex-row items-center justify-between gap-3 bg-card pt-4 pr-4 pb-3 pl-(--pad-sheet)", hero && "cobalt bg-background text-foreground", headerClassName)}>
             <DialogTitle className="min-w-0 text-screen-title font-semibold tracking-tight wrap-anywhere">
               {title}
             </DialogTitle>
@@ -458,6 +497,7 @@ export function ResponsiveModal({
             )}
           </DialogHeader>
           <div className="flex min-w-0 flex-col px-(--pad-sheet) pb-(--pad-sheet) has-[[data-slot=modal-footer]]:pb-0">
+            {hero && <ModalHeroBand hero={hero} />}
             {children}
             {actions}
           </div>

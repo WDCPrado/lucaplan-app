@@ -63,11 +63,9 @@ const README_INTEGRATIONS =
   "https://github.com/WDCPrado/lucaplan-app#integraciones-desde-la-app"
 
 
-// El onboarding se monta dentro del shell (SidebarInset): mientras dura, todo lo que no es él queda
-// inert, hermano por hermano hasta la raíz del shell. Función estable: corre al montar y limpia al salir.
 function isolate(el: HTMLElement | null) {
   if (!el) return
-  const root = el.closest('[data-slot="sidebar-wrapper"]') ?? document.body
+  const root = el.closest('[data-slot="app-shell"]') ?? document.body
   const inerted: Element[] = []
   for (let node: Element = el; node !== root && node.parentElement; node = node.parentElement)
     for (const sibling of node.parentElement.children)

@@ -96,15 +96,6 @@ export function AccountWallet({ accounts, onOpen }: Props) {
             )
           })}
         </div>
-        <div
-          className="wallet-pocket"
-          style={{ zIndex: accounts.length + 1 }}
-          aria-hidden="true"
-        >
-          <i />
-          <i />
-          <i />
-        </div>
       </div>
       {many && (
         <div className="mt-2 flex items-center justify-center gap-2">

@@ -309,6 +309,7 @@ export function CategoryModal({
                 />
               </FinanceField>
               <FinanceField
+                inline
                 id={`${formId}-pace`}
                 label="Ritmo de gasto"
                 hint="Compara tu gasto con el tope para hoy o esta semana. Apágalo si pagas esta categoría una vez al mes."

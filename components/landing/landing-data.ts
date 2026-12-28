@@ -1,6 +1,3 @@
-// Datos de ejemplo de la landing, tipados con los DTO reales para que los componentes de la app
-// (AccountCard, MovementRow, SpendPaceChart) los pinten tal cual en el dashboard.
-// Las cifras del plan se derivan de las listas: la landing nunca se contradice entre secciones.
 import type {
   AccountDTO,
   SpendableDTO,
@@ -51,14 +48,6 @@ export const categories = [
   { name: "Tecnología", limit: 110000, used: 45000, committed: 58000 },
 ] as const
 
-// Ciclo de tarjeta: la misma persona en modo crédito, con sus propios topes heredados.
-export const creditCategories = [
-  { name: "Supermercado", limit: 300000, used: 187600, committed: 0 },
-  { name: "Comida", limit: 120000, used: 131400, committed: 0 },
-  { name: "Ocio", limit: 60000, used: 18990, committed: 9990 },
-  { name: "Tecnología", limit: 70000, used: 0, committed: 58000 },
-] as const
-
 export const recurring = [
   { label: "Arriendo", meta: "Cuentas", amount: 520000, note: "Pagado", paid: true },
   { label: "Plan celular", meta: "Cuentas", amount: 18990, note: "Cobra el 22 nov", paid: false },
@@ -67,8 +56,8 @@ export const recurring = [
 ] as const
 
 export const installments = [
-  { label: "iPhone 16", meta: "Cuota 4 de 12", monthly: 58000, outstanding: 522000, progress: 25, paid: false },
-  { label: "Notebook Lenovo", meta: "Cuota 6 de 6", monthly: 45000, outstanding: 0, progress: 100, paid: true },
+  { label: "iPhone 16", meta: "Cuota 4 de 12", monthly: 58000, outstanding: 522000, paidCount: 3, total: 12, paid: false },
+  { label: "Notebook Lenovo", meta: "Cuota 6 de 6", monthly: 45000, outstanding: 0, paidCount: 6, total: 6, paid: true },
 ] as const
 
 const recurringPending = recurring.filter((r) => !r.paid).reduce((s, r) => s + r.amount, 0)
@@ -126,14 +115,17 @@ export const pace = {
 export const purchase = tx("h1", "Jumbo Costanera Center", 48230, ["Supermercado", "ShoppingCart"])
 export const topUp = tx("h3", "Carga Bip!", 10000, ["Transporte", "Bus"])
 
-// Glosas crudas del aviso del banco y cómo quedan categorizadas.
-export const rawToCategorized: { raw: string; tx: TransactionDTO }[] = [
-  { raw: "Pago:payu *uber eats", tx: tx("ai1", "Uber Eats", 14990, ["Comida", "Utensils"]) },
-  { raw: "Pago:red Movilidad San", tx: tx("ai2", "Red Movilidad", 815, ["Transporte", "Bus"]) },
-  { raw: "Pago:enel Distribucion", tx: tx("ai3", "Enel", 38420, ["Cuentas", "Receipt"]) },
-  { raw: "Pago:cine Hoyts La Reina", tx: tx("ai4", "Cine Hoyts", 11800, ["Ocio", "Film"]) },
-  { raw: "COMPRA JUMBO COSTANERA", tx: purchase },
+const bankNotices: [raw: string, amount: number, category: [name: string, icon: string]][] = [
+  ["Pago:payu *uber eats", 14990, ["Comida", "Utensils"]],
+  ["Pago:red Movilidad San", 815, ["Transporte", "Bus"]],
+  ["Pago:enel Distribucion", 38420, ["Cuentas", "Receipt"]],
+  ["Pago:cine Hoyts La Reina", 11800, ["Ocio", "Film"]],
+  ["Pago:jumbo Costanera", 48230, ["Supermercado", "ShoppingCart"]],
 ]
+export const rawToCategorized = bankNotices.map(([raw, amount, category], i) => ({
+  raw,
+  tx: tx(`aviso-${i}`, raw, amount, category),
+}))
 
 function account(a: Partial<AccountDTO> & Pick<AccountDTO, "id" | "bankName" | "name" | "accountType" | "buckets">): AccountDTO {
   return {
@@ -186,3 +178,13 @@ export const accounts: AccountDTO[] = [
     ],
   }),
 ]
+
+export const cardTransactions: TransactionDTO[] = accounts.flatMap((account, a) =>
+  rawToCategorized.map(({ tx }, i) => ({
+    ...tx,
+    id: `${account.id}-${tx.id}`,
+    accountId: account.id,
+    amount: tx.amount + a * 1200,
+    date: `2026-11-${String(18 - i - a).padStart(2, "0")}T00:00:00.000Z`,
+  }))
+)

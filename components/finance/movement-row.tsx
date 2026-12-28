@@ -28,6 +28,7 @@ export function MovementRow({
   showRemaining?: boolean
   className?: string // estilo de la fila según la lista que la contiene
 }) {
+  const Body = onOpen ? "button" : "div"
   const income = tx.direction === "credit"
   const pending = tx.status === "pending"
   const status =
@@ -72,10 +73,9 @@ export function MovementRow({
           {tile}
         </span>
       )}
-      <button
-        type="button"
-        onClick={() => onOpen?.(tx)}
-        className="press flex min-h-14 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 py-2 text-left"
+      <Body
+        {...(onOpen && { type: "button" as const, onClick: () => onOpen(tx) })}
+        className={cn(onOpen && "press", "flex min-h-14 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 py-2 text-left")}
       >
         <span className="flex min-w-0 grow basis-24 flex-col gap-1">
           <span className="truncate font-semibold">{movementTitle(tx.description)}</span>
@@ -112,7 +112,7 @@ export function MovementRow({
             </span>
           )}
         </span>
-      </button>
+      </Body>
     </div>
   )
 }

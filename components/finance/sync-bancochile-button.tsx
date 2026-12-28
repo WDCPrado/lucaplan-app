@@ -97,7 +97,7 @@ export function SyncBancoChileButton({
         open={open}
         onOpenChange={setOpen}
         dismissible={!locked}
-        title="Bancos y correos"
+        title="Conectar banco"
         className="wrap-anywhere"
       >
         {loadError ? (

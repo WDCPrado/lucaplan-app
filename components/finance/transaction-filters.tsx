@@ -30,6 +30,8 @@ const RANGE_FMT = new Intl.DateTimeFormat("es-CL", {
   month: "short",
 })
 
+export const SEARCH_INPUT_ID = "movements-q"
+
 // Campo de filtro del sistema: etiqueta arriba (callout, tinta 2) y el control debajo a ancho
 // completo, a la altura de control (--ctl).
 const LABEL = "text-callout font-semibold text-ink-2"
@@ -105,37 +107,18 @@ export function activeFilterCount(v: FilterValues, bounds: AmountBoundsDTO) {
   ].filter(Boolean).length
 }
 
-// Campo de búsqueda + filtros combinados (dirección, categoría, banco, fechas, monto). Controlado:
-// quien lo usa decide qué hacer con los valores (el modal busca contra la API; la página
-// /movements los escribe en la URL). Movimientos en móvil los usa por separado.
-export function TransactionFilters({
-  autoFocus,
-  inputId,
-  ...props
-}: FilterProps & { autoFocus?: boolean; inputId?: string }) {
-  return (
-    <>
-      <SearchField
-        value={props.value}
-        onChange={props.onChange}
-        autoFocus={autoFocus}
-        inputId={inputId}
-      />
-      <FilterControls {...props} />
-    </>
-  )
-}
-
 export function SearchField({
   value,
   onChange,
   autoFocus,
   inputId,
+  placeholder = "Buscar",
 }: {
   value: FilterValues
   onChange: (v: FilterValues) => void
   autoFocus?: boolean
   inputId?: string
+  placeholder?: string
 }) {
   const q = value.q
   const set = (patch: Partial<FilterValues>) => onChange({ ...value, ...patch })
@@ -146,7 +129,7 @@ export function SearchField({
       value={q}
       onValueChange={(q) => set({ q })}
       aria-label="Buscar movimientos por descripción o categoría"
-      placeholder="Buscar"
+      placeholder={placeholder}
       className="h-(--ctl) pointer-coarse:h-11"
     />
   )

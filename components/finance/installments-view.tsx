@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { Check, Plus } from "lucide-react"
 
+import { installmentsDue } from "@/lib/plan-bars"
 import { cn } from "@/lib/utils"
 import { currentPeriod, formatCLP } from "@/lib/finance-format"
 import { CategoryIcon } from "./category-icons"
@@ -11,7 +12,7 @@ import {
   IconTile,
   KeyLine,
   ListRow,
-  ProgressBar,
+  InstallmentBar,
   SectionAction,
   SectionCard,
 } from "./blocks"
@@ -215,12 +216,11 @@ function PlanRow({
                 <span className="sr-only"> cuotas pagadas</span>
               </span>
               {p.installmentsCount > 0 && (
-                <ProgressBar
-                  className="max-w-28 flex-1"
-                  value={p.settledCount}
-                  max={p.installmentsCount}
-                  decorative
-                  label={`Cuotas pagadas de ${p.description}`}
+                <InstallmentBar
+                  className="max-w-44 flex-1"
+                  paid={p.settledCount}
+                  due={installmentsDue(p, currentPeriod())}
+                  total={p.installmentsCount}
                 />
               )}
             </span>

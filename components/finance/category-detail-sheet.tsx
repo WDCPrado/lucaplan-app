@@ -8,7 +8,6 @@ import { MovementRow } from "./movement-row"
 import { ProgressBar, statusTone } from "./blocks"
 import { cn } from "@/lib/utils"
 import { formatCLP } from "@/lib/finance-format"
-import { spendingColors } from "@/lib/spending-colors"
 import type {
   CategoryDTO,
   TransactionDTO,
@@ -46,18 +45,65 @@ export function CategoryDetailSheet({
     : []
   // En el plan sin tope es tope $0 (como en la fila del Inicio): lo usado llena la barra.
   const capped = !!category && (category.limit > 0 || category.inPlan)
-  // Mismo semáforo de antes (bueno / moderado / completado o excedido), en los tonos de estado.
-  const tone = category ? statusTone(category.status) : "default"
   return (
     <ResponsiveModal
       open={category !== null}
       onOpenChange={onOpenChange}
       title={category?.name ?? "Categoría"}
-      cancel={{ label: "Cerrar", onClick: () => onOpenChange(false) }}
+      hero={
+        category && amounts
+          ? {
+              label:
+                category.type === "income"
+                  ? "Recibido en el período"
+                  : !capped
+                    ? "Gastado en el período"
+                    : category.available < 0
+                      ? "Te pasaste por"
+                      : amounts.free < 0
+                        ? "Te faltarían"
+                        : closed
+                          ? "Quedaron"
+                          : "Te quedan",
+              amount: formatCLP(
+                category.type === "income" || !capped
+                  ? category.used
+                  : Math.abs(category.available < 0 ? category.available : amounts.free)
+              ),
+              tone:
+                category.type === "income" || !capped
+                  ? "plain"
+                  : category.available < 0
+                    ? "alert"
+                    : amounts.free < 0
+                      ? "warn"
+                      : statusTone(category.status) === "default"
+                        ? "remaining"
+                        : "warn",
+              note:
+                category.type === "income"
+                  ? undefined
+                  : !capped
+                    ? "Sin tope definido"
+                    : category.available >= 0 && amounts.free < 0
+                      ? "para cubrir lo comprometido"
+                      : undefined,
+              children: category.type !== "income" && capped && (
+                <ProgressBar
+                  spending
+                  value={category.used}
+                  committed={amounts.reserved}
+                  max={category.limit}
+                  label={closed ? `${formatCLP(category.used)} gastados de ${formatCLP(category.limit)} al cierre.` : `Uso del presupuesto: ${formatCLP(category.used)} gastados y ${formatCLP(category.committed)} comprometidos de ${formatCLP(category.limit)}.`}
+                />
+              ),
+            }
+          : undefined
+      }
       primary={
         category
           ? {
-              label: "Editar",
+              label: "Editar categoría",
               plain: true,
               icon: Pencil,
               onClick: () => onEdit(category),
@@ -67,47 +113,11 @@ export function CategoryDetailSheet({
     >
       {category && amounts && (
         <div className="flex flex-col gap-6">
-          <section className="flex flex-col gap-1">
-            <p className="text-callout text-ink-2">
-              {category.type === "income"
-                ? "Recibido en el período"
-                : closed ? "Disponible al cierre" : "Disponible en el período"}
-            </p>
-            <p
-              className={cn(
-                "text-title font-semibold whitespace-nowrap",
-                category.type !== "income" && tone === "warn" && "text-warning",
-                category.type !== "income" &&
-                  tone === "alert" &&
-                  "text-destructive"
-              )}
-            >
-              {formatCLP(
-                category.type === "income" ? category.used : amounts.free
-              )}
-            </p>
-            {category.type !== "income" &&
-              (capped ? (
-                <ProgressBar
-                  spending
-                  value={category.used}
-                  committed={amounts.reserved}
-                  max={category.limit}
-                  tone={tone}
-                  label={closed ? `${formatCLP(category.used)} gastados de ${formatCLP(category.limit)} al cierre.` : `Uso del presupuesto: ${formatCLP(category.used)} gastados y ${formatCLP(category.committed)} comprometidos de ${formatCLP(category.limit)}.`}
-                  className="mt-3"
-                />
-              ) : (
-                <p className="mt-1 text-callout text-ink-2">
-                  Sin tope definido
-                </p>
-              ))}
-          </section>
           {category.type !== "income" && (
             <section className="flex flex-col gap-2">
               <dl className="tabular-nums">
                 {[
-                  ["Presupuesto", category.limit],
+                  ["Tope", category.limit],
                   [closed ? "Por conciliar" : "Comprometido", category.committed],
                   ["Gastado", category.used],
                 ].map(([label, value]) => (
@@ -121,7 +131,7 @@ export function CategoryDetailSheet({
                         label === "Comprometido"
                           ? "text-committed"
                           : label === "Gastado" && capped
-                            ? spendingColors(category.used, category.limit).text
+                            ? category.used > category.limit && "text-destructive"
                             : "text-ink-2"
                       )}
                     >
@@ -133,7 +143,7 @@ export function CategoryDetailSheet({
                         label === "Comprometido"
                           ? "text-committed"
                           : label === "Gastado" && capped
-                            ? spendingColors(category.used, category.limit).text
+                            ? category.used > category.limit && "text-destructive"
                             : undefined
                       )}
                     >

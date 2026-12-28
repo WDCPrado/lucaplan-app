@@ -12,15 +12,15 @@ import { ResponsivePopover } from "@/components/ui/responsive-modal"
 import { haptic } from "@/lib/haptics"
 import { AppShell } from "./app-shell"
 import { MonthNav } from "./month-nav"
-import { MonthStatus, PeriodSummary } from "./month-status"
+import { MonthHero } from "./month-hero"
+import { PeriodSummary } from "./month-status"
 import { ReviewSection } from "./review-section"
 import { PlanSheet } from "./plan-sheet"
 import { OwnTransfersEntry } from "./own-transfers/own-transfers-entry"
 import { AccountWallet } from "./account-wallet"
 import { MovementRow } from "./movement-row"
-import { SpendPaceChart } from "./spend-pace-chart"
 import { CategoryIcon } from "./category-icons"
-import { Chevron, IconTile, ProgressBar, statusTone } from "./blocks"
+import { Chevron, IconTile, ProgressBar } from "./blocks"
 import { CategoryModal } from "./category-modal"
 import { BudgetLimitModal } from "./budget-limit-modal"
 import { CategoryDetailSheet, categoryAmounts } from "./category-detail-sheet"
@@ -36,6 +36,7 @@ import {
   formatLongDate,
   formatShortDateHeader,
   fromYmd,
+  monthName,
   ymd,
   todayKey,
 } from "@/lib/finance-format"
@@ -314,18 +315,15 @@ export function Dashboard({
             <span className="ml-auto text-right whitespace-nowrap text-ink-3">{figureLabel}</span>
           )}
         </span>
-        {/* Gastado a la izquierda y comprometido reservado a la derecha; se tiñe con el estado del
-            servidor, como antes del rediseño. Va dentro del botón y la cifra ya está en texto. */}
         {capped && (
           <ProgressBar
             spending
             value={c.used}
             committed={amounts.reserved}
             max={c.limit}
-            tone={statusTone(c.status)}
             decorative
             label={`Gastado de ${c.name}`}
-            className="col-span-2 col-start-2 mt-1 h-1 rounded-none [&>i]:rounded-none [&>i]:transition-none"
+            className="col-span-2 col-start-2 mt-1"
           />
         )}
       </button>
@@ -427,49 +425,32 @@ export function Dashboard({
         />
       }
     >
+      <MonthHero
+        key={periodKey}
+        period={period}
+        current={cycle.current}
+        status={status}
+        budget={budget}
+        days={days}
+        lastIndex={chartLastIndex}
+        daysLeft={daysLeft}
+        selectedDay={selectedDay}
+        onSelectDay={(day) => day !== selectedDay && selectDay(day)}
+        onOpenPlan={() => setPlanOpen(true)}
+      />
       <div className="page-container @container/home">
-        <div className="grid grid-cols-1 gap-y-7 pt-3 md:pt-5 @min-[50rem]/home:grid-cols-[minmax(0,1fr)_clamp(20rem,42%,28rem)] @min-[50rem]/home:gap-x-[5%] @min-[50rem]/home:gap-y-10">
-          <div className="min-w-0">
-            <MonthStatus
-              period={period}
-              globalLimit={budget.globalLimit}
-              onOpenPlan={() => setPlanOpen(true)}
-            >
-              {planSummary}
-            </MonthStatus>
-            <ReviewSection
-              monthOverspend={budget.monthOverspend}
-              capsOverspend={budget.capsOverspend}
-              netPosition={isCurrentMonth ? summary.netPosition : null}
-              categories={budget.categories}
-              onOpenPlan={() => setPlanOpen(true)}
-              onOpenCategory={openCategory}
-              onOpenLiquidity={() => setLiquidityOpen(true)}
-            />
-          </div>
-
-          <div className="flex min-w-0 flex-col">
-            <SpendPaceChart
-              key={periodKey}
-              planTotals={{ spent: budget.spent, limit: budget.globalLimit }}
-              days={days}
-              spend={budget.globalPace.daily}
-              limit={budget.globalPace.budget}
-              lastIndex={chartLastIndex}
-              current={todayInRange}
-            />
-            {budget.globalPace.budget <= 0 && (
-              <Button variant="link" onClick={() => setPlanOpen(true)} className="mt-1 self-start px-0 text-callout">
-                Ajustar plan <ArrowUpRight aria-hidden />
-              </Button>
-            )}
-          </div>
-
-          <div className="@container/activity flex min-w-0 flex-col gap-7 @min-[50rem]/home:col-start-1 @min-[50rem]/home:row-start-2 @min-[50rem]/home:gap-8">
+        <ReviewSection
+          monthOverspend={budget.monthOverspend}
+          capsOverspend={budget.capsOverspend}
+          categories={budget.categories}
+          onOpenPlan={() => setPlanOpen(true)}
+          onOpenCategory={openCategory}
+        />
+        <div className="grid grid-cols-1 gap-x-[5%] gap-y-8 pt-5 @min-[50rem]/home:grid-cols-[minmax(0,1fr)_20rem] @min-[72rem]/home:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_21rem] @min-[72rem]/home:gap-x-12">
             <DashboardSection
               id="presupuestos"
               title="Categorías"
-              className="@min-[50rem]/home:order-last"
+              className="@min-[50rem]/home:col-start-1 @min-[72rem]/home:col-start-2 @min-[72rem]/home:row-start-1"
               action={
                 expenseCategories.length > 0 && (
                   <Button
@@ -496,7 +477,7 @@ export function Dashboard({
               ) : (
                 <>
                   {planCategories.length > 0 && (
-                    <div className="grid grid-cols-1 gap-x-8 gap-y-1 @min-[41rem]/activity:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-x-8 gap-y-1">
                       {planCategories.map(renderExpenseCat)}
                     </div>
                   )}
@@ -512,7 +493,7 @@ export function Dashboard({
                       <p className="pb-1 text-caption text-ink-3">
                         Estas categorías no tienen un tope propio. Sus gastos también cuentan en el plan.
                       </p>
-                      <div className="grid grid-cols-1 gap-x-8 gap-y-1 @min-[41rem]/activity:grid-cols-2">
+                      <div className="grid grid-cols-1 gap-x-8 gap-y-1">
                         {outOfPlanCategories.map(renderExpenseCat)}
                       </div>
                     </details>
@@ -524,6 +505,7 @@ export function Dashboard({
             <DashboardSection
               id="movimientos"
               title="Movimientos"
+              className="@min-[50rem]/home:col-start-1 @min-[72rem]/home:row-start-1"
               action={
                 <Link
                   href="/movements"
@@ -640,9 +622,8 @@ export function Dashboard({
                 </div>
               )}
             </DashboardSection>
-          </div>
 
-          <div className="min-w-0 @min-[50rem]/home:col-start-2 @min-[50rem]/home:row-start-2">
+          <div className="min-w-0 @min-[50rem]/home:col-start-2 @min-[50rem]/home:row-span-2 @min-[50rem]/home:row-start-1 @min-[72rem]/home:col-start-3 @min-[72rem]/home:row-span-1">
             <DashboardSection
               id="cuentas"
               title="Cuentas"
@@ -653,6 +634,14 @@ export function Dashboard({
                 />
               }
             >
+              <div className="mx-auto mb-2 w-full max-w-md">
+                <IncomeRow
+                  income={budget.income}
+                  progress={budget.incomeProgress}
+                  periodName={monthName(period.month).toLowerCase()}
+                  onClick={() => setPlanOpen(true)}
+                />
+              </div>
               {accounts.length > 0 ? (
                 <div className="mx-auto w-full max-w-md">
                   <NetBalanceButton
@@ -682,8 +671,13 @@ export function Dashboard({
       />
       <AccountInfoModal
         account={infoAccount}
+        transactions={transactions}
+        periodName={monthName(period.month).toLowerCase()}
+        onOpenTx={setDetailTx}
         onOpenChange={(o) => !o && setInfoAccountId(null)}
-      />
+      >
+        {infoAccount && transactionEditor}
+      </AccountInfoModal>
       {!planOpen && categoryDetail}
       {!planOpen && !detail && categoryEditor}
       {!planOpen && budgetEditor}
@@ -698,7 +692,6 @@ export function Dashboard({
         closing={cycle.closing}
         globalLimit={budget.globalLimit}
         globalLimitFollowsIncome={budget.globalLimitFollowsIncome}
-        allocated={budget.allocated}
         expenseCategories={budget.categories.filter(
           (c) => c.type === "expense"
         )}
@@ -722,7 +715,7 @@ export function Dashboard({
         {categoryDetail}
         {!detail && categoryEditor}
       </PlanSheet>
-      {!detail && transactionEditor}
+      {!detail && !infoAccount && transactionEditor}
 
       {onboarding && (
         <OnboardingFlow
@@ -739,6 +732,35 @@ export function Dashboard({
         />
       )}
     </AppShell>
+  )
+}
+
+function IncomeRow({
+  income,
+  progress,
+  periodName,
+  onClick,
+}: {
+  income: number
+  progress: BudgetViewDTO["incomeProgress"]
+  periodName: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-haspopup="dialog"
+      className="press -mx-3 flex min-h-11 w-[calc(100%+1.5rem)] items-center justify-between gap-3 px-3 py-1.5 text-left text-callout hover:bg-secondary"
+    >
+      <span className="text-ink-2">
+        Ingresos de {periodName}
+        {progress && progress.pending > 0 && (
+          <span className="block text-caption text-ink-3">Faltan {formatCLP(progress.pending)} por recibir</span>
+        )}
+      </span>
+      <span className="font-semibold whitespace-nowrap">{formatCLP(income)}</span>
+    </button>
   )
 }
 

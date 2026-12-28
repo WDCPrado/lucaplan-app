@@ -119,7 +119,7 @@ export function MonthNav({
             haptic("light")
             go(current.year, current.month)
           }}
-          className="ml-2 hidden h-(--ctl) shrink-0 px-2 text-callout font-semibold text-primary hover:underline md:block"
+          className="ml-2 hidden h-(--ctl) shrink-0 px-2 text-callout font-semibold text-primary hover:underline lg:block"
         >
           Hoy
         </button>

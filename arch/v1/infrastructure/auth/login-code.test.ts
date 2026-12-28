@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util"
 import assert from "node:assert/strict"
 import test from "node:test"
 import { betterAuth } from "better-auth"
@@ -10,6 +11,7 @@ import {
   devLoginCode,
   localDemoLogin,
   localSessionOptions,
+  plainLocalCookies,
   PASSWORD_DISABLED_PATHS,
 } from "./login-code.ts"
 
@@ -369,4 +371,53 @@ test("El acceso fijo de desarrollo tampoco funciona al enviar el formulario desd
   const result = await sesion(env, undefined, undefined, undefined, "otra-maquina.test:3171")
   assert.equal(result.ok, false)
   assert.deepEqual(result.sent, [])
+})
+
+type CasoCookie = { iphone: boolean; localhost: boolean; desarrollo: boolean }
+
+function restriccionesCookieLocal(caso: CasoCookie, cookie: string): string[] {
+  const errores: string[] = []
+  const simple = caso.iphone && caso.localhost && caso.desarrollo
+  if (/; Secure/.test(cookie) === simple) errores.push(simple ? "el iPhone descarta la sesión local" : "la cookie pierde Secure")
+  if (/; Partitioned/.test(cookie) === simple) errores.push(simple ? "el iPhone descarta la partición" : "la cookie pierde la partición")
+  if (!cookie.includes(simple ? "SameSite=Lax" : "SameSite=None")) errores.push("SameSite no corresponde")
+  if (!cookie.startsWith("s=abc; Path=/; HttpOnly")) errores.push("cambia el valor o pierde HttpOnly")
+  return errores
+}
+
+const COOKIE_SEGURA = "s=abc; Path=/; HttpOnly; Secure; SameSite=None; Partitioned"
+
+const cookieLocal = (agent: string, host: string, env: Parameters<typeof plainLocalCookies>[2]) =>
+  plainLocalCookies(
+    new Request("http://localhost:3154", { headers: { "user-agent": agent, host } }),
+    new Response("{}", { headers: { "set-cookie": COOKIE_SEGURA } }),
+    env
+  ).headers.getSetCookie()[0]
+
+test("Modelo · solo el iPhone en localhost de desarrollo recibe la cookie sin Secure", () => {
+  const local = { iphone: true, localhost: true, desarrollo: true }
+  if (!isDeepStrictEqual(restriccionesCookieLocal(local, "s=abc; Path=/; HttpOnly; SameSite=Lax"), [])) throw new Error("El modelo rechaza la cookie local del iPhone")
+  if (!isDeepStrictEqual(restriccionesCookieLocal({ ...local, desarrollo: false }, "s=abc; Path=/; HttpOnly; SameSite=Lax; Partitioned"), ["la cookie pierde Secure", "SameSite no corresponde"])) throw new Error("El modelo acepta debilitar la cookie en producción")
+})
+
+test("El iPhone guarda la sesión local y ningún otro caso pierde la protección de la cookie", () => {
+  const agentes = {
+    iphone: "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+    chrome: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+  }
+  const local = { iphone: true, localhost: true, desarrollo: true }
+  assert.deepEqual(restriccionesCookieLocal(local, cookieLocal(agentes.iphone, "localhost:3154", { NODE_ENV: "development" })), [])
+  const entornos = [
+    { NODE_ENV: "development" },
+    { NODE_ENV: "production" },
+    { NODE_ENV: "development", RAILWAY_ENVIRONMENT_NAME: "pr-1" },
+    { NODE_ENV: "development", RAILWAY_ENVIRONMENT_NAME: "development", LUCA_DEMO: "true" },
+  ]
+  for (const iphone of [true, false])
+    for (const host of ["localhost:3154", "app.example.com", "localhost.example.com"])
+      entornos.forEach((env, i) => {
+        const caso = { iphone, localhost: host === "localhost:3154", desarrollo: i === 0 }
+        const real = cookieLocal(iphone ? agentes.iphone : agentes.chrome, host, env)
+        assert.deepEqual(restriccionesCookieLocal(caso, real), [], JSON.stringify({ caso, env, host }))
+      })
 })

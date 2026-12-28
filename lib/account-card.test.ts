@@ -56,7 +56,7 @@ for (const variant of ["tone", "art"] as const) {
 }
 
 test("El desglose del neto en pesos identifica la corriente manual negativa como sobregiro", async () => {
-  const { LiquidityDetail } =
+  const { LiquidityDetail, liquidityHero } =
     await import("../components/finance/liquidity-detail-modal.tsx")
   const { getCurrentLiquidity } =
     await import("../arch/v1/application/finance-use-cases/finance-read.ts")
@@ -104,7 +104,11 @@ test("El desglose del neto en pesos identifica la corriente manual negativa como
   )
   const html = renderToStaticMarkup(createElement(LiquidityDetail, { summary }))
   const text = html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ")
-  assert.match(text, /Saldo neto hoy -\$120\.000/)
+  assert.deepEqual(liquidityHero(summary), {
+    label: "Saldo neto hoy",
+    amount: "-$120.000",
+    tone: "alert",
+  })
   assert.match(
     text,
     /Corriente \$80\.000 Segunda corriente Línea utilizada \$200\.000/
@@ -183,7 +187,8 @@ test("El disponible de la portada coincide con la curva y la cuarta cuota sigue 
   )
   const item = installments[0]
   assert.equal(item.outstanding, item.monthly * 9)
-  assert.equal(item.progress, 25)
+  assert.equal(item.paidCount, 3)
+  assert.equal(item.total - item.paidCount, 9)
 })
 
 test("La misma tarjeta conserva su fondo delante y detrás de la billetera", async () => {

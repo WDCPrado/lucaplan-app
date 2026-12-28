@@ -77,6 +77,23 @@ export function localSessionOptions(origin: string | undefined, env: DemoEnv = p
   } as const
 }
 
+// porqué: Safari y las apps de iPhone descartan las cookies Secure en http://localhost.
+export function plainLocalCookies(request: Request, response: Response, env: DemoEnv = process.env) {
+  const agent = request.headers.get("user-agent") ?? ""
+  const webkit = /AppleWebKit/.test(agent) && !/Chrome\//.test(agent)
+  const cookies = response.headers.getSetCookie()
+  if (!webkit || cookies.length === 0 || !localDemoLogin(request.headers.get("host"), env))
+    return response
+  const headers = new Headers(response.headers)
+  headers.delete("set-cookie")
+  for (const cookie of cookies)
+    headers.append(
+      "set-cookie",
+      cookie.replace(/;\s*(Secure|Partitioned)(?=;|$)/gi, "").replace(/SameSite=None/i, "SameSite=Lax")
+    )
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
+}
+
 /** Registro público. Las excepciones por correo no se anuncian en la portada ni en el login. */
 export function isSignupOpen(
   env: { NODE_ENV?: string; SIGNUP_OPEN?: string; RAILWAY_ENVIRONMENT_NAME?: string } = process.env

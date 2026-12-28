@@ -38,30 +38,24 @@ export function Steps({ signupOpen }: { signupOpen: boolean }) {
   ]
 
   return (
-    <section id="empieza" className="bg-secondary">
+    <section id="empieza" className="border-t">
       <div className={`${styles.wrap} py-16 lg:py-28`}>
         <h2 data-story className={styles.title}>
           Tu primer mes en Luca Plan
         </h2>
-        <ol className="mt-10 grid gap-8 lg:mt-16 lg:gap-12">
+        <ol className="mt-10 grid gap-10 sm:grid-cols-2 lg:mt-16 lg:grid-cols-4 lg:gap-8">
           {steps.map(({ title, body }, index) => (
-            <li
-              key={title}
-              data-story
-              className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 md:grid-cols-[8%_37%_1fr] md:items-baseline"
-            >
-              <span
-                aria-hidden
-                className="row-span-2 font-mono text-primary md:row-span-1"
-              >
-                0{index + 1}
+            <li key={title} data-story className="flex min-w-0 flex-col">
+              <span aria-hidden className="mb-6 hidden h-44 items-end lg:flex">
+                <i
+                  className="block w-2/3 origin-bottom -skew-x-[14deg] bg-primary"
+                  style={{ height: `${(index + 1) * 25}%` }}
+                />
               </span>
-              <h3 className="text-xl font-medium tracking-tight lg:text-3xl">
-                {title}
+              <h3 className="text-xl font-semibold tracking-tight lg:text-2xl">
+                {index + 1}. {title}
               </h3>
-              <p className="max-w-lg leading-relaxed text-pretty text-ink-2">
-                {body}
-              </p>
+              <p className="mt-2 leading-relaxed text-pretty text-ink-2">{body}</p>
             </li>
           ))}
         </ol>

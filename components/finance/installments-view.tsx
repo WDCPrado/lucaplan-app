@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { Check, Plus } from "lucide-react"
+import { Check, CircleQuestionMark, Plus } from "lucide-react"
 
 import { installmentsDue, isItemSettled } from "@/lib/plan-bars"
 import { cn } from "@/lib/utils"
@@ -20,6 +20,7 @@ import {
 import { InstallmentModal } from "./installment-modal"
 import { InstallmentPlanModal } from "./installment-plan-modal"
 import { Button } from "@/components/ui/button"
+import { ResponsivePopover } from "@/components/ui/responsive-modal"
 import type {
   AccountDTO,
   CategoryDTO,
@@ -78,6 +79,7 @@ export function InstallmentsSection({
       id="cuotas"
       className="scroll-mt-24"
       title="Cuotas"
+      help={plans.length > 0 && <TotalDetail commitments={commitments} />}
       // Crear un plan es la acción de la tarjeta. Vacía, el CTA es el del empty state.
       action={
         plans.length > 0 && (
@@ -100,18 +102,13 @@ export function InstallmentsSection({
         <EmptyState onCreate={() => setCreating(true)} />
       ) : (
         <div className="flex flex-col gap-4">
-          <div className="flex flex-col gap-1">
-            <SummaryLine label="Incluye proyectado, sin compra confirmada" amounts={commitments.projected} />
-            <SummaryLine label="Facturado antes, por conciliar" amounts={commitments.billedBefore} />
-            <SummaryLine label="Atrasado de períodos anteriores" amounts={commitments.overdueBefore} className="text-destructive" />
-            {/* Lo que falta pagar en total: deuda, no caja. */}
-            <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-callout">
-              <span className="text-ink-2">Deuda pendiente</span>
-              <span className="font-semibold whitespace-nowrap">
-                {formatAmounts(commitments.debt)}
-              </span>
-            </p>
-          </div>
+          {/* Lo que falta pagar en total: deuda, no caja. */}
+          <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-callout">
+            <span className="text-ink-2">Deuda pendiente</span>
+            <span className="font-semibold whitespace-nowrap">
+              {formatAmounts(commitments.debt)}
+            </span>
+          </p>
 
           {active.length > 0 && (
             <ul className="flex flex-col gap-1">
@@ -165,6 +162,59 @@ export function InstallmentsSection({
         />
       )}
     </SectionCard>
+  )
+}
+
+function TotalDetail({ commitments }: { commitments: PeriodCommitmentsDTO }) {
+  const [open, setOpen] = useState(false)
+  const { projected, billedBefore, overdueBefore } = commitments
+  if (projected.length + billedBefore.length + overdueBefore.length === 0) return null
+  return (
+    <ResponsivePopover
+      open={open}
+      onOpenChange={setOpen}
+      title="Detalle de Cuotas"
+      className="w-96"
+      trigger={
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label="Ver detalle de Cuotas"
+          className="size-11 text-ink-3"
+        >
+          <CircleQuestionMark aria-hidden className="size-5" />
+        </Button>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <SummaryGroup title="Incluido en el total" show={projected.length > 0}>
+          <SummaryLine label="Proyectado, sin compra confirmada" amounts={projected} />
+        </SummaryGroup>
+        <SummaryGroup title="De períodos anteriores, no incluido" show={billedBefore.length + overdueBefore.length > 0}>
+          <SummaryLine label="Facturado, por conciliar" amounts={billedBefore} />
+          <SummaryLine label="Atrasado" amounts={overdueBefore} className="text-destructive" />
+        </SummaryGroup>
+      </div>
+    </ResponsivePopover>
+  )
+}
+
+function SummaryGroup({
+  title,
+  show,
+  children,
+}: {
+  title: string
+  show: boolean
+  children: React.ReactNode
+}) {
+  if (!show) return null
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="text-callout font-semibold">{title}</p>
+      {children}
+    </div>
   )
 }
 

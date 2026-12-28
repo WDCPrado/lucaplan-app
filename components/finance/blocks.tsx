@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils"
  */
 export function SectionCard({
   title,
+  help,
   action,
   keyLine,
   className,
@@ -21,6 +22,7 @@ export function SectionCard({
   ...props
 }: Omit<React.ComponentProps<"section">, "title"> & {
   title?: React.ReactNode
+  help?: React.ReactNode
   /** Acción de la tarjeta: normalmente un <SectionAction>. */
   action?: React.ReactNode
   /** Línea clave: <KeyLine value="$ 120.000" note="de $ 400.000" />. */
@@ -36,12 +38,15 @@ export function SectionCard({
       {(title || action) && (
         <div className="mb-2 flex min-h-11 flex-wrap items-center justify-between gap-x-3">
           {title && (
-            <h2
-              id={titleId}
-              className="min-w-0 text-screen-title font-semibold tracking-tight"
-            >
-              {title}
-            </h2>
+            <div className="flex min-w-0 items-center">
+              <h2
+                id={titleId}
+                className="min-w-0 text-screen-title font-semibold tracking-tight"
+              >
+                {title}
+              </h2>
+              {help}
+            </div>
           )}
           {action && <div className="-mr-2 flex shrink-0 items-center">{action}</div>}
         </div>

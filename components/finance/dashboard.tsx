@@ -42,7 +42,6 @@ import {
 } from "@/lib/finance-format"
 import { dateOf, daysLeftIn } from "@/lib/day-spend"
 import { periodStatus } from "@/lib/period-status"
-import { isCharge } from "@/lib/account-charges"
 import { VISIBLE_ROWS, overLimitFirst } from "@/lib/finance-lists"
 import {
   daysOf,
@@ -439,7 +438,6 @@ export function Dashboard({
         lastIndex={chartLastIndex}
         daysLeft={daysLeft}
         selectedDay={selectedDay}
-        chargedDays={new Set(transactions.filter(isCharge).map(dateOf))}
         onSelectDay={(day) => day !== selectedDay && selectDay(day)}
         onOpenPlan={() => setPlanOpen(true)}
       />

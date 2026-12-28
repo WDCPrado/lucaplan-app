@@ -24,7 +24,6 @@ export function MonthHero({
   lastIndex,
   daysLeft,
   selectedDay,
-  chargedDays,
   onSelectDay,
   onOpenPlan,
 }: {
@@ -36,7 +35,6 @@ export function MonthHero({
   lastIndex: number
   daysLeft: number
   selectedDay: string
-  chargedDays: Set<string>
   onSelectDay: (day: string) => void
   onOpenPlan: () => void
 }) {
@@ -51,7 +49,7 @@ export function MonthHero({
     daysLeft: status === "future" ? days.length : daysLeft,
   })
   const index = Math.min(preview ?? days.indexOf(selectedDay), lastIndex)
-  const past = index >= 0 && index < lastIndex && (!closed || preview !== null)
+  const past = index >= 0 && (closed ? preview !== null : index < lastIndex)
   const figure = past ? bars[index].amount : closed ? budget.spent : spendable.amount
   const amount = formatCLP(Math.abs(figure))
   const deficit = closed ? closingDeficit(budget) : 0
@@ -64,7 +62,7 @@ export function MonthHero({
         ? figure < 0 ? "Te faltarían" : "Tendrás"
         : figure < 0 ? "Te pasaste por" : "Te quedan"
   const tail = past
-    ? `el ${shortDate(days[index])}, sin pagos fijos`
+    ? `el ${shortDate(days[index])}, dentro del ritmo`
     : closed || status === "future"
       ? `en ${monthName(period.month).toLowerCase()}`
       : figure < 0
@@ -78,10 +76,7 @@ export function MonthHero({
   const isToday = status === "current" && index === lastIndex
   const dayName = index >= 0 ? (isToday ? "Hoy" : shortDate(days[index])) : ""
   const spentThatDay = index >= 0 ? bars[index].amount : 0
-  const tip =
-    spentThatDay !== 0
-      ? `${dayName}: ${formatCLP(spentThatDay)}`
-      : `${dayName}: ${chargedDays.has(days[index]) ? "solo gastos fuera del ritmo" : "sin gastos"}`
+  const tip = `${dayName}: ${spentThatDay !== 0 ? formatCLP(spentThatDay) : "nada dentro del ritmo"}`
 
   const indexAt = (event: PointerEvent<HTMLElement>) => {
     const box = event.currentTarget.getBoundingClientRect()

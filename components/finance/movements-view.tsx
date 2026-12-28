@@ -114,8 +114,9 @@ export function MovementsView({
     timer.current = setTimeout(
       () => {
         const params = filtersToParams(next, amountBounds)
+        const currentParams = new URLSearchParams(window.location.search)
         for (const key of ["year", "month", "buscar"]) {
-          const kept = searchParams.get(key)
+          const kept = currentParams.get(key)
           if (kept) params.set(key, kept)
         }
         startLoading(() =>
@@ -215,7 +216,7 @@ export function MovementsView({
                     onChange={changeFilters}
                     inputId={SEARCH_INPUT_ID}
                     autoFocus={searching}
-                    placeholder={searching ? "Buscar en todos los meses" : undefined}
+                    placeholder={searching && !filters.from && !filters.to ? "Buscar en todos los meses" : undefined}
                   />
                 </div>
                 <Button

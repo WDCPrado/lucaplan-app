@@ -137,7 +137,9 @@ function searchHere(replace: (href: string) => void) {
   if (!params.has("buscar")) {
     params.set("buscar", "1")
     params.delete("page")
-    replace(`/movements?${params.toString()}`)
+    const href = `/movements?${params.toString()}`
+    window.history.replaceState(null, "", href)
+    if (params.has("q")) replace(href)
   }
   return true
 }

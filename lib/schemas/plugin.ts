@@ -8,6 +8,7 @@ import {
   linkIncomeSourceSchema,
   updateIncomeSourceSchema,
 } from "./income-source.ts"
+import { exactReimbursementAmount, reimbursementCurrency } from "./reimbursement.ts"
 import { z } from "zod"
 import {
   BANK_NOTICE_HISTORY_DAYS,
@@ -57,6 +58,14 @@ const categoryFields = {
       "Qué significa esta categoría en tu vida; lo usa la categorización automática"
     ),
 }
+const reimbursementAmount = z.number().positive().max(1e12)
+const reimbursementConversion = z
+  .strictObject({
+    clpPerUsd: z.number().min(100).max(10_000).describe("CLP por 1 USD"),
+    date: z.iso.date().describe("Fecha de esa tasa, YYYY-MM-DD"),
+  })
+  .optional()
+  .describe("Solo si gasto y abono tienen monedas distintas y hay una tasa respaldada. Si se omite se usa el dólar observado de la fecha del gasto")
 // Límites técnicos de payload; no cambian la regla financiera del dominio.
 const MAX_INSTALLMENTS = 1000
 const period = {
@@ -291,27 +300,31 @@ export const pluginTools = {
   ),
   lucaplan_vincular_reembolso: write(
     { title: "Vincular reembolso a gasto" },
-    "Vincula un abono real a una compra. Reduce el gasto efectivo y ritmo por el importe vinculado en ambos modos, sin aumentar topes ni duplicar ingresos. Conserva montos bancarios y saldos. Requiere categoría de gasto activa y capacidad disponible en ambos movimientos. El mismo par es idempotente; recalcula el presupuesto al vincular.",
+    "Vincula un abono real a una compra. Reduce el gasto efectivo y ritmo por el importe vinculado en ambos modos, sin aumentar topes ni duplicar ingresos. Conserva montos bancarios y saldos. Gasto y abono pueden tener monedas distintas: indica el importe del abono en SU moneda, nunca convertido. Compara con el dólar observado de la fecha del gasto o con la tasa y fecha explícitas de conversion, y responde coverage (total o partial), lo pendiente del gasto y differenceClp. La diferencia es informativa: no la registres como ingreso ni como otro abono. Requiere categoría de gasto activa y capacidad disponible en ambos movimientos. El mismo par es idempotente; recalcula el presupuesto al vincular.",
     z.strictObject({
       expenseId: ref("ID del gasto bancario confirmado"),
       creditId: ref("ID del ingreso bancario confirmado"),
-      amount: z.number().int().positive().describe("Importe compensado en CLP"),
+      amount: reimbursementAmount.describe("Importe usado del abono, en la moneda del abono"),
+      currency: reimbursementCurrency.describe("Moneda del abono; CLP si se omite"),
+      conversion: reimbursementConversion,
       ...operation,
-    })
+    }).refine(...exactReimbursementAmount)
   ),
   lucaplan_registrar_reembolso: write(
     { title: "Registrar y vincular abono de reembolso" },
-    "Registra un abono CLP ya recibido y aún ausente, y vincúlalo entero a un gasto confirmado. Puede devolver solo parte de la compra. Usa monto, fecha, cuenta de destino y respaldo verificable (p. ej. aviso, comprobante o confirmación explícita de la persona), no una devolución esperada. No requiere saldo, no actualiza caja ni cuenta como ingreso. Confirma la identidad del cargo y busca el abono antes; si existe usa lucaplan_vincular_reembolso. Guarda un solo registro y deja el saldo para conciliar con cartola.",
+    "Registra un abono ya recibido y aún ausente, y vincúlalo entero a un gasto confirmado, aunque el gasto esté en otra moneda (p. ej. compra en USD devuelta en CLP). Usa el importe y la moneda realmente recibidos, nunca el equivalente convertido; la respuesta trae coverage, lo pendiente, la tasa, su fecha y la diferencia, que es solo informativa. Puede devolver solo parte de la compra. Usa monto, fecha, cuenta de destino y respaldo verificable (p. ej. aviso, comprobante o confirmación explícita de la persona), no una devolución esperada. No requiere saldo, no actualiza caja ni cuenta como ingreso. Confirma la identidad del cargo y busca el abono antes; si existe usa lucaplan_vincular_reembolso. Guarda un solo registro y deja el saldo para conciliar con cartola.",
     z.strictObject({
-      expenseId: ref("ID del gasto confirmado en CLP"),
-      accountId: ref("ID de la cuenta CLP donde se recibió el abono"),
+      expenseId: ref("ID del gasto confirmado, en CLP o USD"),
+      accountId: ref("ID de la cuenta donde se recibió el abono; su moneda debe ser currency"),
       date,
-      amount: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).describe("Monto recibido en CLP"),
+      amount: reimbursementAmount.describe("Monto recibido, en la moneda del abono"),
+      currency: reimbursementCurrency.describe("Moneda recibida; CLP si se omite"),
+      conversion: reimbursementConversion,
       description: name.describe("Glosa del abono (usa el texto del comprobante si está disponible)"),
       evidence: z.string().trim().min(1).max(500).describe("Referencia breve al respaldo; no incluyas datos bancarios sensibles"),
       reference: id.optional().describe("Identificador estable del abono, con prefijo del emisor, si está disponible"),
       ...operation,
-    })
+    }).refine(...exactReimbursementAmount)
   ),
   lucaplan_desvincular_reembolso: write(
     { title: "Desvincular reembolso de gasto", destructive: true },

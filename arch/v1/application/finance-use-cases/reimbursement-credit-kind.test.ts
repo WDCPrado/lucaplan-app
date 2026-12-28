@@ -19,8 +19,7 @@ const fake: Record<string, unknown> = {
     },
   },
   expenseReimbursement: {
-    findUnique: async () => null,
-    aggregate: async () => ({ _sum: { amount: 0 } }),
+    findMany: async () => [],
     create: async () => ({ id: "r1" }),
   },
   category: { findFirst: async () => ({ id: "comida", name: "Comida" }) },

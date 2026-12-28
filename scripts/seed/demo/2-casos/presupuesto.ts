@@ -16,7 +16,7 @@ import { budgetPeriodSettings } from "../../../../arch/v1/infrastructure/databas
 const MODES = ["calendar", "card_cycle"] as const
 
 export async function seed(ctx: DemoContext) {
-  const { prisma, userId, checkingId, creditCardId, nationalBucketId, categoryId } = ctx
+  const { prisma, userId, checkingId, creditCardId, nationalBucketId, internationalBucketId, categoryId } = ctx
   const day = todayKey()
   const hoy = new Date(`${day}T00:00:00Z`)
   const year = hoy.getUTCFullYear()
@@ -120,6 +120,21 @@ export async function seed(ctx: DemoContext) {
         create: MODES.map((mode) => ({ categoryId: cat("Compras"), mode, ...periodOfDay(day, mode, overrides), treatment: "automatic" })),
       },
     },
+  })
+
+  await prisma.transaction.createMany({
+    data: [
+      {
+        userId, accountId: creditCardId, bucketId: internationalBucketId, categoryId: cat("Suscripciones"),
+        transactionDate: hoy, description: "Servicio demo en dólares", amount: 10, currency: "USD",
+        direction: "debit", reviewed: true, origin: "email",
+      },
+      {
+        userId, accountId: checkingId, categoryId: null, transactionDate: hoy,
+        description: "Devolución demo en pesos", amount: 10500, currency: "CLP",
+        direction: "credit", reviewed: true, origin: "statement", creditKind: "reimbursement",
+      },
+    ],
   })
 
   // Mes anterior sobregirado: el tope se fija $150.000 bajo lo que se gastó (calendario), así la

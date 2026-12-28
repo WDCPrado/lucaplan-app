@@ -1,20 +1,42 @@
 import type { TransactionDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
+import type { CurrencyCode } from "@/arch/v1/domain/finance/money"
 import { financeResponseError } from "../finance-form-field"
 import { ApiError } from "../onboarding/http"
 
 export { ApiError }
 
-// Reembolsos (WDC-184): un abono dice a qué gasto devuelve y cuánto.
-
-export type ReimbursementLink = { id: string; amount: number; transaction: TransactionDTO }
+export type ReimbursementLink = {
+  id: string
+  amount: number
+  transaction: TransactionDTO
+  creditAmount?: number
+  conversion?: {
+    clpPerUsd: number
+    date: string
+    expenseClp: number
+    creditClp: number
+    differenceClp: number
+    expensePending: number
+  }
+}
 
 export type ReimbursementCandidate = {
   id: string
   date: string
   description: string
   amount: number
-  free: number // lo que al gasto aún le falta por devolver
-  categoryName: string | null
+  currency: CurrencyCode
+  free: number
+  categoryName?: string
+  accountName?: string
+  clpPerUsd?: number | null
+  rateDate?: string
+}
+
+export type ReimbursementOptions = {
+  free: number
+  currency: CurrencyCode
+  candidates: ReimbursementCandidate[]
 }
 
 async function call<T>(url: string, init: RequestInit, fallback: string): Promise<T> {
@@ -31,16 +53,15 @@ export const listReimbursements = (transactionId: string, signal?: AbortSignal) 
     "No se pudieron cargar los reembolsos."
   ).then((d) => d.links)
 
-/** GET /api/transactions/[id]/reimbursement-candidates: gastos con saldo por devolver. */
 export const listReimbursementCandidates = (transactionId: string, signal?: AbortSignal) =>
-  call<{ creditFree: number; candidates: ReimbursementCandidate[] }>(
+  call<ReimbursementOptions>(
     `/api/transactions/${transactionId}/reimbursement-candidates`,
     { signal },
-    "No se pudieron cargar los gastos."
+    "No se pudieron cargar los movimientos."
   )
 
 /** POST /api/transactions/[id]/reimbursements: vincula el abono a un gasto por un monto. */
-export const linkReimbursement = (transactionId: string, body: { expenseId: string; amount: number }) =>
+export const linkReimbursement = (transactionId: string, body: { expenseId: string; amount: number; currency: CurrencyCode }) =>
   call<{ reimbursementId: string; amount: number }>(
     `/api/transactions/${transactionId}/reimbursements`,
     { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) },

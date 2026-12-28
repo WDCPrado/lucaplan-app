@@ -3,6 +3,17 @@ import { STATEMENT_PAIR_DAYS } from "../../../domain/finance/bank-reconciliation
 import { todayKey } from "../../../../shared/today.ts"
 import { prisma } from "./client.ts"
 import type { Prisma } from "./generated/client.ts"
+import { exchangeRateProvider } from "../../http/exchange/usd-clp.ts"
+import type { ExchangeRateProvider } from "../../../domain/finance/exchange.domain.ts"
+import { Money, type CurrencyCode } from "../../../domain/finance/money.ts"
+import {
+  compareReimbursement,
+  creditUsed,
+  REIMBURSABLE_CREDIT_KINDS,
+  reimbursedExpense,
+  sumMoney,
+  type ReimbursementConversion,
+} from "../../../domain/finance/reimbursement.domain.ts"
 import { PluginReferenceError, PluginRejection } from "../../../application/plugin-use-cases/plugin-tools.ts"
 import { currentBudgetPeriod } from "../../../application/finance-use-cases/budget-period-use-cases.ts"
 import { budgetPeriodSettings } from "./budget-period.infrastructure.ts"
@@ -11,9 +22,6 @@ import {
   CANDIDATES_DAYS_BEFORE,
   rankReimbursementCandidates,
 } from "../../../application/finance-use-cases/reimbursement-candidates.ts"
-
-// En centavos: en USD la suma en coma flotante no cuadra (10.10 + 20.20 ≠ 30.30).
-const cents = (x: unknown) => Math.round(Number(x ?? 0) * 100)
 
 /** Serializable retries re-read both capacities and the unique pair after a racing commit. */
 export async function reimbursementTransaction<T>(work: (db: Prisma.TransactionClient) => Promise<T>): Promise<T> {
@@ -29,15 +37,66 @@ export async function reimbursementTransaction<T>(work: (db: Prisma.TransactionC
   }
 }
 
-type LinkInput = { expenseId: string; creditId: string; amount: number }
-
-export async function linkReimbursement(userId: string, input: LinkInput) {
-  return reimbursementTransaction(db => linkInTransaction(db, userId, input))
+type LinkInput = {
+  expenseId: string
+  creditId: string
+  amount: number
+  currency?: CurrencyCode
+  conversion?: ReimbursementConversion
 }
 
-async function linkInTransaction(db: Prisma.TransactionClient, userId: string, input: LinkInput) {
-  if (!Number.isSafeInteger(input.amount) || input.amount <= 0)
-    throw new PluginRejection("El reembolso debe ser un importe positivo entero en CLP")
+function exactMoney(amount: number, currency: CurrencyCode): Money {
+  if (!(amount > 0) || amount > 1e12 || Money.of(amount, currency).toMajor() !== amount)
+    throw new PluginRejection(currency === "CLP"
+      ? "El reembolso debe ser un importe positivo entero en CLP"
+      : "El reembolso debe ser un importe positivo en USD con hasta 2 decimales")
+  return Money.of(amount, currency)
+}
+
+async function rateOfExpense(rates: ExchangeRateProvider, expenseDate: Date) {
+  return { clpPerUsd: await rates.clpPerUsdAt(expenseDate), date: expenseDate.toISOString().slice(0, 10) }
+}
+
+async function reimbursementConversion(
+  userId: string, expenseId: string, creditCurrency: string,
+  explicit: ReimbursementConversion | undefined, rates: ExchangeRateProvider
+): Promise<ReimbursementConversion | undefined> {
+  if (explicit) {
+    if (!(explicit.clpPerUsd > 0) || !Number.isFinite(explicit.clpPerUsd) || explicit.date > todayKey())
+      throw new PluginRejection("La conversión necesita una tasa positiva y una fecha que no sea futura")
+    return { ...explicit, clpPerUsd: Number(explicit.clpPerUsd.toFixed(6)) }
+  }
+  const expense = await prisma.transaction.findFirst({
+    where: { id: expenseId, userId }, select: { currency: true, transactionDate: true },
+  })
+  if (!expense || expense.currency === creditCurrency) return undefined
+  const { clpPerUsd, date } = await rateOfExpense(rates, expense.transactionDate)
+  return clpPerUsd === null ? undefined : { clpPerUsd, date }
+}
+
+export async function linkReimbursement(userId: string, input: LinkInput, rates = exchangeRateProvider) {
+  const currency = input.currency ?? "CLP"
+  exactMoney(input.amount, currency)
+  const conversion = await reimbursementConversion(userId, input.expenseId, currency, input.conversion, rates)
+  return reimbursementTransaction(db => linkInTransaction(db, userId, { ...input, currency, conversion }, !!input.conversion))
+}
+
+function linkDetails(covered: Money, credit: Money, pending: Money, conversion?: ReimbursementConversion) {
+  return {
+    creditCurrency: credit.currency,
+    expenseCurrency: covered.currency,
+    coveredExpense: covered.toMajor(),
+    pendingExpense: pending.toMajor(),
+    coverage: pending.isZero ? "total" as const : "partial" as const,
+    conversion: conversion ? { ...conversion, ...compareReimbursement(covered, credit, conversion.clpPerUsd) } : null,
+  }
+}
+
+async function linkInTransaction(
+  db: Prisma.TransactionClient, userId: string,
+  input: LinkInput & { currency: CurrencyCode }, explicitConversion = false
+) {
+  const requested = exactMoney(input.amount, input.currency)
   // Serialize against ordinary transaction edits/deletes too (those may use ReadCommitted).
   // Stable order avoids deadlocks when two links share a credit or an expense.
   await db.$queryRaw`SELECT id FROM "transaction"
@@ -50,15 +109,31 @@ async function linkInTransaction(db: Prisma.TransactionClient, userId: string, i
   if (!expense || !credit) throw new PluginReferenceError(!expense ? "expenseId" : "creditId")
   if (expense.direction !== "debit" || credit.direction !== "credit" ||
       expense.status !== "confirmed" || credit.status !== "confirmed" ||
-      expense.isInternal || credit.isInternal || expense.currency !== "CLP" || credit.currency !== "CLP")
-    throw new PluginRejection("Se requiere gasto y abono confirmados no internos en CLP")
-  const current = await db.expenseReimbursement.findUnique({
-    where: { expenseId_creditId: { expenseId: expense.id, creditId: credit.id } },
-    include: { budgetEffects: true },
-  })
+      expense.isInternal || credit.isInternal)
+    throw new PluginRejection("Se requiere gasto y abono confirmados no internos")
+  if (credit.currency !== input.currency)
+    throw new PluginRejection(`El abono está en ${credit.currency}: indica el importe en esa moneda`)
+  const expenseCurrency = expense.currency as CurrencyCode
+  const cross = expenseCurrency !== input.currency
+  if (explicitConversion && !cross)
+    throw new PluginRejection("Gasto y abono tienen la misma moneda: no indiques una conversión")
+  const [expenseLinks, creditLinks] = await Promise.all([
+    db.expenseReimbursement.findMany({ where: { expenseId: expense.id }, include: { budgetEffects: true } }),
+    db.expenseReimbursement.findMany({ where: { creditId: credit.id } }),
+  ])
+  const expenseFree = Money.of(expense.amount.toString(), expenseCurrency)
+    .subtract(sumMoney(expenseLinks.map(link => Number(link.amount)), expenseCurrency))
+  const creditFree = Money.of(credit.amount.toString(), input.currency)
+    .subtract(sumMoney(creditLinks.map(creditUsed), input.currency))
+  const current = expenseLinks.find(link => link.creditId === credit.id)
   if (current) {
-    if (Number(current.amount) !== input.amount) throw new PluginRejection("Vínculo existente con otro importe")
-    return { reimbursementId: current.id, amount: input.amount, created: false,
+    if (creditUsed(current) !== input.amount) throw new PluginRejection("Vínculo existente con otro importe")
+    const conversion = current.clpPerUsd && current.rateDate
+      ? { clpPerUsd: Number(current.clpPerUsd), date: current.rateDate.toISOString().slice(0, 10) } : undefined
+    if (explicitConversion && (conversion?.clpPerUsd !== input.conversion?.clpPerUsd || conversion?.date !== input.conversion?.date))
+      throw new PluginRejection("Vínculo existente con otra tasa o fecha; deshazlo antes de cambiarla")
+    return { reimbursementId: current.id, amount: input.amount, created: false, netExpenseReduction: 0,
+      ...linkDetails(Money.of(current.amount.toString(), expenseCurrency), requested, expenseFree, conversion),
       budgetAdjustment: { applied: false, alreadyApplied: false,
         effects: current.budgetEffects, legacy: current.budgetEffects.length === 0 } }
   }
@@ -68,62 +143,69 @@ async function linkInTransaction(db: Prisma.TransactionClient, userId: string, i
     ? await db.category.findFirst({ where: { id: expense.categoryId, userId, type: "expense", isActive: true } })
     : null
   if (!category) throw new PluginRejection("Asigna primero una categoría de gasto activa a la compra; no se creó el reembolso")
-  const [expenseLinks, creditLinks] = await Promise.all([
-    db.expenseReimbursement.aggregate({ where: { expenseId: expense.id }, _sum: { amount: true } }),
-    db.expenseReimbursement.aggregate({ where: { creditId: credit.id }, _sum: { amount: true } }),
-  ])
-  if (cents(expenseLinks._sum.amount) + cents(input.amount) > cents(expense.amount) ||
-      cents(creditLinks._sum.amount) + cents(input.amount) > cents(credit.amount))
-    throw new PluginRejection("La compensación excede el saldo libre del gasto o abono")
+  const conversion = cross ? input.conversion : undefined
+  if (cross && !conversion)
+    throw new PluginRejection("No hay dólar observado para la fecha del gasto. Reintenta más tarde o indica la tasa y su fecha")
+  const covered = requested.compare(creditFree) > 0 || !expenseFree.isPositive
+    ? null : reimbursedExpense(expenseFree, requested, conversion?.clpPerUsd ?? 1)
+  if (!covered)
+    throw new PluginRejection(cross
+      ? "La compensación excede el saldo libre del abono o supera en más de 10 % el equivalente de lo que falta devolver. Indica solo la parte que corresponde a este gasto"
+      : "La compensación excede el saldo libre del gasto o abono")
+  if (!covered.isPositive) throw new PluginRejection("El importe es menor que un centavo del gasto")
   const settings = await budgetPeriodSettings(db, userId)
   const { year, month } = await currentBudgetPeriod({ periodSettings: settings }, userId, expense.transactionDate.toISOString().slice(0, 10))
   const effect = { mode: settings.mode, year, month, categoryId: category.id, treatment: "automatic" }
   const linked = await db.expenseReimbursement.create({ data: {
-    userId, expenseId: expense.id, creditId: credit.id, amount: input.amount,
+    userId, expenseId: expense.id, creditId: credit.id, amount: covered.toDecimalString(),
+    ...(conversion ? {
+      creditAmount: requested.toDecimalString(), clpPerUsd: conversion.clpPerUsd, rateDate: new Date(conversion.date),
+    } : {}),
     budgetEffects: { create: effect },
   } })
   // Un abono cubierto entero por reembolsos deja de ser ingreso del plan (WDC-183); uno parcial sigue
   // siendo ingreso. Un reverso se queda reverso.
-  if (credit.creditKind === "income" &&
-      cents(creditLinks._sum.amount) + cents(input.amount) === cents(credit.amount))
+  if (credit.creditKind === "income" && requested.compare(creditFree) === 0)
     await db.transaction.update({ where: { id: credit.id, userId }, data: { creditKind: "reimbursement" } })
   return { reimbursementId: linked.id, amount: input.amount, created: true,
+    ...linkDetails(covered, requested, expenseFree.subtract(covered), conversion),
     budgetAdjustment: { applied: false, alreadyApplied: false, amount: 0,
-      ...effect, categoryName: category.name, legacy: false }, netExpenseReduction: input.amount }
+      ...effect, categoryName: category.name, legacy: false }, netExpenseReduction: covered.toMajor() }
 }
 
 /** El presupuesto usa un abono respaldado sin establecer un saldo bancario ni simular caja. */
 export async function registerReimbursement(userId: string, input: {
-  expenseId: string; accountId: string; date: string; amount: number
-  description: string; evidence: string; reference?: string
-}) {
-  if (!Number.isSafeInteger(input.amount) || input.amount <= 0)
-    throw new PluginRejection("El reembolso debe ser un importe positivo entero en CLP")
+  expenseId: string; accountId: string; date: string; amount: number; currency?: CurrencyCode
+  description: string; evidence: string; reference?: string; conversion?: ReimbursementConversion
+}, rates = exchangeRateProvider) {
+  const currency = input.currency ?? "CLP"
+  exactMoney(input.amount, currency)
   const day = new Date(input.date + "T00:00:00Z")
   if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== input.date || input.date > todayKey())
     throw new PluginRejection("Indica la fecha real del abono recibido, no una fecha futura")
   const ref = input.reference?.trim().toLowerCase() ||
     JSON.stringify([input.date, input.amount, input.description.trim().toLowerCase()])
   const externalId = "refund-receipt:" + createHash("sha256").update(ref).digest("hex")
+  const conversion = await reimbursementConversion(userId, input.expenseId, currency, input.conversion, rates)
   return reimbursementTransaction(async db => {
     const account = await db.financialAccount.findFirst({
-      where: { id: input.accountId, userId, status: "active", currency: "CLP",
+      where: { id: input.accountId, userId, status: "active", currency,
         accountType: { in: ["checking", "savings", "wallet"] } },
       select: { id: true },
     })
     if (!account) throw new PluginReferenceError("accountId")
     const existing = await db.transaction.findFirst({
       where: { userId, accountId: account.id, externalId },
-      include: { reimbursementsReceived: { select: { expenseId: true, amount: true } } },
+      include: { reimbursementsReceived: { select: { expenseId: true, amount: true, creditAmount: true } } },
     })
     const link = existing?.reimbursementsReceived.find(r => r.expenseId === input.expenseId)
-    if (existing && (!link || Number(link.amount) !== input.amount))
+    if (existing && (!link || creditUsed(link) !== input.amount))
       throw new PluginRejection("La referencia ya existe. Revisa el abono y no crees otro")
     if (!existing) {
       const windowMs = STATEMENT_PAIR_DAYS * 86_400_000
       const nearby = await db.transaction.findFirst({
         where: {
-          userId, accountId: account.id, direction: "credit", currency: "CLP", amount: input.amount,
+          userId, accountId: account.id, direction: "credit", currency, amount: input.amount,
           status: { in: ["confirmed", "pending"] },
           transactionDate: {
             gte: new Date(day.getTime() - windowMs),
@@ -137,12 +219,14 @@ export async function registerReimbursement(userId: string, input: {
     }
     const credit = existing ?? await db.transaction.create({ data: {
       userId, accountId: account.id, transactionDate: day,
-      description: input.description, amount: input.amount, currency: "CLP",
+      description: input.description, amount: input.amount, currency,
       direction: "credit", status: "confirmed", origin: "receipt", creditKind: "reimbursement",
       reviewed: true, externalId,
       reconciliation: { evidence: input.evidence, source: "reimbursement_receipt" },
     } })
-    const result = await linkInTransaction(db, userId, { expenseId: input.expenseId, creditId: credit.id, amount: input.amount })
+    const result = await linkInTransaction(db, userId, {
+      expenseId: input.expenseId, creditId: credit.id, amount: input.amount, currency, conversion,
+    }, !!input.conversion)
     return { ...result, creditId: credit.id, expenseId: input.expenseId,
       balanceUpdated: false, pendingStatement: credit.origin === "receipt" }
   })
@@ -165,43 +249,70 @@ export async function unlinkReimbursement(userId: string, reimbursementId: strin
     await db.expenseReimbursement.delete({ where: { id: link.id } })
     const credit = await db.transaction.findFirst({ where: { id: link.creditId, userId } })
     if (credit?.creditKind === "reimbursement") {
-      const rest = await db.expenseReimbursement.aggregate({ where: { creditId: credit.id }, _sum: { amount: true } })
-      if (cents(rest._sum.amount) !== cents(credit.amount))
+      const rest = await db.expenseReimbursement.findMany({ where: { creditId: credit.id } })
+      if (sumMoney(rest.map(creditUsed), credit.currency as CurrencyCode).toMajor() !== Number(credit.amount))
         await db.transaction.update({ where: { id: credit.id, userId }, data: { creditKind: "income" } })
     }
     return { reimbursementId: link.id, amount: Number(link.amount) }
   })
 }
 
-/** Gastos que el abono puede devolver: la lectura; la regla y el orden en rankReimbursementCandidates. */
-export async function listReimbursementCandidates(userId: string, creditId: string) {
-  const credit = await prisma.transaction.findFirst({ where: { id: creditId, userId },
-    include: { reimbursementsReceived: { select: { amount: true, expenseId: true } } } })
-  if (!credit) throw new PluginReferenceError("creditId")
-  if (credit.direction !== "credit" || credit.status !== "confirmed" || credit.isInternal ||
-      credit.currency !== "CLP" || !["income", "reimbursement"].includes(credit.creditKind ?? ""))
-    throw new PluginRejection("Solo un abono de ingreso o reembolso confirmado en CLP puede devolver un gasto")
-  const creditFree = Number(credit.amount) - credit.reimbursementsReceived.reduce((s, r) => s + Number(r.amount), 0)
-  const at = credit.transactionDate.getTime()
+export async function listReimbursementCandidates(userId: string, transactionId: string, rates = exchangeRateProvider) {
+  const source = await prisma.transaction.findFirst({ where: { id: transactionId, userId },
+    include: { category: true, reimbursementsPaid: true, reimbursementsReceived: true } })
+  if (!source) throw new PluginReferenceError("transactionId")
+  const isCredit = source.direction === "credit"
+  if (source.status !== "confirmed" || source.isInternal ||
+      (isCredit && !REIMBURSABLE_CREDIT_KINDS.includes(source.creditKind ?? "")))
+    throw new PluginRejection("Solo un gasto, o un abono de ingreso o reembolso, confirmado y no interno se puede vincular")
+  if (!isCredit && (source.category?.type !== "expense" || !source.category.isActive))
+    throw new PluginRejection("Asigna primero una categoría de gasto activa a la compra")
+  const currency = source.currency as CurrencyCode
+  const free = Money.of(source.amount.toString(), currency).subtract(isCredit
+    ? sumMoney(source.reimbursementsReceived.map(creditUsed), currency)
+    : sumMoney(source.reimbursementsPaid.map(link => Number(link.amount)), currency))
+  const at = source.transactionDate.getTime()
   const day = 86_400_000
+  const [before, after] = isCredit
+    ? [CANDIDATES_DAYS_BEFORE, CANDIDATES_DAYS_AFTER] : [CANDIDATES_DAYS_AFTER, CANDIDATES_DAYS_BEFORE]
   // ponytail: el saldo libre se calcula en memoria; la ventana de ~4 meses acota las filas.
   const rows = await prisma.transaction.findMany({
     where: {
-      userId, direction: "debit", status: "confirmed", isInternal: false, currency: "CLP",
-      transactionDate: { gte: new Date(at - CANDIDATES_DAYS_BEFORE * day), lte: new Date(at + CANDIDATES_DAYS_AFTER * day) },
-      category: { userId, type: "expense", isActive: true },
+      userId, status: "confirmed", isInternal: false,
+      transactionDate: { gte: new Date(at - before * day), lte: new Date(at + after * day) },
       // Un par ya vinculado no admite otro vínculo: se corrige deshaciéndolo.
-      id: { notIn: credit.reimbursementsReceived.map(r => r.expenseId) },
+      id: { notIn: isCredit
+        ? source.reimbursementsReceived.map(link => link.expenseId)
+        : source.reimbursementsPaid.map(link => link.creditId) },
+      ...(isCredit
+        ? { direction: "debit", category: { userId, type: "expense", isActive: true } }
+        : { direction: "credit", creditKind: { in: REIMBURSABLE_CREDIT_KINDS } }),
     },
-    select: { id: true, transactionDate: true, description: true, amount: true,
-      category: { select: { name: true } }, reimbursementsPaid: { select: { amount: true } } },
+    include: { category: { select: { name: true } }, account: { select: { name: true } },
+      reimbursementsPaid: true, reimbursementsReceived: true },
   })
+  const candidates = await Promise.all(rows.map(async row => {
+    const rate = row.currency === currency ? null : await rateOfExpense(rates, (isCredit ? row : source).transactionDate)
+    return {
+      id: row.id, date: row.transactionDate.toISOString().slice(0, 10), description: row.description,
+      amount: Number(row.amount), currency: row.currency as CurrencyCode,
+      linked: isCredit
+        ? row.reimbursementsPaid.reduce((sum, link) => sum + Number(link.amount), 0)
+        : row.reimbursementsReceived.reduce((sum, link) => sum + creditUsed(link), 0),
+      ...(isCredit ? { categoryName: row.category?.name ?? "" } : { accountName: row.account.name }),
+      ...(rate ? { rateDate: rate.date, clpPerUsd: rate.clpPerUsd } : {}),
+    }
+  }))
   return {
-    creditFree,
-    candidates: rankReimbursementCandidates(credit.transactionDate.toISOString().slice(0, 10), creditFree,
-      rows.map(r => ({ id: r.id, date: r.transactionDate.toISOString().slice(0, 10), description: r.description,
-        amount: Number(r.amount), linked: r.reimbursementsPaid.reduce((s, x) => s + Number(x.amount), 0),
-        categoryName: r.category?.name ?? "" }))),
+    free: free.toMajor(),
+    currency,
+    candidates: rankReimbursementCandidates(source.transactionDate.toISOString().slice(0, 10), free.toMajor(),
+      candidates, row => {
+        if (row.clpPerUsd === null) return false
+        const other = Money.of(row.free, row.currency)
+        const [expense, credit] = isCredit ? [other, free] : [free, other]
+        return reimbursedExpense(expense, credit, row.clpPerUsd ?? 1)?.compare(expense) === 0
+      }),
   }
 }
 

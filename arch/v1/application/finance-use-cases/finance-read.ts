@@ -81,7 +81,12 @@ import { currencyPositions } from "./financial-position.ts"
 const CLP = "CLP" as const
 
 import type { IncomeSourceRepository } from "../../domain/finance/income-source.domain.ts"
-import type { ReimbursementReadRepository } from "../../domain/finance/reimbursement.domain.ts"
+import {
+  compareReimbursement,
+  sumMoney,
+  type ReimbursementLink,
+  type ReimbursementReadRepository,
+} from "../../domain/finance/reimbursement.domain.ts"
 
 type ReadDeps = {
   balanceBuckets?: BalanceBucketRepository
@@ -513,7 +518,8 @@ export async function listTransactions(
   const { txs } = filtered
   const withLimit = await categoriesWithLimit(deps, userId, year, month)
   const accounts = await deps.accounts.listByUser(userId)
-  const { clpTxs, clpAmounts } = await clpView(deps.exchangeRates, txs)
+  const { clpAmounts } = await clpView(deps.exchangeRates, txs)
+  const { clpTxs } = await clpView(deps.exchangeRates, await netBudgetTransactions(deps, userId, txs))
   const manual = new Set(
     accounts.filter((a) => a.provider === "manual").map((a) => a.id)
   )
@@ -521,7 +527,7 @@ export async function listTransactions(
   const limitById = new Map(withLimit.map((x) => [x.category.id, x.limit]))
   // "Quedan" histórico en CLP (USD ya convertidos), indexado por id.
   const remaining = historicalRemaining(
-    await netBudgetTransactions(deps, userId, clpTxs),
+    clpTxs,
     (id) => limitById.get(id) ?? null
   )
   // La lista no muestra reversados ni duplicados (ruido); sí muestra confirmed y pending.
@@ -697,9 +703,34 @@ export async function getReimbursementLinks(
   const links = await Promise.all(rows.map(async row => {
     const counterpartId = row.expenseId === id ? row.creditId : row.expenseId
     const transaction = await getLinkedTransactionDTO(deps, userId, counterpartId)
-    return transaction ? { id: row.id, amount: row.amount, transaction } : null
+    return transaction
+      ? { id: row.id, amount: row.amount, transaction, ...await conversionOf(deps, userId, row) }
+      : null
   }))
   return { links: links.filter(link => link !== null) }
+}
+
+async function conversionOf(
+  deps: ReadDeps & { reimbursements: ReimbursementReadRepository },
+  userId: string,
+  { expenseId, amount, creditAmount, conversion }: ReimbursementLink
+) {
+  if (!conversion || creditAmount === undefined) return {}
+  const expense = await deps.transactions.findById(expenseId)
+  if (!expense || expense.userId !== userId) return {}
+  const { currency } = expense.amount
+  const siblings = (await deps.reimbursements.listForTransactions(userId, [expenseId]))
+    .filter(link => link.expenseId === expenseId)
+  return {
+    creditAmount,
+    conversion: {
+      ...conversion,
+      ...compareReimbursement(
+        Money.of(amount, currency), Money.of(creditAmount, currency === "CLP" ? "USD" : "CLP"), conversion.clpPerUsd
+      ),
+      expensePending: expense.amount.subtract(sumMoney(siblings.map(link => link.amount), currency)).toMajor(),
+    },
+  }
 }
 
 /** Detalle de un movimiento para navegación directa desde un reembolso relacionado. */
@@ -1352,7 +1383,8 @@ export async function getCategoryDetail(
   ])
   const filtered = filterInstallmentRecurringReservations(txs, withRecordedPending(periods, txs), plans)
   const netTxs = await netBudgetTransactions(deps, userId, filtered.txs)
-  const [{ clpTxs: netBudgetTxs, clpAmounts }, projected] = await Promise.all([
+  const [{ clpAmounts }, { clpTxs: netBudgetTxs }, projected] = await Promise.all([
+    clpView(deps.exchangeRates, filtered.txs),
     clpView(deps.exchangeRates, netTxs),
     projectedCommitments(deps.exchangeRates, filtered.txs, filtered.plans.filter(p => p.categoryId === categoryId), filtered.periods, range),
   ])

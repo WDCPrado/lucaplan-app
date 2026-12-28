@@ -1,8 +1,6 @@
 import { clsx, type ClassValue } from "clsx"
 import { extendTailwindMerge } from "tailwind-merge"
 
-// La escala tipográfica (globals.css, `--text-*`) son tamaños: sin esto tailwind-merge
-// leería `text-body` como un color y lo borraría al lado de `text-primary`.
 const twMerge = extendTailwindMerge({
   extend: {
     theme: {

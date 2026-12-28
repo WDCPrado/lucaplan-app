@@ -1,13 +1,3 @@
-// Planificación de un período (actual o futuro), SOLO LECTURA: junta lo que se espera que entre y
-// salga —ingresos, recurrentes, cuotas y movimientos confirmados con fecha futura— separado por
-// moneda, junto a la posición de hoy (caja, sobregiro, tarjetas). No escribe nada: no materializa
-// comprometidos, no crea movimientos ni toca saldos.
-//
-// Sin doble conteo: una recurrente o cuota ya pagada se informa como pagada y no suma a lo
-// pendiente; un movimiento confirmado que paga una recurrente o una cuota, o un abono de ingreso, no
-// vuelve a sumarse como "movimiento futuro". El ingreso es el del plan (`planIncome`): lo que ya
-// entró más lo esperado de los ingresos programados que aún no llegan (pendiente). El presupuesto se
-// informa como TOPE, nunca como gasto extra.
 import type {
   AccountRepository,
   BalanceBucketRepository,
@@ -99,7 +89,6 @@ export async function getPeriodPlan(
   )
   const totals = (c: CurrencyCode) => byCurrency.get(c)!
 
-  // Solo las fuentes programadas generan expectativa. Los abonos sueltos sí cuentan como recibidos.
   const incomeRows: {
     id: string
     description: string
@@ -117,7 +106,6 @@ export async function getPeriodPlan(
     totals(c).income.pending = plan.closed ? Money.zero(c) : plan.pending
     if (plan.closed) continue
     for (const s of plan.sources) {
-      // En un ciclo con dos vencimientos se cubre primero el más antiguo.
       let paid = s.received
       for (const day of s.occurrences) {
         const due = expectedAt(s.source, day).subtract(paid)
@@ -149,7 +137,6 @@ export async function getPeriodPlan(
         incomeSourceId: t.incomeSourceId ?? null,
       })
 
-  // Recurrentes: cada período cuya fecha de ejecución cae en el rango, con su estado real.
   const recurringRows = []
   for (const { template, key, executes, periodTx } of periods) {
     if (!periodTx && range.end < today) continue
@@ -177,7 +164,6 @@ export async function getPeriodPlan(
     })
   }
 
-  // Cuotas que vencen en el rango.
   const txById = new Map(txs.map((t) => [t.id, t]))
   const installmentRows = []
   for (const plan of plans) {
@@ -214,10 +200,8 @@ export async function getPeriodPlan(
     }
   }
 
-  // Un pendiente generado antes de cambiar el vencimiento conserva su fecha original.
   const represented = new Set(recurringRows.map(row => row.transactionId))
   for (const t of txs) {
-    // Ya agregado a income arriba: no repetir como crédito futuro.
     if (isPlanIncome(t) || t.isInternal || t.installmentItemId) continue
     const c = totals(t.amount.currency)
     if (t.recurringTemplateId) {
@@ -245,7 +229,6 @@ export async function getPeriodPlan(
     positionToday: currencyPositions(visibleAccounts(accounts), buckets),
     byCurrency: CURRENCIES.map((currency) => {
       const c = totals(currency)
-      // Cambio esperado por lo que AÚN falta: ingresos y cobros pendientes menos lo que falta pagar.
       const expectedNetChange = c.income.pending
         .add(c.recurringCredit.pending)
         .add(c.futureCredit)

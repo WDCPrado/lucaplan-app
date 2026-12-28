@@ -9,7 +9,6 @@ export function instrumentFromExternalId(id: string | null): Instrument | null {
     : null
 }
 
-// Una terminación es evidencia parcial. No mezclar dos números completos por compartirla.
 export function compareInstrument(a: Instrument, b: Instrument) {
   if (a.kind !== b.kind) return "different"
   if (a.ref === b.ref) return "same"
@@ -39,8 +38,6 @@ export function assertNewInstruments(
   }
 }
 
-// Cuenta de una conexión anterior que vuelve a conectarse. Una terminación compartida no basta para
-// unir historias: se pide escribirla como antes.
 export function hiddenAccountFor<T extends { externalId: string | null }>(
   incoming: Instrument | null,
   hidden: T[]
@@ -60,8 +57,6 @@ export function hiddenAccountFor<T extends { externalId: string | null }>(
   return null
 }
 
-// Entre buzones solo se sugiere un cambio. Los pagos de cuenta principal sin número
-// se resuelven exclusivamente entre las cuentas del buzón que recibió el aviso.
 export function matchSource<T extends { mailboxId: string }>(
   sources: { link: T; instruments: Instrument[] }[],
   mailboxId: string,
@@ -88,9 +83,6 @@ export type PriorNotice = {
   direction: string
 }
 
-// Solo los avisos sin identificador bancario estable pueden cambiar de identidad
-// con el proveedor. En el cruce se omite el par dudoso completo, incluidas ambas
-// patas de un pago. Una compra posterior del mismo monto sigue siendo válida.
 export function possibleCopy(
   notice: PriorNotice & { externalId: string; bankReceivedAt: Date },
   changedAt: Date,

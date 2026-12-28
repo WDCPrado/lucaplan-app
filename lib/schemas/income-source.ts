@@ -1,7 +1,5 @@
 import { z } from "zod"
 
-// Ingreso programado (WDC-185): una expectativa mensual (el sueldo), nunca un movimiento. La API, el
-// formulario y el MCP validan con estos esquemas.
 
 const day = z.iso.date("Fecha inválida (YYYY-MM-DD)")
 
@@ -16,13 +14,11 @@ const fields = {
 }
 
 const yearMonth = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Mes inválido (YYYY-MM)")
-/** Montos de meses que reemplazan al base: [{ month: "YYYY-MM", amount }]. Fija o reemplaza esos meses. */
 const amounts = z
   .array(z.strictObject({ month: yearMonth, amount: fields.amount }))
   .max(120)
   .refine((a) => new Set(a.map((x) => x.month)).size === a.length, "Un mes repetido")
 
-// CLP en pesos enteros, USD con hasta 2 decimales.
 const amountFits = (v: { currency?: "CLP" | "USD"; amount?: number }) =>
   v.amount === undefined ||
   v.currency === undefined ||
@@ -38,7 +34,6 @@ export const createIncomeSourceSchema = z
   .refine(endsAfterStart, { path: ["endsOn"], message: "«Hasta» no puede ser antes de «Desde»" })
 export type CreateIncomeSourceInput = z.infer<typeof createIncomeSourceSchema>
 
-/** PATCH: solo lo que cambia. La moneda y el monto juntos se revisan en el caso de uso. */
 export const updateIncomeSourceSchema = z
   .strictObject({
     name: fields.name.optional(),
@@ -54,12 +49,10 @@ export const updateIncomeSourceSchema = z
   .refine(endsAfterStart, { path: ["endsOn"], message: "«Hasta» no puede ser antes de «Desde»" })
 export type UpdateIncomeSourceInput = z.infer<typeof updateIncomeSourceSchema>
 
-/** Vincula (o desvincula con null) un abono de ingreso a un programado. */
 export const linkIncomeSourceSchema = z.strictObject({
   incomeSourceId: z.string().trim().min(1).max(200).nullable(),
 })
 export type LinkIncomeSourceInput = z.infer<typeof linkIncomeSourceSchema>
 
-/** PUT /api/income-sources/[id]/amounts/[yyyy-mm]: el monto de ese mes. */
 export const monthAmountSchema = z.strictObject({ amount: fields.amount })
 export const yearMonthSchema = yearMonth

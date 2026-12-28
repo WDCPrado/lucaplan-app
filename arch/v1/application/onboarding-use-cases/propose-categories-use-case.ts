@@ -1,6 +1,3 @@
-// Propone el set de categorías de una cuenta nueva: la IA ajusta el set precreado según lo que la
-// persona cuenta de su día a día. No escribe. Sin IA, o si la respuesta no calza, devuelve el set
-// precreado tal cual (source "default"): el onboarding nunca se traba por la IA.
 import {
   proposeCategoriesInput,
   proposeCategoriesOutput,
@@ -15,14 +12,13 @@ import {
   type OnboardingRepository,
 } from "../../domain/onboarding/onboarding.domain.ts"
 
-const MAX_CATEGORIES = 30 // el mismo tope que acepta guardar
+const MAX_CATEGORIES = 30
 
 const fallback = (): ProposeCategoriesOutput => ({
   source: "default",
   categories: DEFAULT_CATEGORIES.map((c) => ({ ...c, change: "kept", reason: null })),
 })
 
-// Icono o color fuera del catálogo → el de la categoría precreada del mismo nombre, o uno fijo.
 function toCatalog(raw: unknown, index: number): unknown {
   if (!raw || typeof raw !== "object") return raw
   const c = raw as Record<string, unknown>
@@ -64,7 +60,6 @@ export async function proposeCategories(
     categories: list.slice(0, MAX_CATEGORIES).map(toCatalog),
   })
   if (!parsed.success) return fallback()
-  // Nombres repetidos no se podrían guardar: se queda la primera.
   const seen = new Set<string>()
   parsed.data.categories = parsed.data.categories.filter((c) => {
     const key = c.name.toLowerCase()

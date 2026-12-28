@@ -3,7 +3,6 @@
 import { useState } from "react"
 import { Check, Copy } from "lucide-react"
 
-// Botón Copiar de la landing: copia `text`, confirma dos segundos y lo anuncia al lector de pantalla.
 export function CopyButton({
   text,
   label = "Copiar",

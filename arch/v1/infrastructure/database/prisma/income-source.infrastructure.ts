@@ -1,5 +1,3 @@
-// Adapter Postgres del port IncomeSourceRepository (WDC-185). Mapea Decimal ↔ Money y DATE ↔ YYYY-MM-DD.
-// Cada escritura repite el userId en el where: un id ajeno no encuentra fila (P2025) en vez de escribir.
 import { prisma } from "./client.ts"
 import { Money, type CurrencyCode } from "../../../domain/finance/money.ts"
 import type {
@@ -79,7 +77,6 @@ export const incomeSourceRepository: IncomeSourceRepository = {
   },
   async setMonthAmount(id, userId, month, amount) {
     const key = { sourceId: id, ...ym(month) }
-    // El dueño se comprueba en la misma consulta: un id ajeno no escribe nada.
     const owned = { source: { id, userId } }
     if (amount === null) {
       await prisma.incomeSourceAmount.deleteMany({ where: { ...key, ...owned } })
@@ -95,7 +92,6 @@ export const incomeSourceRepository: IncomeSourceRepository = {
     })
   },
   async linkCredit(transactionId, userId, incomeSourceId) {
-    // El where repite la regla del caso de uso: solo un abono propio de ingreso no interno.
     await prisma.transaction.update({
       where: { id: transactionId, userId, direction: "credit", isInternal: false, creditKind: "income" },
       data: { incomeSourceId },

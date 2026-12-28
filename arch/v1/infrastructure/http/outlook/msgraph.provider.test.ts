@@ -10,7 +10,6 @@ test("Graph distingue cursor expirado y rechaza listados truncados sin exponer r
   const previousClient = process.env.OUTLOOK_CLIENT_ID
   process.env.BANCOCHILE_ENC_KEY = "test-only-master-key-at-least-32-characters"
   process.env.OUTLOOK_CLIENT_ID = "test-client"
-  // Las tres claves de la app de Entra en el entorno: así la config no lee Ajustes (sin base).
   const previousOutlook = { secret: process.env.OUTLOOK_CLIENT_SECRET, tenant: process.env.OUTLOOK_TENANT }
   process.env.OUTLOOK_CLIENT_SECRET = "test-secret"
   process.env.OUTLOOK_TENANT = "consumers"

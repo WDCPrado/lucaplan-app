@@ -1,5 +1,3 @@
-// Use-cases de gestión de usuarios probados con un repo in-memory inyectado.
-// Corre con: node --test arch/v1/application/user-use-cases/user-use-cases.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { User, UserRepository } from "../../domain/user/user.domain.ts"
@@ -7,7 +5,6 @@ import type { Actor } from "../../domain/authorization/authorization.domain.ts"
 import { setUserRole } from "./set-user-role-use-case.ts"
 import { setUserBanned } from "./set-user-banned-use-case.ts"
 
-// Adapter mock del port: datos en memoria. Vive junto al test (no es infra real).
 class InMemoryUserRepository implements UserRepository {
   private users = new Map<string, User>()
   constructor(seed: User[]) {

@@ -1,5 +1,3 @@
-// Cuotas de la cuenta demo: la cuota del Notebook (plan `card`) que venció el mes pasado queda sin
-// saldar, así aparece en `cuotasPendientes` al conciliar la tarjeta y se salda con pagar_cuota.
 import type { DemoContext } from "../1-base/cuenta-demo.ts"
 
 export async function seed({
@@ -27,13 +25,9 @@ export async function seed({
     data: { paidOutsideApp: false },
   })
 
-  // Avance con diferencia entre total estimado y documento bancario. Fechas del cronograma
-  // un mes después de la facturación: la corrección de importes no debe desplazarlas.
   const now = new Date()
   const due = (offset: number) =>
     new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 22))
-  // Una compra futura que sustituirá una sola ocurrencia de un servicio mensual.
-  // No genera transacción ni consume cupo; se confirma desde MCP al recibir el cargo.
   const projectedDate = due(1)
   const projectedKey = projectedDate.toISOString().slice(0, 7)
   const recurring = await prisma.recurringTemplate.create({
@@ -95,9 +89,6 @@ export async function seed({
     })
   }
 
-  // Compras ficticias para corregir el total financiado sin alterar el cargo original.
-  // La primera pasa de 6 × $100.000 a 6 × $113.000 ($678.000). En la segunda, la cuota
-  // ya facturada conserva $100.000 y solo las cinco pendientes pasan a $113.000 ($665.000).
   for (const scenario of [
     {
       key: "pending",

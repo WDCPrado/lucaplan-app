@@ -8,8 +8,6 @@ import { cn } from "@/lib/utils"
 import { haptic } from "@/lib/haptics"
 import { currentPeriod, monthName } from "@/lib/finance-format"
 
-// Etiqueta del período: el mes («Octubre») o, en modo tarjeta, el rango del ciclo
-// («Ciclo 23 sep – 22 oct»). La misma en el selector y en el MonthNav deshabilitado.
 const day = (key: string) =>
   `${key.slice(8, 10)} ${monthName(Number(key.slice(5, 7)))
     .slice(0, 3)
@@ -23,9 +21,6 @@ export function periodLabel(
     : monthName(period.month)
 }
 
-// Selector de mes: el botón del mes abre la grilla de 12 meses con navegación de año, en un popover
-// en escritorio y en la hoja «Elegir mes» en móvil. El elegido va relleno en el acento; el mes en
-// curso lleva un anillo, y «Ir a hoy» vuelve a él cuando se mira otro.
 export function MonthPicker({
   period,
   onSelect,
@@ -36,16 +31,15 @@ export function MonthPicker({
 }: {
   period: { year: number; month: number }
   onSelect: (year: number, month: number) => void
-  withYear?: boolean // "octubre 2026" en vez de "octubre": fuera de la topbar el año no es obvio
-  current?: { year: number; month: number } // mes en curso según el modo (tarjeta: el 28/09 ya es octubre)
-  cycleRange?: { start: string; end: string } // muestra el rango real en modo tarjeta
-  className?: string // estilo del botón que abre el selector
+  withYear?: boolean
+  current?: { year: number; month: number }
+  cycleRange?: { start: string; end: string }
+  className?: string
 }) {
   const [open, setOpen] = useState(false)
   const [year, setYear] = useState(period.year)
   const now = current ?? currentPeriod()
   const selectedMonth = useRef<HTMLButtonElement>(null)
-  // Estable: corre al montar el contenido (cada vez que se abre), no en cada render.
   const focusSelected = useCallback((el: HTMLDivElement | null) => {
     if (el)
       requestAnimationFrame(() =>
@@ -58,7 +52,7 @@ export function MonthPicker({
       open={open}
       onOpenChange={(o) => {
         setOpen(o)
-        if (o) setYear(period.year) // al abrir, arrancar en el año del período visible
+        if (o) setYear(period.year)
       }}
       title="Elegir mes"
       align="center"
@@ -83,7 +77,6 @@ export function MonthPicker({
       }
     >
       <div
-        // Al abrir, el foco va al mes elegido (no al primer botón).
         ref={focusSelected}
       >
         <div className="mb-2 flex items-center justify-between">

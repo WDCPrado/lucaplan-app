@@ -5,7 +5,6 @@ import {
 } from "@/arch/v1/presentation/finance/finance-http"
 import { setCategoryLimit } from "@/arch/v1/application/finance-use-cases/upsert-category-use-case"
 
-// Fija el límite de una categoría para un mes concreto (year, month).
 export async function POST(req: Request) {
   const body = await req.json()
 

@@ -8,8 +8,6 @@ import { MonthPicker, periodLabel } from "./month-picker"
 
 type Period = { year: number; month: number }
 
-// Período de la barra superior. En vistas sin navegación de mes conserva el período
-// en curso, atenuado. El selector cambia al toque mientras llega la página.
 export function MonthNav({
   period,
   current,
@@ -18,13 +16,12 @@ export function MonthNav({
   disabled,
 }: {
   period: Period
-  current: Period // mes en curso según el modo
-  cycleRange?: { start: string; end: string } // rango del ciclo en modo tarjeta
-  onNavigate: (year: number, month: number) => void // navega (router.push); va en una transición
+  current: Period
+  cycleRange?: { start: string; end: string }
+  onNavigate: (year: number, month: number) => void
   disabled?: boolean
 }) {
   const [shown, setShown] = useOptimistic(period)
-  // Dirección de la última navegación, derivada en render al cambiar el período mostrado.
   const key = shown.year * 12 + shown.month
   const [anim, setAnim] = useState({ key, dir: 0 })
   if (anim.key !== key) setAnim({ key, dir: key > anim.key ? 1 : -1 })
@@ -42,8 +39,6 @@ export function MonthNav({
     go(d.getUTCFullYear(), d.getUTCMonth() + 1)
   }
 
-  // Deshabilitado, flechas y etiqueta van a media tinta (`idle-ink`, globals.css): se leen pero no
-  // invitan a tocar.
   const arrow = cn(
     "grid size-(--ctl) shrink-0 place-items-center rounded-sm text-ink-2",
     disabled ? "idle-ink" : "press hover:bg-secondary hover:text-foreground"
@@ -86,7 +81,6 @@ export function MonthNav({
               <MonthPicker
                 period={shown}
                 current={current}
-                // El rango del ciclo es el de la página: mientras llega la nueva solo se ve el mes.
                 cycleRange={
                   shown.year === period.year && shown.month === period.month
                     ? cycleRange
@@ -111,7 +105,6 @@ export function MonthNav({
           <ChevronRight className="size-4" />
         </button>
       </div>
-      {/* En móvil «Hoy» vive en la hoja «Elegir mes». */}
       {!isCurrent && (
         <button
           type="button"

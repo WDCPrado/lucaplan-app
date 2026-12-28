@@ -1,4 +1,3 @@
-// PostgreSQL real; solo una base local desechable, nunca DATABASE_URL del usuario.
 import assert from "node:assert/strict"
 import type { BankReconciliationInput } from "../lib/schemas/bank-reconciliation.ts"
 import type { BankReconciliationPlan } from "../arch/v1/domain/finance/bank-reconciliation.domain.ts"
@@ -304,7 +303,6 @@ try {
   assert.deepEqual(first.corrections, [], "no corrige compras ni facturaciones")
   assert.deepEqual(first.additions, [], "no registra cuotas pendientes")
 
-  // Un fallo de persistencia a mitad del segundo plan deshace también el primero.
   await assert.rejects(
     bankReconciliationStore.withUserLock(userId, async (tx) => {
       const loaded = await tx.loadState(userId, account.id)
@@ -325,7 +323,6 @@ try {
     "un error de escritura revierte el lote"
   )
 
-  // Fuerza un fallo tras escribir ambos planes, sus cuotas, los saldos y el recibo.
   await assert.rejects(
     bankReconciliationStore.withUserLock(userId, async (tx) => {
       const loaded = await tx.loadState(userId, account.id)
@@ -492,7 +489,6 @@ try {
     input.cardCorrections![0].evidence
   )
 
-  // El total no basta como versión: otro cronograma del mismo total también invalida la edición.
   const staleSameTotal = await installmentPlanRepository.findById(
     pending.plan.id
   )

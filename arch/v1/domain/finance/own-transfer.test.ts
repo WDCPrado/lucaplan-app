@@ -1,8 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-// Contrato WDC-208. Identidades y hashes sintéticos, sin datos de personas.
-// La importación dentro de cada escenario conserva su nombre si el módulo aún no existe.
 const dominio = () => import("./own-transfer.ts")
 
 for (const [entrada, esperado] of [

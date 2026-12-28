@@ -1,15 +1,3 @@
-// Use-cases de la conexión por CORREO. Orquestan el proveedor de correo (port BankMailProvider),
-// los repositorios de buzones y vínculos, y la persistencia (EmailSetupStore, implementada por
-// infraestructura). Sin IO directo: nada de Prisma, fetch ni Next aquí.
-//
-// Flujo: OAuth del BUZÓN (connectMailbox) → agregar un banco a ese buzón (addBankLink) → escaneo del
-// mes SIN persistir (scanEmailCandidates) → validación del usuario + snapshot (confirmEmailSetup,
-// creación e importación atómicas) → sincronización incremental por delta/webhook (syncMailbox, una
-// pasada que reparte entre los vínculos del buzón) → reconciliación manual (reconcileEmailBalances)
-// → desconexión por banco o por buzón.
-//
-// Qué es de quién: la autorización, el delta y la suscripción son del BUZÓN; el snapshot, los
-// instrumentos y los mensajes omitidos son del VÍNCULO con cada banco.
 import { accountIdentities, digitsKind, type DigitsKind, findConflicts, last4Of, sourceForEvent, sourceInstruments } from "./email-source.ts"
 import { compareInstrument, possibleCopy, type PriorNotice } from "../../domain/finance/email-source.ts"
 import { Money, type CurrencyCode } from "../../domain/finance/money.ts"
@@ -68,11 +56,8 @@ import {
   type BucketAmounts,
 } from "./email-projection.ts"
 
-// Renovar la suscripción cuando le queda menos de un día (Outlook la limita a <7 días; se renueva a
-// cada 12 horas y durante el refresco; ver docs/email-connection-outlook.md).
 const SUBSCRIPTION_RENEW_WINDOW_MS = 24 * 60 * 60 * 1000
 
-// --- Persistencia (la implementa infraestructura con Prisma) ---
 
 export type EmailBucketDef = {
   kind: BucketKind
@@ -83,12 +68,12 @@ export type EmailBucketDef = {
 }
 
 export type EmailAccountDef = {
-  key: string // "checking" | "card:<last4>" — clave temporal para vincular movimientos
-  externalId: string // identidad estable: email:<bankKey>:acct:<ref> | email:<bankKey>:card:<last4>
+  key: string
+  externalId: string
   name: string
   accountType: "checking" | "credit_card"
-  currency: CurrencyCode // moneda base de la cuenta (CLP)
-  balance: Money // saldo representativo para la UI (caja disponible; deuda nacional en negativo)
+  currency: CurrencyCode
+  balance: Money
   cardLast4: string
   card: { cardType: CardType; brand: string | null } | null
   buckets: EmailBucketDef[]
@@ -97,14 +82,14 @@ export type EmailAccountDef = {
 export type EmailMovementDef = {
   destination?: EmailEvent["destination"]
   bankReceivedAt?: Date
-  accountKey: string // referencia a EmailAccountDef.key
+  accountKey: string
   bucketKind: BucketKind | null
   externalId: string
   date: Date
   description: string
   amount: Money
   direction: Direction
-  status: MovementStatus // siempre "confirmed" (solo lectura)
+  status: MovementStatus
   isInternal: boolean
   internalKind?: InternalKind | null
 }
@@ -119,12 +104,11 @@ export type EmailConfirmPersistInput = {
   movements: EmailMovementDef[]
 }
 
-// Instrumentos ya persistidos (para mapear eventos en la sincronización incremental).
 export type EmailStoredAccount = {
   id: string
   accountType: string
   currency: CurrencyCode
-  externalRef: string // dígitos del externalId (número de cuenta o últimos 4)
+  externalRef: string
   cardLast4: string | null
 }
 
@@ -157,25 +141,17 @@ export interface EmailSetupStore {
   priorNotices?(accountId: string, date: Date, changedAt: Date): Promise<PriorNotice[]>
   clearReplay?(linkId: string, mailboxId: string, since: Date): Promise<void>
   listActiveLinks?(userId: string): Promise<EmailBankLink[]>
-  // Borra el vínculo y oculta su banco: las cuentas y sus movimientos se conservan.
   disconnectLink(userId: string, linkId: string, mailboxId: string, pendingOnly?: boolean): Promise<void>
-  // Confirmación ATÓMICA: crea banco (con su provider y método email), cuentas, tarjetas y buckets
-  // (una cuenta oculta por una desconexión anterior se recupera con su historia),
-  // e importa los movimientos del mes vinculados. Todo o nada.
   confirmSetup(input: EmailConfirmPersistInput): Promise<{
     bankId: string
     accounts: number
     cards: number
     movements: number
-    // Avisos de una cuenta recuperada que se parecen a uno de su cartola: no se escriben.
     ambiguous?: number
   }>
   listInstruments(
     bankId: string
   ): Promise<{ accounts: EmailStoredAccount[]; buckets: EmailStoredBucket[] }>
-  // Upsert idempotente por (accountId, externalId) preservando categoría; devuelve los externalId
-  // que resultaron NUEVOS (la proyección se aplica una sola vez por movimiento) y los que no
-  // escribió por ambiguos frente a altas conciliadas (se omiten y se cuentan en `skipped`).
   upsertMovements(
     userId: string,
     movements: ResolvedEmailMovement[]
@@ -196,34 +172,18 @@ export type EmailConnectionDeps = {
   methods: ConnectionMethodRepository
   mail: BankMailProvider
   store: EmailSetupStore
-  // Catálogo de bancos. Inyectable para que los tests registren bancos de prueba sin esperar a que
-  // exista un segundo banco real.
   registry?: BankEmailRegistry
-  // Match contra plantillas recurrentes de los movimientos recién importados. Corre ANTES de la
-  // IA: lo que reclama una plantilla ya queda categorizado y revisado, así que la IA no lo ve.
   matchRecurring?: (userId: string, externalIds: string[]) => Promise<number>
-  // Cuotas de los planes que disparan estos movimientos: el pago de una cuota de crédito lo adopta
-  // su plan `loan` (las `card` se saldan al conciliar la factura, no aquí). Corre ANTES de la
-  // IA por lo mismo que el match: lo que un plan reclama ya queda categorizado y revisado.
   runInstallments?: (userId: string, externalIds: string[]) => Promise<number>
-  // Categorización IA best-effort de lo importado no interno (una falla no revierte nada), en hasta
-  // `maxPages` páginas de pendientes.
   categorize?: (userId: string, maxPages: number) => Promise<number>
-  // Notificación push de lo que entró SOLO por correo (best-effort, después de categorizar para
-  // que el usuario abra la app con el movimiento ya clasificado).
   notify?: (userId: string, movements: NotifiableMovement[]) => Promise<void>
-  // El tope global que sigue al ingreso se alinea con lo importado (abonos, gastos del período
-  // anterior, vínculos a recurrentes o cuotas). Best-effort: no falla la sincronización.
   followIncome?: (userId: string) => Promise<void>
   notifyConnectionError?: (userId: string, message: PushMessage) => Promise<void>
-  // La persona pidió borrar sus datos: mientras espera, no se lee su correo.
   isPaused?: (userId: string) => Promise<boolean>
-  // Escaneos en curso o recién terminados, por vínculo. Sin él cada llamada relee el buzón.
   scans?: ScanCache
 }
 
 type ScanWindow = { since: Date; parsed: ParsedEmail[] }
-// El avance es un objeto compartido: la lectura lo actualiza y cada consulta de la pantalla lo mira.
 type RunningScan = { window: Promise<ScanWindow>; progress: { current: ReadProgress | null } }
 export type ScanCache = Map<string, RunningScan>
 
@@ -231,9 +191,7 @@ function registryOf(deps: { registry?: BankEmailRegistry }): BankEmailRegistry {
   return deps.registry ?? BANK_EMAIL_REGISTRY
 }
 
-// --- Helpers de ventana y mapeo ---
 
-// Primer día del mes calendario actual (UTC), inicio de la carga inicial y fallback de sync.
 export function firstDayOfMonth(now: Date): Date {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
 }
@@ -266,8 +224,6 @@ async function requireMailbox(
   return mailbox
 }
 
-// Resuelve el instrumento/bucket de un evento contra los instrumentos confirmados. Null = sin
-// mapeo inequívoco (se omite; nunca se adivina). Exportado para tests.
 export function resolveEventTarget(
   event: EmailEvent,
   accounts: EmailStoredAccount[],
@@ -300,8 +256,6 @@ export function resolveEventTarget(
     return bucket ? { accountId: matches[0].id, bucketId: bucket.id } : null
   }
 
-  // Pago de la línea: sale de la caja de la corriente (cargo `overdraft_payment`), igual que lo trae
-  // la cartola; la proyección baja caja y línea a la vez. Sin caja no hay dónde cargarlo: se omite.
   if (event.paymentTarget === "overdraft") {
     const target = resolveChecking(event, accounts)
     const cash = target && bucketOf(target.id, "cash")
@@ -321,7 +275,6 @@ export function resolveEventTarget(
         ? "credit_international"
         : "credit_national"
     const bucket = bucketOf(matches[0].id, kind, event.amount.currency)
-    // Compra sin cupo declarado en esa moneda → sin mapeo (el usuario debe agregar el cupo).
     return bucket ? { accountId: matches[0].id, bucketId: bucket.id } : null
   }
 
@@ -331,8 +284,6 @@ export function resolveEventTarget(
   return { accountId: target.id, bucketId: cash?.id ?? null }
 }
 
-// Cuenta corriente cuyo ref coincide (por número completo o últimos 4). Con cero o más de una
-// coincidencia devuelve null (ambigüedad = omitir).
 function resolveCheckingByRef(
   ref: string,
   accounts: EmailStoredAccount[]
@@ -348,9 +299,6 @@ function resolveChecking(
   event: EmailEvent,
   accounts: EmailStoredAccount[]
 ): EmailStoredAccount | null {
-  // "Tu cuenta principal": el correo no la numera, así que solo se resuelve si el vínculo tiene UNA
-  // cuenta corriente. Con cero o varias se omite el movimiento — elegir una sería escribir el gasto
-  // en la cuenta equivocada.
   if (event.instrument?.kind === "primary_checking") {
     const checking = accounts.filter((a) => a.accountType === "checking")
     return checking.length === 1 ? checking[0] : null
@@ -359,8 +307,6 @@ function resolveChecking(
   return resolveCheckingByRef(event.instrument.ref, accounts)
 }
 
-// Pata de caja de un pago de tarjeta: la cuenta corriente de origen (por ref) y su bucket `cash`.
-// Null si la cuenta no está confirmada (ambigüedad ⇒ se omite el pago completo).
 function resolveCashLeg(
   ref: string,
   accounts: EmailStoredAccount[],
@@ -374,43 +320,28 @@ function resolveCashLeg(
   return { accountId: target.id, bucketId: cash?.id ?? null }
 }
 
-// INVARIANTE, vale para CUALQUIER banco: un correo bancario nunca crea un ingreso. Del correo solo
-// sale el gasto (`expense`); toda entrada de dinero — abono recibido, pago de tarjeta o de línea —
-// es ajuste de saldo interno. El correo no distingue un sueldo de una devolución entre amigos, y
-// adivinarlo inflaría el presupuesto con plata que no es ingreso. Los ingresos se declaran en el
-// módulo de Ingresos, que es independiente del banco. Por eso `EmailEventKind` no tiene una variante
-// de ingreso: la regla es estructural, no una decisión por banco.
 function isInternalEvent(event: EmailEvent): boolean {
   return event.kind !== "expense"
 }
 
-// Tipo de interno de un aviso: el pago de la línea es `overdraft_payment`; el de tarjeta (sus dos
-// patas), `card_payment`.
 function internalKindOf(event: EmailEvent): InternalKind | null {
   if (!isInternalEvent(event)) return null
   return event.paymentTarget === "overdraft" ? "overdraft_payment" : "card_payment"
 }
 
-// El pago de la línea es un cargo en la caja; el resto de los internos del correo, un abono.
-// Exportado para tests (como las dos proyecciones de abajo).
 export function directionOf(event: EmailEvent): Direction {
   return isInternalEvent(event) && event.paymentTarget !== "overdraft"
     ? "credit"
     : "debit"
 }
 
-// --- OAuth: alta / reconexión del BUZÓN ---
 
 export type ConnectMailboxInput = {
-  emailProvider: string // clave del proveedor por el que se autorizó (viene del estado OAuth firmado)
+  emailProvider: string
   emailAddress: string
   refreshToken: string
 }
 
-// Tras el intercambio OAuth: crea el buzón o, si ese correo ya estaba autorizado, rota el token y lo
-// reactiva SIN borrar datos (caso reauth_required). Los bancos que alimenta no se tocan.
-//
-// El mismo texto de dirección en otro proveedor no autoriza a trasladar sus vínculos.
 export async function connectMailbox(
   deps: Pick<EmailConnectionDeps, "mailboxes">,
   userId: string,
@@ -426,7 +357,6 @@ export async function connectMailbox(
       ...(existing.emailProvider !== input.emailProvider && {
         deltaLink: null, subscriptionId: null, subscriptionExpiresAt: null,
       }),
-      // Una baja de la misma dirección en otro perfil pudo detener el watch de Gmail.
       ...(input.emailProvider === "gmail" && { subscriptionExpiresAt: null }),
       emailProvider: input.emailProvider,
       refreshToken: input.refreshToken,
@@ -444,7 +374,6 @@ export async function connectMailbox(
   return { mailbox, reconnected: false }
 }
 
-// --- Agregar un banco a un buzón ya autorizado (sin OAuth nuevo) ---
 
 export type AddBankLinkInput = {
   mailboxId: string
@@ -465,14 +394,12 @@ export async function addBankLink(
   await requireMailbox(deps, userId, input.mailboxId)
 
   const existing = await deps.links.listByUser(userId)
-  // Mismo banco en ESTE buzón: el enrutado por remitente no tendría cómo decidir a cuál imputar.
   if (
     existing.some(
       (l) => l.mailboxId === input.mailboxId && l.bankProvider === bank.key
     )
   )
     throw new BankAlreadyLinkedError(bank.name)
-  // Mismo banco en OTRO buzón: se permite, pero necesita etiqueta para distinguirlos a la vista.
   const label = input.label?.trim() || null
   if (existing.some((l) => l.bankProvider === bank.key) && !label)
     throw new BankLabelRequiredError(bank.name)
@@ -493,7 +420,6 @@ export async function addBankLink(
   }
 }
 
-// Nombre visible del banco: el del catálogo más su etiqueta ("Banco de Chile Empresa").
 export function bankDisplayName(
   bankName: string,
   label: string | null
@@ -501,7 +427,6 @@ export function bankDisplayName(
   return label ? `${bankName} ${label}` : bankName
 }
 
-// --- Escaneo inicial (sin persistir) ---
 
 export type ScanResult = EmailScanSummary & {
   conflicts?: Awaited<ReturnType<typeof findConflicts>>
@@ -518,24 +443,8 @@ function monthsBefore(date: Date, months: number): Date {
   )
 }
 
-// Ventana del escaneo inicial: desde el día 1 (UTC) del mes de hace SCAN_LOOKBACK_MONTHS meses
-// hasta el instante del vínculo. Conectar el 14 de julio trae desde el 1 de abril: la persona parte
-// con tres meses de historia y no solo con el mes en curso.
-//
-// Respaldo para un banco poco usado: si esos meses no traen ningún movimiento, se busca el último
-// aviso anterior (hasta FALLBACK_MONTHS antes del vínculo) y la ventana arranca en su mes, mes a mes
-// hacia atrás mientras lo encontrado no produzca movimientos (un remitente también manda
-// marketing). Sin eso el escaneo vendría vacío y no habría instrumentos que confirmar.
-//
-// Ambos use-cases del setup la comparten: si cada uno la calculara por su lado, la confirmación
-// podría importar un rango distinto del que el usuario revisó.
 const FALLBACK_MONTHS = 6
 
-// Leer tres meses de Gmail puede tomar minutos por su cuota. Quien vuelve a consultar se une al
-// escaneo en curso (dos a la vez competirían por la cuota) y la confirmación usa lo ya leído. Solo
-// guarda avisos parseados, nunca cuerpos. Un escaneo fallido se olvida al avisarlo para poder reintentar.
-// ponytail: en memoria del proceso; tras un reinicio o 30 min la confirmación relee y con muchos avisos
-// puede pasar los 125 s de Cloudflare. Si ocurre, o con varias réplicas, llevarlo a la base.
 const SCAN_TTL_MS = 30 * 60_000
 const SCAN_ERROR_TTL_MS = 60_000
 
@@ -560,15 +469,12 @@ function sharedScan(
     const forget = () => { if (scans.get(key) === scan) scans.delete(key) }
     window.then(
       () => { setTimeout(forget, SCAN_TTL_MS).unref() },
-      // La falla espera a la próxima consulta: si se olvidara aquí, esa consulta releería el buzón
-      // y la persona nunca vería el error.
       () => { setTimeout(forget, SCAN_ERROR_TTL_MS).unref() }
     )
   }
   return scan
 }
 
-// Entrega una falla una sola vez: olvidarla al entregarla permite reintentar.
 async function deliverScan<T>(
   deps: Pick<EmailConnectionDeps, "scans">,
   link: EmailBankLinkWithMailbox,
@@ -594,7 +500,6 @@ function sharedScanWindow(
 
 export type PendingScan = { pending: true; progress: ReadProgress | null }
 
-// Espera la lectura hasta `waitMs`. Si no terminó, responde en qué va (null = buscando los avisos).
 export async function pollEmailScan(
   deps: Parameters<typeof scanEmailCandidates>[0],
   userId: string,
@@ -629,9 +534,8 @@ async function resolveScanWindow(
   let { since, parsed } = window
   while (!parsed.some((p) => p.ok)) {
     const until = new Date(since.getTime() - 1)
-    onProgress(null) // vuelve a buscar, más atrás
+    onProgress(null)
     const last = await deps.mail.lastMessageDate(mailboxId, bank.senders, floor, until)
-    // Nada que produzca movimientos ni siquiera más atrás: la ventana de 3 meses, tal cual.
     if (!last) return window
     since = firstDayOfMonth(last)
     parsed = [...(await parseBankMonth(deps, mailboxId, bank, since, until, onProgress)), ...parsed]
@@ -639,13 +543,6 @@ async function resolveScanWindow(
   return { since, parsed }
 }
 
-// Correos de ESTE banco en la ventana, ya parseados. Los de otro banco del mismo buzón no son
-// candidatos suyos ni cuentan como omitidos.
-//
-// El filtro por remitentes viaja al proveedor: pedir el mes entero y descartar en memoria significa
-// descargar miles de correos con sus cuerpos para quedarse con un puñado, y eso es lo que dejaba el
-// escaneo colgado en buzones con volumen. El enrutado se vuelve a aplicar acá igual, porque el
-// proveedor puede no soportar el filtro y devolver de más.
 async function parseBankMonth(
   deps: Pick<EmailConnectionDeps, "mail" | "registry">,
   mailboxId: string,
@@ -695,8 +592,6 @@ export async function scanEmailCandidates(
   }
 }
 
-// Un mensaje puede llegar por más de una página del delta. Una identidad
-// contradictoria no autoriza elegir una de dos cuentas ni proyectar importes.
 function uniqueEmailEvents(parsed: ParsedEmail[]): EmailEvent[] {
   const byId = new Map<string, EmailEvent | null>()
   for (const result of parsed) {
@@ -725,19 +620,18 @@ function uniqueEmailEvents(parsed: ParsedEmail[]): EmailEvent[] {
     .sort((a, b) => a.receivedAt.getTime() - b.receivedAt.getTime())
 }
 
-// --- Confirmación: crear instrumentos + snapshot + importar el mes (atómico) ---
 
 export type EmailSnapshotInput = {
   snapshotAt: Date
   checking: {
-    ref: string // número de cuenta o últimos 4 (dígitos)
-    cash: Money // saldo propio disponible CLP
-    overdraft: { limit: Money; used: Money } | null // opcional: sin sobregiro no se inventa bucket
+    ref: string
+    cash: Money
+    overdraft: { limit: Money; used: Money } | null
   } | null
   cards: {
     last4: string
-    national: { limit: Money; used: Money } | null // CLP
-    international: { limit: Money; used: Money } | null // USD
+    national: { limit: Money; used: Money } | null
+    international: { limit: Money; used: Money } | null
   }[]
 }
 
@@ -746,7 +640,7 @@ export type ConfirmResult = {
   accounts: number
   cards: number
   movements: number
-  skipped: number // omitidos: sin datos o sin mapeo inequívoco
+  skipped: number
 }
 
 export async function confirmEmailSetup(
@@ -773,7 +667,6 @@ export async function confirmEmailSetup(
   const scanUntil =
     link.createdAt.getTime() <= now.getTime() ? link.createdAt : now
 
-  // Instrumentos y buckets desde el snapshot ingresado (available = limit − used).
   const accounts: EmailAccountDef[] = []
   if (input.checking) {
     const ref = input.checking.ref.replace(/\D/g, "")
@@ -854,21 +747,14 @@ export async function confirmEmailSetup(
     })
   }
 
-  // Releer la MISMA ventana que vio el usuario en el escaneo (refrescar obliga a reescanear; no hay
-  // modelo de borradores). Se recalcula, no se guarda: parte del mismo `scanUntil`, que no cambia.
-  // En Gmail el perfil da el cursor actual, no uno retroactivo. Tomarlo antes de
-  // releer cierra también la ventana en que se completaron los saldos.
   const gmail = link.mailbox.emailProvider === "gmail"
   const initialCursor = gmail && !link.mailbox.deltaLink
     ? await deps.mail.startDelta(link.mailboxId, now)
     : link.mailbox.deltaLink
-  // Copia: abajo se agregan avisos y el escaneo es compartido.
   const parsed = [...(await sharedScanWindow(deps, link, now)).parsed]
   if (gmail && now > scanUntil)
     parsed.push(...await parseBankMonth(deps, link.mailboxId, bank, scanUntil, new Date()))
 
-  // Mapeo evento → cuenta/bucket confirmados, usando claves temporales (los ids reales nacen en la
-  // transacción de confirmSetup). La proyección solo considera eventos POSTERIORES al snapshot.
   const stored = toStoredForMapping(accounts)
   const otherLinks = (await deps.store.listActiveLinks?.(userId) ?? [])
     .filter(other => other.bankProvider === bank.key && other.id !== link.id)
@@ -881,7 +767,7 @@ export async function confirmEmailSetup(
   const events = uniqueEmailEvents(parsed)
   skipped += parsed.length - events.length
 
-  const projected = new Map<string, EmailBucketDef>() // key: accountKey + kind
+  const projected = new Map<string, EmailBucketDef>()
   for (const acc of accounts)
     for (const b of acc.buckets) projected.set(`${acc.key}:${b.kind}`, b)
 
@@ -895,8 +781,6 @@ export async function confirmEmailSetup(
       skipped++
       continue
     }
-    // Pago de tarjeta: la pata de caja (cuenta de origen) debe resolver también, o se omite el pago
-    // completo (nunca medio pago).
     let cashTarget: { accountId: string; bucketId: string | null } | null = null
     if (event.cashLeg) {
       cashTarget = resolveCashLeg(
@@ -909,16 +793,13 @@ export async function confirmEmailSetup(
         continue
       }
     }
-    // Los movimientos del mes hasta el snapshot NO se re-descuentan de los saldos ingresados. Se
-    // compara con el instante de recepción del correo (precisión real), no con la fecha de día.
     const posterior = event.receivedAt.getTime() > input.snapshotAt.getTime()
-    // Con dos patas, cada movimiento lleva su externalId sufijado para ser único e idempotente.
     const debtExternalId = event.cashLeg
       ? `${event.externalId}:card`
       : event.externalId
     movements.push({
-      accountKey: target.accountId, // en el mapeo temporal, accountId === key
-      bucketKind: target.bucketId as BucketKind | null, // y bucketId === kind
+      accountKey: target.accountId,
+      bucketKind: target.bucketId as BucketKind | null,
       externalId: debtExternalId,
       ...(event.destination && { destination: event.destination }),
       bankReceivedAt: event.receivedAt,
@@ -954,7 +835,6 @@ export async function confirmEmailSetup(
     }
   }
 
-  // Vuelca la proyección final a los buckets/saldos que se persisten.
   for (const acc of accounts) {
     acc.buckets = acc.buckets.map(
       (b) => projected.get(`${acc.key}:${b.kind}`) ?? b
@@ -974,10 +854,8 @@ export async function confirmEmailSetup(
     movements,
   })
   skipped += ambiguous
-  deps.scans?.delete(scanKey(link)) // ya importado: no dejar los avisos en memoria
+  deps.scans?.delete(scanKey(link))
 
-  // Estado delta desde AHORA (el mes ya quedó importado) + suscripción webhook best-effort. Ambos
-  // son del buzón: si otro banco del mismo buzón ya los dejó listos, esto solo los refresca.
   const mailbox = link.mailbox
   let deltaLink = initialCursor
   let subscriptionId = mailbox.subscriptionId
@@ -1006,21 +884,15 @@ export async function confirmEmailSetup(
     lastSyncedAt: now,
     lastError,
   })
-  // bankId, status y snapshot ya quedaron dentro de la transacción de confirmSetup.
   await deps.links.update(link.id, {
     skippedCount: link.skippedCount + skipped,
   })
 
-  // Categorización IA best-effort (solo no internos; una falla no revierte la importación).
-  // ponytail: tope de 3 páginas de 500 (1.500 movimientos, ~2 min si OpenAI se cuelga) para la carga
-  // inicial de 3 meses; lo que sobre queda pendiente para «Categorizar» o la próxima sincronización.
   if (deps.categorize) await deps.categorize(userId, 3).catch(() => {})
 
   return { ...result, skipped }
 }
 
-// Identidad externa de una cuenta importada: incluye el banco, porque dos bancos pueden tener el
-// mismo número de cuenta o los mismos últimos 4 y el unique es por usuario.
 export function accountExternalId(
   bankKey: string,
   kind: "acct" | "card",
@@ -1029,7 +901,6 @@ export function accountExternalId(
   return `email:${bankKey}:${kind}:${ref}`
 }
 
-// Mapeo temporal: usa key/kind como ids para reutilizar resolveEventTarget antes de persistir.
 function toStoredForMapping(accounts: EmailAccountDef[]): {
   accounts: EmailStoredAccount[]
   buckets: EmailStoredBucket[]
@@ -1056,7 +927,6 @@ function toStoredForMapping(accounts: EmailAccountDef[]): {
   }
 }
 
-// Aplica un evento a la proyección en memoria de los buckets de una cuenta (por clave temporal).
 export function applyEventToProjection(
   projected: Map<string, EmailBucketDef>,
   accountKey: string,
@@ -1101,8 +971,6 @@ export function applyEventToProjection(
   }
 }
 
-// Pata de caja de un pago de tarjeta sobre la proyección temporal: débito CLP a la corriente de
-// origen (consume caja; el exceso va al sobregiro, igual que un cargo).
 function applyCashDebitToProjection(
   projected: Map<string, EmailBucketDef>,
   accountKey: string,
@@ -1117,13 +985,12 @@ function applyCashDebitToProjection(
     projected.set(`${accountKey}:overdraft`, { ...overdraft, ...res.overdraft })
 }
 
-// --- Sincronización incremental (delta / webhook / refresco manual) ---
 
 export type EmailSyncResult = {
   imported: number
   created: number
-  skipped: number // correos de un banco vinculado que no pudieron convertirse en movimiento
-  discarded: number // correos que ningún banco vinculado a este buzón reclama
+  skipped: number
+  discarded: number
 }
 
 function mergeMessages(messages: BankEmailMessage[], extra: BankEmailMessage[]) {
@@ -1131,16 +998,12 @@ function mergeMessages(messages: BankEmailMessage[], extra: BankEmailMessage[]) 
   return messages.concat(extra.filter(message => !seen.has(message.id)))
 }
 
-// Una pasada por BUZÓN: trae los mensajes nuevos una sola vez y los reparte entre sus vínculos según
-// el banco que el enrutado les atribuya.
 export async function syncMailbox(
   deps: EmailConnectionDeps,
   mailboxId: string,
   opts: {
     now?: Date
     messages?: BankEmailMessage[]
-    // Releer avisos que antes no reconocíamos. Gmail también completa su historial
-    // pendiente porque puede funcionar sin Pub/Sub ni sincronización programada.
     reprocessSince?: Date
   } = {}
 ): Promise<EmailSyncResult> {
@@ -1148,7 +1011,6 @@ export async function syncMailbox(
   if (!mailbox)
     throw new EmailConnectionNotFoundError("No existe ese correo conectado")
   if (mailbox.status === "reauth_required") throw new EmailReauthRequiredError()
-  // Sin avanzar el cursor: si cancela, la próxima lectura trae lo que llegó en la espera.
   if (await deps.isPaused?.(mailbox.userId))
     return { imported: 0, created: 0, skipped: 0, discarded: 0 }
   const links = deps.store.listActiveLinks
@@ -1158,7 +1020,6 @@ export async function syncMailbox(
   const senders = [...new Set(links.flatMap(l => bankByKey(l.bankProvider, registryOf(deps)).senders))]
   const recovery = links.filter(l => l.mailboxId === mailboxId && l.replaySince)
 
-  // Mensajes nuevos: los inyectados (webhook ya los trajo de Graph) o el delta guardado.
   let messages: BankEmailMessage[]
   let deltaLink = mailbox.deltaLink
   const gmail = mailbox.emailProvider === "gmail"
@@ -1170,8 +1031,6 @@ export async function syncMailbox(
       messages = opts.messages
     } else if (opts.reprocessSince && !gmail) {
       if (recovery.length && !deltaLink) deltaLink = await deps.mail.startDelta(mailboxId, now)
-      // Acotado a los remitentes de los bancos vinculados: releer el buzón entero para rescatar
-      // unos pocos avisos serían miles de correos con cuerpo.
       messages = senders.length
         ? await deps.mail.listMessagesSince(
             mailbox.id,
@@ -1191,23 +1050,18 @@ export async function syncMailbox(
         }
       } catch (error) {
         if (!(error instanceof EmailDeltaExpiredError)) throw error
-        // Capturar primero evita perder correos entre la relectura y el nuevo cursor.
         deltaLink = await deps.mail.startDelta(mailbox.id, now)
-        // lastSyncedAt también avanza con webhooks; no garantiza que el delta esté al día.
         messages = senders.length
           ? await deps.mail.listMessagesSince(mailbox.id, fallbackSince, undefined, senders)
           : []
       }
     } else {
-      // Sin estado delta (caso borde): releer desde la última sync o el inicio del mes.
       const since = gmail ? fallbackSince : mailbox.lastSyncedAt ?? firstDayOfMonth(now)
       deltaLink = await deps.mail.startDelta(mailbox.id, now)
       messages = senders.length
         ? await deps.mail.listMessagesSince(mailbox.id, since, undefined, senders)
         : []
     }
-    // El destino pudo avanzar su cursor antes del traslado. La recuperación persiste
-    // hasta completar todas las escrituras, incluso si falló el primer intento.
     for (const link of recovery) {
       if (opts.reprocessSince && opts.reprocessSince <= link.replaySince!) continue
       const bank = bankByKey(link.bankProvider, registryOf(deps))
@@ -1239,7 +1093,6 @@ export async function syncMailbox(
   const created: string[] = []
   const notifiable: NotifiableMovement[] = []
   const run = async (store = deps.store) => {
-    // Un cambio de buzón durante la descarga no autoriza a importar desde el origen anterior.
     const current = await store.listActiveLinks?.(mailbox.userId) ?? links
     const timeline: { link: EmailBankLink; event: EmailEvent }[] = []
     for (const [bank, batch] of batches) {
@@ -1291,7 +1144,6 @@ export async function syncMailbox(
     await deps.links.update(link.id, { skippedCount: link.skippedCount + count })
   }
 
-  // La importación ya terminada se conserva aunque falle la renovación del webhook.
   let subscriptionId = mailbox.subscriptionId
   let subscriptionExpiresAt = mailbox.subscriptionExpiresAt
   let renewalError: unknown = null
@@ -1316,7 +1168,6 @@ export async function syncMailbox(
     subscriptionId,
     subscriptionExpiresAt,
     lastSyncedAt: now,
-    // Un reproceso vuelve a ver los mismos correos ajenos: sumarlos otra vez falsearía el contador.
     discardedCount:
       mailbox.discardedCount + (opts.reprocessSince ? 0 : discarded),
   })
@@ -1324,18 +1175,12 @@ export async function syncMailbox(
   else await deps.mailboxes.updateIfState(mailbox.id, mailbox, { status: "active", lastError: null })
 
   if (created.length > 0) {
-    // Plantilla > IA: el match corre primero y deja categorizado y revisado lo que reclama.
-    // Cuotas antes que recurrentes: un pago de crédito ya enganchado a su plan no debe
-    // conciliar además una recurrente del mismo monto y cuenta.
     if (deps.runInstallments)
       await deps.runInstallments(mailbox.userId, created).catch(() => {})
     if (deps.matchRecurring)
       await deps.matchRecurring(mailbox.userId, created).catch(() => {})
-    // Después de los matches: un abono que reclama una recurrente o cuota ya no es adicional.
     if (deps.followIncome) await deps.followIncome(mailbox.userId).catch(() => {})
-    // Una sincronización trae pocos movimientos: una página alcanza.
     if (deps.categorize) await deps.categorize(mailbox.userId, 1).catch(() => {})
-    // Solo lo que el usuario NO registró a mano y no es un traspaso interno merece notificación.
     if (deps.notify && notifiable.length > 0)
       await deps.notify(mailbox.userId, notifiable).catch(() => {})
   }
@@ -1343,7 +1188,6 @@ export async function syncMailbox(
   return { imported, created: created.length, skipped, discarded }
 }
 
-// Refresco manual: sincroniza todos los buzones del usuario.
 export async function syncUserMailboxes(
   deps: EmailConnectionDeps,
   userId: string,
@@ -1360,7 +1204,6 @@ export async function syncUserMailboxes(
   }
   let firstFailure: unknown
   for (const mailbox of mailboxes) {
-    // Un correo que exige reconectar no debe bloquear los otros buzones del usuario.
     if (mailbox.status === "reauth_required") continue
     try {
       const res = await syncMailbox(deps, mailbox.id, opts)
@@ -1376,7 +1219,6 @@ export async function syncUserMailboxes(
   return total
 }
 
-// Importa los mensajes de UN banco sobre los instrumentos de su vínculo.
 async function importIntoLink(
   deps: EmailConnectionDeps,
   link: EmailBankLink,
@@ -1398,7 +1240,6 @@ async function importIntoLink(
       skipped++
       continue
     }
-    // Pago de tarjeta: la pata de caja debe resolver también, o se omite el pago completo.
     let cashTarget: { accountId: string; bucketId: string | null } | null = null
     if (event.cashLeg) {
       cashTarget = resolveCashLeg(event.cashLeg.ref, accounts, buckets)
@@ -1459,11 +1300,7 @@ async function importIntoLink(
   )
   skipped += ambiguousExternalIds.length
 
-  // Proyección: SOLO movimientos nuevos y posteriores al snapshot vigente mueven los buckets
-  // (reprocesos por webhook/delta no descuentan dos veces).
   const reconciledAt = link.lastBalanceReconciledAt?.getTime() ?? 0
-  // Los créditos internos del lote ya se escribieron en esta transacción.
-  // Si el destino también tiene cargos, proyectarlos sobre su caja actual.
   const current = ownExternalIds.length
     ? (await deps.store.listInstruments(link.bankId!)).buckets
     : buckets
@@ -1473,15 +1310,12 @@ async function importIntoLink(
   for (const mov of resolved) {
     const event = byExternalId.get(mov.externalId)
     if (!event) continue
-    // Solo nuevos y recibidos DESPUÉS del snapshot vigente mueven la proyección.
     if (
       !createdSet.has(mov.externalId) ||
       event.receivedAt.getTime() <= (buckets.find(b => b.id === mov.bucketId)?.reconciledAt?.getTime() ?? reconciledAt) ||
       (buckets.find(b => b.id === mov.bucketId)?.reconciledAt && mov.date.toISOString().slice(0,10) < todayKey(buckets.find(b => b.id === mov.bucketId)!.reconciledAt!))
     )
       continue
-    // Pata de caja del pago de tarjeta: débito a la corriente de origen; el resto (incl. la pata de
-    // deuda) usa la proyección del evento.
     if (event.cashLeg && mov.externalId === `${event.externalId}:cash`) {
       applyCashDebitToStoredBuckets(
         bucketById,
@@ -1579,8 +1413,6 @@ export function applyEventToStoredBuckets(
   }
 }
 
-// Pata de caja de un pago de tarjeta sobre los buckets persistidos: débito CLP a la corriente de
-// origen (consume caja; el exceso va al sobregiro).
 function applyCashDebitToStoredBuckets(
   bucketById: Map<string, EmailStoredBucket>,
   accountId: string,
@@ -1657,7 +1489,6 @@ export async function syncWebhookMessages(deps: EmailConnectionDeps, mailbox: Em
       const message = await deps.mail.fetchMessage(mailbox.id, id)
       if (message) messages.push(message)
     }
-    // También limpia un error previo si el mensaje ya no existe.
     await syncMailbox(deps, mailbox.id, { messages })
   } catch (error) {
     await markSyncError(deps, mailbox, error)
@@ -1665,10 +1496,7 @@ export async function syncWebhookMessages(deps: EmailConnectionDeps, mailbox: Em
   }
 }
 
-// --- Desconexión segura ---
 
-// Desconecta UN banco: deja de leer sus avisos y oculta sus cuentas, sin borrar movimientos. Los
-// demás bancos del buzón siguen vivos; si era el último, el buzón se va con su suscripción y su token.
 export async function disconnectBankLink(
   deps: Pick<
     EmailConnectionDeps,
@@ -1684,9 +1512,6 @@ export async function disconnectBankLink(
   if (remaining.length === 0) await removeMailbox(deps, link.mailboxId)
 }
 
-// Igual que la anterior, pero identificando el banco por su id en los datos del usuario. La UI de
-// una cuenta conoce su banco, no el vínculo que lo alimenta: pedirle el vínculo la obligaría a
-// cruzar el estado de la conexión por su cuenta.
 export async function disconnectBankById(
   deps: Pick<
     EmailConnectionDeps,
@@ -1705,7 +1530,6 @@ export async function disconnectBankById(
   await disconnectBankLink(deps, userId, link.id)
 }
 
-// Desconecta un buzón completo: equivale a desconectar todos sus bancos.
 export async function disconnectMailbox(
   deps: Pick<
     EmailConnectionDeps,
@@ -1735,20 +1559,18 @@ async function removeMailbox(
   deps: Pick<EmailConnectionDeps, "mailboxes" | "mail">,
   mailboxId: string
 ): Promise<void> {
-  // Best-effort: si Microsoft falla, igual se borra local (el usuario no queda atascado).
   await deps.mail.deleteSubscription(mailboxId).catch(() => {})
   await deps.mailboxes.delete(mailboxId)
 }
 
-// --- Vista de estado para la UI (sin tokens ni contenido de correo) ---
 
 export type EmailBankLinkDTO = {
   instruments: { kind: "checking" | "credit_card"; last4: string }[]
   suggestedMailboxId: string | null
   id: string
   bankProvider: string
-  bankId: string | null // banco creado por este vínculo; null mientras está en setup
-  bankName: string // nombre del catálogo + etiqueta
+  bankId: string | null
+  bankName: string
   label: string | null
   pendingSetup: boolean
   skippedCount: number
@@ -1757,7 +1579,7 @@ export type EmailBankLinkDTO = {
 
 export type EmailMailboxDTO = {
   id: string
-  emailProvider: string // clave; el nombre visible lo resuelve la UI con la lista de /status
+  emailProvider: string
   emailAddress: string
   status: string
   lastSyncedAt: string | null
@@ -1769,7 +1591,6 @@ export type EmailMailboxDTO = {
 
 export type EmailConnectionViewDTO = {
   mailboxes: EmailMailboxDTO[]
-  // Bancos del catálogo que este usuario todavía puede agregar, por buzón.
   availableBanks: { key: string; name: string }[]
 }
 

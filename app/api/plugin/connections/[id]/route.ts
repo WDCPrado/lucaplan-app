@@ -18,7 +18,6 @@ export async function DELETE(
     return Response.json({ error: "No autorizado." }, { status: 401 })
   try {
     const { origin } = getPluginConfig()
-    // Las cookies solo autorizan mutaciones iniciadas desde el origen canónico de Luca Plan.
     if (
       request.headers.get("origin") !== origin ||
       request.headers.get("sec-fetch-site") === "cross-site"

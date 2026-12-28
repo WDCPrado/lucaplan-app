@@ -21,10 +21,9 @@ test("el total del día suma abonos, resta cargos y usa el equivalente en pesos 
     mov(20_000, { direction: "credit" }),
     mov(5_000),
     mov(10, { currency: "USD", amountClp: 9_500 }),
-    mov(700_000, { isInternal: true }), // ajuste de saldo: no es gasto ni ingreso
+    mov(700_000, { isInternal: true }),
   ])
   assert.equal(real, esperado)
-  // Sin equivalente en pesos no se muestra una suma incompleta.
   assert.equal(netTotal([mov(5_000), mov(10, { currency: "USD" })]), null)
 })
 

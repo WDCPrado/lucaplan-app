@@ -111,7 +111,6 @@ import {
   searchPluginTransactions,
 } from "./finance-search.ts"
 
-// Misma composición que la app; excluye deliberadamente lectores y categorizadores IA.
 const deps = {
   accounts: accountRepository,
   banks: bankRepository,
@@ -133,12 +132,9 @@ const deps = {
   incomeSources: incomeSourceRepository,
 }
 
-// Escritura que mueve el ingreso del plan: el tope igualado al ingreso la sigue en los dos modos
-// (ver follow-income).
 const follow = async <T>(userId: string, mutate: () => Promise<T>) =>
   (await followIncome(deps, userId, mutate, { allModes: true })).result
 
-// Confirmación de borrado de cuenta: hash del estado y firma con el secreto del servidor.
 const deletionDeps = {
   manualAccounts: manualAccountRepository,
   hash: (input: string) => createHash("sha256").update(input).digest("hex"),
@@ -165,9 +161,6 @@ export function pluginJson(value: unknown): PluginJsonValue {
   throw new Error("Resultado no serializable")
 }
 
-// Todo id de entrada debe ser del usuario, también los relacionados (destino de un movimiento,
-// cuenta de una fuente…). Los casos de uso validan su recurso principal; aquí se cubren todos con
-// el nombre del campo, antes de cualquier escritura.
 async function ownedReferences(userId: string, input: Record<string, unknown>) {
   const owned = async (
     field: string,
@@ -179,7 +172,6 @@ async function ownedReferences(userId: string, input: Record<string, unknown>) {
     if (!found || found.userId !== userId) throw new PluginReferenceError(field)
   }
   await owned("accountId", (id) => deps.accounts.findById(id))
-  // Algunas altas históricas no validaban categoría: el boundary del plugin sí lo exige.
   await owned("categoryId", (id) => deps.categories.findById(id))
   await owned("transactionId", (id) => deps.transactions.findById(id))
   await owned("planId", (id) => deps.installments.findById(id))
@@ -190,7 +182,6 @@ async function ownedReferences(userId: string, input: Record<string, unknown>) {
   })
 }
 
-// Nombre único por usuario (índice de la BD): se rechaza antes de escribir con un motivo claro.
 async function assertCategoryNameFree(
   userId: string,
   name: string,
@@ -277,9 +268,7 @@ const handlers: Handlers = {
     if (!Number.isFinite(changedDate.getTime()) ||
         changedDate.toISOString().slice(0, 10) !== input.date)
       throw new PluginRejection("Fecha inválida")
-    // Otra fecha ya no es la que conciliaba la cartola: se borra la conciliación (WDC-123).
     const dateChanged = tx.date.toISOString().slice(0, 10) !== input.date
-    // Otra fecha puede llevarlo a otro período: el tope que sigue al ingreso se alinea.
     const updated = await follow(userId, () => prisma.transaction.updateMany({
       where: { id: tx.id, userId, externalId: null, origin: { notIn: ["email", "statement"] },
         installmentItemId: null, recurringTemplateId: null },
@@ -528,7 +517,6 @@ export const pluginFinanceExecutor = {
     args: Record<string, unknown>
   ): Promise<PluginJsonValue> {
     await ownedReferences(actor.userId, args)
-    // El runner validó el esquema correspondiente antes de elegir el handler.
     const handler = handlers[name] as (
       userId: string,
       input: Record<string, unknown>,

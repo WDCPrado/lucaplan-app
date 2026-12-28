@@ -14,7 +14,6 @@ const pedido = new Date("2026-12-26T02:30:00Z")
 
 type Caso = { dias: number; cancelada: boolean; borrada: boolean }
 
-// La cuenta se borra solo si pasaron 30 días corridos completos y nadie canceló.
 function restriccionesBorrado({ dias, cancelada, borrada }: Caso) {
   const errores = []
   if (borrada && cancelada) errores.push("Borró una cuenta que se arrepintió")

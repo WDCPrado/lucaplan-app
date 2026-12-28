@@ -5,8 +5,6 @@ import { appVisibility, pollScan } from "./email-scan-poll.ts"
 
 type Paso = "sigue" | "corte" | "proxy" | "error" | "listo"
 
-// Tabla de decisión: seguir mientras el servidor lee o la conexión se corta (hasta 5 cortes
-// seguidos); terminar apenas la app responde con un resultado o con un error propio.
 function restriccionesEspera(pasos: Paso[], consultas: number) {
   const errores = []
   const vistos = pasos.slice(0, consultas)
@@ -97,7 +95,7 @@ test("Salir y volver a la app muchas veces no se toma como falta de conexión", 
   const espera = esperar(pasos, appVisibility())
   const turno = () => new Promise((resolve) => setImmediate(resolve))
   for (let i = 0; i < 8; i++) {
-    mostrar("hidden") // apaga la pantalla: la consulta se corta
+    mostrar("hidden")
     await turno()
     t.mock.timers.tick(3_000)
     await turno()

@@ -1,6 +1,3 @@
-// Conciliación de la tarjeta demo: un aviso de compra internacional que el correo trajo en pesos
-// (se corrige moneda e importe conservando el cargo) y una compra en dólares en su cupo, con su
-// equivalente presupuestario.
 import type { DemoContext } from "../1-base/cuenta-demo.ts"
 import { todayKey } from "../../../../arch/shared/today.ts"
 

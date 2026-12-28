@@ -38,7 +38,6 @@ function tx(
   }
 }
 
-// Ritmo por categoría (débito, mes calendario). `committed` = recurrentes y cuotas por cobrar.
 export const categories = [
   { name: "Supermercado", limit: 420000, used: 268450, committed: 0 },
   { name: "Comida", limit: 150000, used: 112900, committed: 0 },
@@ -86,16 +85,12 @@ export const plan = (() => {
   }
 })()
 
-// Curva del Inicio: noviembre, hoy es el día 18. Gasto de ritmo por día: sin los pagos que saldan
-// una recurrente o una cuota (el arriendo y la última cuota del notebook). Pesos fijos para que el
-// SSR y el cliente dibujen lo mismo.
 const weights = [3, 1, 0, 5, 2, 2, 4, 6, 1, 0, 3, 2, 5, 2, 1, 4, 3, 2]
 const commitmentPayments =
   recurring.filter((r) => r.paid).reduce((s, r) => s + r.amount, 0) +
   installments.filter((i) => i.paid).reduce((s, i) => s + i.monthly, 0)
 const paceSpent = plan.spent - commitmentPayments
 const wSum = weights.reduce((s, w) => s + w, 0)
-// Redondear el acumulado evita que el último punto difiera del disponible del plan.
 const accumulated = weights.map((_, i) =>
   Math.round(weightThrough(i) * paceSpent / wSum)
 )

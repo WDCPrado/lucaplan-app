@@ -1,7 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks"
 
-// La fecha de emisión es el inicio de la solicitud, no el fin de la firma: una renovación
-// concurrente que comenzó antes de revocar nunca puede producir una credencial posterior al corte.
 type PluginRequest = {
   startedAt: number
   grant?: { userId: string; clientId: string; epoch: number }

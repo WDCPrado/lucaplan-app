@@ -1,4 +1,3 @@
-// Wiring de las notificaciones push: adapters listos para inyectar en los use-cases.
 import {
   categoryRepository,
   transactionRepository,
@@ -38,26 +37,16 @@ const notifyDeps = {
   reimbursements: reimbursementReadRepository,
 }
 
-/** Deps del CRUD de umbrales (Configuración → Alertas de presupuesto). */
 export const budgetAlertDeps = { budgetAlerts: budgetAlertRepository }
 
-/** Deps de la anticipación del recordatorio de vencimientos (Configuración → Pagos por vencer). */
 export const dueReminderDeps = { dueReminder: dueReminderRepository }
 
-/** Deps del recordatorio de vencimientos (lo usa el cron `pnpm notify:due`). */
 export const notifyDueDeps = {
   ...pushDeps,
   recurring: recurringTemplateRepository,
   installments: installmentPlanRepository,
 }
 
-/**
- * Una pasada del recordatorio de vencimientos sobre TODOS los usuarios con algún dispositivo
- * suscrito. La comparten el script `pnpm notify:due` y el endpoint `/api/cron/notify-due`: el
- * scheduler del despliegue elige cuál usar, la lógica es una sola.
- *
- * `windowDays` solo se pasa para pruebas puntuales; por defecto manda lo que configuró cada persona.
- */
 export async function runDueReminders(
   windowDays?: number
 ): Promise<{ users: number; sent: number }> {
@@ -74,7 +63,6 @@ export async function runDueReminders(
   return { users: subscribed.length, sent }
 }
 
-/** Hook que el sync de correo invoca con los movimientos recién importados (best-effort). */
 export function notifyImportedForSync(
   userId: string,
   movements: NotifiableMovement[]
@@ -82,13 +70,6 @@ export function notifyImportedForSync(
   return notifyImportedMovements(notifyDeps, userId, movements)
 }
 
-/**
- * Un movimiento recién categorizado entra al presupuesto de su mes: puede cruzar un umbral, así que
- * se evalúa igual que lo importado.
- *
- * SOLO el mes en curso: clasificar historial (el triage del onboarding importa 3 meses) no es un
- * gasto nuevo, es ordenar el pasado — avisar "superaste el presupuesto de mayo" sería ruido.
- */
 export async function notifyBudgetForCategorized(
   userId: string,
   tx: Transaction

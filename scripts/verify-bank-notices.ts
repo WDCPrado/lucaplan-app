@@ -1,5 +1,3 @@
-// La consulta de avisos del banco por su entrada real: OAuth, consentimiento, POST /api/mcp y
-// PostgreSQL, con un Gmail ficticio (WDC-259). Usa la base local de checks/auth.ts, ya sembrada.
 import assert from "node:assert/strict"
 import { createHash, randomBytes } from "node:crypto"
 import { readFileSync } from "node:fs"
@@ -13,7 +11,6 @@ Object.assign(process.env, {
   BANCOCHILE_ENC_KEY: "solo-pruebas-locales-".repeat(3), GMAIL_CLIENT_ID: "cliente-ficticio", GMAIL_CLIENT_SECRET: "ficticio",
 })
 
-// --- Gmail ficticio: cada permiso abre un solo buzón ---
 const dia = (n: number) => new Date(Date.now() - n * 86_400_000)
 const civil = (d: Date) => d.toISOString().slice(0, 10)
 const abono = (id: string, de: string, monto: string) => ({
@@ -63,8 +60,6 @@ const FINANZAS = "openid offline_access finance:read"
 const resource = `${origin}/api/mcp`
 const redirect_uri = "https://client.example.com/callback"
 
-// Conecta un asistente como lo hace un cliente MCP. `acepta` es lo que la persona dejó marcado.
-// Con `registrado` reutiliza un asistente que ya estaba conectado.
 async function conectar(pide: string, acepta?: string, registrado?: string) {
   const client_id: string = registrado ?? (await (await post("/oauth2/register", {
     client_name: "Asistente de prueba", redirect_uris: [redirect_uri], grant_types: ["authorization_code", "refresh_token"],
@@ -125,7 +120,6 @@ try {
   ])
   const antes = await estado()
 
-  // --- Lo ya registrado puede pedir el permiso nuevo, sin recibirlo ---
   const previa = await conectar(FINANZAS)
   clientes.push(previa.client_id)
   const VIEJOS = ["openid", "email", "offline_access", "finance:read", "finance:write"]
@@ -137,7 +131,6 @@ try {
   const { scopes } = await prisma.oAuthClient.findUniqueOrThrow({ where: { clientId: previa.client_id } })
   assert.deepEqual(scopes, [...VIEJOS, "bank_notices:read"])
 
-  // --- El permiso se acepta aparte ---
   const sinMarcar = await conectar(`${FINANZAS} bank_notices:read`, FINANZAS)
   clientes.push(sinMarcar.client_id)
   let pedido = ""
@@ -150,8 +143,6 @@ try {
   }
   assert.equal(usados.size, 0, "sin permiso no se abre ningún correo")
 
-  // --- Con permiso: lo propio, y nada más ---
-  // La conexión anterior pide exactamente lo que le indicó el rechazo.
   const { token, client_id } = await conectar(pedido, undefined, previa.client_id)
   const { result } = await consultar(token, { type: "ingreso" })
   assert.ok(!result.isError, result.content?.[0]?.text)
@@ -166,13 +157,11 @@ try {
   const pagina = (await consultar(token, { limit: 1, offset: 1 })).result.structuredContent.result
   assert.deepEqual([pagina.items.length, pagina.total, pagina.hasMore], [1, 2, false])
 
-  // --- Entradas que intentan salir de la cuenta ---
   for (const extra of [{ accountId: ajena.account.id }, { email: "otra@example.test" }, { userId: otra.id }, { mailboxId: ajena.mailbox.id }, { from: civil(dia(120)) }])
     assert.equal((await consultar(token, extra)).result.isError, true, Object.keys(extra)[0])
   assert.deepEqual([...usados], ["permiso-demo"])
   assert.equal(await estado(), antes, "no crea movimientos ni ingresos, ni toca saldos o cursores")
 
-  // --- Constancia sin datos, tope y revocación ---
   const constancias = await prisma.pluginOperation.findMany({ where: { userId: demo.id, clientId: client_id } })
   assert.ok(constancias.some((c) => JSON.stringify(c.result) === '{"returned":2}'))
   assert.doesNotMatch(JSON.stringify(constancias), /Clienta|120000|30000|4321/)

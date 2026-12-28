@@ -3,7 +3,6 @@ import { LogoMark } from "@/components/logo-mark"
 import { LEGAL, type LegalKey } from "./legal-content"
 import styles from "./landing.module.css"
 
-// Google pide una dirección pública para estos textos en la pantalla de permiso de Gmail.
 export function LegalPage({ doc }: { doc: LegalKey }) {
   return (
     <div

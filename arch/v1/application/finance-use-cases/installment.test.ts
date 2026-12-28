@@ -1,7 +1,3 @@
-// Casos de uso de cuotas: alta (con neutralización de la compra origen y cuotas ya pagadas), los
-// dos disparadores —card CREA el movimiento, loan ADOPTA el que ya llegó—, marca manual, edición
-// y cierre del plan.
-// Corre con: node --test arch/v1/application/finance-use-cases/installment.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { isDeepStrictEqual } from "node:util"
@@ -49,7 +45,6 @@ import { NotOwnerError } from "../../domain/finance/finance.domain.ts"
 const clp = (n: number) => Money.fromMinor(n, "CLP")
 const day = (y: number, m: number, d: number) => new Date(y, m - 1, d)
 
-// --- Dobles ---
 
 function makeAccounts(type: Account["accountType"] = "credit_card"): AccountRepository {
   const account = {
@@ -68,26 +63,22 @@ const categories = {
       : null,
 } as CategoryRepository
 
-// La compra origen de quien crea el plan.
 const transactions = {
   findById: async (id: string) => (id === "compra1" ? { id, userId: "u1" } : null),
 } as unknown as TransactionRepository
 
 type Registered = { itemId: string; date: Date; amount: Money }
 
-// Repo en memoria que respeta la regla que en producción impone el único de BD: un ítem tiene a lo
-// sumo un movimiento.
 function makeRepo() {
   const plans = new Map<string, InstallmentPlan>()
   const registered: Registered[] = []
   const adopted: { itemId: string; transactionId: string }[] = []
-  const replaced: string[] = [] // movimientos manuales borrados al llegar el del correo
+  const replaced: string[] = []
   const neutralized: string[] = []
-  const restored: string[] = [] // compras origen des-neutralizadas al borrar el plan
+  const restored: string[] = []
   const recategorized: { planId: string; categoryId: string }[] = []
   let unclaimed: (LoanPayment & { transactionId: string })[] = []
   const candidates: LinkCandidate[] = []
-  // Categoría que el repo le aplica a cada movimiento adoptado (la del plan).
   const txCategory = new Map<string, string>()
   let seq = 0
 
@@ -99,8 +90,6 @@ function makeRepo() {
     return true
   }
 
-  // WDC-120: `moveItemTransaction` es el puerto propuesto para mover un pago de una cuota a otra en
-  // una sola transacción de base. Opcional aquí para no romper la compilación antes de que exista.
   const repo: InstallmentPlanRepository & Partial<{
     moveItemTransaction(
       transactionId: string,
@@ -158,7 +147,6 @@ function makeRepo() {
       return ok
     },
     adoptTransaction: async (plan, itemId, transactionId) => {
-      // Como en BD: el movimiento que la app generó a mano cede su lugar al que trae el banco.
       const item = plans.get(plan.id)!.items.find((i) => i.id === itemId)!
       if (item.transactionId && item.manualTransaction) {
         replaced.push(item.transactionId)
@@ -258,7 +246,6 @@ const baseInput = {
   tolerancePct: 10,
 }
 
-// --- Alta ---
 
 test("crear un plan genera el cronograma completo", async () => {
   const { repo } = makeRepo()
@@ -368,7 +355,6 @@ test("transformar una compra la neutraliza", async () => {
 })
 
 test("Si el cierre de la tarjeta se movió a mañana, marcar esa cuota y una vencida como pagadas rechaza el plan y conserva la compra", async (t) => {
-  // En Chile aún es 27 de agosto. Ya pasaron el día pactado y el cierre estimado.
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-08-28T01:00:00Z") })
   const { repo, registered, neutralized } = makeRepo()
   const create = t.mock.method(repo, "create")
@@ -517,10 +503,6 @@ test("las cuotas previas a la conexión quedan pagadas fuera de la app, sin gast
   )
 })
 
-// Caso real, tomado del cronograma en PDF de Banco de Chile (22/07/2026): lista las cuotas 4 a 48
-// —45 filas—, de 265.708 y la última de 265.737, con la 4 venciendo el 05/08/2026. Las tres cifras
-// del panel del banco confirman esa lectura: plazo pendiente 45, saldo 11.956.889 (= la suma de
-// esas 45) y próximo pago 05/08/2026.
 const CREDITO_REAL = {
   installmentsCount: 48,
   startIndex: 4,
@@ -543,28 +525,24 @@ test("un crédito dado de alta a mitad conserva la numeración del banco", async
     description: "Crédito de consumo",
   })
 
-  // Las cuotas 1–3 ya se pagaron antes de que existiera el plan.
   assert.deepEqual(
     plan.items.slice(0, 3).map((i) => i.paidOutsideApp),
     [true, true, true]
   )
   assert.deepEqual(progressOf(plan), { settled: 3, total: 48 })
 
-  // La cuota 4 vence el 05/08/2026 y vale lo que dice el banco.
   const cuarta = plan.items[3]
   assert.equal(cuarta.index, 4)
   assert.equal(cuarta.dueDate.getMonth() + 1, 8)
   assert.equal(cuarta.dueDate.getFullYear(), 2026)
   assert.equal(cuarta.amount.toMajor(), 265_708)
 
-  // La última es la 48, vence en abril de 2030 y absorbe el resto: 265.737.
   const ultima = plan.items[47]
   assert.equal(ultima.index, 48)
   assert.equal(ultima.dueDate.getMonth() + 1, 4)
   assert.equal(ultima.dueDate.getFullYear(), 2030)
   assert.equal(ultima.amount.toMajor(), 265_737)
 
-  // 45 cuotas pendientes que suman exactamente el saldo informado.
   const pendientes = plan.items.slice(3)
   assert.equal(pendientes.length, 45)
   assert.equal(
@@ -592,15 +570,13 @@ test("un correo que informa el N° de cuota del banco cae en el ítem correcto",
       accountId: "acc1",
       amount: clp(265_708),
       date: day(2026, 9, 7),
-      installmentNumber: 5, // el banco numera 5, no "la segunda del plan"
+      installmentNumber: 5,
     }
   )
   assert.deepEqual(adopted, [{ itemId: `${plan.id}-i5`, transactionId: "tx5" }])
 })
 
 test("un desfase mal puesto deja el pago sin enganchar, no lo mete en la cuota vecina", async () => {
-  // Registrar el crédito como "5 de 49" (lo que dice el panel) en vez de "4 de 48" (lo que dice el
-  // cronograma): el correo de la cuota 4 no encuentra dónde ir, porque la 4 quedó dada por pagada.
   const { repo, adopted } = makeRepo()
   const deps = {
     installments: repo,
@@ -629,7 +605,6 @@ test("un desfase mal puesto deja el pago sin enganchar, no lo mete en la cuota v
   assert.equal(adopted.length, 0, "no se inventa un enganche en la cuota 5")
 })
 
-// --- Disparador de tarjeta ---
 
 test("el pago de la tarjeta registra una cuota por plan", async () => {
   const { repo, registered } = makeRepo()
@@ -685,7 +660,6 @@ test("el plan se cierra al registrar su última cuota y deja de esperar pagos", 
   assert.equal(registered.length, 1)
 })
 
-// --- Disparador de crédito ---
 
 test("la cuota de crédito se adopta sin crear movimiento", async () => {
   const { repo, adopted, registered } = makeRepo()
@@ -728,7 +702,7 @@ test("una última cuota fuera de tolerancia deja el pago suelto y el plan abiert
     {
       transactionId: "tx1",
       accountId: "acc1",
-      amount: clp(43_120), // muy fuera de la tolerancia del estimado
+      amount: clp(43_120),
       date: day(2026, 8, 7),
       installmentNumber: null,
     }
@@ -754,7 +728,6 @@ test("sin plan de esa cuenta, la cuota queda como gasto suelto", async () => {
   assert.equal(adopted.length, 0)
 })
 
-// --- Marca manual y edición ---
 
 test("una cuota se puede registrar a mano cuando el pago no llega por correo", async () => {
   const { repo, registered } = makeRepo()
@@ -770,8 +743,6 @@ test("una cuota se puede registrar a mano cuando el pago no llega por correo", a
   assert.notEqual(after.items[0].transactionId, null)
 })
 
-// WDC-178: la cuota generada a mano es un sustituto; cuando el banco avisa ese pago, el correo
-// manda (monto y fecha reales) y el manual se borra. Conservar los dos contaría dos veces el gasto.
 async function loanWithManual(itemIndexes: number[]) {
   const made = makeRepo()
   const deps = { installments: made.repo, accounts: makeAccounts("checking"), categories }
@@ -812,8 +783,6 @@ test("Dado las cuotas 1 y 2 generadas a mano, cuando llega un correo sin N° de 
       transactionId: "tx-correo",
       accountId: "acc1",
       amount: clp(100_000),
-      // Vence la 1 el 5/8, la 2 el 5/9. Antes era el 20/8 («período de la 1»); ahora sin N° manda
-      // el vencimiento más cercano dentro de 10 días, y el 20/8 queda a 15.
       date: day(2026, 8, 12),
       installmentNumber: null,
     }
@@ -899,8 +868,6 @@ test("Dado un crédito cerrado con la cuota 1 generada a mano, cuando llega tard
   await adoptLoanInstallment({ installments: made.repo }, pago("tx-2", day(2026, 9, 6), 2))
   const closedAt = (await made.repo.findById(plan.id))!.completedAt
   assert.deepEqual(closedAt, day(2026, 9, 6))
-  // El correo llega tarde, pero la fecha del pago es la del banco: cerca del vencimiento de la 1
-  // (5/8). Antes era el 10/9; ahora con N° se exige un período (31 días) y el 10/9 queda a 36.
   const claimed = await adoptLoanInstallment(
     { installments: made.repo },
     pago("tx-1", day(2026, 8, 8), 1)
@@ -949,9 +916,7 @@ test("rechaza generar una cuota cuyo vencimiento aún es futuro", async () => {
   assert.equal(plan.items[0].transactionId, null)
 })
 
-// --- Asignar un movimiento existente ---
 
-// Doble de TransactionRepository con lo que usa el caso de uso.
 function makeTransactions(
   rows: Record<string, Partial<Transaction>> = {}
 ): TransactionRepository {
@@ -1127,8 +1092,6 @@ test("una cuota card ya registrada SÍ se edita: el movimiento es un espejo del 
   const plan = await createInstallmentPlan(deps, "u1", baseInput)
   await executeCardInstallments({ installments: repo }, "acc1", day(2026, 9, 3))
 
-  // Mismo monto (Σ = total se mantiene), nueva fecha: la edición pasa y el repo sincroniza el
-  // movimiento (verificado en infra; aquí basta que el use-case ya no la rechace).
   const after = await updateInstallmentItem({ installments: repo }, "u1", {
     planId: plan.id,
     itemId: plan.items[0].id,
@@ -1162,7 +1125,6 @@ test("la redistribución no toca las cuotas ya saldadas", async () => {
   const { repo } = makeRepo()
   const deps = { installments: repo, accounts: makeAccounts(), categories }
   const plan = await createInstallmentPlan(deps, "u1", baseInput)
-  // La cuota 1 queda registrada: su movimiento ya vivió su mes.
   await executeCardInstallments({ installments: repo }, "acc1", day(2026, 9, 3))
   const after = await updateInstallmentItem({ installments: repo }, "u1", {
     planId: plan.id,
@@ -1172,7 +1134,6 @@ test("la redistribución no toca las cuotas ya saldadas", async () => {
   })
   assert.equal(after.items[0].amount.toMajor(), 100_000, "la saldada no se mueve")
   assert.equal(after.items[2].amount.toMajor(), 150_000)
-  // 600k − 100k (saldada) − 150k (editada) = 350k entre las 4 pendientes restantes.
   assert.deepEqual(
     [1, 3, 4, 5].map((n) => after.items[n].amount.toMajor()),
     [87_500, 87_500, 87_500, 87_500]
@@ -1229,7 +1190,7 @@ test("cambiar solo la fecha no redistribuye montos personalizados", async () => 
     planId: plan.id,
     itemId: plan.items[0].id,
     dueDate: day(2026, 8, 20),
-    amount: 120_000, // mismo monto: solo se mueve la fecha
+    amount: 120_000,
   })
   assert.equal(after.items[0].dueDate.getDate(), 20)
   assert.deepEqual(
@@ -1239,7 +1200,6 @@ test("cambiar solo la fecha no redistribuye montos personalizados", async () => 
   )
 })
 
-// --- Borrado ---
 
 test("borrar un plan card sin cuotas registradas des-neutraliza la compra origen", async () => {
   const { repo, restored } = makeRepo()
@@ -1268,7 +1228,6 @@ test("borrar un plan card con cuotas registradas conserva la neutralización", a
   )
 })
 
-// --- Categoría: es del plan, se propaga completa ---
 
 test("recategorizar el plan valida la categoría y recategoriza el conjunto", async () => {
   const { repo, recategorized } = makeRepo()
@@ -1424,10 +1383,7 @@ for (const kind of ["card", "loan"] as const) {
   })
 }
 
-// --- WDC-120: créditos que se cruzan en la misma cuenta ---
 
-// Alta del Crédito Consumo (cuotas de $100.000, 10% de tolerancia) marcando pagada la cuota de mayo,
-// con `pagos` ya importados ese mes y, opcional, otro crédito activo en la cuenta con cuotas de `otro`.
 async function altaConPagosDelMes(pagos: number[], otro?: number) {
   const { repo, adopted, setUnclaimed } = makeRepo()
   const deps = { installments: repo, accounts: makeAccounts("checking"), categories }
@@ -1466,9 +1422,7 @@ test("Dado que creo el Crédito Consumo ($100.000 por cuota, 10% de tolerancia) 
     adoptados: [],
     fueraDeLaApp: true,
   })
-  // Si en el mes también está el pago que sí calza, toma ese y no el primero.
   assert.deepEqual((await altaConPagosDelMes([53_450, 104_000])).adoptados, ["tx-104000"])
-  // Bordes de la tolerancia: $90.000 y $110.000 calzan; un peso fuera, no.
   assert.deepEqual((await altaConPagosDelMes([110_000])).adoptados, ["tx-110000"])
   assert.deepEqual(await altaConPagosDelMes([110_001]), { adoptados: [], fueraDeLaApp: true })
   assert.deepEqual((await altaConPagosDelMes([90_000])).adoptados, ["tx-90000"])
@@ -1481,7 +1435,6 @@ test("Dado otro crédito activo en la cuenta con cuotas de $108.000, cuando creo
     fueraDeLaApp: true,
   })
   assert.deepEqual((await altaConPagosDelMes([103_000], 108_000)).adoptados, ["tx-103000"])
-  // A igual distancia de los dos ($104.000) no es «más cercano al otro»: lo toma.
   assert.deepEqual((await altaConPagosDelMes([104_000], 108_000)).adoptados, ["tx-104000"])
 })
 
@@ -1508,7 +1461,6 @@ test("Dado un crédito en CLP, cuando asigno a mano un movimiento en otra moneda
     assert.equal(adopted.length, 0)
     assert.equal((await repo.findById(plan.id))!.items[0].transactionId, null)
   }
-  // Una cuota puede pagarse desde otra cuenta: eso no se rechaza.
   const { repo } = makeRepo()
   const deps = { installments: repo, accounts: makeAccounts("checking"), categories }
   const plan = await createInstallmentPlan(deps, "u1", { ...baseInput, kind: "loan" })
@@ -1559,9 +1511,6 @@ test("Dado un crédito con una cuota pagada por un movimiento, otra pagada fuera
   assert.equal(items[2].transaction, null, "pendiente: sin movimiento")
 })
 
-// Mover un pago de una cuota a otra. Firma propuesta (aún no existe):
-//   moveInstallmentPayment(deps: { installments, transactions }, userId,
-//     { planId, itemId, toPlanId?, toItemId? })
 type MoveInput = { planId: string; itemId: string; toPlanId?: string; toItemId?: string }
 type MoveDeps = { installments: InstallmentPlanRepository; transactions: TransactionRepository }
 async function moverPago(deps: MoveDeps, userId: string, input: MoveInput) {
@@ -1574,7 +1523,6 @@ async function moverPago(deps: MoveDeps, userId: string, input: MoveInput) {
 
 const CARGO = "tx-265708"
 
-// Caso real: el cargo de $265.708 del Crédito Consumo quedó en la cuota 6 del Viaje Jo.
 async function cargoMalEnganchado(movimiento: Partial<Transaction> = {}) {
   const ctx = makeRepo()
   const deps = { installments: ctx.repo, accounts: makeAccounts("checking"), categories }
@@ -1725,7 +1673,6 @@ test("Dado el cargo enganchado en mi Viaje Jo, cuando el destino es un plan de o
   assert.equal(credito.items[4].transactionId, null)
 })
 
-// --- WDC-120 ronda 3 ---
 
 test("Dado el Crédito Consumo (va en la cuota 5) y el Viaje Jo (va en la 6) en la misma cuenta, cuando llega el cargo de $265.708 con correo «cuota 6», entonces queda en la cuota 5 del Crédito; con un solo crédito sigue mandando el N° del correo", async () => {
   const ctx = makeRepo()
@@ -1743,8 +1690,8 @@ test("Dado el Crédito Consumo (va en la cuota 5) y el Viaje Jo (va en la 6) en 
     for (let i = 0; i < pagadas; i++) plan.items[i].transactionId = `${id}-t${i + 1}`
     return plan
   }
-  const credito = await crear("Crédito Consumo", 254_156, day(2026, 3, 5), 4) // la 5 vence el 5/7
-  const viaje = await crear("Viaje Jo Ch - T", 53_450, day(2026, 2, 5), 5) // la 6 vence el 5/7
+  const credito = await crear("Crédito Consumo", 254_156, day(2026, 3, 5), 4)
+  const viaje = await crear("Viaje Jo Ch - T", 53_450, day(2026, 2, 5), 5)
   const cargo = {
     transactionId: CARGO,
     accountId: "acc1",
@@ -1758,7 +1705,6 @@ test("Dado el Crédito Consumo (va en la cuota 5) y el Viaje Jo (va en la 6) en 
   assert.equal(credito.items[5].transactionId, null, "no en la 6 que nombró el correo")
   assert.equal(viaje.items[5].transactionId, null)
 
-  // Resguardo: con un solo crédito, el N° del correo sigue eligiendo la cuota.
   const solo = makeRepo()
   const soloDeps = { installments: solo.repo, accounts: makeAccounts("checking"), categories }
   const { id } = await createInstallmentPlan(soloDeps, "u1", {
@@ -1851,7 +1797,6 @@ test("al crear el préstamo no elijo por orden entre dos cargos compatibles del 
 })
 
 
-// Modelo independiente: estado de la compra, suma de las cuotas y número de movimientos.
 type EstadoProyeccion = { proyectada: boolean; origen: string | null; cuotas: number[]; generados: number; neutralizados: number }
 function restriccionesProyeccion(entrada: { total: number; compra: string | null; cantidad: number }, salida: EstadoProyeccion): string[] {
   const errores: string[] = []
@@ -1929,7 +1874,6 @@ test("La proyección sustituye únicamente una ocurrencia y confirma un cargo re
   await assert.rejects(confirmProjectedInstallment({...deps, transactions}, "u1", {planId: plan.id, transactionId: tx.id}), /proyectada pendiente/)
 })
 
-// Cada persona solo usa lo suyo: una compra ajena se rechaza y no deja rastro.
 function restriccionesDueno(intento: { persona: string; dueno: string }, resultado: { rechazado: boolean; cambio: boolean }) {
   const ajeno = intento.persona !== intento.dueno
   const errores = []

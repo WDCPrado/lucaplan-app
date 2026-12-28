@@ -1,5 +1,3 @@
-// WDC-259. Consulta de avisos del banco con dos personas, buzones y correos ficticios.
-// Corre con: node --test arch/v1/application/plugin-use-cases/bank-notices.test.ts
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { isDeepStrictEqual } from "node:util"
@@ -53,7 +51,6 @@ function mundo(personas: Record<string, Persona>) {
         return [{ id: `link-${userId}`, mailboxId: mailbox.id, userId, bankProvider: p.bank ?? "machbank", bankId: `banco-${userId}`, status: "active", mailbox, ...p.link } as EmailBankLinkWithMailbox]
       },
     },
-    // Sin filtrar por remitente a propósito: el proveedor podría devolver de más.
     mail: { listMessagesSince: async (mailboxId) => {
       leidos.push(mailboxId)
       return personas[mailboxId.replace("buzon-", "")].correos
@@ -68,7 +65,6 @@ function mundo(personas: Record<string, Persona>) {
 }
 type Resultado = Awaited<ReturnType<typeof listBankNotices>>
 
-// Lo que ninguna respuesta puede romper, sea cual sea el correo.
 function restriccionesConsulta(permitido: { cuentas: string[]; prohibido: string[] }, salida: Pick<Resultado, "items">) {
   const errores = []
   const texto = JSON.stringify(salida.items.map((i) => ({ ...i, amount: i.amount.toString() })))

@@ -1,4 +1,3 @@
-// Corre con: node --test lib/bank-setup-guidance.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { isDeepStrictEqual } from "node:util"
@@ -42,7 +41,6 @@ test("sin instrumentos no se puede importar, y se dice por qué", () => {
   )
 })
 
-// En un banco solo de débito, ningún texto puede pedir una tarjeta de crédito ni quedar vacío.
 function restriccionesSoloDebito(textos: (string | null)[]) {
   const errores = []
   if (textos.some((t) => !t)) errores.push("No explica qué falta")
@@ -81,16 +79,12 @@ test("un instrumento a medio escribir bloquea la importación", () => {
   )
 })
 
-// El agujero que este PR vino a cerrar, en la otra rama del mismo formulario: la tarjeta nace con
-// el cupo nacional encendido, el usuario lo apaga para usar el internacional y no enciende ninguno.
-// El servidor la rechaza, pero recién después de correr la animación de importación completa.
 test("una tarjeta sin ningún cupo bloquea la importación", () => {
   const sinCupos = tarjeta({ national: false, international: false })
   assert.equal(
     confirmBlocker({ checkingRef: null, cards: [sinCupos] }),
     "Enciende el cupo nacional o el internacional de cada tarjeta."
   )
-  // Y también cuando hay otra tarjeta bien configurada al lado.
   assert.notEqual(
     confirmBlocker({ checkingRef: "4321", cards: [tarjeta(), sinCupos] }),
     null
@@ -116,7 +110,6 @@ test("con todos los instrumentos completos no hay nada que bloquee", () => {
   )
 })
 
-// --- Qué cuenta se propone: la línea que decide si el formulario llega vacío ---
 
 const candidatoChecking: ScanCandidate = {
   kind: "checking",
@@ -146,7 +139,6 @@ test("sin candidato pero con movimientos sin número se propone una cuenta VACÍ
     proposedChecking({ candidates: [], primaryCheckingCount: 7 }),
     { ref: "", movementCount: 7 }
   )
-  // Los dígitos no se inventan: la referencia va vacía para que el usuario la complete.
   assert.deepEqual(
     proposedChecking({
       candidates: [candidatoTarjeta],
@@ -170,14 +162,12 @@ test("sin candidato y sin movimientos sin número no se propone ninguna cuenta",
   )
 })
 
-// --- El aviso ---
 
 test("los movimientos sin número se explican con su cuenta y su consecuencia", () => {
   const aviso = scanGuidance(mach, vacio)
   assert.ok(aviso?.includes("MACHBANK"))
   assert.ok(aviso?.includes("3 movimientos"))
   assert.ok(aviso?.includes("últimos 4"))
-  // Lo que Willy quería saber: sin cuenta esos movimientos no llegan a categorizarse.
   assert.ok(aviso?.includes("se omiten"))
 })
 
@@ -189,7 +179,6 @@ test("un solo movimiento sin número no se anuncia en plural", () => {
 test("el aviso se calcula contra el formulario: completar la cuenta lo apaga", () => {
   assert.notEqual(scanGuidance(mach, { checkingRef: "", cards: [] }), null)
   assert.equal(scanGuidance(mach, { checkingRef: "4321", cards: [] }), null)
-  // Y vuelve si el usuario quita la cuenta que se le propuso.
   assert.notEqual(scanGuidance(mach, vacio), null)
 })
 
@@ -222,12 +211,10 @@ test("un buzón sin avisos del banco no se explica con cero correos revisados", 
 test("sin avisos del banco se pone en duda el banco elegido, no solo lo que falta llenar", () => {
   const aviso = scanGuidance(sinCorreos, vacio)
   assert.ok(aviso?.includes("el banco correcto"))
-  // Y la salida de WDC-65 sigue ahí: quien recién activó las notificaciones puede seguir.
   assert.ok(aviso?.includes("quedan asociados"))
 })
 
 test("llenar el formulario no apaga el aviso de un buzón sin avisos del banco", () => {
-  // Es cuando más importa: el usuario está por crear un banco que nunca le va a llegar nada.
   assert.notEqual(
     scanGuidance(sinCorreos, { checkingRef: "4321", cards: [] }),
     null

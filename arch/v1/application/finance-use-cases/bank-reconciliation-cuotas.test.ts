@@ -1,9 +1,3 @@
-// WDC-171: al previsualizar la conciliación de una tarjeta, la respuesta trae las cuotas `card` que
-// la factura debería cobrar (`cuotasPendientes`), para saldarlas después con lucaplan_pagar_cuota.
-// Es solo lectura: el repo de cuotas falso solo sabe listar, cualquier escritura revienta.
-// Propuesta de firma: `reconcileBankAccount(deps: { bankReconciliation, installments }, …)`, con
-// `installments: Pick<InstallmentPlanRepository, "listActiveByAccount">` (finance-tools ya lo trae).
-// Corre con: node --test arch/v1/application/finance-use-cases/bank-reconciliation-cuotas.test.ts
 import test from "node:test"
 import assert from "node:assert/strict"
 import { reconcileBankAccount, type ReconciliationState } from "./bank-reconciliation.ts"
@@ -90,7 +84,6 @@ function deps(plans: InstallmentPlan[]) {
       })
     },
   }
-  // Solo lectura: no hay registerItemTransaction ni ningún otro método que escriba.
   const installments = {
     listActiveByAccount: async (accountId: string, kind: InstallmentKind) =>
       plans.filter((p) => p.accountId === accountId && p.kind === kind && p.completedAt === null),
@@ -127,14 +120,12 @@ const preview = async (d: ReturnType<typeof deps>, input: BankReconciliationInpu
     cuotasPendientes?: Pendiente[]
   }
 
-// 21:00 del 26-10 en Chile: después del corte de las 17:55.
 const NOW = new Date("2026-10-27T00:00:00Z")
 
 test("Dado la tarjeta con el Notebook (cuota 2/3 vencida el 05-10) y el Vuelo en dólares (US$50, vence el 26-10, día del corte), cuando previsualizo la conciliación de la factura con corte el 26-10, entonces la respuesta lista las dos cuotas por saldar, ordenadas por vencimiento, con su monto y moneda, y no salda nada", async () => {
   const d = deps([
     plan("vuelo", "Vuelo", [{ due: "2026-10-26" }, { due: "2026-11-26" }], { currency: "USD", amount: 50 }),
     plan("notebook", "Notebook", [{ due: "2026-09-05", settled: "movimiento" }, { due: "2026-10-05" }, { due: "2026-11-05" }]),
-    // Un crédito de consumo en la misma cuenta no es cuota de la factura.
     plan("credito", "Crédito", [{ due: "2026-10-01" }], { kind: "loan" }),
   ])
   const result = await preview(d, cardInput(), NOW)
@@ -173,7 +164,6 @@ test("Dado una cuota que vence el 27-10, cuando concilio con corte el 26-10 —t
     ["2026-10-26"],
     "el corte es el día civil de Chile, no el de UTC"
   )
-  // Con corte el 27-10 ya entra.
   assert.deepEqual(
     days(await preview(d, cardInput("2026-10-27T09:00:00-03:00"), new Date("2026-10-27T13:00:00Z"))),
     ["2026-10-26", "2026-10-27"]

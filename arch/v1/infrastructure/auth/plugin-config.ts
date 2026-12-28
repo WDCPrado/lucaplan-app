@@ -1,4 +1,3 @@
-// Nunca se obtiene la identidad del servidor desde Host/X-Forwarded-Host de una petición.
 export function getPluginConfig() {
   const configured = process.env.BETTER_AUTH_URL
   if (

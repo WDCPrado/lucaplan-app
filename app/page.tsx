@@ -18,10 +18,7 @@ import { Steps } from "@/components/landing/steps"
 import styles from "@/components/landing/landing.module.css"
 
 export default async function Home() {
-  // SIGNUP_OPEN se lee en cada pedido, no queda congelado en el build.
   await connection()
-  // Sin ninguna cuenta, lo primero es la instalación inicial. Si la base no responde, se trata como
-  // «no vacía»: la landing no cae por esta consulta.
   if (await isInstallationEmpty().catch(() => false)) redirect("/setup")
   const signupOpen = isSignupOpen()
   const origin = process.env.BETTER_AUTH_URL

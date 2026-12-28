@@ -6,7 +6,6 @@ const cuenta = (ref: string) => ({ kind: "checking", ref }) as const
 const tarjeta = (ref: string) => ({ kind: "credit_card", ref }) as const
 type Resultado = "same" | "different" | "ambiguous"
 
-// Mismo usuario y banco. Los números de ejemplo fijan la decisión en ambos sentidos.
 const casos = [
   ["Una cuenta completa coincide consigo misma", cuenta("91027"), cuenta("91027"), "same"],
   ["Los ceros iniciales no separan dos cuentas completas", cuenta("00091027"), cuenta("91027"), "same"],

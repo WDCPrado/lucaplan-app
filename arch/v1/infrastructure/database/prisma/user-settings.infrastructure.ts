@@ -1,5 +1,3 @@
-// Adapter Prisma de las preferencias por usuario (tabla `user_setting`, clave compuesta
-// usuario + clave).
 import type { UserSettingRepository } from "../../../domain/user/user-settings.domain.ts"
 import { prisma } from "./client.ts"
 
@@ -22,5 +20,4 @@ export const userSettingRepository: UserSettingRepository = {
   },
 }
 
-// Deps listos para inyectar (mismo criterio que pace/push-deps).
 export const userSettingsDeps = { userSettings: userSettingRepository }

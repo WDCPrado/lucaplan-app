@@ -45,7 +45,6 @@ export function SearchInput({
             input.current?.focus()
           }}
         >
-          {/* Limpiar: círculo relleno con la X calada en el color del campo. */}
           <CircleX
             aria-hidden
             className="size-4.5 fill-muted-foreground/70 text-secondary"

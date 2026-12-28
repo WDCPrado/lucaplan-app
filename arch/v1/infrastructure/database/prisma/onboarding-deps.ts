@@ -1,5 +1,3 @@
-// Wiring del onboarding: adapters listos para inyectar en los use-cases (mismo criterio que
-// push-deps). Lo usan las rutas de app/api/onboarding/** y el dashboard (server component).
 import {
   onboardingRepository,
   onboardingRepositoryIn,
@@ -16,21 +14,14 @@ import { applyOnboardingCategories } from "../../../application/onboarding-use-c
 
 export const onboardingDeps = { onboarding: onboardingRepository, integrations: integrationDeps }
 
-// Sin OPENAI_API_KEY (entorno ni Ajustes) no hay proposer: la propuesta es el set precreado.
 export const proposeDeps = async () => ({
   proposer: (await openaiConfigured(integrationDeps)) ? openaiCategoryProposer : null,
   onboarding: onboardingRepository,
 })
 
-/** Estado del onboarding de un usuario, listo para llamar desde un server component. */
 export const getOnboardingStatusFor = (userId: string) =>
   getOnboardingStatus(onboardingDeps, userId)
 
-/**
- * Guarda el set de categorías en una sola transacción serializable, con la marca de terminado
- * leída adentro. Reintenta solo los conflictos de serialización (P2034): un nombre único repetido
- * (P2002) solo aparece con dos guardados a la vez y responde 409.
- */
 export async function applyOnboardingCategoriesFor(userId: string, input: unknown) {
   for (let attempt = 0; ; attempt++) {
     try {

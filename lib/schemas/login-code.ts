@@ -10,7 +10,6 @@ export const loginCodeSchema = z
   .string()
   .regex(/^\d{6}$/, "Escribe los 6 dígitos del código.")
 
-/** Solo mensajes locales: no mostramos cuerpos ni detalles de Better Auth/Resend. */
 export function loginErrorMessage(
   status: number | undefined,
   verifying = false

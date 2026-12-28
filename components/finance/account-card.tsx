@@ -7,11 +7,6 @@ import { LOGO_PATH } from "@/lib/logo"
 import { cn } from "@/lib/utils"
 import { SyncStatusLine } from "./sync-status-line"
 
-// Barra de cupo DISPONIBLE (cupo de crédito o línea de sobregiro): llena = cupo intacto, se vacía a
-// medida que se usa, como una batería. Así "completo" se ve verde y lleno; agotado, corto y rojo.
-// Color por los mismos 4 cortes de cuartil que `quartileVar` (el lenguaje de los presupuestos), pero
-// con los tokens --card-art-*: tonos claros que se leen sobre el arte (var(--primary) desaparecería
-// contra el gradiente azul del banco y var(--success) contra el verde). Recibe el % USADO.
 function CapacityBar({ usedPct }: { usedPct: number }) {
   const pct = Math.min(100, Math.max(0, usedPct))
   const color =
@@ -48,13 +43,10 @@ export function accountTypeLabel(type: string) {
   return TYPE_LABEL[type] ?? type
 }
 
-// El color acompaña a la cuenta al cambiar de posición, también en el detalle. Un color
-// guardado en la cuenta manda sobre el de su banco.
 export function accountCardBackground(account: AccountDTO): CSSProperties {
   if (!account.color) {
     return { background: cardBackground(account.bankName, account.accountType) }
   }
-  // Los colores claros necesitan más sombra para leer el texto blanco.
   const hex = account.color.slice(1)
   const dark = /^[a-f0-9]{6}$/i.test(hex) && [0, 2, 4].every(i => parseInt(hex.slice(i, i + 2), 16) < 106)
   return {
@@ -137,8 +129,6 @@ export function AccountCard({
   onClick?: () => void
   actionLabel?: string
 }) {
-  // Conectada = importada por un banco, cualquiera sea. Comparar contra un banco concreto
-  // dejaría las cuentas de los demás como editables (y sus movimientos, borrables a mano).
   const connected = account.provider !== "manual"
   const buckets = account.buckets ?? []
   const cash = buckets.find((b) => b.kind === "cash")
@@ -149,8 +139,6 @@ export function AccountCard({
   const nat = buckets.find((b) => b.kind === "credit_national")
   const intl = buckets.find((b) => b.kind === "credit_international")
   const isCredit = account.accountType === "credit_card"
-  // Cupo protagonista: el nacional (CLP) si existe; si la tarjeta solo tiene internacional, ese.
-  // El otro queda como chip — es dato de consulta, no de decisión diaria.
   const primary = nat ?? intl
   const chip = nat && intl ? intl : null
   const usedPct =
@@ -184,15 +172,11 @@ export function AccountCard({
       style={accountCardBackground(account)}
     >
       {isCredit && primary ? (
-        // Crédito: UN héroe (el cupo disponible principal) + el otro cupo como chip, y el uso como
-        // barra + frase. Misma gramática que la rama corriente: etiqueta → número grande → contexto.
         <div className="relative">
           <div className="text-caption text-white">Cupo disponible</div>
           <div className="text-title font-semibold [text-shadow:0_1px_3px_rgb(0_0_0/0.45)]">
             {formatMoney(primary.available, primary.currency as CurrencyCode)}
           </div>
-          {/* El cupo secundario va DEBAJO, no al lado: en la misma línea, dos montos largos
-              (CLP de siete dígitos + USD) se salen del ancho de la tarjeta. */}
           {chip && (
             <span className="tabular mt-1.5 inline-block rounded-lg bg-white/15 px-2 py-0.5 text-caption">
               {formatMoney(chip.available, chip.currency as CurrencyCode)}
@@ -217,7 +201,6 @@ export function AccountCard({
           )}
         </div>
       ) : (
-        // Cuenta corriente (cash + sobregiro) o cuenta manual (saldo simple).
         <div className="relative">
           <div className="text-caption text-white">Saldo</div>
           <div
@@ -228,7 +211,6 @@ export function AccountCard({
           >
             {formatMoney(balance, currency)}
           </div>
-          {/* Solo si la cuenta TIENE línea de sobregiro (limit > 0): mismo lenguaje que el cupo. */}
           {overdraft && overdraft.limit > 0 && (
             <>
               <CapacityBar usedPct={(overdraft.used / overdraft.limit) * 100} />

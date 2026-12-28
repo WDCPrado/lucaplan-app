@@ -5,7 +5,6 @@ import {
 } from "@/arch/v1/presentation/finance/finance-http"
 import { upsertCategory } from "@/arch/v1/application/finance-use-cases/upsert-category-use-case"
 
-// Crear/editar una categoría GLOBAL del usuario (nombre, icono, color). El límite va aparte.
 export async function POST(req: Request) {
   const body = await req.json()
 

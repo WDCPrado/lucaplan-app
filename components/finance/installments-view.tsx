@@ -34,7 +34,7 @@ function shortDate(iso: string): string {
     day: "numeric",
     month: "short",
     year: "numeric",
-    timeZone: "UTC", // @db.Date es medianoche UTC: en local (Chile) mostraría el día anterior
+    timeZone: "UTC",
   })
 }
 
@@ -47,8 +47,6 @@ function currentItem(p: InstallmentPlanDTO, range: PeriodRange) {
   )
 }
 
-// Tarjeta "Cuotas" de la pantalla Recurrentes. El AppShell y la sesión son de la página que la
-// contiene.
 export function InstallmentsSection({
   plans,
   accounts,
@@ -64,8 +62,6 @@ export function InstallmentsSection({
 }) {
   const [creating, setCreating] = useState(false)
   const [detailId, setDetailId] = useState<string | null>(null)
-  // Derivado de las props frescas (no un snapshot en estado): tras una mutación del modal +
-  // router.refresh(), el detalle muestra el plan actualizado, no el de cuando se abrió.
   const detail = detailId
     ? (plans.find((p) => p.id === detailId) ?? null)
     : null
@@ -74,13 +70,11 @@ export function InstallmentsSection({
   const done = plans.filter((p) => p.completedAt !== null)
 
   return (
-    // scroll-mt: los enlaces a /recurring#cuotas no quedan bajo el header fijo.
     <SectionCard
       id="cuotas"
       className="scroll-mt-24"
       title="Cuotas"
       help={plans.length > 0 && <TotalDetail commitments={commitments} />}
-      // Crear un plan es la acción de la tarjeta. Vacía, el CTA es el del empty state.
       action={
         plans.length > 0 && (
           <SectionAction onClick={() => setCreating(true)}>
@@ -102,7 +96,6 @@ export function InstallmentsSection({
         <EmptyState onCreate={() => setCreating(true)} />
       ) : (
         <div className="flex flex-col gap-4">
-          {/* Lo que falta pagar en total: deuda, no caja. */}
           <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-callout">
             <span className="text-ink-2">Deuda pendiente</span>
             <span className="font-semibold whitespace-nowrap">
@@ -255,7 +248,6 @@ function PlanRow({
   const overdue = count("overdue")
   const billed = count("billed")
 
-  // Nombre y avance (4/12 con su barra) a la izquierda; la cuota del mes y su estado a la derecha.
   return (
     <li>
       <ListRow

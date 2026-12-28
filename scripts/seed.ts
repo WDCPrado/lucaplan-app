@@ -1,17 +1,5 @@
-// Seed de la app. Primero producción (catálogos fijos; hoy vacío) y después la cuenta demo, que
-// corre SOLO fuera de producción:
-//   - en un entorno de PR de Railway (RAILWAY_ENVIRONMENT_NAME = …pr-<n>), donde cada PR estrena
-//     su base vacía y sin datos no hay qué revisar;
-//   - en development de Railway, solo con LUCA_DEMO=true;
-//   - en local con NODE_ENV=development exacto (`pnpm seed`, `pnpm setup:db`), y solo contra una
-//     base en localhost.
-// Producción, Docker Compose y cualquier otro entorno se saltan la demo sin tocar la base.
-//
-// El orden lo declaran las listas de scripts/seed/orden.ts; un archivo fuera de ellas aborta.
-// Idempotente: una cuenta demo ya sembrada no se toca (SEED_DEMO_FORCE=1 la rehace de cero).
 import { DEMO_EMAIL, prDemoAccount } from "../lib/pr-demo.ts"
 import { DEMO, PRODUCCION, desajustesDelSeed } from "./seed/orden.ts"
-// Solo el tipo: el módulo abre el cliente de Prisma y se carga después de las guardas.
 import type { DemoContext } from "./seed/demo/1-base/cuenta-demo.ts"
 
 const problemas = desajustesDelSeed()
@@ -57,8 +45,6 @@ let fallidos = 0
 if (ctx) {
   for (const [area, archivos] of areas)
     for (const archivo of archivos) {
-      // Un caso roto (típicamente uno viejo contra un esquema que cambió) no tumba el deploy del PR:
-      // se registra y siguen los demás.
       try {
         const { seed } = (await import(`./seed/demo/${area}/${archivo}`)) as { seed: (c: DemoContext) => Promise<void> }
         await seed(ctx)

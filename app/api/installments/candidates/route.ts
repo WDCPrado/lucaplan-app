@@ -4,9 +4,6 @@ import {
 } from "@/arch/v1/presentation/finance/finance-http"
 import { listLinkCandidates } from "@/arch/v1/application/finance-use-cases/installment-use-cases"
 
-// Movimientos que el usuario puede asignar a una cuota: gastos suyos, sin plan, cerca de la fecha
-// pedida. `accountId` acota a la cuenta del plan; sin él busca en todas (una cuota puede pagarse
-// desde otra cuenta).
 export async function GET(req: Request) {
   const sp = new URL(req.url).searchParams
   const around = sp.get("around")

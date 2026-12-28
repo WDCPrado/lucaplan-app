@@ -1,4 +1,3 @@
-// node --test arch/shared/billing-cycle.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import {
@@ -16,7 +15,6 @@ test("estimateClosing: coincide con los cierres reales de 2026", () => {
   assert.equal(estimateClosing(2026, 8), "2026-08-21")
   assert.equal(estimateClosing(2026, 9), "2026-09-22")
   assert.equal(estimateClosing(2026, 10), "2026-10-22")
-  // Mayo: el feriado del 21 corrió el cierre real al 20; la estimación no ve feriados.
   assert.equal(estimateClosing(2026, 5), "2026-05-21")
 })
 

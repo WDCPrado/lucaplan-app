@@ -4,11 +4,6 @@ import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Loader } from "lucide-react"
 
-// Isla que refresca al volver a primer plano: el modo standalone (PWA instalada) reanuda la app
-// en vez de relanzarla, así que router.refresh() re-consulta los server components sin re-descargar
-// el bundle ni perder estado del cliente. Solo se activa instalada; en web el navegador ya lo cubre.
-// ponytail: spinner por timeout (router.refresh() no avisa cuándo termina); sube el timeout si el
-// refresco tarda y el spinner queda corto.
 export function PwaRefresh() {
   const router = useRouter()
   const [refreshing, setRefreshing] = useState(false)
@@ -20,7 +15,6 @@ export function PwaRefresh() {
       if (document.visibilityState !== "visible") return
       setRefreshing(true)
       router.refresh()
-      // router.refresh() no avisa cuándo termina; ocultamos el spinner tras un momento.
       window.setTimeout(() => setRefreshing(false), 900)
     }
 

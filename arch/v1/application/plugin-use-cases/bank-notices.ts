@@ -1,10 +1,3 @@
-// Avisos bancarios del correo de la persona autenticada, reducidos a datos financieros (WDC-259).
-// SOLO LECTURA: es evidencia de lo que avisó el banco, no el registro contable. Nada de aquí crea
-// movimientos, mueve saldos ni avanza el cursor del buzón.
-//
-// Qué buzón se lee lo deciden los vínculos ACTIVOS de esa persona en la base, nunca un argumento. El
-// texto del correo es un dato ajeno: sale normalizado y acotado, y lo que no se puede asignar a UNA
-// cuenta solo se cuenta.
 import {
   EmailReauthRequiredError,
   type BankEmailMessage,
@@ -38,7 +31,7 @@ import {
 } from "../../domain/plugin/bank-notice.domain.ts"
 
 const DAY = 86_400_000
-const LATE_DAYS = 3 // un aviso puede llegar días después del movimiento; también la cartola
+const LATE_DAYS = 3
 
 export type BankNoticesDeps = {
   links: Pick<EmailBankLinkRepository, "listByUser">
@@ -46,7 +39,6 @@ export type BankNoticesDeps = {
   store: Pick<EmailSetupStore, "listInstruments">
   transactions: Pick<TransactionRepository, "listByUserPeriod">
   isPaused?: (userId: string) => Promise<boolean>
-  // Identificador opaco: no revela la identidad del correo ni sirve en otra cuenta.
   opaque(input: string): string
   registry?: BankEmailRegistry
 }
@@ -95,15 +87,12 @@ function assertRange({ from, to }: BankNoticesInput, today: string) {
     throw new PluginRejection(`El rango admite hasta ${BANK_NOTICE_SPAN_DAYS} días; divide la consulta`)
 }
 
-// El nombre del comercio o de la contraparte lo escribe un tercero: sin enlaces, correos, números
-// largos (cuentas, RUT, códigos) ni símbolos de marcado, y corto. Los símbolos se quitan antes que
-// los números: si no, «123_456» se partiría en dos trozos que parecen cortos.
 export function safeText(raw: string): string {
   return raw
-    .slice(0, 300) // antes de las regex: el largo también lo decide un tercero
+    .slice(0, 300)
     .normalize("NFKC")
     .replace(/https?:\S+|www\.\S+|\S+@\S+|\S+\.[a-z]{2,}\/\S*/gi, " ")
-    .replace(/\.(?=[\p{L}]{2})/gu, " ") // NETFLIX.COM se lee igual y deja de ser un enlace
+    .replace(/\.(?=[\p{L}]{2})/gu, " ")
     .replace(/[^\p{L}\p{N} .,&'*•!/()+-]/gu, " ")
     .replace(/\p{Nd}(?:[\s.,&'*•!/()+-]*\p{Nd}){3,}(?:-?[kK]\b)?/gu, " ")
     .replace(/\s+/g, " ")
@@ -127,7 +116,6 @@ function readNotice(msg: BankEmailMessage, registry: BankEmailRegistry): Notice 
   }
 }
 
-// La única cuenta conectada que corresponde al aviso; null si no hay ninguna o hay más de una.
 function accountFor(ref: EmailInstrumentRef, accounts: EmailStoredAccount[]) {
   const matches = accounts.filter((a) => {
     if (ref.kind === "primary_checking") return a.accountType === "checking"
@@ -141,9 +129,6 @@ function accountFor(ref: EmailInstrumentRef, accounts: EmailStoredAccount[]) {
 type Found = { notice: Notice; account: EmailStoredAccount; bankName: string }
 type Ledger = { status: BankNoticeStatus; movementIds: string[] }
 
-// Qué hay en Luca Plan para cada aviso. Solo la identidad exacta dice «importado»; un movimiento
-// parecido es una pista que la persona confirma. Cada movimiento responde por UN aviso: con dos
-// abonos iguales y uno registrado, el otro tiene que aparecer como faltante.
 function ledgerOf(found: Found[], txs: Transaction[]): Map<Found, Ledger> {
   const result = new Map<Found, Ledger>()
   const taken = new Set<string>()
@@ -154,8 +139,6 @@ function ledgerOf(found: Found[], txs: Transaction[]): Map<Found, Ledger> {
     exact.forEach((t) => taken.add(t.id))
     result.set(f, { status: "importado", movementIds: exact.map((t) => t.id) })
   }
-  // En orden de fecha, cada aviso toma el primer movimiento libre de su ventana: así ninguno queda
-  // sin pareja si había una combinación que calzaba. Lo que entró por correo ya tiene su aviso.
   const byDate = [...txs]
     .filter((t) => !t.externalId?.startsWith("email:"))
     .sort((a, b) => a.date.getTime() - b.date.getTime())
@@ -189,7 +172,6 @@ export async function listBankNotices(
   await assertReading(deps, userId)
   const registry = deps.registry ?? BANK_EMAIL_REGISTRY
 
-  // Doble comprobación del dueño: el vínculo y su buzón deben ser de la persona del token.
   const links = (await deps.links.listByUser(userId)).filter((l) =>
     l.userId === userId && l.mailbox.userId === userId && l.status === "active" && l.bankId
   )
@@ -214,13 +196,12 @@ export async function listBankNotices(
       if (mailbox.status === "reauth_required") throw new EmailReauthRequiredError()
       messages = await deps.mail.listMessagesSince(mailbox.id, since, until, banks.flatMap((b) => b.senders))
     } catch {
-      // El detalle del proveedor puede traer datos del buzón: solo se dice qué banco no se pudo leer.
       for (const bank of banks) unavailable.add(bank.name)
       continue
     }
     for (const msg of messages) {
       const bank = routeEmail(msg, registry)
-      if (!bank || !banks.includes(bank)) continue // no es de un banco conectado en este correo
+      if (!bank || !banks.includes(bank)) continue
       const notice = readNotice(msg, registry)
       const day = notice ? dayOf(notice.date) : todayKey(msg.receivedAt)
       if (day < input.from || day > input.to) continue

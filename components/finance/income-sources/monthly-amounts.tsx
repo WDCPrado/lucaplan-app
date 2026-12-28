@@ -21,15 +21,9 @@ const monthLabel = (key: string) =>
   `${monthName(Number(key.slice(5, 7)))} ${key.slice(0, 4)}`
 const monthKey = (year: number, month: number) => `${year}-${String(month).padStart(2, "0")}`
 
-// El mes va en la ruta y el monto en el body: el formulario junta los dos esquemas compartidos.
 const formSchema = z.object({ month: yearMonthSchema, amount: monthAmountSchema.shape.amount })
 type MonthAmountValues = z.infer<typeof formSchema>
 
-/**
- * «Montos por mes» del editor de un programado: el sueldo no es igual todos los meses. Cada mes
- * ajustado reemplaza al monto base solo en ese mes; se guarda al confirmar, aparte del formulario
- * principal. La conciliación también fija el mes solo, al monto recibido.
- */
 export function MonthlyAmounts({
   source,
   onChanged,
@@ -37,7 +31,6 @@ export function MonthlyAmounts({
   source: IncomeSourceDTO
   onChanged: () => void
 }) {
-  // `source` es una foto tomada al abrir: los cambios se reflejan aquí sin esperar la recarga.
   const [amounts, setAmounts] = useState<MonthAmount[]>(source.amounts)
   const [editing, setEditing] = useState<MonthAmount | "new" | null>(null)
   const sorted = [...amounts].sort((a, b) => b.month.localeCompare(a.month))
@@ -101,7 +94,6 @@ function MonthAmountModal({
   entry: MonthAmount | "new" | null
   taken: string[]
   onClose: () => void
-  // `removed`: mes que dejó de estar ajustado (el mismo al quitarlo, el anterior si se cambió de mes).
   onSaved: (next: MonthAmount, removed?: string) => void
 }) {
   const formId = `month-amount-${useId()}`
@@ -131,7 +123,6 @@ function MonthAmountModal({
     form.clearErrors("root")
     try {
       await setMonthAmount(source.id, values.month, values.amount)
-      // Cambiar el mes de un ajuste existente: el mes anterior vuelve al monto base.
       if (existing && existing.month !== values.month)
         await deleteMonthAmount(source.id, existing.month)
       haptic("success")

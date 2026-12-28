@@ -14,11 +14,10 @@ export type PlanInput = {
   spent: number
   committed: number
   reimbursementAdjustment?: number
-  exchangeRateUnavailable?: boolean // sin dólar observado: lo en USD no entra en las cifras
-  spendable: SpendableDTO // titular: lo menor entre el margen y lo planificado que queda (servidor)
+  exchangeRateUnavailable?: boolean
+  spendable: SpendableDTO
 }
 
-// El disponible llega del servidor. Solo el déficit confirmado pasa al período siguiente.
 export function PlanSummary({
   income,
   incomeProgress,
@@ -65,7 +64,6 @@ export function PlanSummary({
             "mt-1 text-display leading-none font-semibold tracking-[-0.04em] whitespace-nowrap",
             remaining < 0 ? "text-destructive" : "text-foreground"
           )}
-          // El mismo resumen cabe en Inicio y en la hoja del plan, incluso con montos largos.
           style={{
             fontSize: `min(calc(var(--fs-display) * 1.2), 16cqi, ${150 / amount.length}cqi)`,
           }}

@@ -1,4 +1,3 @@
-// Íconos de marca inline (lucide los deprecó); mismo patrón que los del login.
 export function GitHubIcon() {
   return (
     <svg

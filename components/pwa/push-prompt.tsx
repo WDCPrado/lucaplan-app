@@ -15,23 +15,11 @@ import { haptic } from "@/lib/haptics"
 import { ModalActions, ResponsiveModal } from "@/components/ui/responsive-modal"
 import { IconTile } from "@/components/finance/blocks"
 
-/**
- * Ofrece activar las notificaciones al entrar a la app mientras el dispositivo no las tenga
- * configuradas. Solo aparece si el navegador las soporta y el permiso sigue SIN decidir: una vez
- * concedido o denegado, el navegador ya no vuelve a preguntar y el aviso solo estorbaría (se
- * gestiona desde Configuración).
- *
- * "Ahora no" cierra sin recordar nada: si el dispositivo sigue sin notificaciones, se vuelve a
- * ofrecer la próxima vez que entre.
- */
 export function PushPrompt({ vapidPublicKey }: { vapidPublicKey: string }) {
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState(false)
 
-  // useEffect justificado: el estado vive en el navegador (permiso + suscripción del service
-  // worker), no en el servidor.
   useEffect(() => {
-    // ponytail: en local estorba en cada recarga; el flujo se prueba en preview/producción.
     if (!vapidPublicKey || process.env.NODE_ENV === "development") return
     isPushEnabled()
       .then((enabled) => setOpen(!enabled && permissionUndecided()))
@@ -60,8 +48,6 @@ export function PushPrompt({ vapidPublicKey }: { vapidPublicKey: string }) {
       onOpenChange={setOpen}
       title="Activa tus notificaciones"
     >
-      {/* Contenido y pie de escritorio comparten el contenedor con `px-4`: el pie se sangra con
-          `-mx-4` para llegar a los bordes. En móvil las acciones van en el encabezado. */}
       <div className="flex flex-col gap-4">
         <div className="flex items-center gap-3">
           <IconTile color="var(--primary)">

@@ -1,6 +1,3 @@
-// WDC-183: vincular un reembolso deja el abono como `reimbursement`, así deja de contar en el
-// ingreso del plan. Sin base: `client.ts` reutiliza `globalThis.prisma`, así que se deja un Prisma
-// falso ANTES de importar el adapter. Cubre solo lo que usa `linkReimbursement`.
 import { test } from "node:test"
 import assert from "node:assert/strict"
 

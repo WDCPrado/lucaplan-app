@@ -25,17 +25,15 @@ const longDate = (iso: string) =>
     timeZone: "America/Santiago",
   })
 
-/** Pedir el borrado de la cuenta con todos sus datos, o cancelarlo mientras no llegue la fecha. */
 export function DataDeletionSection({
   scheduledFor,
   graceDays,
 }: {
-  scheduledFor: string | null // ISO; null = sin solicitud pendiente
+  scheduledFor: string | null
   graceDays: number
 }) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
-  // Al cambiar de estado se reemplaza el botón que tenía el foco: lo recibe el que aparece.
   const [changed, setChanged] = useState(false)
 
   async function send(method: "POST" | "DELETE") {

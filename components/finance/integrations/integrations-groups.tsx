@@ -31,8 +31,6 @@ import {
   type SaveIntegrations,
 } from "./integration-modal"
 
-// Cada proveedor es un grupo en tono dentro de la tarjeta de Ajustes (sin tarjeta dentro de
-// tarjeta). Sus filas sangran hasta el borde del grupo y se marcan en un tono más al pasar.
 const GROUP = "flex min-w-0 flex-col gap-1"
 const ROW =
   "press -mx-2 flex min-h-11 w-[calc(100%+1rem)] items-center gap-3 px-2 py-2 text-left"
@@ -49,7 +47,6 @@ const GROUPS: {
   purpose: string
   icon: typeof Sparkles
   keys: IntegrationKey[]
-  // Dónde se saca cada clave: la consola del proveedor y, si hay, la guía paso a paso.
   links: { label: string; href: string }[]
 }[] = [
   {
@@ -115,8 +112,6 @@ const dateFmt = new Intl.DateTimeFormat("es-CL", {
 
 const noop = () => () => {}
 
-// Un GET que falla no lanza: vuelve como valor, así la pantalla muestra el aviso en línea con
-// Reintentar en vez de caer entera a la pantalla de error de Next. La usa también /setup.
 export type LoadFailure = { loadError: string }
 
 export function catchLoad<T>(request: Promise<T>): Promise<T | LoadFailure> {
@@ -141,7 +136,6 @@ export function LoadError({
 }) {
   return (
     <div className="flex flex-col items-start gap-3">
-      {/* El mensaje de la API puede ser largo: se deja envolver en vez de cortarse. */}
       <InlineNotice tone="alert" label={message} wrap />
       <Button type="button" variant="secondary" onClick={onRetry}>
         Reintentar
@@ -150,16 +144,12 @@ export function LoadError({
   )
 }
 
-// Los datos se piden en el cliente (GET /api/integrations); en el servidor no hay sesión que
-// reenviar, así que hasta hidratar se ve el esqueleto.
 export function IntegrationsGroups({ redirectUris }: { redirectUris: RedirectUris }) {
   const hydrated = useSyncExternalStore(
     noop,
     () => true,
     () => false
   )
-  // La promesa vive aquí, que sí se monta: si la creara el hijo que suspende, React la volvería a
-  // crear en cada reintento y nunca saldría del esqueleto. Reintentar la reemplaza por una nueva.
   const [request, setRequest] = useState(() =>
     typeof window === "undefined" ? null : catchLoad(getIntegrations())
   )
@@ -220,8 +210,6 @@ function LoadedList({
   )
 }
 
-// Las filas y el modal, sin cargar nada: los usan Ajustes y la instalación inicial (/setup), cada
-// uno con su estado y su PUT. `groups` elige cuáles se muestran.
 export function IntegrationsList({
   status,
   onStatus,
@@ -355,7 +343,6 @@ function KeyRow({
       >
         {statusText(source, display)}
       </span>
-      {/* Del entorno, lo que no es secreto (client id, tenant, modelo) se ve completo. */}
       {source === "env" && !secret && display && (
         <span className="text-caption break-all text-ink-3">
           {display}
@@ -369,7 +356,6 @@ function KeyRow({
     </span>
   )
 
-  // Del entorno: manda el servidor y no se edita aquí. Fila quieta, con candado, no un botón.
   if (source === "env")
     return (
       <div

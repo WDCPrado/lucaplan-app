@@ -20,8 +20,6 @@ const input: MovementContextInput = {
   clpPerUsd: null,
 }
 
-// Variables: pertenencia al tope y efecto en caja. Tabla de clases, sin objetivo.
-// Este contexto describe el tope de la categoría; el gasto global también incluye los sin tope.
 type Contexto = ReturnType<typeof movementFinancialContext>
 type ContextoVerificable = Pick<Contexto, "countsInBudget" | "affectsCash"> & {
   financialContext: {
@@ -89,7 +87,6 @@ test("CLP email is recorded national impact, not proof of final bank currency", 
 
 function formulaPesos(centavosUsd: number, tasaEnCentesimas: number | null) {
   if (tasaEnCentesimas === null) return null
-  // El producto está en diezmilésimas de CLP. El medio peso se redondea hacia arriba.
   return Math.floor((centavosUsd * tasaEnCentesimas + 5_000) / 10_000)
 }
 

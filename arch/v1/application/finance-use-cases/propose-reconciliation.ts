@@ -1,6 +1,3 @@
-// proponerConciliacion (WDC-183): empareja la cartola leída con lo que ya tiene la cuenta y arma la
-// entrada lista para previsualizar. Determinístico, sin IA y sin escribir: la persona revisa lo
-// ambiguo y aplica con previsualizar → aplicar.
 import { todayKey } from "../../../shared/today.ts"
 import { NotOwnerError } from "../../domain/finance/finance.domain.ts"
 import {
@@ -30,14 +27,11 @@ const REVERSAL_DAYS = 30
 const INCOME_AMOUNT_TOLERANCE = 0.15
 const daysApart = (a: string, b: string) =>
   Math.abs(Date.parse(a) - Date.parse(b)) / DAY
-// Tope de la evidencia en el esquema de la conciliación.
 const cap = (text: string) => text.slice(0, 2000)
 
 type Addition = BankReconciliationInput["additions"][number]
 type Ambiguous = ReconciliationProposal["ambiguous"][number]
 
-// Cómo entra cada tipo de fila sin par. `installment` y `card_payment` no se dan de alta (quedan en
-// ambiguous): la cuota se salda con pagar_cuota y el pago de tarjeta va por su flujo.
 const ADDITION_KIND: Partial<
   Record<StatementRowKind, Pick<Addition, "isInternal" | "creditKind" | "internalKind">>
 > = {
@@ -51,7 +45,6 @@ const ADDITION_KIND: Partial<
   own_transfer: { isInternal: true, internalKind: "own_transfer" },
 }
 
-/** Propuesta pura: estado de la cuenta + documento → entrada de reconcileBankAccount y lo que falta decidir. */
 export function proposeReconciliation(
   state: ReconciliationState,
   accountId: string,
@@ -68,8 +61,6 @@ export function proposeReconciliation(
     )
   }
 
-  // Lo que la cuenta no puede recibir (moneda sin cupo, cupo que no tiene) queda fuera y se informa,
-  // en vez de tumbar toda la previsualización.
   const skipped: ReconciliationSkipped[] = []
   const has = (kind: string, currency: string) =>
     state.buckets.some((b) => b.kind === kind && b.currency === currency)
@@ -94,7 +85,6 @@ export function proposeReconciliation(
     return false
   })
 
-  // 1. Lo anterior al día del último corte ya está conciliado.
   const rows = document.rows
     .map((r, rowIndex) => ({ ...r, rowIndex }))
     .filter((r) => !reconciledDay || r.date >= reconciledDay)
@@ -112,11 +102,9 @@ export function proposeReconciliation(
 
   const beforeCut = (m: ReconciliationMovement) => !!reconciledDay && m.date < reconciledDay
   const confirmed = state.movements.filter((m) => m.status === "confirmed")
-  const used = new Set<string>() // movimientos que ya tienen fila o decisión
-  // Parecido a una fila del día del corte pero no corregible: la cartola lo trae, así que su saldo ya
-  // lo incluye; nunca se reproyecta como posterior (contaría dos veces).
+  const used = new Set<string>()
   const heldSameDay = new Set<string>()
-  const pairOf = new Map<string, number>() // movimiento → fila con la que se emparejó
+  const pairOf = new Map<string, number>()
   const matched: ReconciliationProposal["matched"] = []
   const corrections: BankReconciliationInput["corrections"] = []
   const ambiguous: Ambiguous[] = []
@@ -127,15 +115,11 @@ export function proposeReconciliation(
     matched.push({ rowIndex, transactionId: m.id })
   }
 
-  // Mismo lado del movimiento. Un pago de la línea se reconoce por su tipo, sin mirar dirección ni
-  // cupo: los avisos antiguos lo guardaban como abono en la línea y la cartola lo trae como cargo.
   const sameSide = (r: (typeof rows)[number], m: ReconciliationMovement) =>
     r.kind === "overdraft_payment" && m.internalKind === "overdraft_payment"
       ? true
       : m.direction === r.direction
 
-  // 2. El monto solo no identifica al comercio. Exige el par más cercano en ambos sentidos,
-  // sin desempatar por ID ni por el orden de la cartola.
   const compatible = (r: (typeof rows)[number], m: ReconciliationMovement) =>
     !beforeCut(m) && sameSide(r, m) && daysApart(m.date, r.date) <= PAIR_DAYS &&
     (m.isInternal ? m.internalKind === r.kind :
@@ -168,15 +152,13 @@ export function proposeReconciliation(
       }
       pairedRows.add(r.rowIndex)
       pair(r.rowIndex, m)
-      // Fechado en la app después del corte pero el banco lo trae antes: sin llevarlo a la fecha de la
-      // fila, el saldo del documento ya lo incluye y la proyección lo sumaría otra vez.
       if (m.origin === "receipt" || (m.date > cutoffDay && r.date <= cutoffDay))
         corrections.push({
           transactionId: m.id,
           date: r.date,
           description: m.description,
           amount: m.amount,
-          currency: r.currency, // par exacto: la misma moneda
+          currency: r.currency,
           categoryId: m.categoryId,
           evidence: evidence(r.rowIndex),
         })
@@ -194,8 +176,6 @@ export function proposeReconciliation(
     ...(m.recurringOnly ? { recurringOnly: true } : {}),
   })
 
-  // Solo es candidato lo que la conciliación puede llevar a la fila: mismo importe y moneda, o un
-  // movimiento que admite corregirlos (sin vínculos, reembolsos ni interno).
   const correctable = (
     m: ReconciliationMovement,
     r: { amount: number; currency: string }
@@ -203,8 +183,6 @@ export function proposeReconciliation(
     (m.amount === r.amount && m.currency === r.currency) ||
     canReconcileCorrection(m)
 
-  // 3. Par por comercio (moneda o importe distinto): se corrige con lo que dice la cartola. Una cuota
-  // no: su importe es una parte de la compra, no la compra (queda para pagar_cuota).
   for (const r of rows) {
     if (pairedRows.has(r.rowIndex) || undecided.has(r)) continue
     if (r.kind === "installment" || r.kind === "reversal") {
@@ -212,7 +190,6 @@ export function proposeReconciliation(
       continue
     }
     const nearby = confirmed.filter((m) => !pairOf.has(m.id) && compatible(r, m))
-    // El pago pertenece a un plan. Cambiar el importe requiere revisar la cuota con ese plan.
     const installments = nearby.filter((m) => m.installmentItemId && !correctable(m, r))
     if (installments.length) {
       for (const m of installments) {
@@ -240,25 +217,22 @@ export function proposeReconciliation(
         currency: r.currency,
         categoryId: m.categoryId,
         evidence: evidence(r.rowIndex),
-        // Un cobro recurrente vinculado solo admite otro importe como liquidación del período.
         ...(m.linked && (m.amount !== r.amount || m.currency !== r.currency)
           ? { settleRecurringCharge: true }
           : {}),
       })
       continue
     }
-    // Varios: lo decide la persona.
     for (const c of found) used.add(c.id)
     ambiguous.push({
       rowIndex: r.rowIndex,
       reason: "multiple_candidates",
       candidates: found.map(candidate),
-      addition: null, // se completa abajo con distinctFrom
+      addition: null,
     })
     pending.push(r)
   }
 
-  // Categoría de un abono de ingreso: la regla aprendida por texto, si no la de ingreso más usada.
   const incomeIds = state.categories
     .filter((k) => k.type === "income")
     .map((k) => k.id)
@@ -279,9 +253,6 @@ export function proposeReconciliation(
     )
   }
 
-  // Ingreso programado de un alta de ingreso: el ÚNICO de la misma moneda con una ocurrencia a ±5 días
-  // de la fila y el importe esperado de ese mes ±15%, o la misma categoría aprendida y un nombre
-  // parecido. Dos o más es ambiguo: sin vínculo (lo decide la persona).
   const words = (s: string) =>
     new Set(s.split(/\s+/).map(normalizeMerchant).filter((w) => w.length >= 4))
   const similarName = (a: string, b: string) => {
@@ -313,8 +284,6 @@ export function proposeReconciliation(
     } : a
   }
 
-  // La persona confirma si es un abono existente o una operación nueva. Se conserva
-  // el vínculo de un reembolso aunque la glosa del correo sea distinta.
   for (const r of undecided) {
     const base = {
       date: r.date, amount: r.amount, description: r.description, currency: r.currency,
@@ -347,10 +316,7 @@ export function proposeReconciliation(
     })
   }
 
-  // 4. Filas sin par → altas con su tipo.
   const additions: Addition[] = []
-  // Antes de decidir, contar todos los reversos que podrían anular cada cargo. Reservar
-  // candidatos durante el recorrido haría depender el resultado del orden de las filas.
   const chargesByRow = new Map<number, ReconciliationMovement[]>()
   const reversalsPerCharge = new Map<string, number>()
   for (const r of pending) {
@@ -371,7 +337,6 @@ export function proposeReconciliation(
     const doubt = ambiguous.find((a) => a.rowIndex === r.rowIndex)
     const kind = ADDITION_KIND[r.kind]
     if (!kind) {
-      // installment o card_payment: sin alta, se saldan por su flujo.
       if (!doubt)
         ambiguous.push({
           rowIndex: r.rowIndex,
@@ -391,9 +356,6 @@ export function proposeReconciliation(
       direction: r.direction,
       ...kind,
     }
-    // Lo que la previsualización vería como posible duplicado (misma regla que reconcile): los ya
-    // emparejados con otra fila o anulados se declaran distintos con su evidencia; cualquier otro lo
-    // decide la persona.
     const similar = state.movements.filter((m) =>
       isReconciliationDuplicate(addition, m)
     )
@@ -407,7 +369,6 @@ export function proposeReconciliation(
     const unexplained = similar.filter((m) =>
       !explained(m) && (!beforeCut(m) || (m.amount === r.amount && m.currency === r.currency))
     )
-    // Dos altas parecidas en el mismo lote se rechazan: la segunda se concilia por separado.
     const twin = additions.some((a) =>
       isDuplicateAddition(addition, a)
     )
@@ -415,7 +376,6 @@ export function proposeReconciliation(
       const charges = chargesByRow.get(r.rowIndex) ?? []
       const credits = disputedReversals.get(r.rowIndex)
       if (credits) {
-        // Elegir el abono existente no crea un reverso ni permite anular otro cargo.
         for (const charge of charges) used.add(charge.id)
         ambiguous.push({
           rowIndex: r.rowIndex,
@@ -430,7 +390,6 @@ export function proposeReconciliation(
         reversalTargets.add(charges[0].id)
         additions.push({ ...ready, reversalOfId: charges[0].id })
       } else {
-        // Ni la duda ni omitir el abono permiten anular sus candidatos como retención.
         for (const charge of charges) used.add(charge.id)
         ambiguous.push({
           rowIndex: r.rowIndex,
@@ -442,8 +401,6 @@ export function proposeReconciliation(
       continue
     }
     if (unexplained.length || twin) {
-      // Lo que no se puede corregir a la fila no se ofrece (solo queda el alta) ni se reserva: sigue
-      // su camino como retención o posterior al corte.
       const offered = unexplained.filter((m) => !beforeCut(m) && correctable(m, addition))
       for (const m of offered) used.add(m.id)
       for (const m of unexplained)
@@ -480,8 +437,6 @@ export function proposeReconciliation(
     }
   }
 
-  // 5. Sin fila en el rango del documento → posible retención (se conserva hasta confirmar): cargos del correo y
-  // movimientos previos a la cartola (legacy, en ambos sentidos), nunca internos.
   const firstDay = document.rows.map((r) => r.date).sort()[0]
   const retentionNotices = firstDay
     ? confirmed
@@ -496,7 +451,6 @@ export function proposeReconciliation(
             m.date >= firstDay &&
             m.date <= cutoffDay &&
             (!reconciledDay || m.date >= reconciledDay) &&
-            // Llegó después del corte: el banco aún no lo muestra, no es retención.
             !(m.bankReceivedAt && new Date(m.bankReceivedAt) > new Date(document.snapshotAt))
         )
         .map((m) => ({
@@ -510,8 +464,6 @@ export function proposeReconciliation(
         }))
     : []
 
-  // 6. Movimientos del día del corte con su fila: el saldo del documento ya los incluye. Cuenta la
-  // fecha que queda tras la corrección (la de la fila).
   const dateOf = (m: ReconciliationMovement) =>
     corrections.find((c) => c.transactionId === m.id)?.date ?? m.date
   const includedSameDayIds = matched
@@ -521,8 +473,6 @@ export function proposeReconciliation(
       return !!m && !reversalTargets.has(id) && dateOf(m) === cutoffDay
     })
     .concat([...heldSameDay].filter((id) => !reversalTargets.has(id)))
-  // Los candidatos reservados para revisión también se reproyectan hasta que se elija
-  // uno. Solo un par resuelto ya está cubierto por la fila o su corrección.
   const excludedSameDayIds = confirmed
     .filter(
       (m) =>
@@ -542,7 +492,7 @@ export function proposeReconciliation(
       includedSameDayIds,
       ...(excludedSameDayIds.length ? { excludedSameDayIds } : {}),
       corrections,
-      retentions: [], // Una cartola parcial no autoriza anular los avisos ausentes.
+      retentions: [],
       additions,
     },
     rows,
@@ -554,7 +504,6 @@ export function proposeReconciliation(
   }
 }
 
-/** Lee la cuenta del usuario (con su lock, como la conciliación) y arma la propuesta. */
 export async function proponerConciliacion(
   deps: { bankReconciliation: BankReconciliationStore },
   userId: string,

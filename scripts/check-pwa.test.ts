@@ -1,7 +1,3 @@
-// Check ejecutable de la PWA: manifest coherente, iconos presentes con las dimensiones
-// declaradas, y service worker dentro de su política de seguridad (allowlist = solo el
-// fallback offline público; nunca guarda respuestas).
-// Corre con: node --test scripts/check-pwa.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
@@ -12,7 +8,6 @@ import manifest from "../app/manifest.ts"
 const ROOT = join(import.meta.dirname, "..")
 const PUBLIC = join(ROOT, "public")
 
-// Dimensiones reales de un PNG desde su cabecera IHDR (bytes 16..24).
 function pngSize(path: string): { width: number; height: number } {
   const buf = readFileSync(path)
   assert.equal(buf.readUInt32BE(0), 0x89504e47, `${path} no es un PNG`)
@@ -67,10 +62,8 @@ test("iconos de plataforma: favicon 32 y Apple Touch Icon 180 existen", () => {
 
 test("service worker: solo precachea el fallback offline público y nunca guarda respuestas", () => {
   const sw = readFileSync(join(PUBLIC, "sw.js"), "utf8")
-  // Allowlist de UN elemento: el documento offline público.
   assert.match(sw, /addAll\(\[OFFLINE_URL\]\)/)
   assert.match(sw, /OFFLINE_URL = "\/offline\.html"/)
-  // Nada se escribe al cache fuera del install (ni put ni add sueltos).
   assert.ok(
     !/cache\.put|caches\.put/.test(sw),
     "el SW no debe guardar respuestas"
@@ -80,13 +73,11 @@ test("service worker: solo precachea el fallback offline público y nunca guarda
     1,
     "una sola precarga permitida"
   )
-  // No intercepta /api ni requests que no sean navegaciones GET.
   assert.match(
     sw,
     /request\.method !== "GET" \|\| request\.mode !== "navigate"/
   )
   assert.match(sw, /pathname\.startsWith\("\/api"\)/)
-  // El fallback offline existe.
   assert.ok(
     readFileSync(join(PUBLIC, "offline.html"), "utf8").includes("Sin conexión")
   )

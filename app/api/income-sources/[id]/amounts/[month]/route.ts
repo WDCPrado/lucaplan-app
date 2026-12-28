@@ -4,7 +4,6 @@ import { monthAmountSchema, yearMonthSchema } from "@/lib/schemas/income-source"
 
 type Ctx = { params: Promise<{ id: string; month: string }> }
 
-// Monto propio de un mes calendario (YYYY-MM), que reemplaza al base del programado.
 export async function PUT(req: Request, ctx: Ctx) {
   const { id, month } = await ctx.params
   return withUser(req, async (userId) => {
@@ -14,7 +13,6 @@ export async function PUT(req: Request, ctx: Ctx) {
   })
 }
 
-// Quita el monto propio: ese mes vuelve al base.
 export async function DELETE(req: Request, ctx: Ctx) {
   const { id, month } = await ctx.params
   return withUser(req, (userId) =>

@@ -1,7 +1,3 @@
-/**
- * Qué webmail abrir para ir a buscar el código, según el dominio del correo. Un dominio propio
- * (no se puede deducir el proveedor desde el dominio) ofrece los dos.
- */
 export type MailApp = { label: string; href: string; icon: "gmail" | "outlook" }
 
 const GMAIL = new Set(["gmail.com", "googlemail.com"])
@@ -25,11 +21,6 @@ export const mailAppsFor = (email: string): MailApp[] => {
   return [gmail, outlook]
 }
 
-/**
- * Enmascara un correo para mostrarlo en pantalla sin exponerlo entero: los dos primeros
- * caracteres del usuario, puntos hasta su largo original (mínimo 3) y el dominio completo.
- * Un usuario de 1 o 2 caracteres muestra solo el primero.
- */
 export const maskEmail = (email: string): string => {
   const at = email.indexOf("@")
   if (at < 0) return email

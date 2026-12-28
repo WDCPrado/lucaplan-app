@@ -1,11 +1,6 @@
-// El estado OAuth es lo único que sobrevive el viaje al proveedor, y ahora lleva dentro CON QUÉ
-// proveedor se está hablando: si eso se pudiera alterar desde el navegador, el callback canjearía
-// el código contra otra consola. Estos tests cubren que viaja y que no se puede tocar.
-// node --test arch/v1/infrastructure/http/email/oauth-state.test.ts
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-// Llave fija: el test no toca el archivo de llave local ni depende del entorno.
 process.env.BANCOCHILE_ENC_KEY =
   "llave-de-prueba-solo-para-tests-32-chars-minimo"
 
@@ -26,7 +21,6 @@ test("el proveedor viaja en el estado y vuelve intacto junto al banco y la etiqu
   })
 })
 
-// Reconexión pura: sin banco ni etiqueta, pero con proveedor. El callback distingue este caso.
 test("sin banco el estado igual dice de qué proveedor es", () => {
   const state = signOAuthState("user-1", { provider: "outlook" })
   const intent = verifyOAuthState(state, "user-1")
@@ -35,8 +29,6 @@ test("sin banco el estado igual dice de qué proveedor es", () => {
   assert.equal(intent.label, null)
 })
 
-// Un estado viejo (emitido antes de que el proveedor viajara) no trae `provider`: el callback cae
-// al proveedor por defecto en vez de romper el flujo del usuario.
 test("un estado sin proveedor se verifica igual y lo deja indefinido", () => {
   const state = signOAuthState("user-1", { bankProvider: "bice" })
   assert.equal(verifyOAuthState(state, "user-1").provider, undefined)

@@ -113,7 +113,7 @@ test("corrige total y pago sin mover fechas, vínculos ni descontar otra vez el 
   assert.equal(plan.corrections[0].before.amount, 111666)
   assert.equal(plan.corrections[0].after.amount, 111627)
   assert.equal(plan.corrections[0].after.id, "t1")
-  assert.equal(plan.corrections[0].after.date, "2026-08-22") // vencimiento del Excel un mes después
+  assert.equal(plan.corrections[0].after.date, "2026-08-22")
   assert.equal(plan.corrections[0].after.installmentItemId, "i1")
   assert.equal(plan.corrections[0].after.bucketId, "nat")
   assert.equal(plan.additions.length, 0)

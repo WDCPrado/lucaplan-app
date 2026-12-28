@@ -1,7 +1,3 @@
-// Lee una cartola con OpenAI (Responses API, Structured Outputs). Implementa el port
-// `StatementReader`: devuelve el JSON crudo y el caso de uso lo valida con statementDocumentSchema.
-// Ante cualquier fallo (sin key, red, timeout, status, sin contenido) lanza. El archivo viaja en el
-// request y no se guarda en ninguna parte.
 import type { StatementReader } from "../../../domain/finance/bank-reconciliation.domain.ts"
 import { STATEMENT_ROW_KINDS } from "../../../domain/finance/bank-reconciliation.domain.ts"
 import { openaiConfig } from "./openai-config.ts"
@@ -44,7 +40,6 @@ const object = (properties: Record<string, object>) => ({
   additionalProperties: false,
 })
 
-// Equivalente a statementDocumentSchema; strict exige todos los campos y los opcionales como null.
 const SCHEMA = object({
   snapshotAt: { type: "string" },
   source: { type: "string" },
@@ -80,7 +75,6 @@ export const openaiStatementReader: StatementReader = {
   async read(file, context) {
     const cfg = await openaiConfig(integrationDeps)
     const extension = file.name.split(".").pop()?.toLowerCase() ?? ""
-    // El CSV es texto: va como texto. PDF y planillas, como archivo en base64.
     const document =
       extension === "csv"
         ? { type: "input_text", text: new TextDecoder().decode(file.data) }

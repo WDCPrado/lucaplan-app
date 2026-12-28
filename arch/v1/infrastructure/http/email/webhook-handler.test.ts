@@ -41,7 +41,6 @@ test("webhook en error sigue procesándose y responde 202 sin esperar el procesa
   deps.mailboxes.findBySubscriptionId = async () => ({ ...mailbox, status: "error" })
   assert.equal((await handleEmailWebhook(request([valid]), deps)).status, 202)
   assert.equal(calls.length, 1)
-  // Graph corta si tardamos: el 202 sale antes de que termine el trabajo, y un fallo no lo cambia.
   const deferred: (() => Promise<void>)[] = []
   deps.defer = (work) => { deferred.push(work) }
   deps.process = async () => { throw new LockBusyError() }

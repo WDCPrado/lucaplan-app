@@ -1,5 +1,3 @@
-// Tope de códigos por destinatario (WDC-181): 5 por hora, sin cambiar la respuesta.
-// Corre con: node --test arch/v1/infrastructure/auth/login-code-limit.test.ts
 import assert from "node:assert/strict"
 import test from "node:test"
 import { betterAuth } from "better-auth"
@@ -42,7 +40,6 @@ test("un mismo correo recibe a lo más 5 códigos por hora; el sexto pedido resp
   }
   assert.equal(sent.length, 5)
   assert.deepEqual(bodies[5], bodies[0])
-  // El 6.º no generó ni guardó un código nuevo: el último que llegó al correo sigue válido.
   const verify = await auth.handler(
     new Request("http://localhost:3181/api/auth/sign-in/email-otp", {
       method: "POST",

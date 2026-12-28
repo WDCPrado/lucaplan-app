@@ -1,6 +1,3 @@
-// Caso de uso de la conciliación (WDC-123): vista previa, aplicar con token, idempotencia y la
-// regla única de corrección compartida con el plan. Store falso en memoria (port del dominio).
-// Corre con: node --test arch/v1/application/finance-use-cases/bank-reconciliation-use-case.test.ts
 import test from "node:test"
 import assert from "node:assert/strict"
 import {
@@ -74,10 +71,8 @@ const input = (
   additions: [],
 })
 
-// 21:00 del 26-10 en Chile (verano, -03:00): después del corte de las 17:55.
 const NOW = new Date("2026-10-27T00:00:00Z")
 
-/** Store en memoria: una cuenta "card" del usuario "u1"; `apply` guarda el recibo como el real. */
 function fakeStore() {
   const receipts = new Map<string, { input: unknown; result: unknown }>()
   const data = {
@@ -159,7 +154,6 @@ test("repetir la aplicación con el mismo token y los mismos datos devuelve el m
   const { deps, applied, data } = fakeStore()
   const { previewToken } = await previewOf(deps)
   const first = await reconcileBankAccount(deps, "u1", input(), previewToken, NOW)
-  // Aunque el estado ya cambió por la propia aplicación, el reintento responde el recibo.
   data.version = { account: "2026-10-27T00:00:01Z" }
   const again = await reconcileBankAccount(deps, "u1", input(), previewToken, NOW)
   assert.equal(applied.length, 1)
@@ -185,7 +179,6 @@ test("si la cuenta cambió entre la vista previa y aplicar, se rechaza y pide re
     reconcileBankAccount(deps, "u1", input(), previewToken, NOW),
     /repite/i
   )
-  // Un movimiento editado (otro estado con la misma versión) también invalida el token.
   const second = fakeStore()
   const t2 = (await previewOf(second.deps)).previewToken
   second.data.state.movements[0].updatedAt = "2026-10-26T23:00:00Z"
@@ -197,7 +190,6 @@ test("si la cuenta cambió entre la vista previa y aplicar, se rechaza y pide re
 })
 
 test("la vista previa vale solo el mismo día en Chile: a las 23:50 y aplicar a las 00:10 del día siguiente se rechaza; a otra hora del mismo día se aplica", async () => {
-  // 23:50 del 26-10 y 00:10 del 27-10 en Chile (-03:00).
   const lateNight = new Date("2026-10-27T02:50:00Z")
   const nextDay = new Date("2026-10-27T03:10:00Z")
   const a = fakeStore()
@@ -208,7 +200,6 @@ test("la vista previa vale solo el mismo día en Chile: a las 23:50 y aplicar a 
   )
   assert.equal(a.applied.length, 0)
 
-  // Mismo día civil: 21:00 y 23:50 del 26-10.
   const b = fakeStore()
   const t2 = (await previewOf(b.deps, "u1", input(), NOW)).previewToken
   await reconcileBankAccount(b.deps, "u1", input(), t2, lateNight)

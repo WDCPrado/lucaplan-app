@@ -1,12 +1,3 @@
-// Casos de uso de deudas en cuotas: alta del plan, y los dos disparadores que registran cada
-// cuota. La asimetría entre ellos es deliberada y vive aquí:
-//
-//   card → el plan CREA el movimiento de la cuota al saldarla (`payInstallmentManually`, al
-//     conciliar la factura). La compra ya entró completa el día que ocurrió (se neutraliza).
-//   loan → `adoptLoanInstallment` ENGANCHA el movimiento que el correo ya creó. Crearlo también
-//     aquí duplicaría el gasto.
-//
-// Depende solo de domain (+ ports).
 import {
   type Account,
   type AccountRepository,
@@ -68,18 +59,9 @@ export type InstallmentPlanInput = {
   startDate: Date
   dayOfMonth: number
   tolerancePct: number
-  /**
-   * Número que el BANCO le da a la primera cuota que este plan va a seguir. 1 = desde el principio.
-   * En un crédito dado de alta a mitad ("vas en la 5 de 49") es 5: las cuotas 1–4 se crean ya
-   * saldadas fuera de la app, y `totalAmount` es el SALDO —lo que falta pagar—, no el crédito
-   * original.
-   */
   startIndex?: number
-  /** Montos por cuota ya editados por el usuario; vacío ⇒ reparto por defecto. */
   amounts?: number[]
-  /** Índices (1..N) que el usuario dejó marcados como ya pagados al crear. */
   paidIndexes?: number[]
-  /** Solo `card`: la compra que se transforma y queda neutralizada. */
   sourceTransactionId?: string | null
   projected?: boolean
   recurringTemplateId?: string
@@ -94,8 +76,6 @@ async function validateInput(
   const account = await deps.accounts.findById(input.accountId)
   if (!account) throw new AccountNotFoundError(input.accountId)
   if (account.userId !== userId) throw new NotOwnerError()
-  // La cuenta válida depende del tipo: `card` se salda al conciliar la factura de UNA TARJETA, así
-  // que sobre otra cuenta el plan no se saldaría nunca.
   if (!accountAllowsKind(input.kind, account.accountType))
     throw new InstallmentAccountMismatchError()
 
@@ -130,24 +110,12 @@ export async function listInstallmentPlans(
   return deps.installments.listByUser(userId)
 }
 
-/**
- * Crea el plan con su cronograma y salda las cuotas que el usuario marcó como ya pagadas. Cómo se
- * saldan depende del tipo, por la misma razón de siempre:
- *
- *   card — crea el movimiento con la FECHA DE VENCIMIENTO de cada cuota, no la de hoy: si usara
- *     hoy, el mes de creación acumularía todas las cuotas viejas y los meses que les tocaban
- *     quedarían vacíos, justo después de que la compra origen dejó de contar.
- *   loan — engancha los pagos ya importados de esa cuenta. Las cuotas anteriores a la conexión de
- *     correo no tienen movimiento que adoptar: quedan como pagadas fuera de la app. Inventarlas
- *     metería gasto en meses que el usuario nunca vio en la aplicación.
- */
 export async function createInstallmentPlan(
   deps: InstallmentDeps & { transactions?: TransactionRepository; recurring?: RecurringTemplateRepository; cardClosingOverrides?: ClosingOverrides; cardHolidays?: readonly string[] },
   userId: string,
   input: InstallmentPlanInput
 ): Promise<InstallmentPlan> {
   const { total } = await validateInput(deps, userId, input)
-  // La compra origen sale del presupuesto de su dueño: solo puede ser de quien crea el plan.
   if (input.sourceTransactionId) {
     const source = await deps.transactions?.findById(input.sourceTransactionId)
     if (source?.userId !== userId) throw new NotOwnerError()
@@ -196,8 +164,6 @@ export async function createInstallmentPlan(
   if (input.projected && dates[0].toISOString().slice(0, 10) < todayKey())
     throw new InvalidInstallmentPlanError("La primera cuota proyectada debe corresponder a un cierre actual o futuro")
   const paid = validatedPaidIndexes(input.paidIndexes ?? [], dates, startIndex, todayKey())
-  // El total es el SALDO: cubre solo las cuotas que este plan va a seguir. Las anteriores ya se
-  // pagaron fuera de la app y no participan del reparto ni del saldo pendiente.
   const pendingCount = input.installmentsCount - startIndex + 1
   const pendingAmounts =
     input.amounts && input.amounts.length === pendingCount
@@ -231,7 +197,6 @@ export async function createInstallmentPlan(
     dates.map((dueDate, i) => ({ index: i + 1, dueDate, amount: amounts[i] }))
   )
 
-  // La compra origen deja de contar como gasto: si no, el total y las cuotas se sumarían los dos.
   if (input.kind === "card" && input.sourceTransactionId) {
     await deps.installments.neutralizeSourceTransaction(
       plan.id,
@@ -239,8 +204,6 @@ export async function createInstallmentPlan(
     )
   }
 
-  // Las cuotas anteriores al desfase ocurrieron antes de que el plan existiera: cuentan para el
-  // avance ("vas en la 5 de 49") pero no generan gasto en meses que el usuario nunca vio.
   const before = plan.items.filter((i) => i.index < startIndex).map((i) => i.id)
   if (before.length > 0) await deps.installments.markPaidOutsideApp(before)
 
@@ -262,7 +225,6 @@ export async function createInstallmentPlan(
   return (await deps.installments.findById(plan.id)) ?? plan
 }
 
-/** Vincula la compra confirmada sin generar un segundo movimiento ni modificar cupo. */
 export async function confirmProjectedInstallment(
   deps: { installments: InstallmentPlanRepository; transactions: TransactionRepository },
   userId: string,
@@ -293,10 +255,6 @@ export async function confirmProjectedInstallment(
   return (await deps.installments.findById(plan.id))!
 }
 
-// Para cada cuota marcada busca un pago ya importado de ESE mes que calce con ella: dentro de su
-// tolerancia y no más cerca de la cuota pendiente de otro crédito activo de la cuenta (a igual
-// distancia sí se toma). Sin pago que calce, la cuota queda pagada fuera de la app (cuenta para el
-// avance, no genera gasto): adoptar el pago de otro crédito lo dejaría huérfano.
 async function adoptOrMarkOutside(
   deps: { installments: InstallmentPlanRepository },
   userId: string,
@@ -340,20 +298,12 @@ async function adoptOrMarkOutside(
       used.add(match.transactionId)
       if (await deps.installments.adoptTransaction(plan, item.id, match.transactionId)) continue
     }
-    // Si otro plan tomó el cargo, la persona ya confirmó el pago pero no hay un cargo libre.
     outside.push(item.id)
   }
   if (outside.length > 0) await deps.installments.markPaidOutsideApp(outside)
 }
 
-// --- Tarjeta: crea el movimiento de la cuota ---
 
-// Ya no lo dispara el correo del pago de tarjeta (WDC-171): las cuotas `card` se saldan al conciliar.
-/**
- * Registra UNA cuota por cada plan `card` de esa cuenta: la pendiente más antigua ya vencida. Una
- * sola por plan — cada factura trae una cuota de cada uno, y saldar todas las atrasadas de golpe
- * concentraría meses de gasto en el mes que el usuario mira.
- */
 export async function executeCardInstallments(
   deps: { installments: InstallmentPlanRepository },
   accountId: string,
@@ -378,13 +328,7 @@ export async function executeCardInstallments(
   return registered
 }
 
-// --- Disparador de crédito: adopta el movimiento que ya llegó ---
 
-/**
- * Engancha a su plan el movimiento ya importado de un pago de cuota de crédito. Devuelve el plan
- * que lo reclamó, o null si ninguno lo hace de forma inequívoca — en cuyo caso el movimiento sigue
- * su curso como gasto normal, que es exactamente lo que era antes de existir los planes.
- */
 export async function adoptLoanInstallment(
   deps: { installments: InstallmentPlanRepository },
   payment: LoanPayment & { transactionId: string }
@@ -399,28 +343,13 @@ export async function adoptLoanInstallment(
     payment.transactionId
   )
   if (!adopted) return null
-  // Plan ya cerrado (el correo reemplazó una cuota manual): sigue cerrado. Si la reemplazada es la
-  // última, el cierre pasa a la fecha del correo; si es una anterior, la fecha de cierre no cambia.
   const last = Math.max(...plan.items.map((i) => i.index))
   if (plan.completedAt === null || item.index === last)
     await closeIfComplete(deps, plan, item, payment.date)
   return plan
 }
 
-// --- Asignación manual de un movimiento existente ---
 
-/**
- * Asigna a una cuota un movimiento que YA existe. Es la contraparte manual de `adoptLoanInstallment`
- * para cuando el enganche automático no ocurrió: el pago quedó ambiguo entre dos planes, el plan se
- * creó después de que llegara el cargo, o la descripción del banco no encajó.
- *
- * Nunca crea un movimiento: por eso es la acción correcta en un plan `loan`, donde el gasto real ya
- * está registrado y fabricar otro lo contaría dos veces.
- *
- * No se exige que el movimiento sea de la misma cuenta del plan: una cuota puede pagarse desde otra
- * cuenta, y aquí el usuario está afirmando la relación explícitamente. Sí se exige que sea un gasto
- * real en la moneda del plan (ver `assertCanPayItem`).
- */
 export async function linkTransactionToItem(
   deps: { installments: InstallmentPlanRepository; transactions: TransactionRepository },
   userId: string,
@@ -451,8 +380,6 @@ export async function linkTransactionToItem(
   return (await deps.installments.findById(plan.id)) ?? plan
 }
 
-// Un movimiento paga una cuota solo si es un gasto real en la moneda del plan: un ingreso, una
-// transferencia entre cuentas propias o un cargo en otra moneda descuadrarían el saldo del plan.
 function assertCanPayItem(tx: Transaction, plan: InstallmentPlan): void {
   if (tx.direction !== "debit")
     throw new InvalidInstallmentPlanError("Una cuota es un gasto, no un ingreso")
@@ -466,18 +393,6 @@ function assertCanPayItem(tx: Transaction, plan: InstallmentPlan): void {
     )
 }
 
-/**
- * Mueve el pago de una cuota a otra —de este u otro plan— o, sin destino, lo suelta como gasto
- * normal. Es la corrección de un cargo que quedó en la cuota equivocada: el mismo movimiento cambia
- * de cuota y toma la categoría del plan destino; nunca se crea ni se borra un movimiento.
- *
- * Solo para planes `loan`: en `card` el movimiento de la cuota lo creó la app desde el cronograma,
- * no es un cargo del banco que haya quedado mal enganchado.
- *
- * Todo se valida antes de escribir. Soltar, reabrir el plan origen y vincular al destino ocurren en
- * una sola transacción del repo (`moveItemTransaction`): a medio camino el cargo no queda en ninguna
- * cuota. El cierre del plan destino, si con esto queda completo, es una escritura aparte.
- */
 export async function moveInstallmentPayment(
   deps: { installments: InstallmentPlanRepository; transactions: TransactionRepository },
   userId: string,
@@ -517,11 +432,8 @@ export async function moveInstallmentPayment(
     to && { plan: to.plan, itemId: to.item.id },
     { plan, itemId: item.id }
   )
-  // El repo ya reabrió el plan dentro de la transacción; esto es idempotente y deja el contrato
-  // explícito para cualquier implementación del puerto.
   if (plan.completedAt) await deps.installments.reopen(plan.id)
   if (to) {
-    // Si el destino es el mismo plan, la cuota origen ya quedó pendiente: el cierre debe verlo.
     const dest = {
       ...to.plan,
       items: to.plan.items.map((i) => (i.id === item.id ? { ...i, transactionId: null } : i)),
@@ -531,10 +443,6 @@ export async function moveInstallmentPayment(
   return (await deps.installments.findById(plan.id)) ?? plan
 }
 
-/**
- * Suelta el movimiento de una cuota: vuelve a ser un gasto normal y la cuota, pendiente. Sin esta
- * vuelta atrás una asignación equivocada sería definitiva, y la única salida borrar el plan entero.
- */
 export async function unlinkTransactionFromItem(
   deps: { installments: InstallmentPlanRepository },
   userId: string,
@@ -547,12 +455,10 @@ export async function unlinkTransactionFromItem(
   if (!item) throw new InstallmentPlanNotFoundError(input.itemId)
   if (item.transactionId)
     await deps.installments.unlinkTransaction(item.transactionId)
-  // Reabrir una cuota reabre el plan: si estaba cerrado, vuelve a esperar pagos.
   if (plan.completedAt) await deps.installments.reopen(plan.id)
   return (await deps.installments.findById(plan.id)) ?? plan
 }
 
-/** Movimientos que el usuario puede asignar a una cuota, ordenados por cercanía al vencimiento. */
 export async function listLinkCandidates(
   deps: { installments: InstallmentPlanRepository },
   userId: string,
@@ -562,15 +468,7 @@ export async function listLinkCandidates(
   return deps.installments.listLinkCandidates(userId, around, accountId)
 }
 
-// --- Marca manual ---
 
-/**
- * CREA el movimiento de una cuota cuyo pago no dejó rastro en la app: pagaste desde otro banco o el
- * aviso nunca llegó. Sin esta salida un único pago no notificado bloquearía el plan para siempre.
- *
- * Ojo: si el movimiento SÍ existe, lo correcto es `linkTransactionToItem`. Crear uno aquí sumaría
- * un gasto que ya estaba contado.
- */
 export async function payInstallmentManually(
   deps: { installments: InstallmentPlanRepository },
   userId: string,
@@ -595,7 +493,6 @@ export async function payInstallmentManually(
   return (await deps.installments.findById(plan.id)) ?? plan
 }
 
-// --- Edición y borrado ---
 
 export async function updateInstallmentItem(
   deps: { installments: InstallmentPlanRepository },
@@ -607,8 +504,6 @@ export async function updateInstallmentItem(
   if (plan.userId !== userId) throw new NotOwnerError()
   const item = plan.items.find((i) => i.id === input.itemId)
   if (!item) throw new InstallmentPlanNotFoundError(input.itemId)
-  // En `loan` una cuota registrada es historia: su monto y fecha reales los fijó el correo. En
-  // `card` el movimiento es un espejo del cronograma: editarla vale, y el repo lo sincroniza.
   if (plan.kind === "loan" && isSettled(item))
     throw new InstallmentItemAlreadySettledError()
 
@@ -617,11 +512,6 @@ export async function updateInstallmentItem(
     { itemId: item.id, dueDate: input.dueDate, amount },
   ]
 
-  // En `card` esta edición conserva el total registrado del plan, incluida la financiación ya
-  // conciliada: redistribuye la diferencia entre las PENDIENTES restantes (partes iguales, resto en la
-  // última, como al crear). Las ya saldadas no se tocan: su movimiento ya vivió su mes.
-  // ponytail: el reparto uniforme pisa montos personalizados de las pendientes; si alguien
-  // configura cuota a cuota y le molesta, el paso siguiente es repartir proporcional.
   if (requiresExactSplit(plan.kind) && amount.compare(item.amount) !== 0) {
     const pool = plan.items.filter((i) => i.id !== item.id && !isSettled(i))
     const fixed = plan.items
@@ -630,10 +520,8 @@ export async function updateInstallmentItem(
     const rest = plan.totalAmount.subtract(fixed).subtract(amount)
 
     if (pool.length === 0) {
-      // No queda quién absorba la diferencia: el monto tiene que cuadrar solo.
       if (rest.minor !== BigInt(0)) throw new InstallmentSplitMismatchError()
     } else {
-      // Cada pendiente debe quedar con al menos una unidad: una cuota de $0 no es una cuota.
       if (rest.minor < BigInt(pool.length))
         throw new InvalidInstallmentPlanError(
           "El monto no deja saldo suficiente para las cuotas pendientes"
@@ -657,11 +545,6 @@ export async function deleteInstallmentPlan(
   const plan = await deps.installments.findById(id)
   if (!plan) throw new InstallmentPlanNotFoundError(id)
   if (plan.userId !== userId) throw new NotOwnerError()
-  // Sin cuotas registradas, borrar el plan deshace la transformación completa: la compra origen
-  // se des-neutraliza y vuelve a contar como gasto en su mes. Con cuotas ya registradas no: parte
-  // del gasto ya vive repartido y des-neutralizar lo contaría dos veces.
-  // ponytail: en ese segundo caso el gasto aún no repartido se pierde con el plan; si molesta,
-  // la salida es borrar también las cuotas creadas por el plan antes de des-neutralizar.
   const hasRegistered = plan.items.some((i) => i.transactionId !== null)
   await deps.installments.delete(
     id,
@@ -670,10 +553,6 @@ export async function deleteInstallmentPlan(
   return { ok: true }
 }
 
-/**
- * Recategoriza el plan completo: el plan y todos sus movimientos (cuotas registradas y compra
- * origen). La categoría es UNA por plan; cambiarla desde cualquier punto cambia el conjunto.
- */
 export async function setInstallmentPlanCategory(
   deps: {
     installments: InstallmentPlanRepository
@@ -694,8 +573,6 @@ export async function setInstallmentPlanCategory(
   return { ok: true }
 }
 
-// El plan que acaba de saldar su última cuota se cierra y deja de esperar pagos. Se evalúa sobre
-// una copia con el ítem ya saldado: el `plan` en memoria es anterior a la escritura.
 async function closeIfComplete(
   deps: { installments: InstallmentPlanRepository },
   plan: InstallmentPlan,

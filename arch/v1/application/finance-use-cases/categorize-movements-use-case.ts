@@ -1,8 +1,3 @@
-// Categoriza con IA los movimientos SIN categoría. Impone la **regla de lado en el servidor**:
-// agrupa por dirección y solo ofrece a la IA categorías del mismo tipo (income↔credit,
-// expense↔debit); valida que el id devuelto pertenezca al conjunto permitido antes de persistir.
-// Un id inválido/ausente deja el movimiento sin categoría (nunca cruza ingreso/gasto). Best-effort:
-// el provider ya devuelve {} ante fallos; aquí no re-categorizamos lo que ya tiene categoría.
 import {
   categoryTypeForDirection,
   type CategoryRepository,
@@ -17,20 +12,17 @@ import {
   type CorrectionRepository,
 } from "../../domain/finance/categorization-learning.domain.ts"
 
-const CHUNK = 100 // movimientos por llamada (claves cortas ⇒ salida chica aunque el lote sea grande)
-const CONCURRENCY = 5 // lotes en paralelo (baja el tiempo de la 1ª conexión sin pegarle al rate limit)
+const CHUNK = 100
+const CONCURRENCY = 5
 const SIDES: Direction[] = ["debit", "credit"]
 
 export type CategorizeDeps = {
   transactions: TransactionRepository
   categories: CategoryRepository
   categorization: CategorizationProvider
-  corrections?: CorrectionRepository // opcional: sin repo, categoriza sin aprendizaje
+  corrections?: CorrectionRepository
 }
 
-// Categoriza un lote: pide al proveedor y persiste los ids válidos. Best-effort: un fallo del
-// proveedor deja el lote sin categoría (0). Devuelve cuántos asignó. Las correcciones del usuario
-// relevantes al lote (texto exacto o parecido) van como contexto adicional.
 async function categorizeChunk(
   deps: CategorizeDeps,
   chunk: Transaction[],
@@ -70,15 +62,12 @@ async function categorizeChunk(
   for (const m of chunk) {
     const chosen = result[m.id]
     if (chosen && allowed.has(chosen)) {
-      // Condicional: si el usuario categorizó mientras la IA respondía, su elección se conserva.
       if (await deps.transactions.setCategoryIfUncategorized(m.id, chosen)) n++
     }
   }
   return n
 }
 
-// Recibe los movimientos recién importados; categoriza solo los que siguen sin categoría. Devuelve
-// cuántos asignó. Procesa los lotes en olas de CONCURRENCY para acelerar la primera conexión.
 export async function categorizeMovements(
   deps: CategorizeDeps,
   userId: string,
@@ -109,8 +98,6 @@ export async function categorizeMovements(
     }))
     const allowed = new Set(catsForSide.map((c) => c.id))
 
-    // Correcciones del usuario del mismo lado, solo hacia categorías permitidas. Best-effort:
-    // un retrieval caído degrada a categorizar sin correcciones, nunca aborta la pasada.
     let corrections: CategorizationCorrection[] = []
     if (deps.corrections) {
       try {

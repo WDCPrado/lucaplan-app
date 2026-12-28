@@ -29,8 +29,6 @@ type ModalScopeInfo = {
   kind: "dialog" | "drawer"
 }
 
-// React conserva el contexto a través de los portales: el hijo conoce a su padre incluso
-// cuando sus superficies son hermanas en el DOM. Radix sigue gestionando foco, Esc y el fondo.
 const ModalScopeContext = React.createContext<ModalScopeInfo | null>(null)
 
 
@@ -45,7 +43,6 @@ function useNewModalScope(kind: ModalScopeInfo["kind"]) {
   }
 }
 
-// Enfocar la superficie evita abrir el teclado o seleccionar el primer campo.
 function focusPanel(event: Event) {
   event.preventDefault()
   const panel = event.currentTarget as HTMLElement
@@ -64,8 +61,6 @@ function useModalFocus(scope: ModalScopeInfo) {
     },
     onCloseAutoFocus(event: Event) {
       event.preventDefault()
-      // FocusScope llama al cierre después de desmontar y de terminar la animación. Leemos
-      // las superficies actuales entonces, no un estado capturado antes de cerrar el padre.
       const openPanels = Array.from(
         document.querySelectorAll<HTMLElement>(
           "[data-modal-id][data-state='open']"
@@ -75,7 +70,6 @@ function useModalFocus(scope: ModalScopeInfo) {
         (panel) => panel.dataset.modalId === scope.parentId
       )
       if (scope.parentId && !parentPanel) return
-      // Otro modal que acaba de abrir conserva el foco; un cierre tardío no se lo roba.
       if (
         openPanels.some(
           (panel) =>
@@ -98,22 +92,16 @@ function useModalFocus(scope: ModalScopeInfo) {
 }
 
 function isolateModalEvent(event: React.SyntheticEvent) {
-  // Un submit del formulario hijo no debe alcanzar otro formulario en el árbol de React.
-  // No cancelamos la acción ni eventos de puntero: Vaul y los popovers los necesitan.
   event.stopPropagation()
 }
 
-/** Acción del modal: con `form` envía ese `<form>` (mismo submit que Enter); sin él, `onClick`. */
 export type ModalAction = {
   label: React.ReactNode
-  /** Acción que no confirma (Editar): botón en tono en vez del primario, que es de Guardar/Listo. */
   plain?: boolean
-  /** Ícono que acompaña al texto de la acción. */
   icon?: React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>
   form?: string
   onClick?: () => void
   disabled?: boolean
-  /** Guardando o conectando: deshabilita la acción y muestra un spinner en su lugar. */
   busy?: boolean
 }
 
@@ -127,7 +115,6 @@ function actionProps(action: ModalAction) {
   }
 }
 
-// Spinner de una acción ocupada; quieto con «reducir movimiento».
 const busySpinner = (className: string) => (
   <Loader
     aria-hidden
@@ -135,11 +122,6 @@ const busySpinner = (className: string) => (
   />
 )
 
-/**
- * Pie de la hoja o del diálogo, anclado abajo (`sticky`, dentro del cuerpo que hace scroll), en la
- * superficie de la hoja con espacio para el área segura. Los botones van a la derecha (la principal la
- * última); en móvil se reparten el ancho. Va al final del contenido.
- */
 export function ModalFooter({
   children,
   className,
@@ -162,10 +144,6 @@ export function ModalFooter({
   )
 }
 
-/**
- * Acciones del modal, declaradas donde vive su estado (dentro del formulario si hace falta): el pie
- * con Cancelar como acción secundaria y la principal a su derecha.
- */
 export function ModalActions({
   primary,
   cancel,
@@ -199,10 +177,6 @@ export function ModalActions({
   )
 }
 
-/**
- * Título, contenido y ayuda opcional. Las filas comparten un fondo.
- * Usa `plain` para campos y listas sin fondo.
- */
 export function ModalSection({
   title,
   action,
@@ -212,7 +186,6 @@ export function ModalSection({
   children,
 }: {
   title?: React.ReactNode
-  /** Acción de texto a la derecha de la etiqueta (un SectionAction). */
   action?: React.ReactNode
   footer?: React.ReactNode
   plain?: boolean
@@ -237,10 +210,6 @@ export function ModalSection({
   )
 }
 
-/**
- * Dato label → valor dentro de un `<dl className="sheet-group px-4 py-1">` (un bloque en tono): la
- * etiqueta en tinta 2 y el valor en semibold a la derecha. Los valores largos pasan a otra línea.
- */
 export function ModalDataRow({
   label,
   value,
@@ -292,17 +261,10 @@ function ModalHeroBand({ hero }: { hero: ModalHero }) {
   )
 }
 
-/** Fila de dato o de texto dentro de una sección en tono: 44 px, margen 16. */
 export const modalRow = "flex min-h-11 min-w-0 items-center gap-3 px-4 py-2.5 text-body"
-/** Fila que actúa (abre, marca, pausa): la misma fila, con hover en tono más oscuro. */
 export const modalActionRow =
   "press flex min-h-11 w-full min-w-0 items-center gap-3 px-4 py-2.5 text-left text-body hover:bg-surface-3 disabled:pointer-events-none disabled:opacity-45 [&_svg]:size-5 [&_svg]:shrink-0"
 
-/**
- * Acción destructiva como fila en tono con el texto en óxido, al final del contenido: nunca en el pie
- * ni junto a la acción principal. Acepta las props de un botón para ir dentro de un
- * `AlertDialogTrigger asChild`.
- */
 export function ModalDangerRow({
   className,
   ...props
@@ -320,7 +282,6 @@ export function ModalDangerRow({
   )
 }
 
-// Encabezado fijo de una hoja (móvil): el título a la izquierda y la X a la derecha, 44 px.
 function SheetHeader({
   title,
   onClose,
@@ -347,20 +308,11 @@ function SheetHeader({
   )
 }
 
-// La hoja desde abajo (vaul): radio 16 arriba, asa, encabezado fijo y cuerpo con scroll propio; no
-// llega al notch. Con «reducir movimiento» aparece y se va sin deslizarse; el dedo la sigue igual.
-// No ocultar el `::after` de vaul: además de rellenar bajo la hoja al tirarla hacia arriba, es lo
-// que hace que `shouldDrag` reconozca la hoja (role=dialog con overflow).
 const sheetContentClass =
   "h-auto rounded-t-(--radius-sheet) bg-card p-0 text-body shadow-sheet outline-none before:hidden data-[vaul-drawer-direction=bottom]:mt-0 data-[vaul-drawer-direction=bottom]:max-h-[calc(96dvh-env(safe-area-inset-top))] motion-reduce:transition-none! motion-reduce:[animation-duration:1ms]!"
-// Cuerpo de la hoja: margen --pad-sheet y, sin pie, aire más el espacio seguro del home indicator.
 const sheetBodyClass =
   "flex min-h-0 min-w-0 flex-1 scroll-pb-24 flex-col overflow-x-hidden overflow-y-auto overscroll-contain px-(--pad-sheet) pt-2 pb-[calc(1.5rem+env(safe-area-inset-bottom))] has-[[data-slot=modal-footer]]:pb-0 [&>*]:min-w-0 [&>*]:shrink-0"
 
-// Superficie contextual adaptativa: diálogo centrado en escritorio (radio 16), hoja desde abajo
-// en móvil (vaul: altura según el contenido y arrastrable). Mismo contenido y comportamiento;
-// solo cambia el envoltorio (useIsMobile, 768px). El cuerpo lleva el margen de la hoja
-// (--pad-sheet: 16 móvil, 24 escritorio): el contenido no pone el suyo.
 export function ResponsiveModal({
   open,
   onOpenChange,
@@ -380,10 +332,7 @@ export function ResponsiveModal({
   children: React.ReactNode
   className?: string
   headerClassName?: string
-  // `false` bloquea el cierre (Esc, click afuera, arrastre, botón X): para operaciones que no deben
-  // interrumpirse a mitad (ej.: importación inicial en curso).
   dismissible?: boolean
-  /** Atajo de `<ModalActions primary cancel />` cuando el estado de las acciones vive aquí arriba. */
   primary?: ModalAction
   cancel?: ModalAction
 }) {
@@ -391,14 +340,11 @@ export function ResponsiveModal({
   const parent = React.useContext(ModalScopeContext)
   const scope = useNewModalScope(isMobile ? "drawer" : "dialog")
   const focusHandlers = useModalFocus(scope)
-  // Ignora los intentos de cierre cuando está bloqueado; el resto pasa tal cual.
   const handleOpenChange = (o: boolean) => {
     if (!o && !dismissible) return
     onOpenChange(o)
   }
 
-  // Haptic al abrir/cerrar (efecto genuino: sincroniza con el hardware de vibración).
-  // Cubre todos los modales de la app en un solo punto; en escritorio es no-op.
   const prevOpen = React.useRef(open)
   React.useEffect(() => {
     if (prevOpen.current !== open) {
@@ -411,9 +357,6 @@ export function ResponsiveModal({
     <ModalActions cancel={cancel} primary={primary} />
   )
 
-  // Sin `shouldScaleBackground`: escalar el fondo le pone un `transform` al wrapper del layout, y un
-  // ancestro con transform se vuelve el marco de referencia de todo `position: fixed` que tenga
-  // dentro; la barra inferior se iba de vista hasta cerrar el drawer.
   if (isMobile) {
     const DrawerRoot =
       parent?.kind === "drawer" ? DrawerPrimitive.NestedRoot : Drawer
@@ -508,11 +451,6 @@ export function ResponsiveModal({
   )
 }
 
-/**
- * Lo que en escritorio es un popover anclado a su botón (calendario, selector de mes, menú) y en
- * móvil una hoja desde abajo con su título y la X. Mismo contenido y mismos handlers; dentro de una
- * hoja se apila encima (NestedRoot de vaul). `trigger` es el botón que lo abre (asChild).
- */
 export function ResponsivePopover({
   open,
   onOpenChange,
@@ -525,18 +463,15 @@ export function ResponsivePopover({
 }: {
   open: boolean
   onOpenChange: (o: boolean) => void
-  /** Título de la hoja en móvil (en escritorio no se dibuja). */
   title: React.ReactNode
   trigger: React.ReactElement
   onCloseAutoFocus?: () => void
   children: React.ReactNode
   align?: "start" | "center" | "end"
-  /** Clases del popover de escritorio. */
   className?: string
 }) {
   const isMobile = useIsMobile()
   const parent = React.useContext(ModalScopeContext)
-  // La hoja es un ámbito más: un modal que se abra desde ella se apila encima (NestedRoot).
   const scope = useNewModalScope("drawer")
   if (isMobile) {
     const Root = parent?.kind === "drawer" ? DrawerPrimitive.NestedRoot : Drawer

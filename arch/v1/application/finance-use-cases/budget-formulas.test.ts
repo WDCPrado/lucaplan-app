@@ -1,4 +1,3 @@
-// WDC-183: el ingreso del plan cuenta solo abonos reales (correo, cartola o anteriores a la cartola).
 import test from "node:test"
 import assert from "node:assert/strict"
 import { isDeepStrictEqual } from "node:util"
@@ -25,7 +24,6 @@ test("una recurrente de ingreso marcada pagada (origin system) no es ingreso del
   }
 })
 
-// Tabla: todas las condiciones del abono real son necesarias; ninguna compensa otra.
 function restriccionesAbono(entrada: Parameters<typeof isPlanIncome>[0], cuenta: boolean) {
   const exclusiones = [entrada.direction !== "credit", entrada.status !== "confirmed", entrada.isInternal,
     entrada.creditKind !== "income", entrada.origin === "system"]

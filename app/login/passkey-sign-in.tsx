@@ -10,18 +10,11 @@ import { finishSignIn } from "./finish-sign-in"
 const noSubscribe = () => () => {}
 const hasWebAuthn = () => typeof window.PublicKeyCredential === "function"
 
-/**
- * «Entrar con biometría» bajo el correo, sin pedirlo (la passkey es residente). Sin WebAuthn no
- * aparece. Además arma el autocompletado del correo (`username webauthn`) si el navegador lo tiene:
- * el teclado ofrece la passkey sin abrir nada. Cancelar el diálogo del sistema no dice nada.
- */
 export function PasskeySignIn() {
   const supported = useSyncExternalStore(noSubscribe, hasWebAuthn, () => false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  // `autoFill` deja la ceremonia esperando en el autocompletado; una nueva (el botón) la corta.
-  // `chosen` se sabe cuando sale la verificación: fetchOptions solo va a verify-authentication.
   async function attempt(autoFill: boolean) {
     let chosen = false
     let response: Awaited<ReturnType<typeof authClient.signIn.passkey>>
@@ -37,8 +30,6 @@ export function PasskeySignIn() {
         },
       })
     } catch {
-      // Sin red el fetch rechaza: el autocompletado se queda callado; el botón (o una passkey ya
-      // elegida en el autocompletado) dice qué pasó y se suelta.
       if (autoFill && !chosen) return
       setError("No se pudo entrar. Revisa la conexión e intenta de nuevo.")
       setPending(false)
@@ -52,8 +43,6 @@ export function PasskeySignIn() {
       }
       return
     }
-    // Esperando en el autocompletado nadie pidió nada: un fallo antes de elegir no se muestra
-    // ni se vuelve a armar (se repetiría en bucle).
     if (autoFill && !chosen) return
     setError(signInPasskeyMessage(response.error, chosen))
     setPending(false)
@@ -71,7 +60,6 @@ export function PasskeySignIn() {
 
   useEffect(() => {
     if (hasWebAuthn()) void arm()
-    // Solo al montar: después se rearma al terminar cada intento.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 

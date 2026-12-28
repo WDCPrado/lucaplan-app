@@ -1,6 +1,3 @@
-// Clasifica los errores de negocio por su status HTTP. Es la única lista: la usan los Route
-// Handlers (finance-http) y el plugin MCP, que con ella distingue un rechazo de regla (el caso de
-// uso validó y no escribió) de una falla inesperada. `null` = error desconocido.
 import { ZodError } from "zod"
 import { InvalidPushEndpointError } from "../domain/notifications/push.domain.ts"
 import { SelfTargetError, UserNotFoundError } from "../domain/user/user.domain.ts"
@@ -75,7 +72,6 @@ import {
   InvalidIncomeSourceError,
 } from "../domain/finance/income-source.domain.ts"
 import { LockBusyError } from "../../shared/mutex.ts"
-// Ciclo de imports con plugin-tools (que usa esta lista): seguro, solo se lee al llamar.
 import { PluginRejection } from "./plugin-use-cases/plugin-tools.ts"
 import {
   StalePreviewError,
@@ -100,23 +96,23 @@ export function domainErrorStatus(e: unknown): number | null {
   if (e instanceof ForbiddenError) return 403
   if (e instanceof SetupRateLimitedError) return 429
   if (
-    e instanceof InvalidPushEndpointError || // el cliente propuso un endpoint ajeno
-    e instanceof UnknownBankError || // clave de banco que no existe en el catálogo
-    e instanceof InvalidRecurringUrlError // enlace del portal mal escrito
+    e instanceof InvalidPushEndpointError ||
+    e instanceof UnknownBankError ||
+    e instanceof InvalidRecurringUrlError
   )
     return 400
   if (
-    e instanceof LockBusyError || // sync ya en curso
-    e instanceof ConnectionMethodConflictError || // otro método de conexión activo
-    e instanceof DuplicateBudgetAlertError || // ya existe una alerta a ese %
-    e instanceof RecurringPeriodBankPaidError || // el período ya lo cobró el banco
-    e instanceof StaleAccountDeletionError || // la cuenta cambió desde la previsualización
-    e instanceof StalePreviewError || // la conciliación cambió desde la previsualización
-    e instanceof BankAlreadyLinkedError || // ese banco ya está en este correo
-    e instanceof OnboardingCompletedError || // el onboarding ya terminó
-    e instanceof ConcurrentCategorySaveError || // otro guardado del set entró primero
-    e instanceof IntegrationFromEnvError || // la clave la fija el entorno del servidor
-    e instanceof IntegrationEncKeyMissingError // secreto sin llave de cifrado estable
+    e instanceof LockBusyError ||
+    e instanceof ConnectionMethodConflictError ||
+    e instanceof DuplicateBudgetAlertError ||
+    e instanceof RecurringPeriodBankPaidError ||
+    e instanceof StaleAccountDeletionError ||
+    e instanceof StalePreviewError ||
+    e instanceof BankAlreadyLinkedError ||
+    e instanceof OnboardingCompletedError ||
+    e instanceof ConcurrentCategorySaveError ||
+    e instanceof IntegrationFromEnvError ||
+    e instanceof IntegrationEncKeyMissingError
   )
     return 409
   if (
@@ -151,7 +147,7 @@ export function domainErrorStatus(e: unknown): number | null {
     e instanceof DataDeletionError ||
     e instanceof AmbiguousCategoryNameError ||
     e instanceof InvalidIncomeSourceError ||
-    e instanceof PluginRejection // regla validada en un adapter compartido con el MCP (reembolsos)
+    e instanceof PluginRejection
   )
     return 422
   if (
@@ -163,7 +159,7 @@ export function domainErrorStatus(e: unknown): number | null {
     e instanceof IncomeSourceNotFoundError ||
     e instanceof EmailConnectionNotFoundError ||
     e instanceof UserNotFoundError ||
-    e instanceof SetupDoneError // ya hay cuentas: el asistente no existe
+    e instanceof SetupDoneError
   )
     return 404
   return null

@@ -7,9 +7,6 @@ import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 
-// Aviso de cambio de la política de privacidad. Quién lo ve lo decide el servidor
-// (arch/v1/domain/privacy/policy-notice.domain.ts); aquí va el texto del último cambio.
-// El botón desaparece al cerrar: sin esto el foco del teclado y del lector de pantalla se pierde.
 const focusOn = (el: HTMLElement | null) => el?.focus({ preventScroll: true })
 
 export function PrivacyNotice({ show }: { show: boolean }) {
@@ -31,7 +28,7 @@ export function PrivacyNotice({ show }: { show: boolean }) {
     setPending(false)
     if (res?.ok) {
       setClosed(true)
-      router.refresh() // «atrás» reutiliza el marco guardado, que todavía trae el aviso
+      router.refresh()
     } else toast.error("No se pudo cerrar el aviso. Inténtalo de nuevo.")
   }
 

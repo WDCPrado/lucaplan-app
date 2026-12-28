@@ -1,4 +1,3 @@
-// Resolvedor de arte de tarjeta. Corre con: node --test lib/bank-cards.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { isDeepStrictEqual } from "node:util"
@@ -11,11 +10,8 @@ test("variante por tipo de cuenta", () => {
   assert.equal(variantForType("wallet"), null)
 })
 
-// Modelo: una tarjeta por cuenta del mismo tipo, con su banco real y el fondo que se le asignó.
-// Restricciones: mismo banco ⇔ mismo fondo; sobre cada tono, el texto blanco al 85 % contrasta
-// ≥ 4,5:1 y el saldo negativo ≥ 3:1 (WCAG AA, texto normal y grande).
 type Card = { banco: string; fondo: string }
-const DANGER = [255, 162, 162] // --card-art-danger en sRGB
+const DANGER = [255, 162, 162]
 
 const luminance = (rgb: number[]) =>
   rgb
@@ -67,7 +63,6 @@ test("Modelo · color de las tarjetas", () => {
     throw new Error("El modelo no detecta una asignación incorrecta")
 })
 
-// Cómo puede venir escrito cada banco: catálogo de la app y nombres libres de cuentas manuales.
 const NOMBRES: Record<string, string[]> = {
   chile: ["Banco de Chile"],
   bice: ["Banco BICE", "BICE"],

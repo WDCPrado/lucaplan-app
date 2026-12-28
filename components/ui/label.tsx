@@ -5,7 +5,6 @@ import { Label as LabelPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
 
-// Label de campo: callout semibold en tinta 2.
 function Label({
   className,
   ...props

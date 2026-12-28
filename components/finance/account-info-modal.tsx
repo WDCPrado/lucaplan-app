@@ -32,8 +32,6 @@ import {
 import { AccountActivity } from "./account-activity"
 import type { AccountDTO, TransactionDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
 
-// Detalle de una cuenta/banco. Para las conectadas ofrece "Desconectar", que deja de leer sus avisos
-// y oculta sus cuentas sin borrar movimientos.
 export function AccountInfoModal({
   account: selected,
   transactions,
@@ -55,9 +53,7 @@ export function AccountInfoModal({
   const [reconciling, setReconciling] = useState(false)
   const [disconnecting, setDisconnecting] = useState(false)
   const [disconnectError, setDisconnectError] = useState<string | null>(null)
-  // Conectada = importada por un banco, cualquiera sea (ver account-card.tsx).
   const connected = !!account && account.provider !== "manual"
-  // La conciliación existe solo para corriente y tarjeta conectadas.
   const canReconcile =
     connected &&
     (account?.accountType === "checking" ||
@@ -68,8 +64,6 @@ export function AccountInfoModal({
     setDisconnecting(true)
     setDisconnectError(null)
     try {
-      // El banco de ESTA cuenta: la conexión es multi-banco y multi-buzón, así que el endpoint
-      // necesita saber cuál desconectar. Sin esto no borraba nada y respondía igual.
       const res = await fetch("/api/email-connection/disconnect", {
         method: "POST",
         headers: { "content-type": "application/json" },

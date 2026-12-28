@@ -8,14 +8,10 @@ import type { InstallmentKind } from "@/arch/v1/domain/finance/installment.domai
 import { getBudgetPeriod } from "@/arch/v1/application/finance-use-cases/budget-period-use-cases"
 import { todayKey } from "@/arch/shared/today"
 
-// Planes de cuotas del usuario (compras con tarjeta y créditos de consumo), ya en DTO: es lo que
-// consume el modal de movimiento para ofrecer a qué cuota asignarlo.
 export async function GET(req: Request) {
   return withUser(req, (userId) => listInstallmentsView(financeDeps, userId))
 }
 
-// Crea un plan. `card` viene de transformar una compra (manda `sourceTransactionId`); `loan` se da
-// de alta directo, sin movimiento origen.
 export async function POST(req: Request) {
   const body = await req.json()
   return withUser(

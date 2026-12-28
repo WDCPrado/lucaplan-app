@@ -2,11 +2,9 @@ import type { ExchangeRateProvider } from "../../../domain/finance/exchange.doma
 
 type Series = { byDay: Map<string, number>; latest: number | null }
 
-// Cache por año (in-flight incluida): los valores históricos no cambian, así que una vez cargado
-// el año se reutiliza. Vive en el módulo (por proceso); en serverless se recalienta sin problema.
 const yearCache = new Map<number, Promise<Series | null>>()
 
-const dayKey = (d: Date) => d.toISOString().slice(0, 10) // yyyy-mm-dd (UTC)
+const dayKey = (d: Date) => d.toISOString().slice(0, 10)
 
 const SOURCES = ["https://findic.cl/api/dolar", "https://mindicador.cl/api/dolar"]
 const TIMEOUT_MS = 4_000
@@ -26,7 +24,7 @@ async function fetchFrom(source: string, year: number): Promise<Series> {
   for (const p of data.serie ?? []) {
     if (!p.fecha || typeof p.valor !== "number" || p.valor <= 0) continue
     byDay.set(dayKey(new Date(p.fecha)), p.valor)
-    if (latest === null) latest = p.valor // la serie viene de más reciente a más antiguo
+    if (latest === null) latest = p.valor
   }
   return { byDay, latest }
 }
@@ -59,14 +57,11 @@ export const exchangeRateProvider: ExchangeRateProvider = {
   async clpPerUsdAt(date) {
     const series = await seriesForYear(date.getUTCFullYear())
     if (!series) return null
-    // El observado del día o el más cercano anterior del mismo año (finde, feriado o una fecha
-    // reciente sin publicar aún). Las claves yyyy-mm-dd ordenan como fechas.
     const target = dayKey(date)
     let best: string | null = null
     for (const day of series.byDay.keys())
       if (day <= target && (best === null || day > best)) best = day
     if (best) return series.byDay.get(best) ?? null
-    // Nada antes en ese año (el 1-ene usa el 31-dic): el último observado del año anterior.
     return (await seriesForYear(date.getUTCFullYear() - 1))?.latest ?? null
   },
 }

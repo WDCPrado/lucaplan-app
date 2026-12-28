@@ -270,7 +270,7 @@ test("Recupera destinos anteriores al snapshot inicial del vínculo", async () =
 
 test("El corte de cuenta incluye todo su día civil en Chile", async () => {
   const f = setup()
-  f.scope.accounts[0].reconciledUntil = date("2026-12-11T01:00:00Z") // 10-dic en Chile
+  f.scope.accounts[0].reconciledUntil = date("2026-12-11T01:00:00Z")
   await scanTransferHistory(f.deps, "u")
   assert.equal(f.reads.length, 0)
   assert.equal(f.writes.length, 0)

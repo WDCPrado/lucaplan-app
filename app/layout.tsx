@@ -42,7 +42,6 @@ export const metadata: Metadata = {
     description: "Tu plan, mes a mes.",
     images: ["/og-lucaplan.png"],
   },
-  // PWA: iconos de instalación + comportamiento como web app en iOS (Agregar a inicio).
   icons: {
     icon: [{ url: "/icons/icon-32.png?v=2", sizes: "32x32", type: "image/png" }],
     apple: [
@@ -56,17 +55,10 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     title: "Luca Plan",
-    // "default" y no "black-translucent": translúcida, la página queda bajo la barra de estado e
-    // iOS 26 difumina esa zona (y los botones del header) sin forma de apagarlo desde la web.
     statusBarStyle: "default",
   },
 }
 
-// viewport-fit=cover extiende el lienzo bajo notch/home indicator (las safe areas se compensan
-// solo en modo standalone; ver globals.css). theme-color parte del tema del sistema y, ya montada,
-// ThemeColor (theme-provider.tsx) lo alinea con el tema de la app.
-// El teclado se superpone: conserva el viewport y el tamaño de los modales donde el navegador
-// admite interactive-widget. ResponsiveModal también desactiva el reposicionamiento de Vaul.
 export const viewport: Viewport = {
   viewportFit: "cover",
   interactiveWidget: "overlays-content",
@@ -85,8 +77,6 @@ export default function RootLayout({
     <html
       lang="es"
       suppressHydrationWarning
-      // globals.css pone scroll-behavior: smooth; este atributo deja que Next lo
-      // suspenda durante transiciones de ruta (evita el scroll animado al navegar).
       data-scroll-behavior="smooth"
       className={cn(
         "font-sans antialiased",
@@ -96,8 +86,6 @@ export default function RootLayout({
       )}
     >
       <body>
-        {/* Señal de que no estás en prod: pestañita verde flotando sobre el navbar.
-            Server component: en producción ni se renderiza. */}
         {process.env.NODE_ENV !== "production" && (
           <div
             aria-hidden
@@ -109,13 +97,9 @@ export default function RootLayout({
           </div>
         )}
         <ThemeProvider>
-          {/* El atributo queda inerte a propósito: ningún drawer usa ya `shouldScaleBackground`
-              (rompía la barra de navegación fija, ver responsive-modal.tsx). Está por si se vuelve
-              a activar el efecto iOS; el `min-h-dvh` sí hace falta. */}
           <div data-vaul-drawer-wrapper className="min-h-dvh">
             {children}
           </div>
-          {/* Arriba, bajo la isla dinámica en la PWA. */}
           <Toaster
             richColors={true}
             position="top-center"

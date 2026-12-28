@@ -30,7 +30,6 @@ function ThemeToggle() {
   )
 }
 
-// Marca GitHub inline (mismo patrón que GoogleIcon; lucide deprecó los iconos de marca).
 function GitHubIcon() {
   return (
     <svg
@@ -44,7 +43,6 @@ function GitHubIcon() {
   )
 }
 
-// Vitrina: Luca Plan es open source y también se instala local.
 function OpenSourceNotice() {
   const [copied, setCopied] = useState(false)
   const cloneCmd = `git clone ${GITHUB_URL}.git`
@@ -169,7 +167,6 @@ export function LoginForm({
         </p>
       </div>
 
-      {/* Legales: mismo contenido que la landing; aquí respetan el tema del usuario */}
       {legal && (
         <ResponsiveModal
           open

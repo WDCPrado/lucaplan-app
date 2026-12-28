@@ -1,7 +1,5 @@
 import { spendingColors } from "@/lib/spending-colors"
 
-// Anillo de progreso en SVG. `percent` puede pasar de 100 (el arco se capa a 100, el color
-// refleja el tercio del tope consumido, igual que las barras de presupuesto).
 export function ProgressRing({
   percent,
   committedPercent = 0,
@@ -10,8 +8,6 @@ export function ProgressRing({
   children,
 }: {
   percent: number
-  // Gasto COMPROMETIDO (recurrentes del mes aún no cobradas): arco tenue que continúa al gastado,
-  // nunca sumado a él. Deja ver "esto ya está reservado" sin mentir sobre lo gastado.
   committedPercent?: number
   status: string
   size?: number
@@ -22,7 +18,6 @@ export function ProgressRing({
   const c = 2 * Math.PI * r
   const clamped = Math.max(0, Math.min(100, percent))
   const dash = (clamped / 100) * c
-  // El comprometido ocupa solo lo que queda de vuelta, para no dar dos veces al círculo.
   const committed = Math.max(0, Math.min(100 - clamped, committedPercent))
   const committedDash = (committed / 100) * c
 

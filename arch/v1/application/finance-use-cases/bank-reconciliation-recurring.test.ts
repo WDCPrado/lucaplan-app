@@ -202,7 +202,6 @@ test("solo el pendiente generado admite el cargo, sin pisar movimientos reales n
     assert.equal(result.additions[0].recurringTemplateId, expected)
     assert.equal(result.corrections.length, 0)
   }
-  // La plantilla cambió de cuenta, el pago sigue en la anterior.
   assert.equal(plan([template])[0].recurringTemplateId, undefined)
 })
 

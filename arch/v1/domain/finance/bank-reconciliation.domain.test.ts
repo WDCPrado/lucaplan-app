@@ -1,6 +1,3 @@
-// Reglas únicas de la conciliación (WDC-123): qué movimiento admite corrección y qué aviso o fila
-// de cartola es el mismo movimiento. Corre con:
-// node --test arch/v1/domain/finance/bank-reconciliation.domain.test.ts
 import test from "node:test"
 import assert from "node:assert/strict"
 import {
@@ -36,7 +33,6 @@ test("la conciliación corrige importe o moneda de un gasto o abono confirmado s
     canReconcileCorrection({ ...gasto, linked: true, recurringOnly: true }),
     true
   )
-  // Reembolso: el borde es cualquier monto vinculado, por chico que sea.
   assert.equal(canReconcileCorrection({ ...gasto, reimbursementAmount: 1 }), false)
   assert.equal(
     canReconcileCorrection({ ...gasto, reimbursementAmount: 0.01 }),
@@ -45,13 +41,11 @@ test("la conciliación corrige importe o moneda de un gasto o abono confirmado s
   for (const status of ["pending", "reversed", "duplicated"])
     assert.equal(canReconcileCorrection({ ...gasto, status }), false, status)
   assert.equal(canReconcileCorrection({ ...gasto, isInternal: true }), false)
-  // Vinculado a ingreso o cuota (no es solo recurrente).
   assert.equal(
     canReconcileCorrection({ ...gasto, linked: true, recurringOnly: false }),
     false
   )
   assert.equal(canReconcileCorrection({ ...gasto, linked: true }), false)
-  // Supuesto: un abono recurrente no es un «cobro» recurrente y no se liquida.
   assert.equal(
     canReconcileCorrection({
       ...gasto,
@@ -83,7 +77,6 @@ test("dos movimientos son el mismo solo si van en la misma dirección y a no má
   assert.equal(isSameBankMovement(aviso, otro({ date: "2026-10-06" }), amount), true)
   assert.equal(isSameBankMovement(aviso, otro({ date: "2026-10-15" }), amount), false)
   assert.equal(isSameBankMovement(aviso, otro({ date: "2026-10-05" }), amount), false)
-  // Cruce de mes: 30-09 contra 03-10 son 3 días.
   assert.equal(
     isSameBankMovement(
       { ...aviso, date: "2026-09-30" },
@@ -92,7 +85,6 @@ test("dos movimientos son el mismo solo si van en la misma dirección y a no má
     ),
     true
   )
-  // Dirección distinta nunca es el mismo, en ningún modo y aunque todo lo demás coincida.
   for (const match of ["amount", "amountOrDescription", "amountAndDescription"] as const)
     assert.equal(
       isSameBankMovement(aviso, { ...aviso, direction: "credit" }, { days: 4, match }),
@@ -119,7 +111,7 @@ test("cartola contra registrados compara importe y moneda; candidato a duplicado
   const any = by("amountOrDescription")
   assert.equal(any(mismoImporte), true)
   assert.equal(any(mismoComercio), true)
-  assert.equal(any(comercioEnDolares), true) // conservador: otra moneda del mismo comercio es candidato
+  assert.equal(any(comercioEnDolares), true)
   assert.equal(any(mismoNumeroOtraMoneda), false)
   assert.equal(any(nada), false)
 
@@ -133,8 +125,6 @@ test("el comercio se compara sin mayúsculas, signos ni tildes: «Líder Express
   assert.equal(normalizeMerchant("Líder Express #12"), "LIDEREXPRESS12")
   assert.equal(normalizeMerchant("LIDER EXPRESS 12"), "LIDEREXPRESS12")
   assert.equal(normalizeMerchant("lider-express  12."), "LIDEREXPRESS12")
-  // Borde: la tilde se quita, la letra se queda (hoy `[^A-Z0-9]` borra la «Í» entera → «LDEREXPRESS12»).
   assert.equal(normalizeMerchant("Ñuñoa Café"), "NUNOACAFE")
-  // Un nombre más corto no es el mismo comercio.
   assert.notEqual(normalizeMerchant("Lider"), normalizeMerchant("Lider Express"))
 })

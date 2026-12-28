@@ -66,7 +66,6 @@ export async function readDirectory(db: DB, userId: string) {
     }
   })
   const connected = own.filter((a) => a.active)
-  // Desconectada sigue siendo propia: el traspaso no es un gasto, pero tampoco mueve su saldo oculto.
   const hidden = own.filter((a) => !a.active)
   const recognized = hidden.flatMap(({ bankKey, numberHash, last4 }) =>
     numberHash && last4 && !targets.some((t) => t.bankKey === bankKey && t.numberHash === numberHash)

@@ -2,10 +2,6 @@ import { lockBank, readDirectory } from "./own-transfer.infrastructure.ts"
 import { creditOwnTransfer, transferForEmail } from "./email-transfer.ts"
 import { ownCreditEffect } from "../../../domain/finance/transfer-review.ts"
 import { hasPendingDeletion } from "./data-deletion-pending.ts"
-// Persistencia Prisma de la conexión por CORREO: repositorios de buzones (tokens cifrados) y de
-// vínculos con bancos, método de conexión exclusivo por (usuario, banco, buzón) y el store del
-// setup/sync (creación atómica de instrumentos + importación idempotente). El dominio nunca ve
-// Prisma ni tokens en claro.
 import { prisma } from "./client.ts"
 import { Prisma, type Transaction } from "./generated/client.ts"
 import {
@@ -60,8 +56,6 @@ import { sendPushToUser } from "../../../application/notification-use-cases/push
 import { alignGlobalLimit } from "../../../application/finance-use-cases/follow-income.ts"
 import { planDeps } from "./follow-income.infrastructure.ts"
 
-// Un aviso del banco es provisorio (la cartola lo confirma). El correo nunca trae un abono no interno
-// (ver isInternalEvent), así que no lleva creditKind; un interno trae su tipo desde el aviso.
 function emailKinds(m: {
   direction: string
   isInternal: boolean
@@ -74,7 +68,7 @@ function emailKinds(m: {
   }
 }
 
-const CHUNK = 10 // upsert en lotes acotados (no satura el pool de conexiones)
+const CHUNK = 10
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function toMailbox(row: any): EmailMailbox {
@@ -195,13 +189,11 @@ export const emailMailboxRepository: EmailMailboxRepository & {
   },
   async delete(id) {
     const retained = await prisma.$transaction(async (db) => {
-      // Espera cualquier vínculo entrante antes de comprobar si se puede borrar en cascada.
       await db.$queryRaw`SELECT id FROM email_mailbox WHERE id = ${id} FOR UPDATE`
       const deleted = await db.emailMailbox.deleteMany({
         where: { id, links: { none: {} } },
       })
       if (deleted.count) return false
-      // El proveedor ya recibió la baja. Si el buzón sigue ahí, el cron debe renovar el aviso.
       const updated = await db.emailMailbox.updateMany({
         where: { id },
         data: { subscriptionId: null, subscriptionExpiresAt: null },
@@ -273,7 +265,6 @@ async function claimMethod(
   key: MethodKey,
   method: ConnectionMethod
 ) {
-  // ON CONFLICT evita abortar la transacción cuando el destino ya tiene otro vínculo.
   const { count } = await db.bankConnectionMethod.createMany({
     data: [{ ...key, method }],
     skipDuplicates: true,
@@ -333,8 +324,6 @@ async function readSourceForUpdate(
   linkId: string,
   mailboxId: string
 ) {
-  // Las sugerencias llegan después de la sincronización, fuera de lockBank.
-  // Serializa su fecha con otras sugerencias y con el cambio que la consume.
   await db.$queryRaw`
     SELECT id FROM email_bank_link
     WHERE id = ${linkId} AND "userId" = ${userId} AND "mailboxId" = ${mailboxId}
@@ -360,7 +349,6 @@ export function makeEmailSourceStore(client = prisma): EmailSourceStore {
         if (fromMailboxId === toMailboxId)
           throw new EmailSetupStateError("Elige otro correo de destino.")
 
-        // El estado del buzón puede cambiar fuera de lockBank durante una reconexión.
         const [destination] = await db.$queryRaw<{ id: string }[]>`
           SELECT id FROM email_mailbox
           WHERE id = ${toMailboxId} AND "userId" = ${userId} AND status = 'active'
@@ -394,7 +382,6 @@ export function makeEmailSourceStore(client = prisma): EmailSourceStore {
     },
     async suggest(userId, linkId, fromMailboxId, toMailboxId, since) {
       if (fromMailboxId === toMailboxId) return
-      // El primer reintento guarda la sugerencia antes de avanzar el cursor y reactivar el buzón.
       const destination = await client.emailMailbox.findFirst({
         where: { id: toMailboxId, userId, status: { in: ["active", "error"] } },
         select: { id: true },
@@ -418,7 +405,6 @@ export function makeEmailSourceStore(client = prisma): EmailSourceStore {
 
 export const emailSourceStore = makeEmailSourceStore()
 
-// --- Store del setup/sync ---
 
 function instruments(accounts: { externalId: string | null }[]) {
   return accounts
@@ -456,7 +442,6 @@ const noticeKey = (m: Notice): BankMovementKey => ({
   description: m.description,
 })
 
-// Un alta conciliada sin externalId puede recibir su aviso después: candidatas para enlazarlo.
 async function nearbyStatementRows(
   db: Prisma.TransactionClient,
   userId: string,
@@ -487,8 +472,6 @@ async function nearbyStatementRows(
   }))
 }
 
-// Una cuenta oculta vuelve bajo el banco nuevo con el saldo recién confirmado. Conserva su id, y con
-// él sus movimientos, recurrentes y cuotas.
 async function restoreAccount(
   db: Prisma.TransactionClient,
   accountId: string,
@@ -520,7 +503,6 @@ async function restoreAccount(
         })
     kept.push(bucket.id)
   }
-  // Un cupo que la persona ya no declaró no puede quedar mostrando su saldo anterior.
   await db.balanceBucket.deleteMany({ where: { accountId, id: { notIn: kept } } })
 }
 
@@ -529,8 +511,6 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
   const atomic = (run: (db: Prisma.TransactionClient) => Promise<void>) =>
     tx ? run(tx) : prisma.$transaction(run)
   return {
-    // Confirmación ATÓMICA: banco + cuentas + tarjetas + buckets + movimientos del mes en una sola
-    // transacción; si algo falla no queda ninguna entidad creada.
     async confirmSetup(input: EmailConfirmPersistInput) {
       return prisma.$transaction(
         async (db) => {
@@ -571,9 +551,9 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
             },
           })
           const accountIdByKey = new Map<string, string>()
-          const bucketIdByKey = new Map<string, string>() // `${accountKey}:${kind}`
+          const bucketIdByKey = new Map<string, string>()
           let cards = 0
-          const restored = new Map<string, Date | null>() // cuenta recuperada → corte de su cartola
+          const restored = new Map<string, Date | null>()
           for (const acc of input.accounts) {
             const previous = hiddenAccountFor(
               instrumentFromExternalId(acc.externalId),
@@ -639,13 +619,10 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
               bucketIdByKey.set(`${acc.key}:${b.kind}`, bucket.id)
             }
           }
-          // Lo recuperado cambió de banco: los ocultos que quedaron sin cuentas sobran.
           if (restored.size)
             await db.bank.deleteMany({
               where: { userId: input.userId, isActive: false, accounts: { none: {} } },
             })
-          // El vínculo adopta su banco dentro de la MISMA transacción: si algo falla, no queda un
-          // vínculo apuntando a un banco a medio crear.
           await db.emailBankLink.update({
             where: {
               id: input.linkId,
@@ -662,12 +639,11 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
             ? await readDirectory(db, input.userId)
             : null
           let movements = 0
-          let ambiguous = 0 // se parecen a uno de la cartola: no se escriben, como al sincronizar
+          let ambiguous = 0
           for (const m of input.movements) {
             const accountId = accountIdByKey.get(m.accountKey)
-            if (!accountId) continue // movimiento de un instrumento no confirmado: no se importa
+            if (!accountId) continue
             if (restored.has(accountId)) {
-              // Ya está en la historia, o la cartola conciliada ya cubrió ese día.
               const cutoff = [restored.get(accountId)]
               if (ownCreditEffect(m.date, m.bankReceivedAt ?? m.date, cutoff, input.snapshotAt) === "skip")
                 continue
@@ -723,7 +699,7 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
                   internalKind: "own_transfer",
                 }),
               },
-              update: {}, // ya existía (no debería en la primera confirmación): se conserva intacto
+              update: {},
             })
             if (transfer?.accountId)
               await creditOwnTransfer(
@@ -757,8 +733,6 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
 
     async priorNotices(accountId, date, changedAt) {
       const day = date.toISOString().slice(0, 10)
-      // La fecha de la cartola puede alejarse del aviso. Buscar el día exacto
-      // incluso bajo varias correcciones, sin traer el historial de la cuenta.
       type Row = Pick<Transaction, keyof PriorNotice | "transactionDate" | "reconciliation">
       const rows = await client.$queryRaw<Row[]>`
         SELECT "externalId", "bankReceivedAt", description, amount, currency, direction,
@@ -809,9 +783,6 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
       return { accounts, buckets }
     },
 
-    // Upsert idempotente por (accountId, externalId); el update NO toca categoryId (categoría
-    // preservada). Devuelve los externalId creados de verdad (para proyectar los buckets una sola
-    // vez) y los ambiguos contra altas conciliadas, que no se escriben y quedan para revisión.
     async upsertMovements(userId, movements: ResolvedEmailMovement[]) {
       const directory = movements.some((m) => m.destination)
         ? await readDirectory(client, userId)
@@ -819,8 +790,6 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
       const own = new Set<string>()
       const created = new Set<string>()
       const ambiguous = new Set<string>()
-      // Los créditos de un lote pueden ir a la misma cuenta. Se aplican en orden
-      // para que cada proyección lea el saldo que dejó la anterior.
       const size = directory ? 1 : CHUNK
       for (let i = 0; i < movements.length; i += size) {
         await Promise.all(
@@ -888,8 +857,6 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
                     internalKind: "own_transfer",
                   }),
                 },
-                // categoryId intacto → categoría preservada. isInternal nunca baja de true a false:
-                // una compra neutralizada al pasarla a cuotas volvería a contar entera al reprocesar.
                 update: {
                   ...fields,
                   isInternal: m.isInternal || (previous?.isInternal ?? false),
@@ -917,7 +884,6 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
           })
         )
       }
-      // En el orden de entrada: las escrituras del lote terminan en cualquier orden.
       const ids = movements.map((m) => m.externalId)
       return {
         ownExternalIds: [...own],
@@ -969,7 +935,6 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
             "El banco ya no está pendiente. Actualiza la lista de correos antes de desconectarlo."
           )
         await db.emailBankLink.delete({ where })
-        // Solo se oculta: borrar los datos es un pedido aparte (ver data-deletion).
         if (link.bankId)
           await db.bank.update({
             where: { id: link.bankId, userId },
@@ -986,11 +951,9 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
 }
 export const emailSetupStore = makeEmailSetupStore()
 
-// En globalThis: Next puede cargar este módulo en más de una instancia.
 const g = globalThis as unknown as { lucaplanEmailScans?: ScanCache }
 const emailScans = (g.lucaplanEmailScans ??= new Map())
 
-// Deps completas de los use-cases de correo, listas para inyectar desde las rutas.
 export function makeEmailConnectionDeps(): EmailConnectionDeps {
   return {
     withBankLock: (userId, work) => prisma.$transaction(async db => {

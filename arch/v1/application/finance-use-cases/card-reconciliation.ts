@@ -29,7 +29,6 @@ function cardMoney(
   return Money.fromMinor(minor, currency)
 }
 
-/** Corrige financiamiento pendiente; no cambia la compra ni registra o reescribe cuotas. */
 export function planCardCorrections(
   state: ReconciliationState,
   inputs: CardCorrectionInput[]
@@ -82,7 +81,6 @@ export function planCardCorrections(
     let settled = Money.zero(currency)
     const amounts = new Map(input.items.map((i) => [i.itemId, i.amount]))
     const items = before.items.map((item) => {
-      // startIndex crea cuotas históricas fuera de la app con 0: se conservan, no se inventan.
       const historicalZero =
         item.paidOutsideApp && !item.transactionId && item.amount === 0
       const amount = cardMoney(amounts.get(item.id)!, currency, historicalZero)

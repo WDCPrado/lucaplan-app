@@ -8,12 +8,9 @@ import { Money } from "../../domain/finance/money.ts"
 
 const CLP = "CLP" as const
 
-// Define el límite global del presupuesto de un mes (upsert por usuario+año+mes). La validación va
-// ANTES de construir Money: Money.of redondea, y un decimal debe rechazarse, no redondearse.
 export async function setMonthlyBudget(
   deps: { monthlyBudgets: MonthlyBudgetRepository } & BudgetPeriodDeps,
   userId: string,
-  // followIncome: lo pone «Igualar al ingreso»; sin él (o false) el tope queda fijado a mano.
   input: { year: number; month: number; globalLimit: number; followIncome?: boolean }
 ): Promise<MonthlyBudget> {
   const { year, month, globalLimit } = input

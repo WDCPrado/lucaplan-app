@@ -192,7 +192,7 @@ for (const [escenario, momento, cambio] of [
     if (cambio === "renovación") {
       assert.equal(resultado.status, "fulfilled")
       assert.equal(resultado.value.messages.length, 6)
-      assert.equal(consultas, 5) // Canje y una comprobación por cada uno de los cuatro lotes.
+      assert.equal(consultas, 5)
       assert.equal(decryptSecret(fila.refreshTokenEnc, fila.refreshTokenIv, EMAIL_PURPOSE), "renovado")
     } else {
       assert.notEqual(corte, undefined)

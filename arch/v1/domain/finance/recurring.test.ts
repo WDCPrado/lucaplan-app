@@ -1,4 +1,3 @@
-// Corre con: node --test arch/v1/domain/finance/recurring.test.ts
 import { test } from "node:test"
 import { isDeepStrictEqual } from "node:util"
 import assert from "node:assert/strict"
@@ -58,7 +57,6 @@ const transferencia: Transaction = {
   status: "confirmed",
 }
 
-// Base y cobro en la misma unidad mínima, pesos CLP o centavos USD.
 function formulaAdmiteMonto(cobro: number, base: number, porcentaje: number) {
   return Math.abs(cobro - base) * 100 <= base * porcentaje
 }
@@ -117,7 +115,6 @@ test("otra glosa admite el día de hoy, excluye mañana y deja de ofrecerse tras
 })
 
 function formulaLimite(base: number, porcentaje: number, extremo: "min" | "max") {
-  // El mínimo se redondea hacia arriba y el máximo hacia abajo, en pesos o centavos.
   const factor = extremo === "min" ? 100 - porcentaje : 100 + porcentaje
   const centesimas = BigInt(base) * BigInt(factor)
   return (centesimas + BigInt(extremo === "min" ? 99 : 0)) / BigInt(100)
@@ -231,8 +228,6 @@ test("match: plantilla inactiva nunca matchea", () => {
 
 type OpcionClp = { id: string; base: number; porcentaje: number }
 
-// Misma glosa, moneda y dirección. Una mejor candidata no puede quedar detrás
-// de otra peor. Cuando ambos criterios empatan, cualquier orden es válido.
 function restriccionesOrden(cobro: number, opciones: OpcionClp[], orden: string[]) {
   const candidatas = opciones.filter(({ base, porcentaje }) =>
     formulaAdmiteMonto(cobro, base, porcentaje)
@@ -270,7 +265,6 @@ test("Modelo · entre los rangos que incluyen el cargo gana el más estrecho y d
   if (!isDeepStrictEqual(invertido, ["Se adelantó una recurrente de rango más amplio"]))
     throw new Error(`Se invirtió la prioridad y el modelo devolvió ${JSON.stringify(invertido)}`)
 
-  // 5 % de 1009 son 50,45 pesos. Ambos rangos admiten 50 pesos a cada lado.
   const iguales = [opciones[1], { id: "cercana", base: 1009, porcentaje: 5 }]
   const empate = restriccionesOrden(1008, iguales, ["precisa", "cercana"])
   if (!isDeepStrictEqual(empate, ["Se adelantó la base más lejana en un empate de rangos"]))
@@ -379,7 +373,6 @@ test("fecha de ejecución quincenal avanza de a 14 días", () => {
   assert.equal(executionDateFor(quincenal, "2026-Q02").getUTCDate(), 29)
 })
 
-// --- fecha de fin (WDC-31) ---
 
 test("sin fecha de fin la plantilla nunca termina", () => {
   const t = template({ endDate: null })
@@ -387,14 +380,13 @@ test("sin fecha de fin la plantilla nunca termina", () => {
 })
 
 test("el día de fin sigue siendo vigente: ese período es el último cobro", () => {
-  const t = template({ endDate: new Date(2026, 8, 5) }) // 5 de septiembre
+  const t = template({ endDate: new Date(2026, 8, 5) })
   assert.equal(hasEnded(t, new Date(2026, 8, 5)), false)
   assert.equal(hasEnded(t, new Date(2026, 8, 6)), true)
 })
 
 test("el período cuyo cobro cae después del fin no se abre", () => {
   const t = template({ dayOfMonth: 5, endDate: new Date(2026, 8, 5) })
-  // Septiembre cobra el día 5: entra justo. Octubre cobraría el 5/10: fuera.
   assert.equal(
     periodIsWithinValidity(t, executionDateFor(t, "2026-09")),
     true
@@ -414,7 +406,6 @@ test("un período anterior al inicio tampoco se abre", () => {
 test("terminada no puede reactivarse hasta correr la fecha de fin", () => {
   const t = template({ endDate: new Date(2026, 8, 5) })
   assert.equal(canReactivate(t, new Date(2026, 8, 20)), false)
-  // El usuario corre el fin a diciembre: vuelve a poder activarse.
   assert.equal(
     canReactivate({ ...t, endDate: new Date(2026, 11, 5) }, new Date(2026, 8, 20)),
     true

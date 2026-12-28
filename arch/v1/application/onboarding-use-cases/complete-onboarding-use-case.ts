@@ -1,4 +1,3 @@
-// Terminar u omitir el onboarding. Idempotente: la primera fecha manda.
 import type { OnboardingStatus } from "../../../../lib/onboarding-schemas.ts"
 import { getOnboardingStatus, type OnboardingDeps } from "./get-onboarding-status-use-case.ts"
 

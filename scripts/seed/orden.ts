@@ -1,11 +1,3 @@
-// Qué siembra el seed y en qué orden. Las carpetas se recorren por estas listas, no por el disco:
-// un archivo que no está acá es un error (se agregó y se olvidó declararlo, o sobró uno viejo).
-//
-// produccion/: lo que debe existir en todo entorno (catálogos fijos), con upsert que no pisa y sin
-//   borrar. Hoy está vacío: las categorías por defecto se crean al registrarse cada usuario.
-// demo/: la cuenta demo, solo fuera de producción y siempre después de producción. Áreas en orden
-//   de dependencia (la base primero, los casos por dominio después); archivos sin números,
-//   nombrados por lo que crean.
 import { existsSync, readdirSync } from "node:fs"
 
 export const PRODUCCION: string[] = []
@@ -15,7 +7,6 @@ export const DEMO: [area: string, archivos: string[]][] = [
   ["2-casos", ["presupuesto.ts", "recurrentes.ts", "cuentas.ts", "cuotas.ts", "conciliacion.ts", "correo.ts", "plugin.ts"]],
 ]
 
-/** Archivos `.ts` (sin tests) de `dir` que no están en `lista`, y los de `lista` que faltan. */
 export function desajustes(dir: URL, lista: string[]): string[] {
   const enDisco = existsSync(dir)
     ? readdirSync(dir).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
@@ -26,7 +17,6 @@ export function desajustes(dir: URL, lista: string[]): string[] {
   ]
 }
 
-/** Todos los desajustes del seed; vacío = el disco coincide con las listas. */
 export function desajustesDelSeed(raiz = new URL("./", import.meta.url)): string[] {
   const areas = new URL("demo/", raiz)
   const declaradas = DEMO.map(([area]) => area)

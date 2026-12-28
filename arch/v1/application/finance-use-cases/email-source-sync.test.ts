@@ -220,7 +220,6 @@ test("Una copia al cambiar de correo se omite y una nueva compra del mismo impor
 async function cargoSinNumero(desfase: number, situacion: "traslado" | "alta" | "compartido" = "traslado") {
   const { links, deps, output } = preparar(false, false)
   for (const link of links) link.bankProvider = "machbank"
-  // La cuenta personal dejó el buzón b y ahora b alimenta a la empresa.
   links[0].sourceChangedAt = new Date(+now - 100)
   if (situacion === "alta") links[1].createdAt = now
   else if (situacion === "compartido") links[0].sourceChangedAt = now

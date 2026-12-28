@@ -1,5 +1,3 @@
-// Fórmulas financieras con datos del caso Banco de Chile.
-// Corre con: node --test arch/v1/application/finance-use-cases/finance.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { Money } from "../../domain/finance/money.ts"
@@ -48,7 +46,6 @@ const account = (over: Partial<Account>): Account => ({
   ...over,
 })
 
-// --- Caja activa ---
 
 test("caja activa: solo saldo positivo de checking; el cupo de TC no cuenta", () => {
   const accounts = [
@@ -72,7 +69,6 @@ test("caja activa: saldo negativo aporta 0, no resta", () => {
   assert.equal(computeActiveCash(accounts, "CLP").toMajor(), 0)
 })
 
-// --- Sobregiro y posición neta ---
 
 test("posición neta: caja 50.000 y deuda sobregiro 100.000 → -50.000", () => {
   const accounts = [
@@ -101,7 +97,6 @@ test("deuda TC: por tarjeta, separada del sobregiro; checking negativo no cuenta
   )
 })
 
-// --- Uso por categoría ---
 
 const enero = (day: number) => new Date(2026, 0, day)
 const ENERO = periodRange(2026, 1, "calendar", {})
@@ -124,8 +119,8 @@ test("uso por categoría: límite 70.000, gastos 45.000 → disponible 25.000", 
   const txs = [
     tx({ id: "t1", amount: clp(30000), date: enero(3) }),
     tx({ id: "t2", amount: clp(15000), date: enero(9) }),
-    tx({ id: "t3", amount: clp(5000), date: enero(9), direction: "credit" }), // abono no cuenta
-    tx({ id: "t4", amount: clp(99999), date: new Date(2025, 11, 20) }), // mes previo no cuenta
+    tx({ id: "t3", amount: clp(5000), date: enero(9), direction: "credit" }),
+    tx({ id: "t4", amount: clp(99999), date: new Date(2025, 11, 20) }),
   ]
   const { used, available } = computeCategoryUsage(
     "cat1",
@@ -139,10 +134,10 @@ test("uso por categoría: límite 70.000, gastos 45.000 → disponible 25.000", 
 
 test("comprometido: suma los pending y no los mezcla con el usado", () => {
   const txs = [
-    tx({ id: "t1", amount: clp(20000), date: enero(3) }), // gastado real
-    tx({ id: "t2", amount: clp(350000), date: enero(5), status: "pending" }), // comprometido
-    tx({ id: "t3", amount: clp(9000), date: enero(5), status: "pending", isInternal: true }), // interno no
-    tx({ id: "t4", amount: clp(1000), date: enero(5), status: "pending", categoryId: null }), // sin categoría no
+    tx({ id: "t1", amount: clp(20000), date: enero(3) }),
+    tx({ id: "t2", amount: clp(350000), date: enero(5), status: "pending" }),
+    tx({ id: "t3", amount: clp(9000), date: enero(5), status: "pending", isInternal: true }),
+    tx({ id: "t4", amount: clp(1000), date: enero(5), status: "pending", categoryId: null }),
   ]
   const { used, available } = computeCategoryUsage("cat1", clp(400000), txs, ENERO)
   const committed = computeCategoryCommitted("cat1", "CLP", txs, ENERO)
@@ -154,7 +149,7 @@ test("comprometido: suma los pending y no los mezcla con el usado", () => {
 test("comprometido: al confirmarse pasa a usado sin doble conteo", () => {
   const cobrado = [
     tx({ id: "t1", amount: clp(20000), date: enero(3) }),
-    tx({ id: "t2", amount: clp(362000), date: enero(5) }), // el mismo movimiento, ya confirmado
+    tx({ id: "t2", amount: clp(362000), date: enero(5) }),
   ]
   const { used } = computeCategoryUsage("cat1", clp(400000), cobrado, ENERO)
   assert.equal(used.toMajor(), 382000)
@@ -168,13 +163,12 @@ test("uso por categoría de ingreso: suma créditos y omite débitos", () => {
   const txs = [
     tx({ id: "t1", amount: clp(250000), date: enero(5), direction: "credit" }),
     tx({ id: "t2", amount: clp(100000), date: enero(20), direction: "credit" }),
-    tx({ id: "t3", amount: clp(9999), date: enero(9) }), // gasto no cuenta en ingreso
+    tx({ id: "t3", amount: clp(9999), date: enero(9) }),
   ]
   const { used } = computeCategoryUsage("cat1", clp(0), txs, ENERO, "credit")
   assert.equal(used.toMajor(), 350000)
 })
 
-// --- Estado por porcentaje ---
 
 test("categoryStatus: 4 umbrales", () => {
   const limit = clp(100000)
@@ -185,22 +179,20 @@ test("categoryStatus: 4 umbrales", () => {
   assert.equal(categoryStatus(clp(120000), limit), "excedido")
 })
 
-// --- Límite efectivo por mes (carry-forward) ---
 
 test("effectiveLimit: exacto o hereda el mes anterior más reciente", () => {
   const limits: CategoryLimit[] = [
     { id: "l1", categoryId: "c1", year: 2026, month: 6, limit: clp(400000) },
     { id: "l2", categoryId: "c1", year: 2026, month: 8, limit: clp(300000) },
   ]
-  assert.equal(effectiveLimit(limits, "c1", 2026, 6).toMajor(), 400000) // exacto junio
-  assert.equal(effectiveLimit(limits, "c1", 2026, 7).toMajor(), 400000) // hereda junio
-  assert.equal(effectiveLimit(limits, "c1", 2026, 8).toMajor(), 300000) // exacto agosto
-  assert.equal(effectiveLimit(limits, "c1", 2026, 9).toMajor(), 300000) // hereda agosto
-  assert.equal(effectiveLimit(limits, "c1", 2026, 5).toMajor(), 0) // antes de todo → 0
-  assert.equal(effectiveLimit(limits, "c1", 2027, 1).toMajor(), 300000) // año siguiente hereda
+  assert.equal(effectiveLimit(limits, "c1", 2026, 6).toMajor(), 400000)
+  assert.equal(effectiveLimit(limits, "c1", 2026, 7).toMajor(), 400000)
+  assert.equal(effectiveLimit(limits, "c1", 2026, 8).toMajor(), 300000)
+  assert.equal(effectiveLimit(limits, "c1", 2026, 9).toMajor(), 300000)
+  assert.equal(effectiveLimit(limits, "c1", 2026, 5).toMajor(), 0)
+  assert.equal(effectiveLimit(limits, "c1", 2027, 1).toMajor(), 300000)
 })
 
-// --- Límite global del presupuesto del mes (carry-forward) ---
 
 const budget = (
   year: number,
@@ -216,22 +208,21 @@ const budget = (
 
 test("effectiveGlobalLimit: exacto, hereda el previo, y null sin registros", () => {
   const budgets = [budget(2026, 7, 500000), budget(2026, 9, 600000)]
-  assert.equal(effectiveGlobalLimit(budgets, 2026, 7)?.toMajor(), 500000) // exacto julio
-  assert.equal(effectiveGlobalLimit(budgets, 2026, 8)?.toMajor(), 500000) // agosto hereda julio
-  assert.equal(effectiveGlobalLimit(budgets, 2026, 9)?.toMajor(), 600000) // exacto septiembre
-  assert.equal(effectiveGlobalLimit(budgets, 2027, 2)?.toMajor(), 600000) // año siguiente hereda
-  assert.equal(effectiveGlobalLimit(budgets, 2026, 6), null) // antes de todo → no definido
-  assert.equal(effectiveGlobalLimit([], 2026, 7), null) // sin registros → no definido
+  assert.equal(effectiveGlobalLimit(budgets, 2026, 7)?.toMajor(), 500000)
+  assert.equal(effectiveGlobalLimit(budgets, 2026, 8)?.toMajor(), 500000)
+  assert.equal(effectiveGlobalLimit(budgets, 2026, 9)?.toMajor(), 600000)
+  assert.equal(effectiveGlobalLimit(budgets, 2027, 2)?.toMajor(), 600000)
+  assert.equal(effectiveGlobalLimit(budgets, 2026, 6), null)
+  assert.equal(effectiveGlobalLimit([], 2026, 7), null)
 })
 
 test("remainingToAllocate: positivo, negativo (sobre-asignado) y null sin límite global", () => {
   assert.equal(remainingToAllocate(clp(500000), clp(380000))?.toMajor(), 120000)
-  assert.equal(remainingToAllocate(clp(500000), clp(550000))?.toMajor(), -50000) // alerta, no bloquea
-  assert.equal(remainingToAllocate(clp(0), clp(100000))?.toMajor(), -100000) // 0 es un límite real, no "sin definir"
+  assert.equal(remainingToAllocate(clp(500000), clp(550000))?.toMajor(), -50000)
+  assert.equal(remainingToAllocate(clp(0), clp(100000))?.toMajor(), -100000)
   assert.equal(remainingToAllocate(null, clp(380000)), null)
 })
 
-// --- Excedentes del mes: topes por categoría vs. presupuesto global ---
 
 const cat = (
   type: CategoryType,
@@ -266,23 +257,22 @@ test("computeCapsOverspend: una categoría excedida aporta solo su exceso", () =
 
 test("computeCapsOverspend: suma los excesos; el margen de una holgada no compensa", () => {
   const cats = [
-    cat("expense", 262480, 250000), // +12.480
-    cat("expense", 63379, 60000), // +3.379
-    cat("expense", 51500, 45000), // +6.500
-    cat("expense", 20000, 180000), // holgada: no descuenta nada
+    cat("expense", 262480, 250000),
+    cat("expense", 63379, 60000),
+    cat("expense", 51500, 45000),
+    cat("expense", 20000, 180000),
   ]
   assert.equal(computeCapsOverspend(cats, "CLP").toMajor(), 22359)
 })
 
 test("computeCapsOverspend: una sin tope con gasto entra al plan con tope 0 y todo lo usado es exceso; sin gasto e ingreso no suman", () => {
   const cats = [
-    cat("expense", 50000, 0), // Regalos sin tope gastó 50.000: entra al plan, +50.000
-    cat("expense", 0, 0), // Viajes sin tope ni gasto: fuera del plan, no suma
-    cat("income", 1400000, 1000000), // superar la meta de ingreso no es un excedente
-    cat("expense", 12000, 10000), // +2.000
+    cat("expense", 50000, 0),
+    cat("expense", 0, 0),
+    cat("income", 1400000, 1000000),
+    cat("expense", 12000, 10000),
   ]
   assert.equal(computeCapsOverspend(cats, "CLP").toMajor(), 52000)
-  // Sin ningún tope definido (usuario nuevo) no hay plan del que pasarse.
   assert.equal(computeCapsOverspend([cat("expense", 50000, 0)], "CLP").toMajor(), 0)
 })
 
@@ -291,30 +281,26 @@ test("computeMonthOverspend: solo lo gastado por sobre el límite global", () =>
     computeMonthOverspend(clp(1053200), clp(1000000)).toMajor(),
     53200
   )
-  assert.equal(computeMonthOverspend(clp(925939), clp(1000000)).toMajor(), 0) // aún queda presupuesto
-  assert.equal(computeMonthOverspend(clp(1000000), clp(1000000)).toMajor(), 0) // justo no es pasarse
-  assert.equal(computeMonthOverspend(clp(925939), null).toMajor(), 0) // sin presupuesto no hay de qué pasarse
+  assert.equal(computeMonthOverspend(clp(925939), clp(1000000)).toMajor(), 0)
+  assert.equal(computeMonthOverspend(clp(1000000), clp(1000000)).toMajor(), 0)
+  assert.equal(computeMonthOverspend(clp(925939), null).toMajor(), 0)
 })
 
 test("los dos excedentes son independientes: los tres casos de la banda", () => {
   const global = clp(1000000)
-  // 1. Mes tranquilo: nadie pasó su tope y el gasto cabe en el presupuesto → banda oculta.
   const ok = [cat("expense", 45000, 70000), cat("expense", 20000, 180000)]
   assert.equal(computeCapsOverspend(ok, "CLP").toMajor(), 0)
   assert.equal(computeMonthOverspend(clp(65000), global).toMajor(), 0)
-  // 2. Descuadre entre categorías: topes reventados con presupuesto del mes de sobra.
   const descuadre = [
     cat("expense", 262480, 250000),
     cat("expense", 63379, 60000),
   ]
   assert.equal(computeCapsOverspend(descuadre, "CLP").toMajor(), 15859)
   assert.equal(computeMonthOverspend(clp(325859), global).toMajor(), 0)
-  // 3. Plata que no había: el mes entero se pasó, y además hay topes reventados.
   assert.equal(computeMonthOverspend(clp(1053200), global).toMajor(), 53200)
   assert.equal(computeCapsOverspend(descuadre, "CLP").toMajor(), 15859)
 })
 
-// --- setMonthlyBudget (use-case de escritura) ---
 
 function fakeMonthlyBudgetRepo(): MonthlyBudgetRepository & {
   rows: MonthlyBudget[]
@@ -365,7 +351,7 @@ test("setMonthlyBudget: upsert por usuario+año+mes, sin duplicados", async () =
 test("setMonthlyBudget: rechaza decimales, negativos y periodos inválidos (sin redondeo silencioso)", async () => {
   const repo = fakeMonthlyBudgetRepo()
   const cases = [
-    { year: 2026, month: 7, globalLimit: 1.5 }, // decimal: 422, no se redondea a 2
+    { year: 2026, month: 7, globalLimit: 1.5 },
     { year: 2026, month: 7, globalLimit: -1 },
     { year: 2026, month: 7, globalLimit: NaN },
     { year: 2026, month: 0, globalLimit: 100 },
@@ -378,10 +364,9 @@ test("setMonthlyBudget: rechaza decimales, negativos y periodos inválidos (sin 
       InvalidMonthlyBudgetError
     )
   }
-  assert.equal(repo.rows.length, 0) // nada persistido
+  assert.equal(repo.rows.length, 0)
 })
 
-// --- WDC-177 · disponible para gastar = mín(margen, lo planificado que queda) ---
 
 test("disp-empate-y-bordes: con margen 1.100.000 y lo planificado que queda 1.100.000 manda el plan; $1 de diferencia cambia quién manda, y una sin tope resta todo su gasto", () => {
   const gastos = { spent: 300000, committed: 600000 }
@@ -397,7 +382,6 @@ test("disp-empate-y-bordes: con margen 1.100.000 y lo planificado que queda 1.10
   assert.equal(planUnPesoMas.amount, 1100000)
   assert.equal(planUnPesoMas.limitedBy, "margin")
 
-  // Sin tope (tope 0) con 50.000 gastados y 10.000 por cobrar: aporta −60.000 a lo que queda.
   const conSinTope = computeSpendable({
     margin: 1100000,
     allocated: 1800000, spent: 350000, committed: 610000,
@@ -405,13 +389,11 @@ test("disp-empate-y-bordes: con margen 1.100.000 y lo planificado que queda 1.10
   assert.equal(conSinTope.plannedLeft, 900000 - 60000)
   assert.equal(conSinTope.amount, 840000)
 
-  // Negativo: el monto no se recorta a 0.
   const enRojo = computeSpendable({ margin: -150000, allocated: 450000, spent: 450000, committed: 0 })
   assert.deepEqual(enRojo, { amount: -150000, margin: -150000, plannedLeft: 0, limitedBy: "margin" })
 })
 
 test("computeSpendable sin ningún tope definido: manda el margen aunque una sin tope haya gastado", () => {
-  // Usuario nuevo: ingresos 1.000.000 y 50.000 en Regalos (sin tope). Sin plan no hay de qué pasarse.
   assert.deepEqual(
     computeSpendable({ margin: 950000, allocated: 0, spent: 50000, committed: 0 }),
     { amount: 950000, margin: 950000, plannedLeft: -50000, limitedBy: "margin" }
@@ -420,7 +402,6 @@ test("computeSpendable sin ningún tope definido: manda el margen aunque una sin
     computeSpendable({ margin: 1000000, allocated: 0, spent: 0, committed: 0 }),
     { amount: 1000000, margin: 1000000, plannedLeft: 0, limitedBy: "margin" }
   )
-  // Con $1 de tope en alguna ya hay plan y vuelve a mandar el menor.
   assert.equal(
     computeSpendable({ margin: 950000, allocated: 1, spent: 50000, committed: 0 }).limitedBy,
     "plan"

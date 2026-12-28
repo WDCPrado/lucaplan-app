@@ -1,7 +1,3 @@
-// Setup de la DB local desde cero: parsea DATABASE_URL, levanta Postgres en Docker, espera a que
-// responda, y RESETEA la base (borra TODO) re-aplicando migraciones + seed.
-// ⚠ Destructivo: borra todos los datos. Solo actúa sobre una DB local (aborta si no lo es).
-// Uso: pnpm setup:db   (o: node scripts/setup-db.mjs)
 import "dotenv/config";
 import { execFileSync, execSync } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -29,9 +25,6 @@ assertDocker();
 const dockerOut = (args) =>
   execFileSync("docker", args, { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
 
-// 1. Contenedor: reusar si existe, si no crearlo. Siempre con restart=unless-stopped para que
-// arranque solo con el daemon (Docker Desktop, o systemd en Linux con `docker` habilitado;
-// sin esto la DB queda caída tras cada reinicio).
 if (dockerOut(["ps", "-aq", "-f", `name=^${name}$`])) {
   console.log(`▶ ${name} ya existe → docker start (+ restart unless-stopped)`);
   execFileSync("docker", ["update", "--restart", "unless-stopped", name], { stdio: "ignore" });
@@ -50,7 +43,6 @@ if (dockerOut(["ps", "-aq", "-f", `name=^${name}$`])) {
   ], { stdio: "inherit" });
 }
 
-// 2. Esperar a que Postgres acepte conexiones
 process.stdout.write("▶ Esperando a Postgres");
 let ready = false;
 for (let i = 0; i < 30; i++) {
@@ -69,8 +61,6 @@ if (!ready) {
   process.exit(1);
 }
 
-// 3. Prisma: reset destructivo (borra TODO) + re-aplica migraciones + seed.
-// Guarda: migrate reset usa DATABASE_URL; si apunta a una DB no local, abortar para no nukear prod.
 if (!["localhost", "127.0.0.1", ""].includes(hostname)) {
   console.error(`✗ setup:db BORRA TODA la base. DATABASE_URL apunta a "${hostname}" (no local); abortando por seguridad.`);
   process.exit(1);

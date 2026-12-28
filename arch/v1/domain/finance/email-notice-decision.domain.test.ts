@@ -1,5 +1,3 @@
-// Qué hace el aviso por correo frente a la fila previa y las altas conciliadas cercanas (WDC-123).
-// Corre con: node --test arch/v1/domain/finance/email-notice-decision.domain.test.ts
 import test from "node:test"
 import assert from "node:assert/strict"
 import { decideEmailNotice } from "./bank-reconciliation.domain.ts"

@@ -1,5 +1,3 @@
-// Solicitud de borrar la cuenta y todos sus datos: POST la crea (o devuelve la pendiente) y DELETE la
-// cancela mientras no llegue su fecha. El borrado lo hace /api/cron/delete-accounts.
 import { after } from "next/server"
 import { withLock } from "@/arch/shared/mutex"
 import {
@@ -13,7 +11,6 @@ import { withUser } from "@/arch/v1/presentation/finance/finance-http"
 
 export async function POST(req: Request) {
   return withUser(req, async (userId) => {
-    // El aviso por correo sale después de responder: el proveedor puede tardar.
     const mailer = {
       requested: async (id: string, date: Date) =>
         after(() => dataDeletionDeps.mailer.requested(id, date).catch(() => {})),
@@ -26,7 +23,6 @@ export async function POST(req: Request) {
 export async function DELETE(req: Request) {
   return withUser(req, async (userId) => {
     const { requestedAt } = await cancelDataDeletion(dataDeletionDeps, userId)
-    // Trae los avisos que no se leyeron durante la espera. Si falla, «Sincronizar» lo repite.
     after(() =>
       withLock(`email:${userId}`, () =>
         syncUserMailboxes(makeEmailConnectionDeps(), userId, { reprocessSince: requestedAt })

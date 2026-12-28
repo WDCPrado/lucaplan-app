@@ -1,5 +1,3 @@
-// Excepción para cobros históricos sobrantes: exige otra transacción real que ya salde esa cuota.
-// Se comparte entre la autorización de borrado y la acción que muestra la UI.
 import type {
   Transaction,
   TransactionRepository,

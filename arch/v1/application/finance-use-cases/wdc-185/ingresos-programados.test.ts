@@ -1,6 +1,3 @@
-// WDC-185 · Ingresos programados: la base del plan («siempre está mi sueldo») más los abonos sueltos.
-// Un programado es una expectativa: se conserva hasta el cierre, incluso si llegó solo una parte.
-// Corre con: node --test arch/v1/application/finance-use-cases/wdc-185/ingresos-programados.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { isDeepStrictEqual } from "node:util"
@@ -69,7 +66,6 @@ const credit = (id: string, date: string, amount: number, over: Partial<Transact
 const major = (m: Money) => m.toMajor()
 const nov = { start: "2026-11-01", end: "2026-11-30" }
 
-// Una moneda por cálculo, en pesos CLP o centavos USD enteros. No hay redondeo.
 type Fuente = [programado: number, ...abonos: number[]]
 
 function ingreso(fuentes: Fuente[], sueltos = 0, cerrado = false) {
@@ -87,9 +83,6 @@ test("Fórmula · cada fuente aporta el mayor monto hasta el cierre y después s
   if (cerrado !== 85_000) throw new Error(`20.000 + 60.000 + 5.000 debían dar 85.000 CLP, dio ${cerrado}`)
 })
 
-// Variables: aporte y pendiente por fuente; totales por moneda. Sin objetivo.
-// Enteros CLP o centavos USD. Las cotas y complementariedad caracterizan el aporte
-// abierto sin ejecutar el algoritmo max del producto ni llamar funciones de producción.
 type ImporteVerificable = Pick<Money, "minor" | "currency">
 function restriccionesIngresos(
   entrada: { fuentes: { esperado: number; recibido: number }[]; sueltos: number; moneda: CurrencyCode; hoy: string; fin: string },
@@ -170,7 +163,6 @@ test("ingreso del plan: el programado aporta al menos lo esperado en el período
     const real = major(incomeOfPeriod(txs, nov, "CLP", [sueldo]))
     assert.equal(real, esperado, `abonos CLP ${JSON.stringify(abonos)}`)
   }
-  // Llegó en dos partes: la suma reemplaza al esperado.
   const enPartes = ingreso([[1_500_000, 1_000_000, 600_000]])
   const partes = [
     credit("a", "2026-11-05", 1_000_000, { incomeSourceId: "sueldo" }),
@@ -179,17 +171,14 @@ test("ingreso del plan: el programado aporta al menos lo esperado en el período
   const p = planIncome(partes, nov, "CLP", [sueldo])
   assert.equal(major(p.total), enPartes)
   assert.deepEqual(p.sources[0].credits.map((t) => t.id), ["a", "b"])
-  // Un suelto (sin programado) suma encima del esperado.
   const suelto = [credit("venta", "2026-11-12", 80_000)]
   const conSueldo = ingreso([[1_500_000]], 80_000)
   assert.equal(major(incomeOfPeriod(suelto, nov, "CLP", [sueldo])), conSueldo)
-  // Sin programados es la regla de WDC-183: solo abonos.
   const soloVenta = ingreso([], 80_000)
   assert.equal(major(incomeOfPeriod(suelto, nov, "CLP")), soloVenta)
 })
 
 test("un abono vinculado cuya fecha cae en un período donde su programado no tiene ocurrencia cuenta como suelto, no se pierde", () => {
-  // Termina en octubre: en noviembre no hay ocurrencia, pero el abono atrasado llega el 2.
   const terminado = source("bono", { endsOn: "2026-10-31" })
   const tarde = [credit("bono-oct", "2026-11-02", 300_000, { incomeSourceId: "bono" })]
   const esperado = ingreso([], 300_000)
@@ -197,7 +186,6 @@ test("un abono vinculado cuya fecha cae en un período donde su programado no ti
   assert.equal(real.sources.length, 0)
   assert.deepEqual(real.loose.map((t) => t.id), ["bono-oct"])
   assert.equal(major(real.total), esperado)
-  // Un vínculo a un programado que ya no existe también es suelto.
   const sinFuente = ingreso([], 10_000)
   const borrado = [credit("x", "2026-11-03", 10_000, { incomeSourceId: "borrado" })]
   assert.equal(major(incomeOfPeriod(borrado, nov, "CLP", [])), sinFuente)
@@ -216,7 +204,6 @@ test("CLP y USD por separado: un programado en USD no suma al CLP y sus abonos t
   assert.equal(major(incomeOfPeriod([], nov, "USD", [usd, clp])), sinPago / 100)
 })
 
-// Fechas de pago conocidas en el escenario, sin reproducir el calendario del producto.
 function programadoCLP(
   base: number,
   fechas: string[],
@@ -238,15 +225,12 @@ test("ciclo de tarjeta que cruza meses: el día esperado se busca en cada mes ca
   const ciclo = { start: "2026-10-26", end: "2026-11-25" }
   assert.deepEqual(occurrencesIn(source("s", { dayOfMonth: 30 }), ciclo), ["2026-10-30"])
   assert.deepEqual(occurrencesIn(source("s", { dayOfMonth: 5 }), ciclo), ["2026-11-05"])
-  // Del 1 al 31 de un ciclo largo: dos ocurrencias del día 28.
   const largo = { start: "2026-10-28", end: "2026-11-28" }
   assert.deepEqual(occurrencesIn(source("s", { dayOfMonth: 28 }), largo), ["2026-10-28", "2026-11-28"])
   const esperado = programadoCLP(1_500_000, ["2026-10-28", "2026-11-28"])
   const real = major(incomeOfPeriod([], largo, "CLP", [source("s", { dayOfMonth: 28 })]))
   assert.equal(real, esperado)
-  // Mes corto: el 31 cae el último día de febrero.
   assert.deepEqual(occurrencesIn(source("s", { dayOfMonth: 31 }), { start: "2027-02-01", end: "2027-02-28" }), ["2027-02-28"])
-  // Un ciclo que no contiene el día: sin ocurrencias, no aporta.
   assert.deepEqual(occurrencesIn(source("s", { dayOfMonth: 26 }), { start: "2026-10-27", end: "2026-11-25" }), [])
 })
 
@@ -280,7 +264,6 @@ test("monto por mes: el esperado de una ocurrencia es el de su mes si se fijó, 
   }
 })
 
-// --- Casos de uso con repos en memoria ---
 
 function fixture(txs: Transaction[] = [], sources: IncomeSource[] = [], tope = 0) {
   const categories = [
@@ -449,8 +432,6 @@ test("Fórmula · el tope limita cuánto del exceso de otra fuente queda para ga
   if (sinTope !== -100_001) throw new Error(`Sin tope debían quedar -100.001 CLP, dio ${sinTope}`)
 })
 
-// Disponible: conserva el balance y respeta la fórmula cerrada ya validada arriba.
-// La igualdad de balance conserva todos los gastos, incluidos los sin categoría.
 function restriccionesDisponible(entrada: { ingreso: number; tope: number; gasto: number }, salida: { spendable: { amount: number; margin: number } }) {
   const errores: string[] = []
   const { amount, margin } = salida.spendable
@@ -508,7 +489,6 @@ test("eliminar un programado sin abonos vinculados lo borra; con vínculos termi
   assert.deepEqual(await deleteIncomeSource(f.deps, "u1", "con", TODAY), { ended: true })
   assert.equal(f.sources.find((s) => s.id === "con")?.endsOn, "2026-11-15")
   assert.equal(f.txs[0].incomeSourceId, "con")
-  // Ajeno: no existe para este usuario.
   await assert.rejects(deleteIncomeSource(f.deps, "otro", "con", TODAY), IncomeSourceNotFoundError)
 })
 
@@ -523,13 +503,11 @@ test("vincular: el abono de ingreso se ata a un programado de su moneda; otra mo
     ],
     [source("sueldo"), source("de-otro", { userId: "otro" })]
   )
-  // Antes de vincular: esperado 1.500.000 + abono suelto 1.450.000.
   const suelto = ingreso([[1_500_000]], 1_450_000)
   const sinAbonos = pendiente(1_500_000)
   let [dto] = await listIncomeSources(f.deps, "u1", {}, TODAY)
   assert.equal(dto.period.status, "pending")
   assert.equal(dto.period.pending, sinAbonos)
-  // El presupuesto usa la misma definición: esperado + suelto.
   const antes = await getBudgetView(f.deps, "u1", 2026, 11, TODAY)
   assert.equal(antes.income, suelto)
 
@@ -541,7 +519,6 @@ test("vincular: el abono de ingreso se ata a un programado de su moneda; otra mo
   assert.equal(dto.period.received, 1_450_000)
   assert.equal(dto.period.pending, porRecibir)
   assert.deepEqual(dto.period.credits.map((c) => c.id), ["abono"])
-  // Vinculado, lo recibido cubre parte del esperado y deja de sumar como suelto.
   const real = await getBudgetView(f.deps, "u1", 2026, 11, TODAY)
   assert.equal(real.income, esperado)
   assert.equal(real.categories.find((c) => c.id === "sueldo")?.limit, esperado)
@@ -553,7 +530,6 @@ test("vincular: el abono de ingreso se ata a un programado de su moneda; otra mo
   await assert.rejects(linkCreditToIncomeSource(f.deps, "u1", "abono", "de-otro", TODAY), IncomeSourceNotFoundError)
   assert.equal(f.txs.find((t) => t.id === "usd")?.incomeSourceId, undefined)
 
-  // Desvincular lo devuelve a suelto.
   await linkCreditToIncomeSource(f.deps, "u1", "abono", null, TODAY)
   assert.equal(f.txs.find((t) => t.id === "abono")?.incomeSourceId, null)
 })
@@ -579,7 +555,6 @@ test("crear valida la categoría de ingreso y el monto de su moneda; el monto de
   await assert.rejects(setIncomeSourceMonthAmount(f.deps, "otro", created.id, "2026-11", 1, TODAY), IncomeSourceNotFoundError)
 })
 
-// --- Conciliación ---
 
 const reconSource = (id: string, over: Partial<NonNullable<ReconciliationState["incomeSources"]>[number]> = {}) => ({
   id,
@@ -623,7 +598,6 @@ const doc = (amount: number, description = "TRANSF DE ACME SPA"): StatementDocum
   rows: [{ date: "2026-11-07", description, amount, currency: "CLP", direction: "credit", kind: "income" }],
 })
 
-// Tabla por clases: cero o varios candidatos requieren decisión humana; uno puede sugerirse.
 function restriccionesVinculo(candidatos: string[], propuesta: { reconcileInput: { additions: { incomeSourceId?: string | null }[] } }) {
   const vinculo = propuesta.reconcileInput.additions[0].incomeSourceId
   if (candidatos.length !== 1) return vinculo === undefined ? [] : ["Sin candidato único no se vincula automáticamente"]
@@ -640,10 +614,8 @@ test("propuesta: un alta de ingreso sugiere el ÚNICO programado de su moneda co
   const uno = proposeReconciliation(checking([reconSource("sueldo")]), "corriente", doc(1_400_000))
   assert.deepEqual(restriccionesVinculo(["sueldo"], uno), [])
   assert.equal(uno.reconcileInput.additions[0].incomeSourceId, "sueldo")
-  // Fuera del ±15%, sin categoría aprendida: no sugiere.
   const lejos = proposeReconciliation(checking([reconSource("sueldo")]), "corriente", doc(900_000))
   assert.equal(lejos.reconcileInput.additions[0].incomeSourceId, undefined)
-  // Otra moneda o fuera de la ventana de días: no.
   assert.equal(
     proposeReconciliation(checking([reconSource("s", { currency: "USD" })]), "corriente", doc(1_500_000)).reconcileInput.additions[0].incomeSourceId,
     undefined
@@ -652,20 +624,17 @@ test("propuesta: un alta de ingreso sugiere el ÚNICO programado de su moneda co
     proposeReconciliation(checking([reconSource("s", { dayOfMonth: 20 })]), "corriente", doc(1_500_000)).reconcileInput.additions[0].incomeSourceId,
     undefined
   )
-  // Ambiguo: dos programados calzan → sin vínculo, lo decide la persona.
   const dos = proposeReconciliation(
     checking([reconSource("a"), reconSource("b", { dayOfMonth: 8, amount: 1_450_000 })]),
     "corriente",
     doc(1_400_000)
   )
   assert.equal(dos.reconcileInput.additions[0].incomeSourceId, undefined)
-  // Categoría aprendida + nombre parecido, aunque el importe no calce.
   const learned = (name: string) => ({
     ...checking([reconSource("sueldo", { name })]),
     learnedIncomeCategories: [{ normalizedText: "TRANSF DE ACME SPA", categoryId: "sueldo" }],
   })
   assert.equal(proposeReconciliation(learned("Sueldo Acme"), "corriente", doc(900_000)).reconcileInput.additions[0].incomeSourceId, "sueldo")
-  // Misma categoría pero otro nombre: no basta.
   assert.equal(proposeReconciliation(learned("Arriendo depto"), "corriente", doc(900_000)).reconcileInput.additions[0].incomeSourceId, undefined)
 })
 
@@ -683,7 +652,6 @@ test("aplicar: un alta o corrección de ingreso vinculada conserva el monto prog
   }
   assert.throws(() => planBankReconciliation(state, wrong, now), /USD/)
 
-  // Corrección de un abono de ingreso ya registrado: el vínculo explícito fija el mes.
   const abono: ReconciliationMovement = {
     id: "abono", date: "2026-11-04", description: "TRANSF DE ACME SPA", amount: 1_300_000, currency: "CLP",
     direction: "credit", categoryId: "sueldo", bucketId: "cash", status: "confirmed", isInternal: false,

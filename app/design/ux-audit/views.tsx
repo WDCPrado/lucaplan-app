@@ -36,7 +36,6 @@ import {
   type Rec,
 } from "./data"
 
-/* ────────────────────────────── primitivas ────────────────────────────── */
 
 function Surface({
   children,
@@ -65,7 +64,6 @@ function Title({
   )
 }
 
-/** Barra de una categoría: el color viene del cuartil de uso, nunca solo del color de la marca. */
 function Bar({ pct, tone }: { pct: number; tone?: string }) {
   return (
     <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
@@ -80,7 +78,6 @@ function Bar({ pct, tone }: { pct: number; tone?: string }) {
   )
 }
 
-/* ─────────────────────────── estado del mes ─────────────────────────── */
 
 export function MonthStatus({
   cats,
@@ -166,7 +163,6 @@ function Legend({
   )
 }
 
-/* ───────────────────────────── cuentas ───────────────────────────── */
 
 export function Accounts({ hidden }: { hidden: boolean }) {
   return (
@@ -222,7 +218,6 @@ export function Accounts({ hidden }: { hidden: boolean }) {
   )
 }
 
-/* ──────────────────────────── presupuesto ──────────────────────────── */
 
 export function BudgetList({
   cats,
@@ -231,7 +226,6 @@ export function BudgetList({
   cats: Cat[]
   onOpen: (c: Cat) => void
 }) {
-  // Primero lo que necesita decisión: excedidas y en riesgo arriba, holgadas abajo.
   const sorted = [...cats].sort(
     (a, b) => b.spent / (b.limit || 1) - a.spent / (a.limit || 1)
   )
@@ -282,7 +276,6 @@ export function BudgetList({
   )
 }
 
-/* ──────────────────────────── movimientos ──────────────────────────── */
 
 export function Movements({
   movs,
@@ -477,7 +470,6 @@ function MovRow({
   )
 }
 
-/* ──────────────────────── detalle de movimiento ──────────────────────── */
 
 export function MovementSheet({
   mov,
@@ -586,7 +578,6 @@ export function MovementSheet({
   )
 }
 
-/* ─────────────────── revisión de movimientos sin categoría ─────────────────── */
 
 export function ReviewSheet({
   open,
@@ -705,7 +696,6 @@ export function ReviewSheet({
   )
 }
 
-/* ───────────────────────────── recurrentes ───────────────────────────── */
 
 const catByName = (name: string) => CATS.find((c) => c.name === name)
 
@@ -836,7 +826,6 @@ export function RecurringView({
   )
 }
 
-/* ─────────────────────────────── cuotas ─────────────────────────────── */
 
 export function InstallmentsView() {
   const monthTotal = PLANS.reduce((s, p) => s + p.monthly, 0)
@@ -918,7 +907,6 @@ export function InstallmentsView() {
   )
 }
 
-/* ────────────────────────────── ajustes ────────────────────────────── */
 
 const PRESETS = [50, 75, 80, 90, 100, 120]
 
@@ -1006,7 +994,6 @@ export function SettingsView() {
   )
 }
 
-/* ──────────────────────── detalle de categoría ──────────────────────── */
 
 export function CategorySheet({
   cat,
@@ -1086,7 +1073,6 @@ export function CategorySheet({
   )
 }
 
-/* ─────────────────── aviso de revisión (no bloqueante) ─────────────────── */
 
 export function ReviewBanner({
   count,
@@ -1124,7 +1110,6 @@ export function ReviewBanner({
   )
 }
 
-/* ────────────────────── nuevo movimiento a mano ────────────────────── */
 
 export function AddSheet({
   open,

@@ -1,4 +1,3 @@
-// PostgreSQL real en CI; solo una base local desechable, nunca DATABASE_URL del usuario.
 import assert from "node:assert/strict"
 import { reconciliationPreviewSchema, type BankReconciliationInput } from "../lib/schemas/bank-reconciliation.ts"
 import type { BankReconciliationPlan } from "../arch/v1/domain/finance/bank-reconciliation.domain.ts"
@@ -30,7 +29,6 @@ const { decideEmailNotice } =
 
 const userId = `loan-test-${crypto.randomUUID()}`
 const now = new Date("2026-11-03T18:00:00Z")
-// Este caso no salda planes card; su listado independiente ya tiene pruebas propias.
 const deps = {
   bankReconciliation: bankReconciliationStore,
   installments: { listActiveByAccount: async () => [] },
@@ -157,7 +155,6 @@ try {
   assert.equal(first.loanCorrections[0].outstandingBefore, 111707)
   assert.equal(first.loanCorrections[0].outstandingAfter, 111627)
 
-  // Falla DESPUÉS de escribir plan, ítems, pagos, buckets y recibo: todo debe volver atrás.
   await assert.rejects(
     bankReconciliationStore.withUserLock(userId, async (tx) => {
       const state = await tx.loadState(userId, account.id)
@@ -276,7 +273,6 @@ try {
   console.log(
     "Loan reconciliation: preview, ownership, stale token, rollback, identity, balances, audit and retry OK"
   )
-  // La cartola es el primer aviso. El pendiente no es un segundo pago ni un duplicado bancario.
   const template = await prisma.recurringTemplate.create({
     data: {
       userId,
@@ -370,7 +366,6 @@ try {
     { kind: "link", id: charges[0].id }
   )
   assert.equal(charges[0].id, pending.id)
-  // Al mes siguiente llega primero un aviso fuera de tolerancia. La cartola trae el cobro real.
   const december = { ...period, periodKey: "2026-12" }
   const common = {
     userId,
@@ -448,7 +443,6 @@ try {
     "Statement recurring: preview, payment, pending replacement, correction and retry OK"
   )
 
-  // En enero la cartola trae el pago con otra glosa y sin identificador del correo.
   const { recurringTemplateRepository: recurring } =
     await import("../arch/v1/infrastructure/database/prisma/recurring.infrastructure.ts")
   const finance =
@@ -497,7 +491,6 @@ try {
     payRecurringPeriodWith(paymentDeps, userId, choice, january),
     { name: "InvalidRecurringTemplateError" }
   )
-  // Una marca manual ya compensada no se puede consumir como si fuera una reserva vacía.
   await recurring.setPeriodPaid(template.id, "2027-01", true)
   const manual = await recurring.findPeriodTransaction(template.id, "2027-01")
   assert.ok(manual?.isManual)
@@ -579,7 +572,6 @@ try {
   assert.equal(linked?.id, transfer.id)
   assert.equal(linked?.description, transfer.description)
   assert.equal(linked?.recurringMatchConfirmed, true)
-  // Ninguna de las dos escrituras puede apropiarse del pago que ya ganó la otra.
   assert.equal(
     await installmentPlanRepository.adoptTransaction(
       domain,
@@ -592,7 +584,6 @@ try {
     await recurring.attachImportedMovement(payments[0].id, policy, "2027-02"),
     false
   )
-  // El cargo pasó a una cuota entre la lectura y la creación de la recurrente.
   await assert.rejects(
     recurring.create(policy, { id: payments[0].id, periodKey: "2026-09" }),
     { name: "InvalidRecurringTemplateError" }
@@ -604,7 +595,6 @@ try {
     "Pago con otra glosa: confirmación, identidad, gasto único y lectura posterior OK"
   )
 
-  // Al pasar el seguro a anual, noviembre sigue siendo el mismo vencimiento.
   const insurance = await prisma.category.create({
     data: { userId, name: "Seguros", type: "expense" },
   })

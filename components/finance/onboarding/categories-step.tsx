@@ -28,7 +28,6 @@ import { Segmented } from "../segmented"
 import { DEFAULT_CATEGORIES } from "@/arch/v1/application/finance-use-cases/seed-default-categories-use-case"
 import { ApiError, proposeCategories, saveCategories } from "./http"
 
-// `id` es solo local (clave estable de la lista): el esquema del PUT lo descarta.
 type Proposed = ProposeCategoriesOutput["categories"][number] & { id: string }
 
 const withIds = (list: ProposeCategoriesOutput["categories"]): Proposed[] =>
@@ -63,8 +62,6 @@ const CHANGE_LABEL: Record<Proposed["change"], string> = {
   added: "Nueva",
 }
 
-// Paso «Tu día a día»: la persona cuenta cómo gasta, la IA propone categorías (o llega el set
-// precreado si no hay OPENAI_API_KEY), se revisan y se guardan con un PUT.
 export function CategoriesStep({
   aiAvailable,
   onSaved,
@@ -73,7 +70,6 @@ export function CategoriesStep({
   onSaved: () => void
 }) {
   const formId = `onb-describe-${useId()}`
-  // Sin IA no se llama a propose: se parte del set precreado tal cual.
   const [proposal, setProposal] = useState<Proposed[] | null>(() =>
     aiAvailable
       ? null
@@ -85,7 +81,6 @@ export function CategoriesStep({
     aiAvailable ? "ai" : "default"
   )
   const [saving, setSaving] = useState(false)
-  // `editing` se conserva al cerrar: el contenido no cambia durante la animación de salida.
   const [editorOpen, setEditorOpen] = useState(false)
   const [editing, setEditing] = useState<string | "new" | null>(null)
   const editorForm = useEditorForm()
@@ -106,7 +101,6 @@ export function CategoriesStep({
       const out = await proposeCategories(values.description)
       setSource(out.source)
       flushSync(() => setProposal(withIds(out.categories)))
-      // Recién llegada la propuesta, el foco cae en la lista (no al montar con el set precreado).
       document.getElementById(`${formId}-list`)?.focus()
     } catch (e) {
       const message =
@@ -124,7 +118,6 @@ export function CategoriesStep({
     setEditorOpen(true)
   }
 
-  // Al quitar, el foco pasa al «Quitar» que queda en su lugar, o a «Agregar categoría» si era el último.
   function remove(id: string) {
     const index = proposal?.findIndex((c) => c.id === id) ?? -1
     flushSync(() =>
@@ -149,7 +142,6 @@ export function CategoriesStep({
   async function save() {
     if (!proposal) return
     setSaveError(null)
-    // El esquema descarta change/reason: al PUT va solo la categoría.
     const parsed = applyCategoriesInput.safeParse({ categories: proposal })
     if (!parsed.success) {
       setSaveError(parsed.error.issues[0]?.message ?? "Revisa las categorías")
@@ -410,7 +402,6 @@ export function CategoriesStep({
   )
 }
 
-// Lo que se ve mientras la IA piensa: filas fantasma que laten, en el mismo lugar donde caerán.
 function ProposalSkeleton() {
   return (
     <div role="status" className="flex flex-col gap-2 rounded-xl bg-card p-(--pad-card)">
@@ -431,8 +422,6 @@ function ProposalSkeleton() {
   )
 }
 
-// Editor local de una categoría propuesta: no escribe en la API (eso pasa al «Guardar categorías»).
-// CategoryModal no calza: crea en /api/categories y fija topes del mes.
 function CategoryEditor({
   form,
   open,

@@ -1,7 +1,3 @@
-// Resolver una clave de integración en el momento de usarla: variable de entorno no vacía → lo
-// guardado en Ajustes → null. El entorno se mira en cada uso; lo guardado se lee una vez por
-// proceso (la caché de las deps guarda la promesa de esa lectura) y guardar la vacía, así un cambio
-// rige en el siguiente uso.
 import {
   INTEGRATION_KEYS,
   type IntegrationKey,
@@ -11,13 +7,11 @@ import type {
   ResolvedSetting,
 } from "../../domain/integrations/integrations.domain.ts"
 
-/** Valor de la variable de entorno si no está vacía. */
 export function envValue(deps: IntegrationDeps, key: IntegrationKey): string | null {
   const value = deps.env[key]?.trim()
   return value ? value : null
 }
 
-/** Lo guardado en Ajustes, descifrado. Un secreto que no se descifra queda como no configurado. */
 export async function storedIntegration(
   deps: IntegrationDeps,
   key: IntegrationKey
@@ -27,7 +21,6 @@ export async function storedIntegration(
     const p = loadStored(deps)
     loading = p
     deps.cache.set("stored", p)
-    // Si la lectura falla no queda cacheada; solo se saca si sigue siendo la de la caché.
     p.catch(() => {
       if (deps.cache.get("stored") === p) deps.cache.delete("stored")
     })

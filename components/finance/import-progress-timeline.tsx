@@ -4,8 +4,6 @@ import { Check, Loader } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { IMPORT_STEPS } from "@/lib/import-progress"
 
-// Timeline vertical de la importación inicial: cada paso pasa de pendiente (círculo tenue) →
-// actual (spinner) → hecho (check). Presentacional puro; el paso actual lo decide `importStep`.
 export function ImportProgressTimeline({
   current,
   bankName,
@@ -61,7 +59,6 @@ export function ImportProgressTimeline({
                 >
                   {step.title}
                 </div>
-                {/* El detalle solo del paso en curso: es lo que está pasando ahora. */}
                 {active && (
                   <div className="text-callout text-ink-2">
                     {step.detail}

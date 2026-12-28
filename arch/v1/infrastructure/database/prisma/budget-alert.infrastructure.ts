@@ -1,5 +1,3 @@
-// Adapter Prisma de los umbrales de alerta del presupuesto: clave `budget_alerts` de los ajustes de
-// cada persona, como lista de porcentajes ("80,100"). El % es único, así que también es su id.
 import {
   DEFAULT_ALERT_PERCENTS,
   type BudgetAlertRepository,
@@ -15,8 +13,6 @@ async function read(userId: string): Promise<number[]> {
   return value.split(",").filter(Boolean).map(Number).filter(Number.isInteger)
 }
 
-// ponytail: leer y escribir no van en una transacción; dos cambios a la vez de la misma persona
-// dejan el último. La pantalla los manda de a uno.
 const write = (userId: string, percents: number[]) =>
   userSettingRepository.upsert(userId, { [KEY]: [...new Set(percents)].sort((a, b) => a - b).join(",") })
 

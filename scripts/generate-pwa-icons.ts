@@ -1,4 +1,3 @@
-// Desde la raíz: node scripts/generate-pwa-icons.ts (librsvg e ImageMagick, solo para regenerar).
 import { execFileSync } from "node:child_process"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
@@ -9,8 +8,6 @@ const icons = join(root, "public/icons")
 mkdirSync(icons, { recursive: true })
 
 function icon(file: string, size: number, scale: number, badge = false) {
-  // El centro geométrico de la marca es (15, 16). En maskable los vértices
-  // más alejados quedan dentro del círculo seguro de radio 12,8.
   const input = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
     ${badge ? "" : '<rect width="32" height="32" fill="#0a1020"/>'}
     <path d="${LOGO_PATH}" fill="${badge ? "white" : "#96b5ff"}"
@@ -36,7 +33,6 @@ execFileSync("magick", [
   join(root, "app/favicon.ico"),
 ])
 
-// La vista sin conexión se guarda sola. Necesita la marca dentro del HTML.
 const offline = join(root, "public/offline.html")
 writeFileSync(
   offline,
@@ -46,7 +42,6 @@ writeFileSync(
   )
 )
 
-// La vista compartida reutiliza la portada renderizada. El SVG es solo el original de imprenta.
 const wallet = execFileSync(
   "magick",
   [join(root, "public/wallet/00.webp"), "-resize", "600x", "png:-"],

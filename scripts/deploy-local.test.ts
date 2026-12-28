@@ -15,7 +15,6 @@ test("watch paths separan app, cron y dependencias compartidas", () => {
     assert.deepEqual(affectedServices([path]), ["app", "cron"])
   }
   assert.deepEqual(affectedServices(["docs/self-hosting.md", "README.md", "scripts/local-cron.test.ts", ".github/workflows/validate-pr.yml", "scripts/deploy-local.mjs"]), [])
-  // --no-renames entrega ruta borrada y agregada, incluso al mover código a documentación.
   assert.deepEqual(affectedServices(["app/old.ts", "docs/old.ts"]), ["app"])
   assert.throws(() => affectedServices(["compose.production.yml"]), /sincroniza/)
 })

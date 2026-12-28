@@ -24,7 +24,6 @@ type AuthorizationState = {
   revokedAt: Date | null
 }
 
-// Solo recibe claims después de verificar criptográficamente el JWT en infraestructura.
 export function authorizePluginClaims(
   claims: unknown,
   state: AuthorizationState,

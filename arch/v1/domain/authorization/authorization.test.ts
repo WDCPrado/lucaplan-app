@@ -1,5 +1,3 @@
-// Camino de seguridad → lleva check. Corre con:
-//   node --test arch/v1/domain/authorization/authorization.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { can } from "./authorization.domain.ts"

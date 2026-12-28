@@ -12,7 +12,6 @@ const rows = [
   { id: "r1", expenseId: "gasto", creditId: "otro", amount: "600" },
 ]
 
-// client.ts reutiliza este cliente antes de crear uno real.
 const fake = {
   transaction: {
     async findFirst({ where }: { where: { id: string; userId: string } }) {

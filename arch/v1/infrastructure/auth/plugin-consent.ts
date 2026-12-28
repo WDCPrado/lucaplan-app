@@ -1,8 +1,6 @@
 import { auth } from "./auth.ts"
 import { pluginOAuthScopeSchema } from "../../../../lib/schemas/plugin-auth.ts"
 
-// La misma firma y caducidad que exige el proveedor al aceptar el consentimiento.
-// No mostramos permisos tomados de una URL sin verificar.
 export async function verifyPluginConsentQuery(oauthQuery: string) {
   if (!oauthQuery || oauthQuery.length > 12000)
     throw new Error("Solicitud de conexión inválida")

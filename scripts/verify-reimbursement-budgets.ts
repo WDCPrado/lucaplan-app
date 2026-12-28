@@ -1,4 +1,3 @@
-// Real PostgreSQL integration. Explicit disposable local DB; never accepts DATABASE_URL.
 import assert from "node:assert/strict"
 const url = new URL(process.env.REIMBURSEMENT_TEST_DATABASE_URL ?? "http://missing")
 if (!["localhost", "127.0.0.1"].includes(url.hostname) || url.pathname !== "/reimbursement_test")
@@ -22,7 +21,7 @@ const view = (mode: "calendar" | "card_cycle", year = 2026, month = 11) => {
 let bankId: string | undefined
 try {
   assert.equal(await prisma.bank.count(), 0, "use a disposable empty database")
-  await prisma.user.create({ data: { id: userId, name: "Refund QA", email: `${userId}@example.test` } }) // sus ajustes cuelgan de la cuenta
+  await prisma.user.create({ data: { id: userId, name: "Refund QA", email: `${userId}@example.test` } })
   const bank = await prisma.bank.create({ data: { userId, name: "Refund QA" } }); bankId = bank.id
   const account = await prisma.financialAccount.create({ data: { userId, bankId, name: "Demo", accountType: "checking", currency: "CLP", balance: 700000 } })
   const category = await prisma.category.create({ data: { userId, name: "Compras demo", type: "expense" } })
@@ -67,7 +66,6 @@ try {
   assert.equal((await prisma.transaction.findUniqueOrThrow({ where: { id: credit.id } })).categoryId, income.id)
   assert.equal(Number((await prisma.financialAccount.findUniqueOrThrow({ where: { id: account.id } })).balance), 700000)
 
-  // El abono figura al día siguiente, sin caja y con la categoría del ingreso original.
   const { bankReconciliationStore } = await import("../arch/v1/infrastructure/database/prisma/bank-reconciliation.infrastructure.ts")
   const { proponerConciliacion } = await import("../arch/v1/application/finance-use-cases/propose-reconciliation.ts")
   const { reconcileBankAccount } = await import("../arch/v1/application/finance-use-cases/bank-reconciliation.ts")
@@ -100,14 +98,12 @@ try {
   assert.equal(await prisma.expenseReimbursement.count({ where: { userId, ...linkInput } }), 1)
   assert.equal(await prisma.transaction.count({ where: { userId } }), 2)
 
-  // El reembolso no fija un mínimo al tope ni se suma al monto editado.
   await categoryRepository.setLimit({ categoryId: category.id, mode: "card_cycle", year: 2026, month: 11, limit: Money.of(10000, "CLP") })
   assert.equal((await view("card_cycle")).allocated, 10000)
   await categoryRepository.setLimit({ categoryId: category.id, mode: "card_cycle", year: 2026, month: 11, limit: Money.of(130000, "CLP") })
   assert.equal((await view("card_cycle")).allocated, 130000)
   assert.equal((await view("card_cycle", 2026, 12)).allocated, 90000)
 
-  // El gasto neto y la marca automática siguen a la compra sin mover los topes.
   await transactionRepository.setCategory(expense.id, other.id)
   budget = await view("card_cycle")
   assert.equal(budget.categories.find(c => c.id === other.id)?.limit, 0)
@@ -121,7 +117,6 @@ try {
   await assert.rejects(prisma.category.update({ where: { id: other.id }, data: { type: "income" } }), /REIMBURSEMENT_PROTECTED/)
   await transactionRepository.setCategory(expense.id, category.id)
 
-  // New link retries with different operationIds still encounter the unique pair.
   const credit2 = await movement("credit2", 10000, "credit", income.id)
   const pair = { expenseId: expense.id, creditId: credit2.id, amount: 10000 }
   const racing = await Promise.all([linkReimbursement(userId, pair), linkReimbursement(userId, pair)])
@@ -131,7 +126,6 @@ try {
   assert.equal(budget.allocated, 130000)
   assert.equal(budget.spent, 30000, "los reintentos descuentan el segundo abono una sola vez")
 
-  // One credit shared across expenses; concurrent capacity cannot be spent twice.
   const shared = await movement("shared", 10000, "credit", income.id)
   const secondExpense = await movement("second", 15000)
   const capacity = await Promise.allSettled([
@@ -145,7 +139,6 @@ try {
   await linkReimbursement(userId, { expenseId: winner.id, creditId: shared.id, amount: 3000 })
   assert.equal((await view("card_cycle")).income, 0)
 
-  // No category/income category invalidates the whole operation. No orphan effect on rollback.
   const missing = await movement("missing", 2000, "debit", null)
   const freshCredit = await movement("fresh", 2000, "credit", income.id)
   await assert.rejects(linkReimbursement(userId, { expenseId: missing.id, creditId: freshCredit.id, amount: 2000 }), /categoría/)
@@ -159,7 +152,6 @@ try {
   assert.equal(await prisma.expenseReimbursement.count({ where: { expenseId: missing.id } }), 0)
   assert.equal(await prisma.reimbursementBudgetEffect.count(), count)
 
-  // Explicit historical manual normalization is previewable and idempotent, never raises limits.
   const oldExpense = await movement("legacy-expense", 10000)
   const oldCredit = await movement("legacy-credit", 5000, "credit", income.id)
   const unlinked = await view("card_cycle")
@@ -179,7 +171,6 @@ try {
   await assert.rejects(normalizeManualReimbursements({ ...normalize, reimbursementIds: [first.reimbursementId], apply: true }), /automático/)
   await assert.rejects(transactionRepository.setCategory(oldExpense.id, other.id), /ajuste manual/)
 
-  // Al borrar un vínculo o su abono se recupera solo el gasto correspondiente.
   const beforeDeletion = await view("card_cycle")
   await prisma.expenseReimbursement.delete({ where: { id: first.reimbursementId } })
   budget = await view("card_cycle")
@@ -190,7 +181,6 @@ try {
   assert.equal(budget.allocated, beforeDeletion.allocated)
   assert.equal(budget.spent, beforeDeletion.spent + 30000)
 
-  // Calendar uses the purchase month even when reimbursement arrives much later.
   await budgetPeriodRepository.setMode(userId, "calendar")
   const calendarExpense = await movement("calendar-expense", 8000, "debit", category.id, "2026-12-31")
   const laterCredit = await movement("later-credit", 4000, "credit", income.id, "2027-02-01")
@@ -217,7 +207,6 @@ try {
   await prisma.transaction.delete({ where: { id: cycleExpense.id } })
   assert.equal(await prisma.reimbursementBudgetEffect.count({ where: { reimbursementId: cycleLink.reimbursementId } }), 0)
 
-  // WDC-184: gastos que un abono puede devolver, y deshacer el vínculo desde la app.
   const refundExpense = await movement("refund-expense", 12000, "debit", category.id, "2026-11-20")
   const refundCredit = await movement("refund-credit", 12000, "credit", income.id, "2026-11-25")
   const tooOld = await movement("too-old", 12000, "debit", category.id, "2026-07-01")
@@ -252,7 +241,6 @@ try {
   assert.equal((await prisma.transaction.findUniqueOrThrow({ where: { id: refundCredit.id } })).creditKind, "income",
     "sin vínculos que lo cubran, el abono vuelve a ser ingreso")
   await assert.rejects(unlinkReimbursement(userId, refundLink.reimbursementId), /no pertenece/)
-  // MCP: registrar un abono respaldado y asociarlo sin tocar la caja; luego conciliarlo una vez.
   const receiptExpense = await movement("receipt-expense", 41500, "debit", category.id, "2026-12-07")
   const registration = {
     expenseId: receiptExpense.id, accountId: account.id, date: "2026-12-08",

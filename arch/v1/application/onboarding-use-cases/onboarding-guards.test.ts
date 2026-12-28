@@ -1,6 +1,3 @@
-// Bordes del onboarding (WDC-181, ronda de correcciones): con el onboarding terminado ya no se
-// propone ni se reemplaza el set, y nombres que solo difieren en mayúsculas no se adivinan.
-// Corre con: node --test arch/v1/application/onboarding-use-cases/onboarding-guards.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { proposeCategories } from "./propose-categories-use-case.ts"
@@ -62,7 +59,6 @@ test("proponer con el onboarding terminado responde 409 sin llamar a la IA", asy
     (e) => domainErrorStatus(e) === 409
   )
   assert.equal(calls, 0)
-  // Sin terminar, propone como siempre.
   const out = await proposeCategories(
     { proposer: null, onboarding: completedAt(null) },
     { description: "Voy al gimnasio y compro en el Líder" },

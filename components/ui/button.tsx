@@ -5,8 +5,6 @@ import { Slot } from "radix-ui"
 
 import { cn } from "@/lib/utils"
 
-// Sistema de controles (WDC-188): un alto (--ctl: 44 táctil, 36 con puntero fino), radio 8, texto
-// semibold, press a .98 y foco por dentro. Los botones de ícono los dimensiona quien los usa.
 const buttonVariants = cva(
   "press group/button inline-flex shrink-0 items-center justify-center rounded-md border border-transparent bg-clip-padding text-body font-semibold whitespace-nowrap outline-none select-none disabled:pointer-events-none disabled:opacity-45 aria-invalid:border-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {

@@ -94,7 +94,6 @@ export function CategoryModal({
     form.clearErrors("root")
     try {
       const { limit: nextLimit, ...identity } = values
-      // Limit-only edits do not rewrite the global category identity.
       const identityChanged =
         !category ||
         Object.keys(form.formState.dirtyFields).some((key) => key !== "limit")

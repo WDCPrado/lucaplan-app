@@ -6,8 +6,6 @@ import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
 
-// Menú: nace de su botón (160 ms entra, 120 sale), superficie popover, radio 12, ítems de radio 8
-// en callout (44 px y body en táctil, globals.css). El ícono de cada fila va a la derecha.
 import { CheckIcon, ChevronRightIcon } from "lucide-react"
 
 function DropdownMenu({

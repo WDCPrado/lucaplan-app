@@ -1,5 +1,3 @@
-// Reproduce la edición calculada antes de una conciliación, usando el caso de uso y adapter
-// reales. El cruce y rollback contra PostgreSQL están en verify-card-reconciliation.ts.
 import test from "node:test"
 import assert from "node:assert/strict"
 import { InvalidInstallmentPlanError } from "../../../domain/finance/installment.domain.ts"

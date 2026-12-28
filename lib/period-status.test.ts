@@ -59,7 +59,6 @@ for (const mode of ["calendar", "card_cycle"] as const) {
     assert.match(html, /width:90%/)
     assert.doesNotMatch(text, /Faltó para el plan/)
 
-    // Al confirmar, el exceso del tope es $10.000 y el déficit frente al ingreso es solo $5.000.
     bill.status = "confirmed"
     income.amount = Money.of(105_000, "CLP")
     assert.match((await renderSummary(NOV_2026)).text, /Déficit para arrastrar \$5\.000/)
@@ -78,9 +77,7 @@ test("el 28 de octubre, octubre sigue abierto en calendario y ya cerró en el ci
 test("pres-periodo-futuro: un período que todavía no empieza no dice «cerró con»", () => {
   const plan = { globalLimit: 500000, spent: 0 }
   assert.doesNotMatch(closedPeriodLine({ period: { year: 2026, month: 12 }, current: NOV_2026, ...plan }), /cerr/i)
-  // Borde del cambio de año: enero 2027 visto desde diciembre 2026 también es futuro.
   assert.doesNotMatch(closedPeriodLine({ period: { year: 2027, month: 1 }, current: { year: 2026, month: 12 }, ...plan }), /cerr/i)
-  // El mes anterior sí cerró.
   assert.match(closedPeriodLine({ period: { year: 2026, month: 10 }, current: NOV_2026, ...plan }), /cerr/i)
 })
 
@@ -90,7 +87,6 @@ test("pres-mes-pasado-excedido: octubre que se pasó del presupuesto dice cuánt
   const pasado = octubre(530000)
   assert.ok(pasado.includes(formatCLP(30000)), pasado)
   assert.doesNotMatch(pasado, /sin gastar/)
-  // Bordes: justo en el presupuesto cerró con $0 sin gastar; $1 más ya es pasarse por $1.
   assert.match(octubre(500000), /\$0 sin gastar/)
   const unPeso = octubre(500001)
   assert.match(unPeso, /\$1(?![\d.])/)

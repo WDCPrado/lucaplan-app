@@ -7,8 +7,6 @@ import { parseMachbankEmail } from "./machbank-email-map.ts"
 import { routeEmail } from "./bank-email-registry.ts"
 import { detectCandidates } from "./bancochile-email-candidates.ts"
 
-// Solo plantillas sintéticas. Los parsers se importan de módulos existentes, sin depender del
-// nuevo dominio: su rojo debe mostrar la diferencia del evento, no un error de importación.
 const ORIGEN = "12345001"
 const CUENTA = "000-98.765-432"
 const RUT = "11.111.111-1"

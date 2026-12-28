@@ -1,9 +1,3 @@
-// WDC-179: el vínculo viejo guardó cargos en el período siguiente (ENTEL HOGAR, ENEL, AGUAS ANDINAS:
-// el cargo del 4-oct quedó en 2026-11 y noviembre se veía «Pagado»). `materializePeriod` los
-// devuelve al período de su fecha sin pisar otro cargo real ni una marca manual.
-// Sin base de datos: `client.ts` reutiliza `globalThis.prisma`, así que se deja un Prisma falso
-// ANTES de importar el repo. Cubre solo lo que usa `materializePeriod`.
-// Corre con: node --test arch/v1/infrastructure/database/prisma/recurring-misplaced.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { Money } from "../../../domain/finance/money.ts"
@@ -50,14 +44,12 @@ const fake: Record<string, unknown> = {
     },
     update: async ({ where, data }: { where: { id: string }; data: { periodKey: string } }) => {
       const row = rows.find((r) => r.id === where.id)!
-      // El único (plantilla, período) de la BD.
       if (rows.some((r) => r !== row && r.recurringTemplateId === row.recurringTemplateId && r.periodKey === data.periodKey))
         throw new Error("único plantilla+período")
       row.periodKey = data.periodKey
       return row
     },
   },
-  // Transacción de mentira: restaura las filas si el callback lanza.
   $transaction: async (fn: (db: unknown) => Promise<unknown>) => {
     const snapshot = rows.map((r) => ({ ...r }))
     try {
@@ -117,7 +109,6 @@ test("WDC-179: el cargo del 4-oct guardado en noviembre vuelve a octubre y novie
   assert.equal(rows.find((r) => r.id === "cargo-oct")!.amount, "25990", "no toca el monto")
   assert.equal(rows.find((r) => r.id === "cargo-oct")!.transactionDate.toISOString(), d("2026-10-04").toISOString())
 
-  // Idempotente: otra corrida no mueve ni crea nada.
   const again = await materializarNoviembre()
   assert.equal(again.created, false)
   assert.equal(rows.length, 2)
@@ -151,12 +142,10 @@ test("WDC-179: octubre con otro cargo real o con marca manual no se pisa; el car
 })
 
 test("WDC-179: ARRIENDO pagado el 5-nov y un cargo atrasado legítimo no se mueven", async () => {
-  // Cargo real del período: se queda.
   rows = [row({ id: "arriendo-nov", periodKey: "2026-11", transactionDate: d("2026-11-05") })]
   await materializarNoviembre()
   assert.deepEqual(byPeriod(), { "2026-11": { id: "arriendo-nov", status: "confirmed" } })
 
-  // Octubre pagado tarde, el 3-nov: posterior al vencimiento, es el cobro de octubre.
   rows = [row({ id: "atrasado", periodKey: "2026-10", transactionDate: d("2026-11-03") })]
   await recurringTemplateRepository.materializePeriod(entel, "2026-10", d("2026-10-05"))
   assert.deepEqual(byPeriod(), { "2026-10": { id: "atrasado", status: "confirmed" } })

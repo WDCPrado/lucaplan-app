@@ -12,8 +12,6 @@ import {
   ChevronsUpDownIcon,
 } from "lucide-react"
 
-// Select: el disparador es un control del sistema (tono surface-2, radio 8, alto --ctl, body) con
-// ChevronsUpDown; la lista es un menú (superficie popover) con el elegido marcado con ✓ a la izquierda.
 
 function Select({
   ...props

@@ -6,7 +6,6 @@ import { ModalSection, ResponsiveModal } from "@/components/ui/responsive-modal"
 
 export type GuideLink = { label: string; href: string }
 
-// Lo que hay que copiar o escribir tal cual: en monoespaciada, seleccionable de un toque.
 function Mono({ children }: { children: ReactNode }) {
   return (
     <code className="rounded-sm bg-surface-3 px-1.5 py-0.5 font-mono text-callout break-all select-all">
@@ -15,7 +14,6 @@ function Mono({ children }: { children: ReactNode }) {
   )
 }
 
-// Paso a paso para conseguir cada clave del grupo, en el orden en que se hace en la consola.
 function steps(group: string, redirectUri: string): ReactNode[] {
   if (group === "openai")
     return [

@@ -5,8 +5,6 @@ import { parseBiceEmail } from "./bice-email-map.ts"
 import { routeEmail } from "./bank-email-registry.ts"
 import { parseDate } from "./bank-email-map.ts"
 
-// Plantillas reales de BICE con los datos reemplazados: cuenta 12345678, tarjeta 4321 y nombres
-// inventados. Son tablas de "etiqueta | valor", así que cada celda queda en su propia línea.
 function message(over: Partial<BankEmailMessage> = {}): BankEmailMessage {
   return {
     id: "m-1",
@@ -19,8 +17,6 @@ function message(over: Partial<BankEmailMessage> = {}): BankEmailMessage {
   }
 }
 
-// La letra chica de las promociones va al pie de varias plantillas y trae cifras en pesos: si el
-// monto no saliera de su etiqueta, cualquiera de estas podría pasar por el monto del movimiento.
 const LETRA_CHICA = `<p>CAE:1,19%. Costo Total del Cr&eacute;dito de $300.594, calculado por un monto
   referencial de compras de $300.000 en 3 cuotas mensuales. Valor cuota: $100.000. Promoci&oacute;n
   v&aacute;lida hasta el 31 de agosto de 2026.</p>`
@@ -45,8 +41,6 @@ const TRANSFERENCIA_HTML = `
 <p>28 Jul 2026, 17:12</p>
 ${LETRA_CHICA}`
 
-// El n&uacute;mero de cuenta viene con guiones en esta plantilla y sin ellos en la anterior: las dos
-// tienen que resolver el mismo instrumento o el usuario terminaría con dos cuentas.
 const PAGO_COMERCIO_HTML = `
 <p>Hola, ANA PEREZ</p>
 <p>Enviamos tu pago a Servipag. Ahora, es responsabilidad del comercio pagar y emitirte un comprobante.</p>
@@ -114,7 +108,6 @@ test("transferencia enviada: gasto de la cuenta de origen, con el destinatario y
     kind: "checking",
     ref: "12345678",
   })
-  // El nombre sale de la sección de destino, no del saludo al titular.
   assert.equal(parsed.event.description, "Transferencia a Carla Soto")
   assert.equal(parsed.event.date.toISOString(), "2026-07-28T00:00:00.000Z")
   assert.equal(parsed.event.externalId, "email:txn:239167263")
@@ -146,7 +139,6 @@ test("pago a un comercio: gasto con el comercio del asunto y la misma cuenta pes
     ref: "12345678",
   })
   assert.equal(parsed.event.description, "Pago a Servipag")
-  // Sin fecha en el cuerpo: la de recepción, truncada al día.
   assert.equal(parsed.event.date.toISOString(), "2026-07-28T00:00:00.000Z")
   assert.equal(parsed.event.externalId, "email:txn:EXP0067420260790738557")
 })
@@ -184,7 +176,6 @@ test("pago de tarjeta internacional: deuda en dólares (Monto) y caja en pesos (
   assert.equal(parsed.event.paymentTarget, "credit_international")
   assert.equal(parsed.event.amount.toString(), "500 USD")
   assert.equal(parsed.event.cashLeg?.amount.toString(), "456625 CLP")
-  // El tipo de cambio ($913) no puede colarse como monto de ninguna de las dos patas.
   assert.equal(parsed.event.cashLeg?.ref, "12345678")
 })
 
@@ -219,7 +210,6 @@ test("fail-closed: asunto no catalogado, sin monto, sin cupo y sin cuenta se omi
     ),
     { ok: false, reason: "sin_instrumento" }
   )
-  // Sin "Cupo" no se sabe si la deuda es en pesos o en dólares: la plantilla cambió.
   assert.deepEqual(
     parseBiceEmail(
       message({
@@ -235,7 +225,6 @@ test("fail-closed: asunto no catalogado, sin monto, sin cupo y sin cuenta se omi
 })
 
 test("WDC-179: sin fecha en el cuerpo, el cargo es del día de recepción en Chile, no en UTC", () => {
-  // 01:00 UTC del 5-oct = 22:00 del 4-oct en Chile.
   const recibido = new Date("2026-10-05T01:00:00Z")
   assert.equal(parseDate("sin fecha", recibido).toISOString(), "2026-10-04T00:00:00.000Z")
   const bice = parseBiceEmail(

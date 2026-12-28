@@ -13,10 +13,13 @@ import { findByName } from "./chat-view-data.ts"
 import { chatViewHtml, chatViewResource } from "./chat-view-html.ts"
 import {
   budgetView,
+  categoryView,
   chatViewText,
   comparedCategories,
+  creditView,
   installmentsView,
   monthView,
+  noteMissingRate,
   overspendView,
   pendingPayments,
   pendingView,
@@ -136,11 +139,11 @@ test("cada categoría dice lo que queda, lo que faltará con lo comprometido o c
   const filas = Object.fromEntries(seccion(monthView(datos, [], diciembre).pieces[1]).rows.map((r) => [r.name, r.value]))
   assert.deepEqual(filas, {
     Pasada: "Te pasaste $38.500", "Sin tope": "Gasto sin tope", Libre: "Quedan $67.600",
-    "Al tope": "Todo asignado", Justa: "Todo asignado", "Faltará": "Faltarán $1",
+    "Al tope": "Todo asignado", Justa: "Todo asignado", "Faltará": "Te pasarías $1",
   })
   const exceso = overspendView(datos, null, diciembre)
   assert.equal(hero(exceso).label, "Te pasaste en 2 categorías por")
-  assert.deepEqual(seccion(exceso.pieces[1]).rows.map((r) => r.name), ["Pasada", "Sin tope", "Mes completo"])
+  assert.deepEqual(seccion(exceso.pieces[1]).rows.map((r) => r.name), ["Pasada", "Sin tope"])
 })
 
 test("un mes con gasto y sin topes muestra ese gasto, no «sin gastos»", () => {
@@ -152,8 +155,8 @@ test("un mes con gasto y sin topes muestra ese gasto, no «sin gastos»", () => 
 test("el presupuesto global separa gastado, comprometido y libre, y avisa si juntos superan el tope", () => {
   const global = (spent: number) =>
     hero(budgetView(presupuesto({ globalLimit: 1_450_000, spent, committed: 186_000 }), diciembre)).facts.at(-1)
-  assert.deepEqual(global(1_012_400), { label: "Libre", value: "$251.600" })
-  assert.deepEqual(global(1_264_000), { label: "Libre", value: "$0" })
+  assert.deepEqual(global(1_012_400), { label: "Libre", value: "$251.600", tone: "free" })
+  assert.deepEqual(global(1_264_000), { label: "Libre", value: "$0", tone: "free" })
   assert.deepEqual(global(1_264_001), { label: "Sobre el tope", value: "$1" })
 })
 
@@ -170,18 +173,55 @@ const recurrente = (label: string, date: string, status: string, over: object = 
   ({ id: label, label, direction: "debit", date, amount: 500, currency: "CLP", status, ...over })
 const plan = (recurring: object[], installments: object[] = []) => ({ recurring, installments }) as unknown as Plan
 
-test("«¿Qué me falta pagar?» trae lo del período y lo atrasado de antes, sin cuotas futuras ni ingresos", () => {
+test("«¿Qué me falta pagar?» suma solo lo del período y deja aparte lo de antes, sin cuotas futuras ni ingresos", () => {
   const pagos = pendingPayments(plan([
     recurrente("Luz", "2026-12-12", "pagado"), recurrente("Seguro", "2026-12-26", "esperado"),
     recurrente("Agua", "2026-12-28", "esperado"), recurrente("Sueldo", "2026-12-30", "esperado", { direction: "credit" }),
   ]), [credito()], diciembre)
+  const secciones = () => pendingView(pagos, diciembre).pieces.length
+  assert.equal(secciones(), 2)
   assert.deepEqual(pagos.map((p) => [p.name, p.date, p.paid, p.late]), [
-    ["Notebook", "2026-11-05", false, true], ["Luz", "2026-12-12", true, false], ["Seguro", "2026-12-26", false, true],
+    ["Notebook", "2026-11-05", false, true], ["Luz", "2026-12-12", true, false], ["Seguro", "2026-12-26", false, false],
     ["Agua", "2026-12-28", false, false], ["Notebook", "2026-12-30", false, false],
   ])
-  const vista = seccion(pendingView(pagos, diciembre).pieces[0])
-  assert.equal(vista.note, "Faltan $3.000")
-  assert.deepEqual(vista.rows.map((r) => r.tone), ["bad", "bad", "wait", "wait", "good"])
+  const [vista, antes] = pendingView(pagos, diciembre).pieces.map(seccion)
+  assert.equal(vista.note, "Faltan $2.000")
+  assert.deepEqual(vista.rows.map((r) => [r.name, r.detail]), [
+    ["Seguro", "Pendiente, se esperaba el 26 dic"], ["Agua", "Por pagar hoy"],
+    ["Notebook", "Cuota 3 de 4 · por pagar el 30 dic"], ["Luz", "Pagado"],
+  ])
+  assert.equal(antes.note, "Aparte, $1.000 por confirmar")
+  assert.deepEqual(antes.rows.map((r) => r.detail), ["Cuota 2 de 4 · atrasada, vencía el 5 nov"])
+})
+
+test("en un mes cerrado lo comprometido queda por conciliar y no descuenta de lo que sobró", () => {
+  const noviembre = { ...diciembre, month: 11, range: { start: "2026-11-01", end: "2026-11-30" } }
+  const casa = categoria("Casa", 100_000, 60_000, 50_000)
+  const datos = presupuesto({ globalLimit: 100_000, spent: 60_000, committed: 50_000, categories: [casa] })
+  const etiqueta = (periodo: ChatPeriod) => {
+    const pieza = hero(categoryView({ ...casa, transactions: [] }, [], { name: "Octubre", spent: 0 }, periodo))
+    return `${pieza.label}: ${pieza.amount.text}`
+  }
+  assert.equal(etiqueta(noviembre), "Sobró en Casa: $40.000")
+  assert.equal(etiqueta(diciembre), "Con lo por pagar, te pasarías en Casa: $10.000")
+  const vista = budgetView(datos, noviembre)
+  assert.equal(dato(hero(vista), "Libre"), "$40.000")
+  assert.equal(dato(hero(vista), "Por conciliar"), "$50.000")
+  assert.equal(seccion(vista.pieces[1]).rows[0].value, "Quedan $40.000")
+})
+
+test("una compra proyectada no se presenta como deuda", () => {
+  const etiqueta = (over: object) => hero(creditView(credito(over), diciembre)).label
+  assert.equal(etiqueta({}), "Te falta pagar de Notebook")
+  assert.equal(etiqueta({ projected: true, projectedOutstanding: 4000 }), "Proyectado en Notebook")
+  assert.match(chatViewText(creditView(credito({ projected: true }), diciembre)), /no es deuda/)
+})
+
+test("si faltó el tipo de cambio, la pantalla y el texto avisan que los dólares quedaron fuera", () => {
+  const texto = (falta: boolean) => chatViewText(noteMissingRate(budgetView(presupuesto(), diciembre), falta))
+  const avisa = (falta: boolean) => /dólares quedaron fuera/.test(texto(falta))
+  assert.equal(avisa(true), true)
+  assert.equal(avisa(false), false)
 })
 
 test("lo que falta en pesos y en dólares se informa por separado", () => {
@@ -299,7 +339,7 @@ test("un chat sin pantallas recibe en texto las mismas cifras", () => {
   const texto = chatViewText(vista)
   const cuantas = (parte: string) => texto.split(parte).length - 1
   assert.equal(cuantas("Comida: Quedan $500"), 1)
-  for (const cifra of ["$400", "$100", "$1.000", "Comida: Quedan $500", "Agua: $500 (El 30 dic)", "0 de 1 pagados"])
+  for (const cifra of ["$400", "$100", "$1.000", "Comida: Quedan $500", "Agua: $500 (Por pagar el 30 dic)", "0 de 1 pagados"])
     assert.ok(texto.includes(cifra), `falta «${cifra}» en:\n${texto}`)
 })
 

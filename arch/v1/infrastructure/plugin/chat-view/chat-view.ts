@@ -19,13 +19,17 @@ import { dailyAllowance, daysLeftIn } from "../../../../../lib/day-spend.ts"
 import {
   formatAmounts,
   formatCLP,
-  formatCompact,
   formatMoney,
   monthName,
   movementTitle,
 } from "../../../../../lib/finance-format.ts"
 import { monthBars } from "../../../../../lib/month-bars.ts"
-import { isItemSettled, limitShares } from "../../../../../lib/plan-bars.ts"
+import {
+  categoryAmounts,
+  installmentsDue,
+  isItemSettled,
+  limitShares,
+} from "../../../../../lib/plan-bars.ts"
 import { spendingLevel } from "../../../../../lib/spending-colors.ts"
 
 type PeriodPlan = Awaited<ReturnType<typeof getPeriodPlan>>
@@ -58,6 +62,7 @@ export type Column = {
   short?: string
   share: number
 }
+export type Fact = { label: string; value: string; tone?: Segment["tone"] }
 export type Row = {
   name: string
   detail?: string
@@ -83,7 +88,7 @@ export type Piece =
       bar?: Segment[]
       steps?: Steps
       columns?: Column[]
-      facts: { label: string; value: string }[]
+      facts: Fact[]
     }
   | {
       kind: "section"
@@ -110,7 +115,15 @@ export type Piece =
       }[]
       empty?: string
     }
-export type ChatView = { title: string; pieces: Piece[] }
+export type ChatView = { title: string; pieces: Piece[]; notice?: string }
+
+export const noteMissingRate = (view: ChatView, missing: boolean): ChatView =>
+  missing
+    ? {
+        ...view,
+        notice: "Los gastos en dólares quedaron fuera: falta el tipo de cambio",
+      }
+    : view
 
 const MAX_ROWS = 8
 const MAX_PAYMENTS = 30
@@ -174,6 +187,11 @@ function limitBar(used: number, committed: number, limit: number): Segment[] {
   ]
 }
 
+const atClose = <T extends CategoryDTO>(c: T, period: ChatPeriod): T => {
+  const { free, reserved } = categoryAmounts(c, statusOf(period) === "closed")
+  return { ...c, free, committed: reserved }
+}
+
 const isOver = (c: CategoryDTO) => c.inPlan && c.used > c.limit
 
 const shownCategories = (budget: BudgetViewDTO) => {
@@ -212,7 +230,7 @@ function categoryRow(c: CategoryDTO): Row {
       : c.free > 0
         ? `Quedan ${formatCLP(c.free)}`
         : c.free < 0
-          ? `Faltarán ${formatCLP(-c.free)}`
+          ? `Te pasarías ${formatCLP(-c.free)}`
           : "Todo asignado",
     ...(over || c.free < 0 ? { tone: "bad" as const } : {}),
     detail: `${formatCLP(c.used)} de ${formatCLP(c.limit)}${c.committed > 0 ? ` · ${formatCLP(c.committed)} por pagar` : ""}`,
@@ -220,14 +238,16 @@ function categoryRow(c: CategoryDTO): Row {
   }
 }
 
-function categoriesSection(budget: BudgetViewDTO): Piece {
+function categoriesSection(budget: BudgetViewDTO, period: ChatPeriod): Piece {
   const over = overCategories(budget).length
   return {
     kind: "section",
     title: "Categorías",
     note: over ? `${over} sobre su tope` : undefined,
     empty: "Todavía no hay topes ni gastos en este período",
-    ...capped(shownCategories(budget).map(categoryRow)),
+    ...capped(
+      shownCategories(budget).map((c) => categoryRow(atClose(c, period)))
+    ),
   }
 }
 
@@ -244,7 +264,8 @@ export function pendingPayments(
       amount: r.amount,
       currency: r.currency,
       paid: r.status === "pagado",
-      late: r.status !== "pagado" && r.date < period.today,
+      late: false,
+      earlier: false,
       detail: "",
     }))
   const items = installments.flatMap((p) =>
@@ -268,7 +289,8 @@ export function pendingPayments(
         currency: p.currency as CurrencyCode,
         paid: isItemSettled(i),
         late: i.status === "overdue",
-        detail: `Cuota ${i.index} de ${p.installmentsCount}${i.status === "billed" ? " · facturada" : p.projected ? " · proyectada" : ""} · `,
+        earlier: i.dueDate.slice(0, 10) < period.range.start,
+        detail: `Cuota ${i.index} de ${p.installmentsCount}${p.projected ? " · proyectada" : ""} · `,
       }))
   )
   return [...recurring, ...items].sort((a, b) => a.date.localeCompare(b.date))
@@ -278,13 +300,16 @@ type Payment = ReturnType<typeof pendingPayments>[number]
 
 function paymentRow(p: Payment, today: string): Row {
   const day = relativeDay(p.date, today)
+  const own = p.detail ? "a" : "o"
   const text = p.paid
-    ? "pagado"
+    ? `pagad${own}`
     : p.late
-      ? `atrasado, vencía ${day}`
+      ? `atrasad${own}, vencía ${day}`
       : p.date < today
-        ? `desde ${day}`
-        : day
+        ? p.detail
+          ? `facturada ${day}, por pagar`
+          : `pendiente, se esperaba ${day}`
+        : `por pagar ${day}`
   const detail = `${p.detail}${text}`
   return {
     name: p.name,
@@ -294,12 +319,29 @@ function paymentRow(p: Payment, today: string): Row {
   }
 }
 
+function earlierSection(payments: Payment[], period: ChatPeriod): Piece[] {
+  const earlier = payments.filter((p) => p.earlier)
+  if (!earlier.length) return []
+  return [
+    {
+      kind: "section",
+      title: "De períodos anteriores",
+      note: `Aparte, ${formatAmounts(sumByCurrency(earlier))} por confirmar`,
+      ...capped(
+        earlier.map((p) => paymentRow(p, period.today)),
+        MAX_PAYMENTS
+      ),
+    },
+  ]
+}
+
 function paymentsSection(
-  payments: Payment[],
+  all: Payment[],
   today: string,
   title: string,
   max = MAX_PAYMENTS
 ) {
+  const payments = all.filter((p) => !p.earlier)
   const sorted = [...payments].sort(
     (a, b) => Number(a.paid) - Number(b.paid) || Number(b.late) - Number(a.late)
   )
@@ -342,10 +384,13 @@ function movementsSection(
   }
 }
 
-function budgetFacts(budget: BudgetViewDTO) {
+function budgetFacts(budget: BudgetViewDTO, period: ChatPeriod): Fact[] {
   return [
     { label: "Gastado", value: formatCLP(budget.spent) },
-    { label: "Comprometido", value: formatCLP(budget.committed) },
+    {
+      label: statusOf(period) === "closed" ? "Por conciliar" : "Comprometido",
+      value: formatCLP(budget.committed),
+    },
     ...(budget.globalLimit !== null
       ? [{ label: "Tope", value: formatCLP(budget.globalLimit) }]
       : []),
@@ -387,7 +432,9 @@ export function monthHero(budget: BudgetViewDTO, period: ChatPeriod): Piece {
     note:
       status !== "closed" && chart.allowance > 0
         ? `Son ${formatCLP(chart.allowance)} al día por ${plural(daysLeft, "día", "días")}`
-        : undefined,
+        : status !== "closed" && figure < 0
+          ? `Lo gastado y lo por pagar superan ${spendable.limitedBy === "plan" ? "la suma de tus topes" : "tus ingresos"}`
+          : undefined,
     days: {
       bars: days.map((day, i) => ({
         share: share(chart.bars[i].amount),
@@ -396,8 +443,8 @@ export function monthHero(budget: BudgetViewDTO, period: ChatPeriod): Piece {
         tip: chart.bars[i].spent
           ? `${day === period.today ? "Hoy" : shortDay(day)}: ${
               chart.bars[i].amount
-                ? `${formatCLP(chart.bars[i].amount)} dentro del ritmo`
-                : "nada dentro del ritmo"
+                ? `${formatCLP(chart.bars[i].amount)} en gastos del día a día`
+                : "sin gastos del día a día"
             }`
           : `${shortDay(day)}: puedes gastar ${formatCLP(chart.allowance)}`,
       })),
@@ -406,7 +453,7 @@ export function monthHero(budget: BudgetViewDTO, period: ChatPeriod): Piece {
       start: shortDay(period.range.start),
       end: shortDay(period.range.end),
     },
-    facts: budgetFacts(budget),
+    facts: budgetFacts(budget, period),
   }
 }
 
@@ -419,8 +466,9 @@ export function monthView(
     title: `Cómo vas en ${inMonth(period)}`,
     pieces: [
       monthHero(budget, period),
-      categoriesSection(budget),
+      categoriesSection(budget, period),
       paymentsSection(payments, period.today, "Pagos del período", MAX_ROWS),
+      ...earlierSection(payments, period),
     ],
   }
 }
@@ -431,12 +479,14 @@ export function budgetView(
 ): ChatView {
   const { globalLimit, spent, committed, allocated } = budget
   const limit = globalLimit ?? allocated
-  const free = limit - spent - committed
+  const closed = statusOf(period) === "closed"
+  const reserved = closed ? 0 : committed
+  const free = limit - spent - reserved
   const share = (n: number) =>
     limit > 0 ? Math.min(100, Math.max(0, (n / limit) * 100)) : 0
   const { spent: spentShare, committed: committedShare } = limitShares(
     spent,
-    committed,
+    reserved,
     limit
   )
   return {
@@ -453,7 +503,7 @@ export function budgetView(
           limit <= 0
             ? "Todavía no defines un tope"
             : free < 0
-              ? `Gastado y comprometido suman ${formatCLP(-free)} más que el tope`
+              ? `${closed ? "Gastaste" : "Lo gastado y lo comprometido suman"} ${formatCLP(-free)} más que el tope`
               : `Llevas gastado el ${Math.round((spent / limit) * 100)} %`,
         bar: [
           { share: spentShare, tone: "spent" },
@@ -461,14 +511,28 @@ export function budgetView(
           { share: share(free), tone: "free" },
         ],
         facts: [
-          { label: "Gastado", value: formatCLP(spent) },
-          { label: "Comprometido", value: formatCLP(committed) },
-          free < 0
-            ? { label: "Sobre el tope", value: formatCLP(-free) }
-            : { label: "Libre", value: formatCLP(free) },
+          { label: "Gastado", value: formatCLP(spent), tone: "spent" },
+          closed
+            ? { label: "Por conciliar", value: formatCLP(committed) }
+            : {
+                label: "Comprometido",
+                value: formatCLP(committed),
+                tone: "committed",
+              },
+          ...(limit <= 0
+            ? []
+            : [
+                free < 0
+                  ? { label: "Sobre el tope", value: formatCLP(-free) }
+                  : {
+                      label: "Libre",
+                      value: formatCLP(free),
+                      tone: "free" as const,
+                    },
+              ]),
         ],
       },
-      categoriesSection(budget),
+      categoriesSection(budget, period),
     ],
   }
 }
@@ -509,7 +573,26 @@ export function purchaseView(
                 { share: (purchase / now) * 100, tone: "buy" },
               ],
         facts: [
-          { label: "Libre hoy", value: formatCLP(Math.max(0, now)) },
+          {
+            label: "Libre hoy",
+            value: formatCLP(Math.max(0, now)),
+            ...(now > 0 && after < 0 && { tone: "buy" as const }),
+          },
+          ...(after < 0
+            ? [
+                {
+                  label: "Lo que falta",
+                  value: formatCLP(purchase - Math.max(0, now)),
+                  tone: "over" as const,
+                },
+              ]
+            : [
+                {
+                  label: "La compra",
+                  value: formatCLP(purchase),
+                  tone: "buy" as const,
+                },
+              ]),
           ...(after >= 0
             ? [
                 {
@@ -540,6 +623,15 @@ export function weeksOf(period: ChatPeriod): PeriodRange[] {
   return weeks
 }
 
+function shortMoney(value: number, currency: CurrencyCode) {
+  if (currency === "USD") return `US$${Math.round(value)}`
+  if (Math.abs(value) >= 1_000_000)
+    return `$${(value / 1_000_000).toFixed(1).replace(".", ",")} M`
+  return Math.abs(value) >= 1000
+    ? `$${Math.round(value / 1000)} mil`
+    : formatCLP(value)
+}
+
 function columnsOf(
   rows: { label: string; value: number }[],
   currency: CurrencyCode = "CLP"
@@ -548,7 +640,7 @@ function columnsOf(
   return rows.map((r) => ({
     label: r.label,
     value: formatMoney(r.value, currency),
-    ...(currency === "CLP" && { short: formatCompact(r.value) }),
+    short: shortMoney(r.value, currency),
     share: (Math.max(0, r.value) / top) * 100,
   }))
 }
@@ -559,7 +651,7 @@ export function categoryView(
   previous: { name: string; spent: number },
   period: ChatPeriod
 ): ChatView {
-  const { name, limit, used, committed, free } = category
+  const { name, limit, used, committed, free } = atClose(category, period)
   const status = statusOf(period)
   const over = used > limit
   const daysLeft = daysLeftIn(period.range, period.today)
@@ -615,9 +707,28 @@ export function categoryView(
           }))
         ),
         facts: [
-          { label: "Gastado", value: formatCLP(used) },
+          {
+            label: "Gastado",
+            value: formatCLP(used),
+            ...(limit > 0 && { tone: "spent" as const }),
+          },
+          ...(limit > 0 && over
+            ? [
+                {
+                  label: "Sobre el tope",
+                  value: formatCLP(used - limit),
+                  tone: "over" as const,
+                },
+              ]
+            : []),
           ...(committed > 0
-            ? [{ label: "Por pagar", value: formatCLP(committed) }]
+            ? [
+                {
+                  label: "Por pagar",
+                  value: formatCLP(committed),
+                  ...(limit > 0 && !over && { tone: "committed" as const }),
+                },
+              ]
             : []),
           ...(limit > 0 ? [{ label: "Tope", value: formatCLP(limit) }] : []),
           { label: previous.name, value: formatCLP(previous.spent) },
@@ -634,25 +745,12 @@ export function overspendView(
   period: ChatPeriod
 ): ChatView {
   const over = overCategories(budget)
-  const month: Row = {
-    name: "Mes completo",
-    value:
-      budget.globalLimit === null
-        ? "Sin tope global"
-        : budget.monthOverspend > 0
-          ? `${formatCLP(budget.monthOverspend)} sobre el tope`
-          : "Dentro del tope",
-    tone:
-      budget.monthOverspend > 0
-        ? "bad"
-        : budget.globalLimit === null
-          ? undefined
-          : "good",
-    detail:
-      budget.globalLimit === null
-        ? `Gastaste ${formatCLP(budget.spent)}`
-        : `${formatCLP(budget.spent)} de ${formatCLP(budget.globalLimit)}`,
-  }
+  const month =
+    budget.globalLimit === null
+      ? undefined
+      : budget.monthOverspend > 0
+        ? `El mes completo lleva gastados ${formatCLP(budget.monthOverspend)} sobre el tope`
+        : "Lo gastado en el mes sigue dentro del tope"
   return {
     title: `En cuánto te pasaste en ${inMonth(period)}`,
     pieces: [
@@ -662,12 +760,14 @@ export function overspendView(
           ? `Te pasaste en ${plural(over.length, "categoría", "categorías")} por`
           : `Ninguna categoría se pasó en ${inMonth(period)}`,
         amount: amountOf(budget.capsOverspend),
-        facts: budgetFacts(budget),
+        facts: budgetFacts(budget, period),
       },
       {
         kind: "section",
         title: "Dónde",
-        ...capped([...over.map(categoryRow), month]),
+        note: month,
+        empty: "Todas van dentro de su tope",
+        ...capped(over.map((c) => categoryRow(atClose(c, period)))),
       },
       ...(worst
         ? [movementsSection(`Movimientos de ${worst.name}`, worst.transactions)]
@@ -683,9 +783,13 @@ export const activePlans = (plans: InstallmentPlanDTO[]) =>
 
 function stepsOf(plan: InstallmentPlanDTO, period: ChatPeriod): Steps {
   const paid = plan.items.filter(isItemSettled).length
-  const due = plan.items.filter(
-    (i) => !isItemSettled(i) && i.dueDate.slice(0, 10) <= period.range.end
-  ).length
+  const due = installmentsDue(
+    {
+      projected: plan.projected,
+      items: plan.items.map((i) => ({ status: i.status, dueDate: i.dueDate })),
+    },
+    period.range
+  )
   return { paid, due, total: plan.items.length }
 }
 
@@ -727,8 +831,8 @@ export function installmentsView(
         kind: "section",
         title:
           currency === "CLP"
-            ? "Lo que viene cada mes"
-            : "Lo que viene cada mes, en dólares",
+            ? "Lo que vence cada mes"
+            : "Lo que vence cada mes, en dólares",
         note: late.length
           ? `Más ${formatAmounts(late)} de meses anteriores`
           : undefined,
@@ -762,7 +866,7 @@ export function installmentsView(
             const steps = stepsOf(p, period)
             return {
               name: p.description,
-              detail: `${steps.paid} de ${steps.total} pagadas · hasta ${monthYear(lastDue(p))}`,
+              detail: `${steps.paid} de ${steps.total} pagadas${steps.due ? ` · ${plural(steps.due, "por pagar ahora", "por pagar ahora")}` : ""} · hasta ${monthYear(lastDue(p))}`,
               value: formatMoney(p.outstanding, p.currency as CurrencyCode),
               steps,
             }
@@ -794,17 +898,33 @@ export function creditView(
     pieces: [
       {
         kind: "hero",
-        label:
-          outstanding > 0
+        label: plan.projected
+          ? `Proyectado en ${plan.description}`
+          : outstanding > 0
             ? `Te falta pagar de ${plan.description}`
             : `Terminaste de pagar ${plan.description}`,
         amount: amountOf(outstanding, currency),
-        note: next
-          ? `La cuota ${next.index} de ${plan.installmentsCount} ${verb[next.status as keyof typeof verb] ?? "vence"} ${relativeDay(next.dueDate, period.today)}`
-          : undefined,
+        note: plan.projected
+          ? "Todavía no hay una compra confirmada, así que no es deuda"
+          : next
+            ? `La cuota ${next.index} de ${plan.installmentsCount} ${verb[next.status as keyof typeof verb] ?? "vence"} ${relativeDay(next.dueDate, period.today)}`
+            : undefined,
         steps,
         facts: [
-          { label: "Pagadas", value: `${steps.paid} de ${steps.total}` },
+          {
+            label: "Pagadas",
+            value: `${steps.paid} de ${steps.total}`,
+            tone: "spent",
+          },
+          ...(steps.due
+            ? [
+                {
+                  label: "Por pagar ahora",
+                  value: `${steps.due}`,
+                  tone: "committed" as const,
+                },
+              ]
+            : []),
           ...(next
             ? [
                 {
@@ -843,14 +963,7 @@ export function recurringView(plan: PeriodPlan, period: ChatPeriod): ChatView {
               share: (clp(payments.filter((p) => p.paid)) / total) * 100,
               tone: "low",
             },
-            {
-              share: (clp(pending.filter((p) => !p.late)) / total) * 100,
-              tone: "committed",
-            },
-            {
-              share: (clp(pending.filter((p) => p.late)) / total) * 100,
-              tone: "high",
-            },
+            { share: (clp(pending) / total) * 100, tone: "committed" },
           ] satisfies Segment[],
         }),
         note: payments.length
@@ -864,7 +977,8 @@ export function recurringView(plan: PeriodPlan, period: ChatPeriod): ChatView {
   }
 }
 
-export function pendingView(payments: Payment[], period: ChatPeriod): ChatView {
+export function pendingView(all: Payment[], period: ChatPeriod): ChatView {
+  const payments = all.filter((p) => !p.earlier)
   const pending = payments.filter((p) => !p.paid)
   return {
     title: `Qué falta pagar en ${inMonth(period)}`,
@@ -881,6 +995,7 @@ export function pendingView(payments: Payment[], period: ChatPeriod): ChatView {
             ? "Todo pagado"
             : undefined,
       },
+      ...earlierSection(all, period),
     ],
   }
 }
@@ -1021,7 +1136,7 @@ export function accountsView(
         note: `Saldo neto ${formatCLP(liquidity.netPosition)}, sin contar tarjetas`,
         empty: "Todavía no tienes cuentas en Luca Plan",
         cards: accounts.map((a) => {
-          const { credit, cash, overdraft } = accountFigures(a)
+          const { credit, other, cash, overdraft } = accountFigures(a)
           const base = {
             bank: a.bankName || a.name,
             type: accountLabel(a).slice((a.bankName || a.name).length + 1),
@@ -1038,7 +1153,7 @@ export function accountsView(
                 credit.available,
                 credit.currency as CurrencyCode
               ),
-              detail: `Usado ${formatMoney(credit.used, credit.currency as CurrencyCode)} de ${formatMoney(credit.limit, credit.currency as CurrencyCode)}`,
+              detail: `Usado ${formatMoney(credit.used, credit.currency as CurrencyCode)} de ${formatMoney(credit.limit, credit.currency as CurrencyCode)}${other ? `. Internacional: ${formatMoney(other.available, other.currency as CurrencyCode)}` : ""}`,
             }
           return {
             ...base,
@@ -1239,5 +1354,6 @@ export function chatViewText(view: ChatView): string {
         .filter(Boolean)
         .join("\n")
     })
+    .concat(view.notice ?? [])
     .join("\n\n")
 }

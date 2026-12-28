@@ -34,6 +34,7 @@ import {
   incomeView,
   installmentsView,
   monthView,
+  noteMissingRate,
   overspendView,
   pendingPayments,
   pendingView,
@@ -111,15 +112,25 @@ export async function getChatView(
   const detail = (id: string) =>
     getCategoryDetail(deps, userId, id, year, month)
 
+  const withBudget = async (
+    build: (b: Awaited<ReturnType<typeof budget>>) => ChatView
+  ) => {
+    const b = await budget()
+    return noteMissingRate(build(b), b.exchangeRateUnavailable)
+  }
+
   switch (input.vista) {
     case "mes": {
       const [b, p, i] = await Promise.all([budget(), plan(), installments()])
-      return monthView(b, pendingPayments(p, i, period), period)
+      return noteMissingRate(
+        monthView(b, pendingPayments(p, i, period), period),
+        b.exchangeRateUnavailable
+      )
     }
     case "presupuesto":
-      return budgetView(await budget(), period)
+      return withBudget((b) => budgetView(b, period))
     case "compra":
-      return purchaseView(await budget(), input.monto!, period)
+      return withBudget((b) => purchaseView(b, input.monto!, period))
     case "categoria": {
       const expenses = (await deps.categories.listByUser(userId)).filter(
         (c) => c.type === "expense"
@@ -137,28 +148,34 @@ export async function getChatView(
         previous.year,
         previous.month
       )
-      const [data, spend, [before]] = await Promise.all([
+      const [data, spend, before] = await Promise.all([
         detail(category.id),
         getSpendByRange(deps, userId, period.range, weeks),
         getSpendByRange(deps, userId, previousRange),
       ])
-      return categoryView(
-        data,
-        weeks.map((range, i) => ({
-          range,
-          spent: spend[i].byCategory[category.id] ?? 0,
-        })),
-        {
-          name: monthName(previous.month),
-          spent: before.byCategory[category.id] ?? 0,
-        },
-        period
+      return noteMissingRate(
+        categoryView(
+          data,
+          weeks.map((range, i) => ({
+            range,
+            spent: spend.parts[i].byCategory[category.id] ?? 0,
+          })),
+          {
+            name: monthName(previous.month),
+            spent: before.parts[0].byCategory[category.id] ?? 0,
+          },
+          period
+        ),
+        spend.exchangeRateUnavailable || before.exchangeRateUnavailable
       )
     }
     case "exceso": {
       const b = await budget()
       const worst = worstCategory(b)
-      return overspendView(b, worst ? await detail(worst.id) : null, period)
+      return noteMissingRate(
+        overspendView(b, worst ? await detail(worst.id) : null, period),
+        b.exchangeRateUnavailable
+      )
     }
     case "cuotas":
       return installmentsView(await installments(), period)
@@ -196,7 +213,7 @@ export async function getChatView(
       const until = current
         ? (daysOf(range)[elapsed - 1] ?? range.end)
         : range.end
-      const [categories, [now], [before]] = await Promise.all([
+      const [categories, now, before] = await Promise.all([
         deps.categories.listByUser(userId),
         getSpendByRange(deps, userId, period.range, [
           current ? { start: period.range.start, end: today } : period.range,
@@ -211,13 +228,16 @@ export async function getChatView(
             .filter((c) => c.type === "expense")
             .map((c) => [c.id, c.name])
         ),
-        now,
-        before,
+        now: now.parts[0],
+        before: before.parts[0],
       }
       const first = comparedCategories(data)[0]
       const risen: { name: string; transactions: TransactionDTO[] } | null =
         first?.id && first.now > first.before ? await detail(first.id) : null
-      return compareView(data, risen, previousName, period)
+      return noteMissingRate(
+        compareView(data, risen, previousName, period),
+        now.exchangeRateUnavailable || before.exchangeRateUnavailable
+      )
     }
     case "pagos": {
       const [p, i] = await Promise.all([plan(), installments()])

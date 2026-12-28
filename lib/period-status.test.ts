@@ -1,5 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { categoryAmounts } from "./plan-bars.ts"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { require as requireTsx } from "tsx/cjs/api"
@@ -107,7 +108,6 @@ test("isFuturePeriod: solo los meses posteriores al en curso, también al cruzar
 })
 
 test("La categoría conserva los pendientes por conciliar sin descontarlos del cierre", () => {
-  const { categoryAmounts } = requireTsx("../components/finance/category-detail-sheet.tsx", import.meta.url)
   const category={available:40_000,free:20_000,committed:20_000}
   assert.deepEqual(categoryAmounts(category,false),{free:20_000, reserved:20_000})
   assert.deepEqual(categoryAmounts(category,true),{free:40_000, reserved:0})

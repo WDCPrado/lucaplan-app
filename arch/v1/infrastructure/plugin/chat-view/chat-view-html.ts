@@ -22,7 +22,7 @@ body{padding:1px;color:var(--foreground);font:400 15px/22px "Plus Jakarta Sans",
 .days i.on{background:var(--foreground)}
 .days i.cut::after{content:"";position:absolute;inset:14px 0 auto;height:4px;background:var(--hero)}
 .days .pace{position:absolute;left:0;right:0;border-top:1px dashed var(--pace);pointer-events:none}
-.days input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;touch-action:pan-y}
+.days input{position:absolute;inset:0 18px 0 0;width:calc(100% - 18px);height:100%;margin:0;opacity:0;cursor:pointer;touch-action:pan-y}
 .days:has(input:focus-visible){outline:2px solid var(--ring);outline-offset:4px}
 .axis{display:flex;justify-content:space-between;gap:8px;margin-top:6px;font-size:12px;line-height:16px;color:var(--ink-3)}
 .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:8px 12px;margin-top:16px}
@@ -44,6 +44,9 @@ ul{display:grid;gap:14px;padding:0;list-style:none}
 .bar{display:flex;height:8px;margin:7px 3px 0;overflow:hidden;background:var(--track);transform:skewX(-14deg)}
 .hero .bar{height:14px;margin-top:20px}
 .bar i{height:100%}
+.bar i+i{border-left:2px solid var(--gap,var(--card))}
+.hero{--gap:var(--hero)}
+.key{display:inline-block;width:12px;height:8px;margin-right:6px;transform:skewX(-14deg)}
 .low{background:var(--success)}.mid{background:var(--warning-bar)}.high,.over{background:var(--spent-high)}.committed{background:var(--committed-bar)}
 .spent{background:var(--day-spent)}.free{background:var(--remaining)}.buy{background:var(--foreground)}.accent{background:var(--primary)}
 .bar .committed:not(:first-child){margin-left:auto}
@@ -61,7 +64,7 @@ ul{display:grid;gap:14px;padding:0;list-style:none}
 .columns span{display:block;color:var(--ink-3)}
 .compare{display:grid;gap:3px;margin:7px 3px 0}
 .compare i,.legend i{display:block;height:7px;transform:skewX(-14deg)}
-.before{background:var(--ink-3);opacity:.5}.now{background:var(--primary)}
+.before{background:var(--ink-3);opacity:.7}.now{background:var(--primary)}
 .legend{display:flex;gap:16px;margin:-6px 0 14px;font-size:13px;line-height:18px;color:var(--ink-3)}
 .legend span{display:flex;align-items:center;gap:6px}.legend i{width:14px}
 .cards{display:grid;gap:12px}
@@ -121,13 +124,13 @@ function steps({ paid, due, total }) {
   const node = el("div", total > 24 ? "steps many" : "steps")
   for (let k = 0; k < total; k++)
     node.append(indexed(el("i", (k < paid ? "paid " : k < paid + due ? "due " : "") + "grow"), Math.min(k, 24) / 2))
-  return described(node, paid + " de " + total + " cuotas pagadas")
+  return described(node, paid + " de " + total + " cuotas pagadas" + (due ? ", " + due + " por pagar ahora" : ""))
 }
 function columns(list) {
   return el("div", "columns", ...list.map((c, i) => {
     const shape = indexed(el("i", "up"), i * 4)
     shape.style.height = Math.round(c.share * 0.8) + "px"
-    return el("div", "", (list.length > 5 && c.short) || c.value, shape, el("span", "", c.label))
+    return el("div", "", (list.length > 4 && c.short) || c.value, shape, el("span", "", c.label))
   }))
 }
 function days(chart) {
@@ -162,14 +165,15 @@ function countUp(node, amount) {
   const digits = amount.currency === "USD" ? 2 : 0
   const format = new Intl.NumberFormat("es-CL", { minimumFractionDigits: digits, maximumFractionDigits: digits })
   const sign = (amount.value < 0 ? "-" : "") + (amount.currency === "USD" ? "US$" : "$")
-  node.setAttribute("aria-label", amount.text)
-  node.setAttribute("role", "text")
+  described(node, amount.text)
   let start
   const frame = (time) => {
     start ??= time
     const part = Math.min(1, (time - start) / 700)
     node.textContent = part < 1 ? sign + format.format(Math.abs(amount.value) * (1 - (1 - part) ** 3)) : amount.text
-    if (part < 1) requestAnimationFrame(frame)
+    if (part < 1) return requestAnimationFrame(frame)
+    node.removeAttribute("role")
+    node.removeAttribute("aria-label")
   }
   requestAnimationFrame(frame)
 }
@@ -183,7 +187,7 @@ function hero(piece) {
     piece.bar && bar(piece.bar),
     piece.steps && steps(piece.steps),
     piece.columns?.length ? columns(piece.columns) : null,
-    piece.facts.length ? el("dl", "facts", ...piece.facts.map((f) => el("div", "", el("dt", "", f.label), el("dd", "", f.value)))) : null
+    piece.facts.length ? el("dl", "facts", ...piece.facts.map((f) => el("div", "", el("dt", "", f.tone && el("i", "key " + f.tone), f.label), el("dd", "", f.value)))) : null
   )
 }
 function row(r, i) {
@@ -238,17 +242,22 @@ function foot() {
   }
   return node
 }
-const message = (text) => root.replaceChildren(el("p", "message", text))
+const status = root.firstElementChild
+const message = (text) => {
+  if (!status.isConnected) root.replaceChildren(status)
+  status.textContent = text
+}
 function show(result) {
   const view = result?.structuredContent?.result
   if (result?.isError || !Array.isArray(view?.pieces))
-    return message(result?.content?.find((c) => c.type === "text")?.text ?? "No se pudo mostrar esta pantalla")
+    return message("No pude mostrar esta pantalla. La respuesta sigue en el chat.")
   root.setAttribute("aria-label", view.title)
   const heroes = view.pieces.filter((p) => p.kind === "hero")
   const rest = view.pieces.filter((p) => p.kind !== "hero")
   root.replaceChildren(
     ...heroes.map(hero),
-    ...(rest.length ? [el("div", rest.length === 2 ? "body two" : "body", ...rest.map((p) => (p.kind === "cards" ? cards(p) : section(p))))] : []),
+    ...(rest.length ? [el("div", rest.length > 1 ? "body two" : "body", ...rest.map((p) => (p.kind === "cards" ? cards(p) : section(p))))] : []),
+    ...(view.notice ? [el("p", "message", view.notice)] : []),
     foot()
   )
 }

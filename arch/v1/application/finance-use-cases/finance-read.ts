@@ -1022,11 +1022,11 @@ export async function getSpendByRange(
   userId: string,
   period: PeriodRange,
   parts: PeriodRange[] = [period]
-): Promise<{ total: number; byCategory: Record<string, number> }[]> {
+): Promise<{ parts: { total: number; byCategory: Record<string, number> }[]; exchangeRateUnavailable: boolean }> {
   const txs = await deps.transactions.listByUserPeriod(userId, period)
-  const { clpTxs } = await clpView(deps.exchangeRates, await netBudgetTransactions(deps, userId, txs))
+  const { clpTxs, rateUnavailable } = await clpView(deps.exchangeRates, await netBudgetTransactions(deps, userId, txs))
   const categoryIds = [...new Set(clpTxs.flatMap((t) => t.categoryId ?? []))]
-  return parts.map((range) => ({
+  return { exchangeRateUnavailable: rateUnavailable, parts: parts.map((range) => ({
     total: clpTxs
       .filter((t) =>
         t.direction === "debit" && t.status === "confirmed" && !t.isInternal &&
@@ -1036,7 +1036,7 @@ export async function getSpendByRange(
     byCategory: Object.fromEntries(categoryIds.map((id) => [
       id, computeCategoryUsage(id, Money.zero(CLP), clpTxs, range).used.toMajor(),
     ])),
-  }))
+  })) }
 }
 
 export async function getPreviousMonthDebt(

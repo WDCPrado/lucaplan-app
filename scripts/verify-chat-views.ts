@@ -4,6 +4,8 @@ import type { ChatView } from "../arch/v1/infrastructure/plugin/chat-view/chat-v
 import { CHAT_VIEWS, type PluginToolName } from "../lib/schemas/plugin.ts"
 import { formatCLP, currentPeriod } from "../lib/finance-format.ts"
 
+const base = new URL(process.env.DATABASE_URL ?? "http://falta")
+assert.ok(["localhost", "127.0.0.1"].includes(base.hostname), "usa una base local")
 process.env.BETTER_AUTH_URL ??= "http://localhost:3000"
 process.env.BETTER_AUTH_SECRET ??= "secreto-de-prueba-con-mas-de-32-caracteres"
 const { prisma } = await import("../arch/v1/infrastructure/database/prisma/client.ts")

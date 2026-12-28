@@ -1,4 +1,4 @@
-import type { InstallmentPlanDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
+import type { CategoryDTO, InstallmentPlanDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
 import { inPeriod, type PeriodRange } from "../arch/shared/billing-cycle.ts"
 
 export function limitShares(value: number, committed: number, max: number) {
@@ -6,6 +6,15 @@ export function limitShares(value: number, committed: number, max: number) {
     max > 0 ? Math.max(0, Math.min(100, (n / max) * 100)) : n > 0 ? 100 : 0
   const spent = share(value)
   return { spent, committed: Math.min(share(committed), 100 - spent), over: value > Math.max(0, max) }
+}
+
+export function categoryAmounts(
+  category: Pick<CategoryDTO, "available" | "free" | "committed">,
+  closed: boolean
+) {
+  return closed
+    ? { free: category.available, reserved: 0 }
+    : { free: category.free, reserved: category.committed }
 }
 
 export const isItemSettled = (item: Pick<InstallmentPlanDTO["items"][number], "status">) =>

@@ -209,6 +209,19 @@ export async function getPeriodPlan(
         const flow = t.direction === "debit" ? c.recurringDebit : c.recurringCredit
         flow.expected = flow.expected.add(t.amount)
         flow.pending = flow.pending.add(t.amount)
+        recurringRows.push({
+          id: t.recurringTemplateId,
+          label: t.description,
+          direction: t.direction,
+          periodKey: t.periodKey ?? null,
+          date: t.date.toISOString().slice(0, 10),
+          expectedAmount: t.amount.toMajor(),
+          expectedCurrency: t.amount.currency,
+          amount: t.amount.toMajor(),
+          currency: t.amount.currency,
+          status: "por_cobrar",
+          transactionId: t.id,
+        })
       }
       continue
     }

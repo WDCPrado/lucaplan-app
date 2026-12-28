@@ -14,7 +14,7 @@ export function FinanceField({
   label,
   error,
   hint,
-  required,
+  inline = false,
   children,
 }: {
   id: string
@@ -22,13 +22,25 @@ export function FinanceField({
   error?: string
   hint?: ReactNode
   required?: boolean
+  inline?: boolean
   children: ReactNode
 }) {
+  if (inline)
+    return (
+      <div className="grid min-h-12 min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4">
+        <Label htmlFor={id}>{label}</Label>
+        <span className="row-span-2">{children}</span>
+        {hint && (
+          <p id={`${id}-hint`} className="mt-1 text-caption text-ink-3">
+            {hint}
+          </p>
+        )}
+      </div>
+    )
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <Label htmlFor={id}>
         {label}
-        {required && <span aria-hidden="true"> *</span>}
       </Label>
       {children}
       {error && (

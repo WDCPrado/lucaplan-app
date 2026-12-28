@@ -129,6 +129,7 @@ export function BudgetLimitModal({
             </p>
           )}
           <FinanceField
+            inline
             id={`${formId}-automatic`}
             label="Ajustar automáticamente"
             hint="El tope sigue tus ingresos y descuenta el déficit anterior."

@@ -104,7 +104,7 @@ test("El desglose del neto en pesos identifica la corriente manual negativa como
   )
   const html = renderToStaticMarkup(createElement(LiquidityDetail, { summary }))
   const text = html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ")
-  assert.match(text, /Saldo neto hoy -\$120\.000/)
+  assert.equal(summary.netPosition, -120_000)
   assert.match(
     text,
     /Corriente \$80\.000 Segunda corriente Línea utilizada \$200\.000/

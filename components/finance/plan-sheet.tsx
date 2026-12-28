@@ -2,28 +2,22 @@
 
 import type { ReactNode } from "react"
 
-import { useEffect, useId, useState } from "react"
+import { useEffect, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
-import { ChevronRight, Plus } from "lucide-react"
+import { ChevronDown, ChevronRight, Plus } from "lucide-react"
 import { toast } from "sonner"
 
 import {
-  ModalFooter,
+  ModalActions,
   ModalSection,
   ResponsiveModal,
 } from "@/components/ui/responsive-modal"
-import { Button } from "@/components/ui/button"
-import { useForm, Controller } from "react-hook-form"
-import { zodResolver } from "@hookform/resolvers/zod"
-import {
-  categoryLimitSchema,
-  type CategoryLimitFormValues,
-} from "@/lib/finance-form-schemas"
+import { Slider } from "@/components/ui/slider"
+import { categoryLimitSchema } from "@/lib/finance-form-schemas"
 import { MoneyFormInput, financeResponseError } from "./finance-form-field"
-import { cn } from "@/lib/utils"
 import { haptic } from "@/lib/haptics"
 import { CategoryIcon } from "./category-icons"
-import { IconTile } from "./blocks"
+import { IconTile, ProgressBar } from "./blocks"
 import {
   formatCLP,
   formatMoney,
@@ -59,7 +53,6 @@ export function PlanSheet({
   closing,
   globalLimit,
   globalLimitFollowsIncome,
-  allocated,
   incomeCategories,
   expenseCategories,
   activeIncomeTotal,
@@ -81,7 +74,6 @@ export function PlanSheet({
   closing?: { date: string; estimated: boolean; estimate?: string }
   globalLimit: number | null
   globalLimitFollowsIncome: boolean // el tope sigue solo al ingreso del plan (no fijado a mano)
-  allocated: number
   incomeCategories: CategoryDTO[]
   expenseCategories: CategoryDTO[]
   activeIncomeTotal: number
@@ -97,16 +89,16 @@ export function PlanSheet({
   const router = useRouter()
   const [applying, setApplying] = useState(false)
   const [editingSource, setEditingSource] = useState<IncomeSourceDTO | "new" | null>(null)
-  // Topes en edición (por id): lo que falta repartir se recalcula mientras se escribe, sin
-  // esperar el refresh que trae cada guardado.
   const [drafts, setDrafts] = useState<Record<string, number>>({})
-  // Parent callbacks can close this surface without calling its onOpenChange.
-  // Clearing on the closed render keeps the next session aligned with persisted rows.
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const [savingLimits, setSavingLimits] = useState(false)
+  const [refreshing, startRefresh] = useTransition()
   if (!open && Object.keys(drafts).length > 0) setDrafts({})
-  const assigned = expenseCategories.reduce(
-    (sum, c) => sum + (drafts[c.id] ?? c.limit),
-    0
-  )
+  if (!open && Object.keys(errors).length > 0) setErrors({})
+  const draftOf = (c: CategoryDTO) => drafts[c.id] ?? c.limit
+  const changed = expenseCategories.filter((c) => draftOf(c) !== c.limit)
+  const assigned = expenseCategories.reduce((sum, c) => sum + draftOf(c), 0)
   const left = globalLimit === null ? null : globalLimit - assigned
   // El total a repartir y la decisión de ofrecerlo viven en `lib/plan-total.ts`: son el mismo
   // número visto tres veces (lo que se muestra, lo que habilita el botón y lo que se POSTea), y
@@ -162,6 +154,45 @@ export function PlanSheet({
     }
   }
 
+  async function saveLimits() {
+    if (savingLimits) return
+    setSavingLimits(true)
+    const failed: Record<string, string> = {}
+    for (const category of changed) {
+      const parsed = categoryLimitSchema.safeParse({
+        categoryId: category.id,
+        ...period,
+        limit: draftOf(category),
+      })
+      if (!parsed.success) {
+        failed[category.id] = parsed.error.issues[0]?.message ?? "Revisa este tope."
+        continue
+      }
+      try {
+        const response = await fetch(`/api/category-limits?mode=${period.mode}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(parsed.data),
+        })
+        if (!response.ok)
+          failed[category.id] = await financeResponseError(
+            response,
+            `No se pudo guardar el tope de ${category.name}.`
+          )
+      } catch {
+        failed[category.id] = `No se pudo guardar el tope de ${category.name}.`
+      }
+    }
+    setSavingLimits(false)
+    setErrors(failed)
+    const saved = changed.length - Object.keys(failed).length
+    haptic(saved === changed.length ? "success" : "error")
+    if (saved > 0) {
+      toast.success(saved === 1 ? "Tope guardado" : `${saved} topes guardados`)
+      startRefresh(() => router.refresh())
+    }
+  }
+
   // El rango del período va junto a «Período», no en el título: el título queda corto como en
   // los demás modales y el rango se lee donde se decide.
   const shortDay = (iso: string) =>
@@ -177,31 +208,46 @@ export function PlanSheet({
         onOpenChange(next)
       }}
       title="Ajustar plan"
+      hero={
+        left === null
+          ? { label: "Repartiste", amount: formatCLP(assigned), note: `Aún no defines el tope del ${periodNoun}` }
+          : {
+              label: left < 0 ? "Repartiste de más" : left === 0 ? "Todo repartido" : "Por repartir",
+              amount: formatCLP(Math.abs(left)),
+              tone: left < 0 ? "alert" : "remaining",
+              note: `Repartiste ${formatCLP(assigned)} de ${formatCLP(globalLimit ?? 0)}`,
+              children: (
+                <ProgressBar spending value={assigned} max={globalLimit ?? 0} label="Repartido del tope de gasto" />
+              ),
+            }
+      }
     >
-      <div className="flex min-w-0 flex-col gap-6">
-        {/* Período del plan: decide el rango de todo lo de abajo, por eso va primero. */}
-        <section>
-          <div className="mb-2 flex items-baseline justify-between gap-3">
-            <h3 className="text-body font-semibold">Período</h3>
-            <span className="text-callout whitespace-nowrap text-ink-2">
-              {rangeLabel}
-            </span>
-          </div>
-          <PeriodModeControl mode={mode} />
-          {closing && mode === "card_cycle" && (
-            <div className="mt-6">
-              <ClosingPicker
-                period={period}
-                closing={closing}
-              />
-            </div>
-          )}
-        </section>
+      <div className="flex min-w-0 flex-col gap-7">
         {closed && <section>{planSummary}</section>}
-        {/* Presupuesto del mes. De dónde sale el descuento va en el pie y FUERA de la
-            sugerencia a propósito: aplicarla apaga `suggest`, y si el porqué viviera ahí adentro
-            desaparecería justo cuando el presupuesto queda más chico —sin rastro de por qué—.
-            También es lo único que queda cuando la deuda se comió el ingreso. */}
+        {expenseCategories.length > 0 && (
+          <section>
+            <h3 className="text-title font-semibold">Topes por categoría</h3>
+            <ul className="mt-1">
+              {expenseCategories.map((c) => (
+                <LimitRow
+                  key={c.id}
+                  category={c}
+                  value={draftOf(c)}
+                  error={errors[c.id]}
+                  active={activeId === c.id}
+                  disabled={savingLimits}
+                  onFocus={() => setActiveId(c.id)}
+                  onChange={(value) => {
+                    setDrafts((d) => ({ ...d, [c.id]: value }))
+                    setErrors((current) =>
+                      Object.fromEntries(Object.entries(current).filter(([id]) => id !== c.id))
+                    )
+                  }}
+                />
+              ))}
+            </ul>
+          </section>
+        )}
         <ModalSection
           title={`Tope de gasto del ${periodNoun}`}
           footer={
@@ -256,7 +302,7 @@ export function PlanSheet({
                   {formatCLP(globalLimit)}
                 </span>
                 <span className="mt-0.5 block text-caption text-ink-3">
-                  Asignado a categorías {formatCLP(allocated)}
+                  {globalLimitFollowsIncome ? "Sigue a tus ingresos" : "Fijado por ti"}
                 </span>
               </span>
               <ChevronRight
@@ -273,45 +319,26 @@ export function PlanSheet({
               disabled={applying}
               className="press min-h-11 px-4 text-left text-callout font-semibold text-primary disabled:opacity-45"
             >
-              {applying ? "Actualizando…" : "Volver a seguir tus ingresos"}
+              {applying ? "Actualizando…" : `Volver a seguir tus ingresos (${formatCLP(toAllocate)})`}
             </button>
           )}
         </ModalSection>
 
-        {/* El saldo cambia con los borradores. Cada tope se guarda por separado. */}
-        {expenseCategories.length > 0 && (
-          <section className="pb-2">
-            <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-              <h3 className="text-body font-semibold">Topes por categoría</h3>
-              {left !== null && (
-                <span
-                  className={cn(
-                    "text-callout font-semibold whitespace-nowrap",
-                    left < 0 ? "text-destructive" : left > 0 ? "text-warning" : "text-ink-2"
-                  )}
-                >
-                  {left === 0
-                    ? "Todo repartido"
-                    : left > 0
-                      ? `Por repartir ${formatCLP(left)}`
-                      : `Asignado de más ${formatCLP(-left)}`}
+        <details className="group/income min-w-0">
+          <summary className="press -mx-3 flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-lg px-3 hover:bg-secondary [&::-webkit-details-marker]:hidden">
+            <span className="min-w-0 flex-1">
+              <span className="block text-title font-semibold">Ingresos del plan</span>
+              {!closed && incomeProgress && incomeProgress.pending > 0 && (
+                <span className="block text-caption text-ink-2">
+                  Faltan {formatCLP(incomeProgress.pending)} por recibir
                 </span>
               )}
-            </div>
-            <div className="flex min-w-0 flex-col">
-              {expenseCategories.map((c) => (
-                <LimitRow
-                  // El tope guardado cambia con el refresh: la fila se rehace con el valor nuevo.
-                  key={`${c.id}-${c.limit}`}
-                  category={c}
-                  period={period}
-                  onDraft={(v) => setDrafts((d) => ({ ...d, [c.id]: v }))}
-                />
-              ))}
-            </div>
-          </section>
-        )}
-
+            </span>
+            <span className="text-title font-semibold whitespace-nowrap">{formatCLP(activeIncomeTotal)}</span>
+            <ChevronDown aria-hidden className="size-5 shrink-0 text-ink-3 transition-transform group-open/income:rotate-180 motion-reduce:transition-none" />
+          </summary>
+          <div className="flex flex-col gap-6 pt-3">
+            {!closed && incomeProgress && <IncomeProgress progress={incomeProgress} closed={closed} />}
         <ModalSection
           title="Ingresos programados"
           footer={
@@ -361,9 +388,6 @@ export function PlanSheet({
           </button>
         </ModalSection>
 
-        {/* Otros ingresos: lo recibido por categoría que no cuenta bajo un programado. Tocar una
-            abre su detalle con los abonos; ahí, en el abono, se dice si es reembolso o de qué
-            programado es. */}
         <ModalSection
           title="Otros ingresos"
           footer={
@@ -406,36 +430,48 @@ export function PlanSheet({
           </button>
         </ModalSection>
 
-        {/* El ingreso del plan: programados (esperado o recibido) más los otros ingresos, en CLP. */}
-        <ModalSection plain
-          footer={
-            income.sources.some((s) => s.currency === "USD")
-              ? "Los ingresos en dólares se planifican aparte y no suman a este total."
-              : undefined
-          }
-        >
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-x-3 font-semibold">
-              <span>Ingresos del plan</span>
-              <span className="whitespace-nowrap">{formatCLP(activeIncomeTotal)}</span>
-            </div>
-            {!closed && incomeProgress && <IncomeProgress progress={incomeProgress} closed={closed} />}
+            {income.sources.some((s) => s.currency === "USD") && (
+              <p className="text-caption text-ink-3">
+                Los ingresos en dólares se planifican aparte y no suman a este total.
+              </p>
+            )}
           </div>
-        </ModalSection>
+        </details>
+        <section>
+          <div className="mb-2 flex items-baseline justify-between gap-3">
+            <h3 className="text-title font-semibold">Período</h3>
+            <span className="text-callout whitespace-nowrap text-ink-2">
+              {rangeLabel}
+            </span>
+          </div>
+          <PeriodModeControl mode={mode} />
+          {closing && mode === "card_cycle" && (
+            <div className="mt-6">
+              <ClosingPicker
+                period={period}
+                closing={closing}
+              />
+            </div>
+          )}
+        </section>
       </div>
-      <ModalFooter>
-        <Button
-          type="button"
-          variant="secondary"
-          className="min-h-11 md:px-6"
-          onClick={() => {
-            setDrafts({})
-            onOpenChange(false)
+      {changed.length > 0 && (
+        <ModalActions
+          cancel={{
+            label: "Descartar",
+            disabled: savingLimits || refreshing,
+            onClick: () => {
+              setDrafts({})
+              setErrors({})
+            },
           }}
-        >
-          Cerrar plan
-        </Button>
-      </ModalFooter>
+          primary={{
+            label: changed.length === 1 ? "Guardar tope" : `Guardar ${changed.length} topes`,
+            busy: savingLimits || refreshing,
+            onClick: saveLimits,
+          }}
+        />
+      )}
       <IncomeSourceModal
         open={editingSource !== null}
         onOpenChange={(o) => !o && setEditingSource(null)}
@@ -479,131 +515,67 @@ function useIncomeSources(
   return { sources, error, reload: () => setVersion((v) => v + 1) }
 }
 
-// Cada tope tiene un guardado explícito. Salir del campo nunca guarda por sorpresa.
+const SLIDER_STEP = 5000
+
 function LimitRow({
   category,
-  period,
-  onDraft,
+  value,
+  error,
+  active,
+  disabled,
+  onFocus,
+  onChange,
 }: {
   category: CategoryDTO
-  period: { year: number; month: number; mode: PeriodMode }
-  onDraft: (value: number) => void
+  value: number
+  error?: string
+  active: boolean
+  disabled: boolean
+  onFocus: () => void
+  onChange: (value: number) => void
 }) {
-  const router = useRouter()
-  const formId = `limit-${useId()}`
-  const fieldId = `${formId}-amount`
-  const form = useForm({
-    resolver: zodResolver(categoryLimitSchema),
-    values: { categoryId: category.id, ...period, limit: category.limit },
-  })
-  const { errors, isSubmitting, isDirty } = form.formState
-  async function save(values: CategoryLimitFormValues) {
-    form.clearErrors("root")
-    try {
-      const response = await fetch(`/api/category-limits?mode=${period.mode}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(values),
-      })
-      if (!response.ok)
-        throw new Error(
-          await financeResponseError(
-            response,
-            `No se pudo guardar el tope de ${category.name}.`
-          )
-        )
-      haptic("success")
-      form.reset(values)
-      router.refresh()
-    } catch (error) {
-      haptic("error")
-      form.setError("root", {
-        message:
-          error instanceof Error
-            ? error.message
-            : "No se pudo guardar el tope.",
-      })
-    }
-  }
+  const fieldId = `limit-${category.id}`
+  const max = Math.max(200000, Math.ceil((category.limit * 2) / SLIDER_STEP) * SLIDER_STEP)
   return (
-    <form
-      id={formId}
-      onSubmit={form.handleSubmit(save)}
-      className="space-y-3 py-2"
-    >
+    <li className="py-1.5">
       <div className="flex items-center gap-3">
         <IconTile color={category.color ?? undefined}>
           <CategoryIcon icon={category.icon} size={18} />
         </IconTile>
-        <label
-          htmlFor={fieldId}
-          className="min-w-0 flex-1 text-callout font-semibold wrap-anywhere"
-        >
-          {category.name}
+        <label htmlFor={fieldId} className="min-w-0 flex-1">
+          <span className="block font-semibold wrap-anywhere">{category.name}</span>
+          <span className="block text-caption text-ink-2">Gastado {formatCLP(category.used)}</span>
         </label>
-        <Controller
-          name="limit"
-          control={form.control}
-          render={({ field }) => (
-            <MoneyFormInput
-              allowNegative
-              id={fieldId}
-              name={field.name}
-              ref={field.ref}
-              value={field.value}
-              onValueChange={(value) => {
-                field.onChange(value)
-                onDraft(value)
-              }}
-              onBlur={field.onBlur}
-              disabled={isSubmitting}
-              aria-invalid={!!errors.limit}
-              aria-describedby={errors.limit ? `${fieldId}-error` : undefined}
-              placeholder="0"
-              className="w-28 text-right tabular-nums sm:w-36"
-            />
-          )}
+        <MoneyFormInput
+          allowNegative
+          id={fieldId}
+          value={value}
+          onValueChange={onChange}
+          onFocus={onFocus}
+          disabled={disabled}
+          aria-invalid={!!error}
+          aria-describedby={error ? `${fieldId}-error` : undefined}
+          placeholder="0"
+          className="w-32 text-right font-semibold tabular-nums sm:w-36"
         />
       </div>
-      {errors.limit && (
-        <p
-          id={`${fieldId}-error`}
-          role="alert"
-          className="text-caption text-destructive"
-        >
-          {errors.limit.message}
+      {active && (
+        <Slider
+          aria-label={`Tope de ${category.name}`}
+          className="mt-2 mb-1"
+          min={0}
+          max={max}
+          step={SLIDER_STEP}
+          value={[Math.min(max, Math.max(0, value))]}
+          onValueChange={([next]) => onChange(next)}
+          disabled={disabled}
+        />
+      )}
+      {error && (
+        <p id={`${fieldId}-error`} role="alert" className="mt-1 text-callout text-destructive">
+          {error}
         </p>
       )}
-      {errors.root && (
-        <p role="alert" className="text-callout text-destructive">
-          {errors.root.message}
-        </p>
-      )}
-      {isDirty && (
-        <div className="-my-2 flex justify-end gap-1">
-          <Button
-            type="button"
-            variant="ghost"
-            className="h-(--ctl) px-3 text-callout font-semibold text-ink-2"
-            disabled={isSubmitting}
-            onClick={() => {
-              form.reset()
-              onDraft(category.limit)
-            }}
-          >
-            Cancelar
-          </Button>
-          <Button
-            type="submit"
-            form={formId}
-            variant="ghost"
-            className="h-(--ctl) px-3 text-callout font-semibold text-primary hover:bg-primary-soft hover:text-primary"
-            disabled={isSubmitting}
-          >
-            {isSubmitting ? "Guardando…" : "Guardar tope"}
-          </Button>
-        </div>
-      )}
-    </form>
+    </li>
   )
 }

@@ -29,15 +29,15 @@ export function CategoryAppearancePicker({
     <>
       <fieldset className="space-y-3">
         <legend className="text-callout font-semibold text-ink-2">Icono</legend>
-        <div className="grid grid-cols-5 gap-2 sm:grid-cols-6">
+        <div className="grid grid-cols-7 gap-1 sm:grid-cols-9">
           {CATEGORY_ICONS.map(({ name, label, Icon }) => (
             <Button
               key={name}
               type="button"
-              variant="outline"
+              variant="ghost"
               className={cn(
-                "size-11",
-                icon === name && "border-primary bg-primary/10 text-primary"
+                "h-11 w-full px-0",
+                icon === name && "bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground"
               )}
               aria-label={label}
               aria-pressed={icon === name}
@@ -59,7 +59,7 @@ export function CategoryAppearancePicker({
               aria-pressed={color === value}
               onClick={() => onColorChange(value)}
               className={cn(
-                "grid size-11 place-items-center rounded-lg border",
+                "grid size-11 place-items-center rounded-lg border-2 border-transparent",
                 color === value && "border-foreground"
               )}
             >

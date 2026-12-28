@@ -45,12 +45,15 @@ Buscar lleva a Movimientos con el campo activo y revisa todos los meses. Al entr
 navegación, Movimientos abre con lo gastado y lo recibido del período. Cada día lleva su total, salvo cuando
 continúa en otra página o hay filtros. Lo por cobrar encabeza la primera página sin filtros.
 Las filas quitan el prefijo «Pago:» del banco. El detalle conserva la glosa original.
-En Ajustar plan, cada categoría mantiene el monto a la derecha y sus acciones aparecen
-al editar. En el cronograma de cuotas, la fecha pasa encima del monto en teléfonos angostos.
+Ajustar plan abre con lo que falta por repartir, que cambia mientras se escriben los topes. Los topes se
+guardan juntos. Después van el tope de gasto, los ingresos plegados y el período. En el cronograma de cuotas, la fecha pasa encima del monto en teléfonos angostos.
 
 En un diálogo, usa una lista de definición para etiquetas e importes. Agrupa las acciones
 relacionadas en una sola superficie con `ModalSection`. Para una lista de campos usa
 `plain` y deja el fondo en cada control. Las confirmaciones admiten texto de varias líneas.
+Un modal que responde con una cifra la pasa en `hero` de
+[ResponsiveModal](../../components/ui/responsive-modal.tsx): franja cobalto con etiqueta, monto y, si aporta, una barra.
+Un formulario sin cifra propia no la lleva. La X cierra; no se repite con un botón «Cerrar».
 
 ## Color
 
@@ -105,7 +108,8 @@ se ejecutan al cambiar el arte, fuera del build de Next.
 - La portada muestra el producto con [datos ficticios](../../components/landing/landing-data.ts): los avisos del
   banco que se vuelven movimientos, las pantallas de la app en un teléfono y una
   [conversación](../../components/landing/agent-chat.tsx) con un asistente por MCP. Cada escena corre una vez al verse, se
-  puede repetir y queda resuelta con movimiento reducido. Las respuestas del chat se calculan con las mismas cifras.
+  puede repetir y queda resuelta con movimiento reducido. Un [iPhone](../../components/landing/notification-phone.tsx)
+  recibe avisos redactados por las mismas reglas que usa la app. Las respuestas del chat se calculan con las mismas cifras.
 - El acceso y el cierre de la portada usan la franja cobalto con las
   [barras de la marca](../../components/brand-bars.tsx), un botón principal y los demás como enlace o tono.
 - El [cambio de tema](../../lib/theme-transition.ts) parte del icono pulsado. Con movimiento

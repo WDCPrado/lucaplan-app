@@ -1,8 +1,6 @@
 import styles from "./landing.module.css"
-import { newMovementsMessage } from "@/arch/v1/application/notification-use-cases/notification-rules"
 import { BANK_EMAIL_REGISTRY } from "@/arch/v1/application/finance-use-cases/bank-email-registry"
 import { COMING_SOON_BANKS } from "@/lib/coming-soon-banks"
-import { purchase } from "./landing-data"
 
 // Los bancos con adaptador salen del registro que usa la importación (componente de servidor: los
 // parsers no viajan al cliente); los que vienen después, de la misma lista que muestra la app.
@@ -15,16 +13,6 @@ const connectedBanks = BANK_EMAIL_REGISTRY.map((b) => ({
 }))
 
 export function ConnectSection() {
-  // El texto del aviso sale de la misma regla que arma los push reales.
-  const push = newMovementsMessage([
-    {
-      description: purchase.description,
-      amount: purchase.amount,
-      currency: "CLP",
-      direction: "debit",
-      category: purchase.categoryName,
-    },
-  ])
   return (
     <section id="conecta" className={`${styles.wrap} py-16 lg:py-28`}>
       <div className={styles.spread}>
@@ -61,25 +49,6 @@ export function ConnectSection() {
           </p>
         </div>
       </div>
-
-      <div
-        data-story
-        className={`${styles.spread} mt-14 border-t pt-10 lg:mt-20`}
-      >
-        <div>
-          <h3 className={styles.subtitle}>Avisos en tu dispositivo</h3>
-          <p className="mt-4 leading-relaxed text-pretty text-ink-2">
-            Activa las notificaciones para movimientos, límites de gasto y pagos
-            por vencer en Android, Windows o iOS 16.4+ con la app en inicio.
-          </p>
-        </div>
-        <div className="rounded-xl bg-secondary p-5">
-          <p className={styles.caption}>Ejemplo de notificación</p>
-          <p className="mt-2 text-title font-medium">{push?.title}</p>
-          <p className="mt-1 text-ink-2">{push?.body}</p>
-        </div>
-      </div>
-
     </section>
   )
 }

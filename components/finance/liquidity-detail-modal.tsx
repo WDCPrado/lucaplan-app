@@ -56,6 +56,11 @@ export function LiquidityDetailModal({
       open={open}
       onOpenChange={onOpenChange}
       title="Detalle de cuentas"
+      hero={{
+        label: "Saldo neto hoy",
+        amount: formatCLP(summary.netPosition),
+        tone: summary.netPosition < 0 ? "alert" : "remaining",
+      }}
       className="sm:max-w-md"
     >
       <LiquidityDetail summary={summary} />
@@ -64,21 +69,9 @@ export function LiquidityDetailModal({
 }
 
 export function LiquidityDetail({ summary }: { summary: LiquidityDTO }) {
-  const { activeCash: cash, overdraftDebt, netPosition: net, rows } = summary
+  const { activeCash: cash, overdraftDebt, rows } = summary
   return (
     <div className="@container flex flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <p className="text-callout text-ink-2">Saldo neto hoy</p>
-        <p
-          className={cn(
-            "text-display leading-tight font-semibold tracking-tight whitespace-nowrap",
-            net < 0 && "text-destructive"
-          )}
-          style={{ fontSize: "min(2.5rem, 10cqi)" }}
-        >
-          {formatCLP(net)}
-        </p>
-      </div>
       <dl>
         <div className={row}>
           <dt className="text-callout text-ink-2">Cuentas corrientes</dt>

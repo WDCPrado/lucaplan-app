@@ -685,7 +685,7 @@ export const pluginTools = {
   ),
   lucaplan_ver_plan_cuotas: read(
     "Ver plan de cuotas",
-    "Úsala para el detalle de un plan: cuotas con vencimiento, monto, estado (paid, outside_app, overdue, upcoming), movimiento que la pagó y saldo pendiente sobre lo registrado. projected=true separa projectedOutstanding (estimado) de outstanding (deuda real, cero).",
+    "Úsala para el detalle de un plan: cuotas con vencimiento, monto, estado (paid, outside_app, billed, overdue, upcoming; billed = cuota de tarjeta ya facturada y sin conciliar: no es atraso, la app no conoce el vencimiento ni el pago de la factura; overdue = préstamo impago después de su vencimiento), movimiento que la pagó y saldo pendiente sobre lo registrado. projected=true separa projectedOutstanding (estimado) de outstanding (deuda real, cero).",
     z.strictObject({ planId: ref("Plan de cuotas") })
   ),
   lucaplan_crear_plan_cuotas: write(

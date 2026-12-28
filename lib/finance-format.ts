@@ -32,6 +32,10 @@ export function formatCLP(n: number): string {
   return formatMoney(n, "CLP")
 }
 
+export function formatAmounts(amounts: { currency: CurrencyCode; amount: number }[]): string {
+  return amounts.map((a) => formatMoney(a.amount, a.currency)).join(" y ") || formatCLP(0)
+}
+
 /** Versión compacta: "$2.3M", "+$441k". */
 export function formatCompact(n: number, withSign = false): string {
   const sign = n < 0 ? "-" : withSign ? "+" : ""

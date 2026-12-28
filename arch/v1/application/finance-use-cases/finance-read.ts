@@ -1552,7 +1552,7 @@ export async function listInstallmentsView(
           dueDate: i.dueDate.toISOString(),
           amount: i.amount.toMajor(),
           paidAmount: tx ? tx.amount.toMajor() : null,
-          status: itemStatus(i, today),
+          status: itemStatus(i, today, plan),
           transaction: tx
             ? {
                 id: tx.id,

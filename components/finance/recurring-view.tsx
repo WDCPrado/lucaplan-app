@@ -5,7 +5,7 @@ import { ArrowUpRight, Check } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { linkHost } from "@/lib/schemas/recurring-url"
-import { currentPeriod, formatCLP } from "@/lib/finance-format"
+import { currentPeriod, formatAmounts, formatCLP } from "@/lib/finance-format"
 import { AppShell } from "./app-shell"
 import { Chevron, IconTile, KeyLine, ListRow, SectionCard } from "./blocks"
 import { CategoryIcon } from "./category-icons"
@@ -17,6 +17,7 @@ import type {
   InstallmentPlanDTO,
   RecurringDTO,
 } from "@/arch/v1/application/finance-use-cases/finance-read"
+import type { PeriodCommitmentsDTO } from "@/arch/v1/application/finance-use-cases/plan-period-use-case"
 
 const PERIODICITY_LABEL: Record<string, string> = {
   monthly: "Mensual",
@@ -58,14 +59,6 @@ function shortDate(iso: string): string {
   })
 }
 
-// Cae el próximo cobro dentro del mes en curso: lo que todavía hay que reservar antes de que
-// termine el mes (el resto ya se cobró y vuelve recién el mes siguiente).
-function isThisMonth(iso: string): boolean {
-  const d = new Date(iso)
-  const t = currentPeriod()
-  return d.getUTCFullYear() === t.year && d.getUTCMonth() + 1 === t.month
-}
-
 // Pantalla Recurrentes: lo que ya está comprometido cada mes, en dos tarjetas (Recurrentes y
 // Cuotas), apiladas en móvil y lado a lado desde xl.
 export function RecurringView({
@@ -73,7 +66,11 @@ export function RecurringView({
   plans,
   accounts,
   categories,
+  commitments,
+  periodName,
 }: {
+  commitments: PeriodCommitmentsDTO
+  periodName: string
   templates: RecurringDTO[]
   plans: InstallmentPlanDTO[]
   accounts: AccountDTO[]
@@ -88,8 +85,6 @@ export function RecurringView({
   // Lo que estas plantillas comprometen en un período completo: responde "¿cuánto de mi
   // presupuesto ya está tomado antes de gastar nada?".
   const committed = active.reduce((sum, t) => sum + t.baseAmount, 0)
-  const dueThisMonth = active.filter((t) => isThisMonth(t.nextExecution))
-  const dueTotal = dueThisMonth.reduce((sum, t) => sum + t.baseAmount, 0)
 
   function edit(t: RecurringDTO) {
     setEditing(t)
@@ -118,15 +113,20 @@ export function RecurringView({
               <EmptyState />
             ) : (
               <div className="flex flex-col gap-4">
-                {/* Lo accionable: lo que falta cobrar dentro del mes (hay que reservarlo). */}
-                {dueTotal > 0 && (
-                  <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-callout text-ink-2">
-                    Por cobrar este mes
+                {[
+                  { label: `Por cobrar ${periodName}`, amounts: commitments.recurringPending },
+                  { label: "Sin cobro de períodos anteriores", amounts: commitments.recurringBefore },
+                ].map(({ label, amounts }) => amounts.length > 0 && (
+                  <p
+                    key={label}
+                    className="flex flex-wrap items-baseline justify-between gap-x-3 text-callout text-ink-2"
+                  >
+                    {label}
                     <span className="font-semibold text-committed">
-                      {formatCLP(dueTotal)}
+                      {formatAmounts(amounts)}
                     </span>
                   </p>
-                )}
+                ))}
 
                 {active.length > 0 && (
                   <ul className="flex flex-col gap-1">
@@ -175,6 +175,8 @@ export function RecurringView({
             plans={plans}
             accounts={accounts}
             categories={categories}
+            commitments={commitments}
+            periodName={periodName}
           />
         </div>
       </div>

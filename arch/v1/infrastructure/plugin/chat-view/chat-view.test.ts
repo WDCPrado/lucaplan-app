@@ -204,6 +204,8 @@ test("en un mes cerrado lo comprometido queda por conciliar y no descuenta de lo
   }
   assert.equal(etiqueta(noviembre), "Sobró en Casa: $40.000")
   assert.equal(etiqueta(diciembre), "Con lo por pagar, te pasarías en Casa: $10.000")
+  const casaCerrada = hero(categoryView({ ...casa, transactions: [] }, [], { name: "Octubre", spent: 0 }, noviembre))
+  assert.equal(dato(casaCerrada, "Por conciliar"), "$50.000")
   const vista = budgetView(datos, noviembre)
   assert.equal(dato(hero(vista), "Libre"), "$40.000")
   assert.equal(dato(hero(vista), "Por conciliar"), "$50.000")
@@ -215,6 +217,10 @@ test("una compra proyectada no se presenta como deuda", () => {
   assert.equal(etiqueta({}), "Te falta pagar de Notebook")
   assert.equal(etiqueta({ projected: true, projectedOutstanding: 4000 }), "Proyectado en Notebook")
   assert.match(chatViewText(creditView(credito({ projected: true }), diciembre)), /no es deuda/)
+  const sinAviso = credito({ projected: true, items: [cuota(1, "2026-12-05", "upcoming")] })
+  const pagos = pendingPayments(plan([], [{ planId: "p" }]), [sinAviso], diciembre)
+  assert.deepEqual(seccion(pendingView(pagos, diciembre).pieces[0]).rows.map((r) => r.detail),
+    ["Cuota 1 de 4 · proyectada · pendiente, se esperaba el 5 dic"])
 })
 
 test("si faltó el tipo de cambio, la pantalla y el texto avisan que los dólares quedaron fuera", () => {

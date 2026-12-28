@@ -166,7 +166,7 @@ export async function getChatView(
           },
           period
         ),
-        spend.exchangeRateUnavailable || before.exchangeRateUnavailable
+        data.exchangeRateUnavailable || before.exchangeRateUnavailable
       )
     }
     case "exceso": {

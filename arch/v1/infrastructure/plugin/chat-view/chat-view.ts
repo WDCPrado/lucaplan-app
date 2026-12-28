@@ -265,6 +265,7 @@ export function pendingPayments(
       currency: r.currency,
       paid: r.status === "pagado",
       late: false,
+      billed: false,
       earlier: false,
       detail: "",
     }))
@@ -289,6 +290,7 @@ export function pendingPayments(
         currency: p.currency as CurrencyCode,
         paid: isItemSettled(i),
         late: i.status === "overdue",
+        billed: i.status === "billed",
         earlier: i.dueDate.slice(0, 10) < period.range.start,
         detail: `Cuota ${i.index} de ${p.installmentsCount}${p.projected ? " · proyectada" : ""} · `,
       }))
@@ -306,7 +308,7 @@ function paymentRow(p: Payment, today: string): Row {
     : p.late
       ? `atrasad${own}, vencía ${day}`
       : p.date < today
-        ? p.detail
+        ? p.billed
           ? `facturada ${day}, por pagar`
           : `pendiente, se esperaba ${day}`
         : `por pagar ${day}`
@@ -721,12 +723,14 @@ export function categoryView(
                 },
               ]
             : []),
-          ...(committed > 0
+          ...(category.committed > 0
             ? [
                 {
-                  label: "Por pagar",
-                  value: formatCLP(committed),
-                  ...(limit > 0 && !over && { tone: "committed" as const }),
+                  label: status === "closed" ? "Por conciliar" : "Por pagar",
+                  value: formatCLP(category.committed),
+                  ...(status !== "closed" &&
+                    limit > 0 &&
+                    !over && { tone: "committed" as const }),
                 },
               ]
             : []),

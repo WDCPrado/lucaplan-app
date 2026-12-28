@@ -30,11 +30,12 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
 import { haptic } from "@/lib/haptics"
-import { formatCLP } from "@/lib/finance-format"
+import { currentPeriod, formatCLP } from "@/lib/finance-format"
+import { installmentsDue } from "@/lib/plan-bars"
 import { todayKey } from "@/arch/shared/today"
 import { DatePicker } from "./transaction-modal"
 import { InstallmentLinkPicker } from "./installment-link-picker"
-import { ProgressBar } from "./blocks"
+import { InstallmentBar } from "./blocks"
 import type { InstallmentPlanDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
 
 // Edición en línea de una cuota: monto y vencimiento. Reemplaza la fila en vez de abrir otro
@@ -240,13 +241,14 @@ export function InstallmentPlanModal({
           </p>
           {plan.installmentsCount > 0 && (
             <div className="flex items-center gap-3">
-              <ProgressBar
-                value={plan.settledCount}
-                max={plan.installmentsCount}
-                label="Cuotas pagadas"
+              <InstallmentBar
+                paid={plan.settledCount}
+                due={installmentsDue(plan, currentPeriod())}
+                total={plan.installmentsCount}
                 className="flex-1"
               />
               <span className="shrink-0 text-callout font-semibold">
+                <span className="sr-only">Cuotas pagadas </span>
                 {plan.settledCount}/{plan.installmentsCount}
               </span>
             </div>

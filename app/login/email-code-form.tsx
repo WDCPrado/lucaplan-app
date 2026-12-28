@@ -69,18 +69,19 @@ export function LocalDemoSignIn({
 
   return (
     <div className="flex flex-col gap-3" aria-busy={pending}>
-      <p className="text-center text-ink-2">{demo.email}</p>
+      <p className="text-body">Con datos de ejemplo de {demo.email}.</p>
       {error && (
         <p role="alert" className="text-callout text-destructive">
           {error}
         </p>
       )}
-      <Button type="button" size="lg" disabled={pending} onClick={enter}>
+      <Button type="button" size="lg" className="h-13" disabled={pending} onClick={enter}>
         {pending ? "Ingresando…" : "Ingresar"}
       </Button>
       <Button
         type="button"
-        variant="ghost"
+        variant="link"
+        className="h-11 self-start px-0 underline underline-offset-4 hover:bg-transparent hover:no-underline"
         disabled={pending}
         onClick={onChangeEmail}
       >
@@ -212,7 +213,7 @@ function EmailStep({
             : "Te mandamos un código de 6 dígitos para entrar sin contraseña."}
         </p>
       </div>
-      <Button type="submit" size="lg" disabled={pending} className="w-full">
+      <Button type="submit" size="lg" disabled={pending} className="h-13 w-full">
         {pending && (
           <Loader
             aria-hidden
@@ -340,7 +341,6 @@ function CodeStep({
       )}
       <div className="flex flex-col gap-2">
         <Label htmlFor="login-code">Código</Label>
-        {/* 6 casillas de 44 + separador: 280 px, caben en la tarjeta de 296 a 360 px. */}
         <InputOTP
           ref={input}
           id="login-code"
@@ -349,7 +349,7 @@ function CodeStep({
           inputMode="numeric"
           autoComplete="one-time-code"
           autoFocus
-          containerClassName="justify-center"
+          containerClassName="w-full"
           value={code}
           onChange={setCode}
           onComplete={(value) => void verify(value)}
@@ -357,22 +357,22 @@ function CodeStep({
           aria-invalid={!!codeError}
           aria-describedby={codeError ? "login-code-error" : undefined}
         >
-          <InputOTPGroup>
+          <InputOTPGroup className="flex-1">
             {[0, 1, 2].map((index) => (
               <InputOTPSlot
                 key={index}
                 index={index}
-                className="h-14 w-11 font-semibold sm:w-12"
+                className="h-14 w-auto flex-1 font-semibold"
               />
             ))}
           </InputOTPGroup>
-          <InputOTPSeparator className="text-ink-3" />
-          <InputOTPGroup>
+          <InputOTPSeparator className="px-2 text-ink-3" />
+          <InputOTPGroup className="flex-1">
             {[3, 4, 5].map((index) => (
               <InputOTPSlot
                 key={index}
                 index={index}
-                className="h-14 w-11 font-semibold sm:w-12"
+                className="h-14 w-auto flex-1 font-semibold"
               />
             ))}
           </InputOTPGroup>
@@ -420,7 +420,7 @@ function CodeStep({
         type="submit"
         size="lg"
         disabled={!!pending || code.length !== 6}
-        className="w-full"
+        className="h-13 w-full"
       >
         {pending === "verify" ? "Entrando…" : "Entrar"}
       </Button>

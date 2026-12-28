@@ -2,8 +2,8 @@ import * as React from "react"
 import { ChevronDown, ChevronRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
 
+import { limitShares } from "@/lib/plan-bars"
 import { cn } from "@/lib/utils"
-import { spendingColors } from "@/lib/spending-colors"
 
 // Piezas de presentación compartidas. Solo dibujan: no piden datos,
 // no calculan dominio ni mutan. Guía de uso en docs/design/design-system.md.
@@ -294,14 +294,6 @@ export function statusTone(status: string): "default" | "warn" | "alert" {
   return status === "bueno" ? "default" : status === "moderado" ? "warn" : "alert"
 }
 
-/**
- * Barra de progreso de un tope: gastado a la izquierda, libre al centro y comprometido naranjo
- * reservado a la derecha. Si no alcanza el tope, la reserva mantiene su tramo y el gastado se
- * recorta al espacio restante. `tone` la tiñe de ámbar u óxido según el estado del
- * servidor; la barra solo fuerza óxido cuando lo gastado pasa del tope. `decorative` la saca del
- * árbol de accesibilidad: dentro de un botón o enlace un `meter` no se expone, y la cifra ya está
- * en el texto.
- */
 export function ProgressBar({
   value,
   committed = 0,
@@ -316,19 +308,14 @@ export function ProgressBar({
   committed?: number
   max: number
   tone?: "default" | "warn" | "alert"
-  /** Gasto/tope: verde, amarillo o rojo por tercios; otros tipos de progreso mantienen su tono. */
   spending?: boolean
   /** Nombre accesible («Gastado de Supermercado»). */
   label: string
   decorative?: boolean
   className?: string
 }) {
-  // Sin tope (tope $0), cualquier monto llena la barra, como antes del rediseño.
-  const pct = (n: number) =>
-    max > 0 ? Math.max(0, Math.min(100, (n / max) * 100)) : n > 0 ? 100 : 0
-  const comm = pct(committed)
-  const spent = Math.min(pct(value), 100 - comm)
-  const t = value > max ? "alert" : tone
+  const { spent, committed: reserved, over } = limitShares(value, committed, max)
+  const t = over ? "alert" : spending ? "default" : tone
   const ariaMax = Math.max(1, max)
   return (
     <div
@@ -341,22 +328,45 @@ export function ProgressBar({
             "aria-valuemax": ariaMax,
             "aria-valuenow": Math.max(0, Math.min(value, ariaMax)),
           })}
-      className={cn("relative h-1.5 overflow-hidden rounded-full bg-track", className)}
+      className={cn("mx-0.5 flex h-2.5 -skew-x-[14deg] overflow-hidden bg-track", className)}
     >
       <i
         style={{ width: spent + "%" }}
-        className={cn(
-          "absolute inset-y-0 left-0 rounded-full transition-[width] duration-240 ease-(--ease-out) motion-reduce:transition-none",
-          spending ? spendingColors(value, max).bar : t === "alert" ? "bg-destructive-bar" : t === "warn" ? "bg-warning-bar" : "bg-bar"
-        )}
+        className={cn("bar-grow block", t === "alert" ? "bg-destructive-bar" : t === "warn" ? "bg-warning-bar" : "bg-bar")}
       />
-      {comm > 0 && (
-        <i
-          style={{ width: comm + "%" }}
-          className="absolute inset-y-0 right-0 rounded-full bg-committed"
-        />
-      )}
+      {reserved > 0 && <i style={{ width: reserved + "%" }} className="bar-grow block bg-committed" />}
     </div>
+  )
+}
+
+const MAX_SEGMENTS = 36
+
+export function InstallmentBar({
+  paid,
+  due = 0,
+  total,
+  className,
+}: {
+  paid: number
+  due?: number
+  total: number
+  className?: string
+}) {
+  if (total > MAX_SEGMENTS)
+    return <ProgressBar value={paid} committed={due} max={total} decorative label="Cuotas" className={className} />
+  return (
+    <span aria-hidden className={cn("mx-0.5 flex h-2.5 gap-0.5", total <= 12 && "gap-[3px]", className)}>
+      {Array.from({ length: total }, (_, i) => (
+        <i
+          key={i}
+          className={cn(
+            "bar-grow block min-w-0 flex-1 -skew-x-[14deg]",
+            i < paid ? "bg-bar" : i < paid + due ? "bg-committed" : "bg-track"
+          )}
+          style={{ animationDelay: `${i * 25}ms` }}
+        />
+      ))}
+    </span>
   )
 }
 

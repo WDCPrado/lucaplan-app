@@ -8,7 +8,6 @@ import { MovementRow } from "./movement-row"
 import { ProgressBar, statusTone } from "./blocks"
 import { cn } from "@/lib/utils"
 import { formatCLP } from "@/lib/finance-format"
-import { spendingColors } from "@/lib/spending-colors"
 import type {
   CategoryDTO,
   TransactionDTO,
@@ -93,7 +92,6 @@ export function CategoryDetailSheet({
                   value={category.used}
                   committed={amounts.reserved}
                   max={category.limit}
-                  tone={tone}
                   label={closed ? `${formatCLP(category.used)} gastados de ${formatCLP(category.limit)} al cierre.` : `Uso del presupuesto: ${formatCLP(category.used)} gastados y ${formatCLP(category.committed)} comprometidos de ${formatCLP(category.limit)}.`}
                   className="mt-3"
                 />
@@ -121,7 +119,7 @@ export function CategoryDetailSheet({
                         label === "Comprometido"
                           ? "text-committed"
                           : label === "Gastado" && capped
-                            ? spendingColors(category.used, category.limit).text
+                            ? category.used > category.limit && "text-destructive"
                             : "text-ink-2"
                       )}
                     >
@@ -133,7 +131,7 @@ export function CategoryDetailSheet({
                         label === "Comprometido"
                           ? "text-committed"
                           : label === "Gastado" && capped
-                            ? spendingColors(category.used, category.limit).text
+                            ? category.used > category.limit && "text-destructive"
                             : undefined
                       )}
                     >

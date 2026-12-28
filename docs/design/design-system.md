@@ -7,13 +7,18 @@ qué día se gastó y cuánto se puede gastar en cada día que falta. El saldo d
 para consultar la caja actual. Mantén los tres conceptos separados aun cuando los montos coincidan.
 
 - El Inicio abre con la [franja cobalto](../../components/finance/month-hero.tsx): el disponible, los
-  totales del plan y una barra por día. Debajo van los movimientos del día elegido, las categorías
+  totales del plan y una barra por día. Debajo van las categorías, los movimientos del día elegido
   y la billetera, en ese orden en móvil y en columnas en escritorio.
 - En el gráfico, el azul claro es lo gastado, el blanco el día elegido y el verde lo que se puede
   gastar por día, contando hoy. La línea punteada reparte la base del período en partes iguales.
   Las [reglas](../../lib/month-bars.ts) dejan fuera los pagos que saldan recurrentes o cuotas, los gastos sin categoría y las categorías
   con el ritmo apagado. La cifra lo aclara con «dentro del ritmo». Una
   compra fuera de lo común se corta con una marca y su monto exacto aparece al elegir el día.
+- Las barras de tope y de cuotas son rectas e inclinadas, como la marca. En un tope, lo gastado va en tinta y lo
+  comprometido lo sigue en naranjo; pasado el tope se vuelve roja. En las cuotas hay un tramo por cuota: pagadas en
+  tinta y las que toca pagar en naranjo.
+- La barra superior lleva la marca, el período, Buscar y el cambio de tema. En escritorio suma las secciones y la
+  cuenta. En el teléfono las secciones flotan abajo y la cuenta está en Ajustes.
 - El día se elige con el mouse, el dedo o las flechas del teclado. Al pasar por un día anterior la
   cifra dice cuánto se gastó en él dentro del ritmo.
 - En una lista, alinea los montos a la derecha y usa el espacio entre filas para agrupar.
@@ -86,19 +91,23 @@ node --test scripts/check-pwa.test.ts
 ```
 
 El [modelo](../../scripts/design/wallet.py) usa Cycles, Blender 5.3 y Liberation Sans Bold
-en `/usr/share/fonts/liberation/LiberationSans-Bold.ttf`. Para rehacer solo la portada,
-antepón `FIRST=0 LAST=0` al primer comando. La imagen inicial mide 1320 × 1200 y los
-otros 24 fotogramas 880 × 800. El generador de iconos usa librsvg e ImageMagick y toma
+en `/usr/share/fonts/liberation/LiberationSans-Bold.ttf`. Hoy solo se usa la
+primera imagen, de 1320 × 1200; para rehacerla, antepón `FIRST=0 LAST=0` al primer comando.
+Los otros 24 fotogramas son de la portada anterior. El generador de iconos usa librsvg e ImageMagick y toma
 la primera imagen para la tarjeta de vista previa al compartir. Los comandos de generación
 se ejecutan al cambiar el arte, fuera del build de Next.
 
 ## Movimiento y accesibilidad
 
-- La [escena pública](../../components/finance/wallet-scene.tsx) reproduce WebP al desplazarse
-  y responde al mouse con perspectiva. En equipos con ahorro de datos detectado o movimiento
-  reducido queda la imagen inicial. El contenido sigue visible sin animación.
-- Las demostraciones de la portada usan [datos ficticios](../../components/landing/landing-data.ts).
-  Se pueden repetir sin guardar cambios en la cuenta. El resumen de noviembre es el ejemplo resuelto.
+- La [portada](../../components/landing/hero.tsx) abre con el mes de ejemplo y lo recorre hasta hoy una vez.
+  Se puede repetir o elegir un día. Comparte el [gráfico](../../components/finance/day-bars.tsx) con el Inicio.
+  Con movimiento reducido muestra directamente el día actual.
+- La portada muestra el producto con [datos ficticios](../../components/landing/landing-data.ts): los avisos del
+  banco que se vuelven movimientos, las pantallas de la app en un teléfono y una
+  [conversación](../../components/landing/agent-chat.tsx) con un asistente por MCP. Cada escena corre una vez al verse, se
+  puede repetir y queda resuelta con movimiento reducido. Las respuestas del chat se calculan con las mismas cifras.
+- El acceso y el cierre de la portada usan la franja cobalto con las
+  [barras de la marca](../../components/brand-bars.tsx), un botón principal y los demás como enlace o tono.
 - El [cambio de tema](../../lib/theme-transition.ts) parte del icono pulsado. Con movimiento
   reducido o sin transiciones de vista se aplica directamente. Las cifras de Inicio se leen
   desde el primer render. Solo los encabezados que aparecen al bajar tienen una entrada breve.

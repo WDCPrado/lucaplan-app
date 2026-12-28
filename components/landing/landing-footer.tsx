@@ -5,13 +5,11 @@ import styles from "./landing.module.css"
 import { cta, GITHUB_URL, LINKEDIN_URL } from "./landing-data"
 
 const product = [
-  ["#plan", "El plan del mes"],
-  ["#ia", "Categorización con IA"],
-  ["#conciliacion", "Conciliar cartola"],
-  ["#compromisos", "Recurrentes y cuotas"],
-  ["#tarjetas", "Cuentas y tarjetas"],
-  ["#empieza", "Cómo empiezas"],
+  ["#como-funciona", "Cómo funciona"],
+  ["#plan", "La app por dentro"],
+  ["#asistente", "Tu asistente por MCP"],
   ["#conecta", "Conexión por correo"],
+  ["#empieza", "Cómo empiezas"],
   ["#open-source", "Código abierto"],
   ["#preguntas", "Preguntas frecuentes"],
 ] as const

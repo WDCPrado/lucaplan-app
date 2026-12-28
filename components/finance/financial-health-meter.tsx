@@ -4,7 +4,6 @@ import { cn } from "@/lib/utils"
 import { ProgressBar } from "./blocks"
 import { formatCLP } from "@/lib/finance-format"
 import { closingDeficit } from "@/arch/v1/domain/finance/budget-period.domain"
-import { spendingColors } from "@/lib/spending-colors"
 import { IncomeProgress } from "./income-sources/income-progress"
 import type { BudgetViewDTO, SpendableDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
 
@@ -98,7 +97,6 @@ export function PlanSummary({
             committed={closed ? 0 : committed}
             max={limit}
             label={closed ? "Gastado del tope de gasto" : "Gastado y comprometido del tope de gasto"}
-            className="h-1.5 rounded-none [&>i]:rounded-none [&>i]:transition-none"
           />
         )}
         <dl className="flex flex-wrap justify-between gap-x-2 gap-y-2">
@@ -109,7 +107,7 @@ export function PlanSummary({
                   aria-hidden
                   className={cn(
                     "size-2",
-                    spendingColors(spent, limit).bar
+                    spent > limit ? "bg-destructive-bar" : "bg-bar"
                   )}
                 />
               )}

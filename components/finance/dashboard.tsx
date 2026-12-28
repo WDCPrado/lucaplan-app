@@ -20,7 +20,7 @@ import { OwnTransfersEntry } from "./own-transfers/own-transfers-entry"
 import { AccountWallet } from "./account-wallet"
 import { MovementRow } from "./movement-row"
 import { CategoryIcon } from "./category-icons"
-import { Chevron, IconTile, ProgressBar, statusTone } from "./blocks"
+import { Chevron, IconTile, ProgressBar } from "./blocks"
 import { CategoryModal } from "./category-modal"
 import { BudgetLimitModal } from "./budget-limit-modal"
 import { CategoryDetailSheet, categoryAmounts } from "./category-detail-sheet"
@@ -315,18 +315,15 @@ export function Dashboard({
             <span className="ml-auto text-right whitespace-nowrap text-ink-3">{figureLabel}</span>
           )}
         </span>
-        {/* Gastado a la izquierda y comprometido reservado a la derecha; se tiñe con el estado del
-            servidor, como antes del rediseño. Va dentro del botón y la cifra ya está en texto. */}
         {capped && (
           <ProgressBar
             spending
             value={c.used}
             committed={amounts.reserved}
             max={c.limit}
-            tone={statusTone(c.status)}
             decorative
             label={`Gastado de ${c.name}`}
-            className="col-span-2 col-start-2 mt-1 h-1 rounded-none [&>i]:rounded-none [&>i]:transition-none"
+            className="col-span-2 col-start-2 mt-1"
           />
         )}
       </button>
@@ -451,8 +448,64 @@ export function Dashboard({
         />
         <div className="grid grid-cols-1 gap-x-[5%] gap-y-8 pt-5 @min-[50rem]/home:grid-cols-[minmax(0,1fr)_20rem] @min-[72rem]/home:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_21rem] @min-[72rem]/home:gap-x-12">
             <DashboardSection
+              id="presupuestos"
+              title="Categorías"
+              className="@min-[50rem]/home:col-start-1 @min-[72rem]/home:col-start-2 @min-[72rem]/home:row-start-1"
+              action={
+                expenseCategories.length > 0 && (
+                  <Button
+                    variant="link"
+                    onClick={newExpenseCategory}
+                    aria-label="Nueva categoría de gasto"
+                    className="gap-1 px-0 text-callout hover:bg-transparent hover:underline"
+                  >
+                    <Plus aria-hidden /> Nueva
+                  </Button>
+                )
+              }
+            >
+              {expenseCategories.length === 0 ? (
+                // Vacío: un solo CTA (el "+ Nueva" de la cabecera se esconde mientras tanto).
+                <div className="flex flex-col items-start gap-3 py-2">
+                  <p className="text-callout text-ink-2">
+                    Define cuánto gastar en cada categoría.
+                  </p>
+                  <Button variant="secondary" onClick={newExpenseCategory}>
+                    <Plus aria-hidden /> Crear categoría
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  {planCategories.length > 0 && (
+                    <div className="grid grid-cols-1 gap-x-8 gap-y-1">
+                      {planCategories.map(renderExpenseCat)}
+                    </div>
+                  )}
+                  {outOfPlanCategories.length > 0 && (
+                    <details className={cn("group", planCategories.length > 0 && "mt-3")}>
+                      <summary className="press -mx-3 flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 hover:bg-secondary [&::-webkit-details-marker]:hidden">
+                        <h3 className="flex flex-1 items-center gap-2 font-semibold">
+                          Sin tope
+                          <span className="text-caption text-ink-3">{outOfPlanCategories.length}</span>
+                        </h3>
+                        <Chevron className="group-open:rotate-180" />
+                      </summary>
+                      <p className="pb-1 text-caption text-ink-3">
+                        Estas categorías no tienen un tope propio. Sus gastos también cuentan en el plan.
+                      </p>
+                      <div className="grid grid-cols-1 gap-x-8 gap-y-1">
+                        {outOfPlanCategories.map(renderExpenseCat)}
+                      </div>
+                    </details>
+                  )}
+                </>
+              )}
+            </DashboardSection>
+
+            <DashboardSection
               id="movimientos"
               title="Movimientos"
+              className="@min-[50rem]/home:col-start-1 @min-[72rem]/home:row-start-1"
               action={
                 <Link
                   href="/movements"
@@ -567,61 +620,6 @@ export function Dashboard({
                     onToggle={() => setExpandedDay(allMovements ? null : selectedDay)}
                   />
                 </div>
-              )}
-            </DashboardSection>
-
-            <DashboardSection
-              id="presupuestos"
-              title="Categorías"
-              className="@min-[50rem]/home:col-start-1 @min-[72rem]/home:col-start-2"
-              action={
-                expenseCategories.length > 0 && (
-                  <Button
-                    variant="link"
-                    onClick={newExpenseCategory}
-                    aria-label="Nueva categoría de gasto"
-                    className="gap-1 px-0 text-callout hover:bg-transparent hover:underline"
-                  >
-                    <Plus aria-hidden /> Nueva
-                  </Button>
-                )
-              }
-            >
-              {expenseCategories.length === 0 ? (
-                // Vacío: un solo CTA (el "+ Nueva" de la cabecera se esconde mientras tanto).
-                <div className="flex flex-col items-start gap-3 py-2">
-                  <p className="text-callout text-ink-2">
-                    Define cuánto gastar en cada categoría.
-                  </p>
-                  <Button variant="secondary" onClick={newExpenseCategory}>
-                    <Plus aria-hidden /> Crear categoría
-                  </Button>
-                </div>
-              ) : (
-                <>
-                  {planCategories.length > 0 && (
-                    <div className="grid grid-cols-1 gap-x-8 gap-y-1">
-                      {planCategories.map(renderExpenseCat)}
-                    </div>
-                  )}
-                  {outOfPlanCategories.length > 0 && (
-                    <details className={cn("group", planCategories.length > 0 && "mt-3")}>
-                      <summary className="press -mx-3 flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 hover:bg-secondary [&::-webkit-details-marker]:hidden">
-                        <h3 className="flex flex-1 items-center gap-2 font-semibold">
-                          Sin tope
-                          <span className="text-caption text-ink-3">{outOfPlanCategories.length}</span>
-                        </h3>
-                        <Chevron className="group-open:rotate-180" />
-                      </summary>
-                      <p className="pb-1 text-caption text-ink-3">
-                        Estas categorías no tienen un tope propio. Sus gastos también cuentan en el plan.
-                      </p>
-                      <div className="grid grid-cols-1 gap-x-8 gap-y-1">
-                        {outOfPlanCategories.map(renderExpenseCat)}
-                      </div>
-                    </details>
-                  )}
-                </>
               )}
             </DashboardSection>
 

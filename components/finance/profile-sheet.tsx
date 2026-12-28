@@ -37,7 +37,7 @@ export function ProfileSheet({
       title="Perfil"
       className="sm:max-w-md"
     >
-      <NameForm key={user.name} user={user}>
+      <NameForm key={user.name} user={user} onClose={() => onOpenChange(false)}>
         <DataDeletionSection
           scheduledFor={user.deletionDate ?? null}
           graceDays={DELETION_GRACE_DAYS}
@@ -49,8 +49,10 @@ export function ProfileSheet({
 
 function NameForm({
   user,
+  onClose,
   children,
 }: {
+  onClose: () => void
   children: React.ReactNode // lo que va entre el formulario y su pie fijo
   user: { name: string; email?: string; initial: string }
 }) {
@@ -119,6 +121,7 @@ function NameForm({
       </form>
       {children}
       <ModalActions
+        cancel={{ label: "Cancelar", disabled: isSubmitting, onClick: onClose }}
         primary={{
           label: "Guardar",
           form: NAME_FORM,

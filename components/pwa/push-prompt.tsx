@@ -85,7 +85,6 @@ export function PushPrompt({ vapidPublicKey }: { vapidPublicKey: string }) {
           }}
           primary={{
             label: "Activar",
-            plain: true,
             busy: pending,
             onClick: activate,
             disabled: pending,

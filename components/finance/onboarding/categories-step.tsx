@@ -459,7 +459,7 @@ function CategoryEditor({
       onOpenChange={onOpenChange}
       title={category ? "Editar categoría" : "Nueva categoría"}
       primary={{
-        label: category ? "Listo" : "Agregar",
+        label: category ? "Guardar categoría" : "Agregar categoría",
         form: formId,
         disabled: !!category && !isDirty,
       }}

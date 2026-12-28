@@ -633,6 +633,7 @@ export function OutlookBankConnection({
         title={`¿Cancelar la conexión de ${pending.bankName}?`}
         description={`Se cancelará la configuración en ${mailboxLabel(pending.mailbox, status)}. Aún no se creó ninguna cuenta ni movimiento.`}
         confirmLabel="Cancelar conexión"
+        cancelLabel="Volver"
         onConfirm={() => disconnect({ linkId: pending.id, pendingOnly: true })}
       />
     )
@@ -1388,6 +1389,7 @@ function DisconnectButton({
   title,
   description,
   confirmLabel = "Desconectar",
+  cancelLabel = "Cancelar",
   onConfirm,
   ariaLabel,
 }: {
@@ -1396,6 +1398,7 @@ function DisconnectButton({
   title: string
   description: string
   confirmLabel?: string
+  cancelLabel?: string
   onConfirm: () => void
   ariaLabel?: string
 }) {
@@ -1412,7 +1415,7 @@ function DisconnectButton({
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Volver</AlertDialogCancel>
+          <AlertDialogCancel>{cancelLabel}</AlertDialogCancel>
           <AlertDialogAction variant="destructive" onClick={onConfirm}>
             {confirmLabel}
           </AlertDialogAction>

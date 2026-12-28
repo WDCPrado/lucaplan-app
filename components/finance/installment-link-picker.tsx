@@ -41,6 +41,7 @@ export function InstallmentLinkPicker({
   open,
   onOpenChange,
   around,
+  busy = false,
   accountId,
   expectedAmount,
   categoryId,
@@ -50,6 +51,7 @@ export function InstallmentLinkPicker({
 }: {
   open: boolean
   onOpenChange: (o: boolean) => void
+  busy?: boolean
   around: string // ISO del vencimiento de la cuota
   accountId?: string
   expectedAmount?: number | null // monto de la cuota según el cronograma
@@ -102,6 +104,7 @@ export function InstallmentLinkPicker({
       open={open}
       onOpenChange={onOpenChange}
       title="Asignar un movimiento"
+      cancel={{ label: "Cancelar", disabled: busy, onClick: () => onOpenChange(false) }}
     >
       <div className="flex flex-col">
         <p className="py-3 text-caption text-muted-foreground">
@@ -180,7 +183,8 @@ export function InstallmentLinkPicker({
                 <button
                   type="button"
                   onClick={() => onPick(c.transactionId)}
-                  className="press flex min-h-11 w-full items-center gap-3 rounded-lg px-4 py-2.5 text-left hover:bg-surface-3"
+                  disabled={busy}
+                  className="press flex min-h-11 w-full items-center gap-3 rounded-lg px-4 py-2.5 text-left hover:bg-surface-3 disabled:opacity-50"
                 >
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-callout font-semibold">
@@ -205,7 +209,8 @@ export function InstallmentLinkPicker({
           <button
             type="button"
             onClick={onCreate}
-            className="mt-4 min-h-11 w-full rounded-lg py-2.5 text-callout text-primary"
+            disabled={busy}
+            className="mt-4 min-h-11 w-full rounded-lg py-2.5 text-callout font-semibold text-primary disabled:opacity-50"
           >
             Crear un movimiento para este pago
           </button>

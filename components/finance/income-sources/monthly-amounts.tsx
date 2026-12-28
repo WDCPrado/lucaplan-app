@@ -7,7 +7,7 @@ import { z } from "zod"
 import { ChevronRight, Plus } from "lucide-react"
 import { toast } from "sonner"
 
-import { ModalDangerRow, ModalSection, ResponsiveModal } from "@/components/ui/responsive-modal"
+import { modalActionRow, ModalSection, ResponsiveModal } from "@/components/ui/responsive-modal"
 import { haptic } from "@/lib/haptics"
 import { currentPeriod, formatMoney, monthName } from "@/lib/finance-format"
 import { monthAmountSchema, yearMonthSchema } from "@/lib/schemas/income-source"
@@ -230,10 +230,12 @@ function MonthAmountModal({
         </fieldset>
       </form>
       {existing && (
-        <div className="mt-8 px-5">
-          <ModalDangerRow disabled={busy} onClick={remove}>
-            {removing ? "Quitando…" : "Volver al monto base"}
-          </ModalDangerRow>
+        <div className="mt-6">
+          <ModalSection>
+            <button type="button" disabled={busy} onClick={remove} className={modalActionRow}>
+              {removing ? "Quitando…" : "Volver al monto base"}
+            </button>
+          </ModalSection>
         </div>
       )}
     </ResponsiveModal>

@@ -261,6 +261,7 @@ function StatementSession({ accountId, open, onOpenChange }: ModalProps) {
           : read
             ? {
                 label: busy === "preview" ? "Calculando…" : "Reintentar",
+                plain: true,
                 onClick: () => void runPreview(read, decisions),
                 busy: busy === "preview",
                 disabled: busy !== null,
@@ -292,7 +293,7 @@ function StatementSession({ accountId, open, onOpenChange }: ModalProps) {
               Cartola leída. Preparando la propuesta…
             </p>
           ) : (
-            <Button variant="outline" onClick={reset}>
+            <Button variant="secondary" onClick={reset}>
               Elegir otra cartola
             </Button>
           ))}

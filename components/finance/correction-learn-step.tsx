@@ -1,10 +1,9 @@
 "use client"
 
 import { useState } from "react"
-import { Loader } from "lucide-react"
-import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { ModalActions } from "@/components/ui/responsive-modal"
 
 // Paso de aprendizaje tras categorizar a mano: pregunta el "porqué" (opcional) y ofrece propagar la
 // categoría a los N movimientos con la misma descripción. La categoría YA quedó persistida por el
@@ -27,17 +26,13 @@ export function CorrectionLearnStep({
   onFinish: (opts: { note: string; applyToSameText: boolean }) => void
 }) {
   const [note, setNote] = useState("")
-  // Qué botón se tocó: el spinner va en ese, con su texto intacto (es su nombre accesible).
   const [chosen, setChosen] = useState<boolean | null>(null)
   const n = sameTextCount
   const finish = (applyToSameText: boolean) => {
     setChosen(applyToSameText)
     onFinish({ note, applyToSameText })
   }
-  const spinner = (apply: boolean) =>
-    saving && chosen === apply ? (
-      <Loader aria-hidden className="size-5 animate-spin motion-reduce:animate-none" />
-    ) : null
+  const learns = n > 0 || !!learnedCategoryName
 
   return (
     <div className="flex flex-col gap-6">
@@ -76,30 +71,24 @@ export function CorrectionLearnStep({
         </p>
       )}
 
-      <div className="flex flex-col gap-2">
-        {(n > 0 || learnedCategoryName) && (
-          <Button
-            onClick={() => finish(true)}
-            disabled={saving}
-            aria-busy={(saving && chosen === true) || undefined}
-            className="h-auto min-h-(--ctl) py-2.5 whitespace-normal"
-          >
-            {spinner(true)}
-            {n > 0
-              ? `Aplicar a los ${n} con esta descripción`
-              : "Usar esta categoría de aquí en adelante"}
-          </Button>
-        )}
-        <Button
-          variant={n > 0 || learnedCategoryName ? "secondary" : "default"}
-          onClick={() => finish(false)}
-          disabled={saving}
-          aria-busy={(saving && chosen === false) || undefined}
-        >
-          {spinner(false)}
-          {n > 0 || learnedCategoryName ? "Solo este" : "Listo"}
-        </Button>
-      </div>
+      <ModalActions
+        cancel={learns ? {
+          label: "Solo este",
+          onClick: () => finish(false),
+          disabled: saving,
+        } : undefined}
+        primary={learns ? {
+          label: n > 0 ? `Aplicar a los ${n} con esta descripción` : "Usar esta categoría de aquí en adelante",
+          onClick: () => finish(true),
+          busy: saving && chosen === true,
+          disabled: saving,
+        } : {
+          label: "Listo",
+          onClick: () => finish(false),
+          busy: saving,
+          disabled: saving,
+        }}
+      />
     </div>
   )
 }

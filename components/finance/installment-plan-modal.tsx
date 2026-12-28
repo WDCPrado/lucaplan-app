@@ -7,7 +7,6 @@ import { toast } from "sonner"
 
 import {
   ModalDangerRow,
-  ModalFooter,
   ResponsiveModal,
 } from "@/components/ui/responsive-modal"
 import { Button } from "@/components/ui/button"
@@ -60,6 +59,7 @@ function ItemEditor({
   const [date, setDate] = useState(item.dueDate.slice(0, 10))
   const over = max !== null && amount > max
   const changedAmount = amount !== item.amount
+  const unchanged = !changedAmount && date === item.dueDate.slice(0, 10)
   return (
     <li className="flex flex-col gap-2 px-4 py-3">
       {/* Fecha y monto en filas propias: el texto de la fecha ("25 de diciembre de 2026") no cabe
@@ -117,7 +117,7 @@ function ItemEditor({
           onClick={() =>
             onSave(new Date(`${date}T12:00:00`).toISOString(), amount)
           }
-          disabled={busy || amount <= 0 || over}
+          disabled={busy || unchanged || amount <= 0 || over}
         >
           Guardar
         </Button>
@@ -427,6 +427,7 @@ export function InstallmentPlanModal({
             open
             onOpenChange={(o) => !o && setLinking(null)}
             around={linking.dueDate}
+            busy={busy}
             accountId={plan.accountId}
             expectedAmount={linking.amount}
             categoryId={plan.categoryId}
@@ -457,8 +458,6 @@ export function InstallmentPlanModal({
           </p>
         )}
 
-        {/* Eliminar es destructivo y excepcional: fila de texto roja al final del cuerpo, lejos
-            de «Listo». */}
         <AlertDialog>
           <AlertDialogTrigger asChild>
             <ModalDangerRow disabled={busy}>Eliminar plan</ModalDangerRow>
@@ -482,15 +481,6 @@ export function InstallmentPlanModal({
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
-        <ModalFooter>
-          <Button
-            type="button"
-            onClick={() => onOpenChange(false)}
-            className="flex-1 md:flex-none"
-          >
-            Listo
-          </Button>
-        </ModalFooter>
       </div>
     </ResponsiveModal>
   )

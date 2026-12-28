@@ -555,11 +555,10 @@ function EditForm({
 
       {links}
 
-      {/* Acciones: convertir el movimiento (abren su propio formulario) y eliminarlo, al final. */}
+      {showConversions && (
       <ModalSection
         title="Acciones"
         footer={
-          showConversions &&
           form.formState.isDirty && (
             <span id={conversionsNoteId}>
               Guarda los cambios para continuar.
@@ -567,8 +566,6 @@ function EditForm({
           )
         }
       >
-          {showConversions && (
-            <>
               <button
                 type="button"
                 disabled={conversionsDisabled}
@@ -604,8 +601,8 @@ function EditForm({
                 </span>
                 <ChevronRight aria-hidden className="size-4! text-ink-3" />
               </button>
-            </>
-          )}
+      </ModalSection>
+      )}
           <AlertDialog>
             <AlertDialogTrigger asChild>
               <ModalDangerRow
@@ -639,7 +636,6 @@ function EditForm({
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>
-      </ModalSection>
 
       <ModalActions
         cancel={{
@@ -728,6 +724,7 @@ function ConnectedDetail({
   const income = tx.direction === "credit"
   const [categoryId, setCategoryId] = useState<string | null>(tx.categoryId)
   const [saving, setSaving] = useState(false)
+  const [savingCategory, setSavingCategory] = useState(false)
   // Paso de aprendizaje tras guardar: pregunta el "porqué" (opcional) y ofrece propagar la
   // categoría a los N movimientos con la misma descripción. La categoría ya quedó persistida.
   const [learn, setLearn] = useState<{
@@ -788,6 +785,7 @@ function ConnectedDetail({
   }
 
   async function saveCategory() {
+    setSavingCategory(true)
     // Una cuota proyectada no es una transacción: recategorizarla es recategorizar su plan.
     const res = await run(
       () =>
@@ -803,6 +801,7 @@ function ConnectedDetail({
         ),
       "No se pudo guardar la categoría"
     )
+    setSavingCategory(false)
     if (!res) return
     haptic("success")
     // Quitar categoría no aprende nada; una cuota proyectada tampoco (no hay texto del banco).
@@ -922,12 +921,6 @@ function ConnectedDetail({
     )
   }
 
-  const hasActions =
-    !!tx.recurringTemplateId ||
-    showConversions ||
-    ((income || !tx.categoryId || !!tx.duplicateInstallmentPayment) &&
-      !inInstallmentPlan &&
-      !tx.installmentForecast)
 
   return (
     <div className="flex flex-col gap-6">
@@ -1048,7 +1041,7 @@ function ConnectedDetail({
           movimiento es la COMPRA y se reparte en cuotas: el plan la reemplaza. En cualquier otra
           cuenta, el movimiento ES una cuota de una deuda que ya existe, y lo que corresponde es
           asignarlo — no crear nada. */}
-      {hasActions && (
+      {(tx.recurringTemplateId || showConversions) && (
         <ModalSection title="Acciones">
             {tx.recurringTemplateId && (
               <button
@@ -1100,6 +1093,8 @@ function ConnectedDetail({
                 </button>
               </>
             )}
+        </ModalSection>
+      )}
             {tx.recurringTemplateId && (
               <ModalDangerRow
                 type="button"
@@ -1129,13 +1124,12 @@ function ConnectedDetail({
                   </span>
                 </ModalDangerRow>
               )}
-        </ModalSection>
-      )}
       <ModalActions
+        cancel={{ label: "Cancelar", onClick: onClose, disabled: saving }}
         primary={{
           label: "Guardar categoría",
           onClick: saveCategory,
-          busy: saving,
+          busy: savingCategory,
           disabled: !changed || saving,
         }}
       />

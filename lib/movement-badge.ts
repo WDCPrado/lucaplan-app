@@ -1,13 +1,19 @@
+import { limitShares } from "./plan-bars.ts"
+
 export type UsageArc = { used: number; committed: number; label: string }
 
-export function usageArc(category: { type: string; limit: number; used: number; committed: number }): UsageArc | null {
+export function usageArc(
+  category: { type: string; limit: number; used: number; committed: number },
+  closed = false
+): UsageArc | null {
   if (category.type !== "expense" || category.limit <= 0) return null
-  const percent = (n: number) => Math.max(0, (n / category.limit) * 100)
-  const used = Math.min(100, percent(category.used))
+  const reserved = closed ? 0 : category.committed
+  const { spent, committed } = limitShares(category.used, reserved, category.limit)
+  const percent = (n: number) => Math.round(Math.max(0, (n / category.limit) * 100))
   return {
-    used,
-    committed: Math.min(100 - used, percent(category.committed)),
-    label: `${Math.round(percent(category.used))}% del tope usado`,
+    used: spent,
+    committed,
+    label: `${percent(category.used)}% del tope usado${reserved > 0 ? ` y ${percent(reserved)}% comprometido` : ""}`,
   }
 }
 

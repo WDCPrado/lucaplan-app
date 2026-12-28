@@ -8,15 +8,17 @@ import { accountCardBackground, accountTypeLabel } from "./account-card"
 import { IconTile } from "./blocks"
 import { CategoryIcon } from "./category-icons"
 
-type Lookup = { accounts: Map<string, AccountDTO>; categories: Map<string, CategoryDTO> }
+type Lookup = { accounts: Map<string, AccountDTO>; categories: Map<string, CategoryDTO>; closed: boolean }
 
 const MovementLookup = createContext<Lookup | null>(null)
 
 export function MovementLookupProvider({
   accounts,
   categories,
+  closed,
   children,
 }: {
+  closed: boolean
   accounts: AccountDTO[]
   categories: CategoryDTO[]
   children: React.ReactNode
@@ -25,16 +27,17 @@ export function MovementLookupProvider({
     () => ({
       accounts: new Map(accounts.map((a) => [a.id, a])),
       categories: new Map(categories.map((c) => [c.id, c])),
+      closed,
     }),
-    [accounts, categories]
+    [accounts, categories, closed]
   )
   return <MovementLookup.Provider value={value}>{children}</MovementLookup.Provider>
 }
 
 const FRAME = "M22 2H31A11 11 0 0 1 42 13V31A11 11 0 0 1 31 42H13A11 11 0 0 1 2 31V13A11 11 0 0 1 13 2Z"
 
-function UsageFrame({ category }: { category: CategoryDTO }) {
-  const arc = usageArc(category)
+function UsageFrame({ category, closed }: { category: CategoryDTO; closed: boolean }) {
+  const arc = usageArc(category, closed)
   if (!arc) return null
   const line = { d: FRAME, pathLength: 100, fill: "none", strokeWidth: 2.5 }
   return (
@@ -81,7 +84,7 @@ export function MovementIcon({ tx }: { tx: TransactionDTO }) {
       <IconTile color={tx.categoryColor ?? undefined}>
         <CategoryIcon icon={tx.categoryIcon} size={18} />
       </IconTile>
-      {category && <UsageFrame category={category} />}
+      {lookup && category && <UsageFrame category={category} closed={lookup.closed} />}
       {account && <CardBadge account={account} />}
     </span>
   )

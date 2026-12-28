@@ -185,7 +185,7 @@ export function MovementsView({
   const totalLabel = result.total.toLocaleString("es-CL")
 
   return (
-    <MovementLookupProvider accounts={accounts} categories={allMonths || filters.from ? NO_USAGE : categories}>
+    <MovementLookupProvider accounts={accounts} categories={allMonths || filters.from ? NO_USAGE : categories} closed={periodStatus(period, current) === "closed"}>
     <AppShell
       actions={
         <MonthNav

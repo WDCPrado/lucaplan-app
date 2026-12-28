@@ -420,7 +420,7 @@ export function Dashboard({
     "press grid size-(--ctl) shrink-0 place-items-center rounded-md text-ink-2 hover:bg-secondary hover:text-foreground aria-disabled:cursor-default aria-disabled:opacity-35 aria-disabled:hover:bg-transparent"
 
   return (
-    <MovementLookupProvider accounts={accounts} categories={budget.categories}>
+    <MovementLookupProvider accounts={accounts} categories={budget.categories} closed={closed}>
     <AppShell
       actions={
         <MonthNav

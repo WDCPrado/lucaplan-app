@@ -41,6 +41,13 @@ test("El uso se dice también en texto, incluso pasado el tope", () => {
   const c = { type: "expense", limit: 100_000, used: 150_000, committed: 0 }
   assert.deepEqual(restriccionesUso(c, usageArc(c)), [])
   assert.equal(usageArc(c)?.label, "150% del tope usado")
+  assert.equal(usageArc({ ...c, used: 40_000, committed: 30_000 })?.label, "40% del tope usado y 30% comprometido")
+})
+
+test("En un período cerrado lo pendiente no ocupa el borde, igual que en la barra de la categoría", () => {
+  const c = { type: "expense", limit: 100_000, used: 40_000, committed: 30_000 }
+  assert.deepEqual(restriccionesUso({ ...c, committed: 0 }, usageArc(c, true)), [])
+  assert.equal(usageArc(c, true)?.committed, 0)
 })
 
 test("La miniatura usa la letra del nombre propio del banco", () => {

@@ -2,6 +2,7 @@ import * as React from "react"
 import { ChevronDown, ChevronRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
 
+import { limitShares } from "@/lib/plan-bars"
 import { cn } from "@/lib/utils"
 
 // Piezas de presentación compartidas. Solo dibujan: no piden datos,
@@ -313,12 +314,8 @@ export function ProgressBar({
   decorative?: boolean
   className?: string
 }) {
-  // Sin tope (tope $0), cualquier monto llena la barra, como antes del rediseño.
-  const pct = (n: number) =>
-    max > 0 ? Math.max(0, Math.min(100, (n / max) * 100)) : n > 0 ? 100 : 0
-  const comm = pct(committed)
-  const spent = Math.min(pct(value), 100 - comm)
-  const t = value > max ? "alert" : spending ? "default" : tone
+  const { spent, committed: reserved, over } = limitShares(value, committed, max)
+  const t = over ? "alert" : spending ? "default" : tone
   const ariaMax = Math.max(1, max)
   return (
     <div
@@ -337,7 +334,7 @@ export function ProgressBar({
         style={{ width: spent + "%" }}
         className={cn("bar-grow block", t === "alert" ? "bg-destructive-bar" : t === "warn" ? "bg-warning-bar" : "bg-bar")}
       />
-      {comm > 0 && <i style={{ width: comm + "%" }} className="bar-grow block bg-committed" />}
+      {reserved > 0 && <i style={{ width: reserved + "%" }} className="bar-grow block bg-committed" />}
     </div>
   )
 }
@@ -348,17 +345,15 @@ export function InstallmentBar({
   paid,
   due = 0,
   total,
-  label,
   className,
 }: {
   paid: number
   due?: number
   total: number
-  label: string
   className?: string
 }) {
   if (total > MAX_SEGMENTS)
-    return <ProgressBar value={paid} committed={due} max={total} decorative label={label} className={className} />
+    return <ProgressBar value={paid} committed={due} max={total} decorative label="Cuotas" className={className} />
   return (
     <span aria-hidden className={cn("mx-0.5 flex h-2.5 gap-0.5", total <= 12 && "gap-[3px]", className)}>
       {Array.from({ length: total }, (_, i) => (

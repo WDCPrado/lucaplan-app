@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { Check, Plus } from "lucide-react"
 
+import { installmentsDue } from "@/lib/plan-bars"
 import { cn } from "@/lib/utils"
 import { currentPeriod, formatCLP } from "@/lib/finance-format"
 import { CategoryIcon } from "./category-icons"
@@ -218,9 +219,8 @@ function PlanRow({
                 <InstallmentBar
                   className="max-w-44 flex-1"
                   paid={p.settledCount}
-                  due={p.projected || monthPaid ? 0 : Math.max(1, overdue)}
+                  due={installmentsDue(p, currentPeriod())}
                   total={p.installmentsCount}
-                  label={`Cuotas pagadas de ${p.description}`}
                 />
               )}
             </span>

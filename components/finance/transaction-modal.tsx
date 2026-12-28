@@ -154,7 +154,6 @@ function CategoryBudgetLine({
           committed={category.committed}
           value={category.used}
           max={category.limit}
-          tone={tone}
           label={`Gastado de ${category.name} este mes`}
         />
       )}

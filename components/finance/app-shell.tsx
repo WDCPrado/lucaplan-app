@@ -21,9 +21,7 @@ import {
   List,
 } from "lucide-react"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
-import { ResponsivePopover, modalActionRow } from "@/components/ui/responsive-modal"
 
-import { cn } from "@/lib/utils"
 import { PrivacyNotice } from "@/components/privacy-notice"
 import { claimPush, releasePush } from "@/lib/push"
 import { haptic } from "@/lib/haptics"
@@ -403,6 +401,7 @@ function Chrome({
             <div className="ml-auto hidden min-w-0 items-center peer-empty:flex">{idle}</div>
           )}
           {search && <SearchLink />}
+          <ThemeButton />
           {user && <UserMenu user={user} onSignOut={onSignOut} onProfile={onProfile} />}
         </header>
       </div>
@@ -410,14 +409,9 @@ function Chrome({
             style={{ viewTransitionName: "app-top-mobile" }}
             className="cobalt top-bar pwa-safe-top sticky top-0 z-20 flex items-center gap-1 bg-background px-2 py-2 text-foreground md:hidden"
           >
-            {user && (
-              <UserMenu
-                user={user}
-                onSignOut={onSignOut}
-                onProfile={onProfile}
-                compact
-              />
-            )}
+            <Link href="/dashboard" aria-label="Luca Plan, Inicio" className="press grid size-11 shrink-0 place-items-center">
+              <LogoMark />
+            </Link>
             {title && <h1 className="sr-only">{title}</h1>}
             <div className="grid min-h-11 min-w-0 flex-1 items-center *:col-start-1 *:row-start-1">
               {idle && (
@@ -434,8 +428,9 @@ function Chrome({
               </div>
             </div>
             {search && <SearchLink />}
+            <ThemeButton />
           </div>
-      <main className="min-w-0 flex-1 bg-background pb-[calc(6rem+var(--tab-bar-inset))] md:pb-0">
+      <main className="min-w-0 flex-1 bg-background pb-[calc(6.5rem+var(--tab-bar-inset))] md:pb-0">
         {children}
       </main>
 
@@ -461,6 +456,25 @@ function SearchLink() {
     >
       <Search aria-hidden className="size-5" />
     </Link>
+  )
+}
+
+function ThemeButton() {
+  const { toggleTheme } = useAppearance()
+  return (
+    <button
+      type="button"
+      aria-label="Cambiar tema"
+      title="Cambiar tema (D)"
+      onClick={(event) => {
+        haptic("light")
+        toggleTheme(event.currentTarget)
+      }}
+      className="press grid size-11 shrink-0 place-items-center rounded-sm hover:bg-secondary"
+    >
+      <Sun aria-hidden className="hidden size-5 dark:block" />
+      <Moon aria-hidden className="size-5 dark:hidden" />
+    </button>
   )
 }
 
@@ -495,7 +509,6 @@ function TopNav({
   )
 }
 
-// Barra sólida de borde a borde; el contenido respeta las áreas seguras del teléfono.
 function BottomNav({
   active,
   onNavigate,
@@ -517,7 +530,7 @@ function BottomNav({
     <nav
       aria-label="Navegación principal"
       style={{ viewTransitionName: "app-tabbar" }}
-      className="fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-background pr-[env(safe-area-inset-right)] pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[env(safe-area-inset-left)] md:hidden"
+      className="fixed inset-x-3 bottom-(--tab-bar-inset) z-30 mx-auto flex max-w-md rounded-2xl bg-float p-1 shadow-float md:hidden"
     >
       {BOTTOM_NAV.map(({ key, label, short, weight, Icon, href }) => {
         const isActive = activeKey === key
@@ -550,9 +563,8 @@ function BottomNav({
               })
             }}
             style={{ flexGrow: weight }}
-            className="relative flex min-h-15 min-w-0 basis-0 flex-col items-center justify-center gap-1 pt-1 text-ink-2 hover:text-primary aria-[current=page]:font-semibold aria-[current=page]:text-primary"
+            className="press flex min-h-14 min-w-0 basis-0 flex-col items-center justify-center gap-0.5 rounded-xl text-ink-3 hover:text-primary aria-[current=page]:font-semibold aria-[current=page]:text-primary [&_svg]:transition-transform [&_svg]:duration-300 aria-[current=page]:[&_svg]:-translate-y-0.5 motion-reduce:[&_svg]:transition-none"
           >
-            {isActive && <span aria-hidden className="absolute inset-x-3 top-0 h-0.5 bg-primary" />}
             <Icon className="size-5 shrink-0" />
             {short ? (
               <span className="text-caption whitespace-nowrap">
@@ -573,102 +585,19 @@ function UserMenu({
   user,
   onSignOut,
   onProfile,
-  compact = false,
 }: {
   user: User
   onSignOut?: () => void
   onProfile?: () => void
-  compact?: boolean
 }) {
-  const { toggleTheme } = useAppearance()
   // «Perfil» abre la hoja recién cuando el menú terminó de cerrarse y Radix devolvió el foco a su
   // botón: así la hoja lo guarda como opener y, al cerrarla, el foco vuelve ahí y no a <body>.
   const pendingProfile = React.useRef(false)
-  const [sheetOpen, setSheetOpen] = React.useState(false)
 
   function openPendingProfile() {
     if (!pendingProfile.current) return
     pendingProfile.current = false
     onProfile?.()
-  }
-
-  // Móvil: el avatar abre la hoja «Tu cuenta» desde abajo, con filas de 48 px.
-  if (compact) {
-    const row = cn(modalActionRow, "min-h-12")
-    return (
-      <ResponsivePopover
-        open={sheetOpen}
-        onOpenChange={setSheetOpen}
-        onCloseAutoFocus={openPendingProfile}
-        title="Tu cuenta"
-        trigger={
-          <button
-            type="button"
-            aria-label={"Cuenta de " + (user.name || user.email || "")}
-            className="press grid size-11 shrink-0 place-items-center rounded-sm"
-          >
-            <span className="grid size-9 place-items-center rounded-sm bg-secondary text-callout font-semibold text-foreground">
-              {user.initial}
-            </span>
-          </button>
-        }
-      >
-        <div className="flex min-w-0 items-center gap-3 pb-4">
-          <span className="grid size-9 shrink-0 place-items-center rounded-sm bg-secondary text-callout font-semibold text-foreground">
-            {user.initial}
-          </span>
-          <span className="grid min-w-0">
-            <span className="truncate font-semibold">{user.name || user.email}</span>
-            {user.name && user.email && (
-              <span className="truncate text-callout text-ink-2">{user.email}</span>
-            )}
-          </span>
-        </div>
-        <div className="tone-rows">
-          {onProfile && (
-            <button
-              type="button"
-              className={row}
-              onClick={() => {
-                pendingProfile.current = true
-                setSheetOpen(false)
-              }}
-            >
-              <UserRound aria-hidden className="text-ink-2" />
-              Perfil
-            </button>
-          )}
-          <button
-            type="button"
-            className={row}
-            onClick={(event) => {
-              haptic("light")
-              toggleTheme(event.currentTarget)
-            }}
-          >
-            <Sun aria-hidden className="hidden text-ink-2 [html.dark_&]:block" />
-            <Moon aria-hidden className="text-ink-2 [html.dark_&]:hidden" />
-            <span className="hidden [html.dark_&]:inline">Tema claro</span>
-            <span className="[html.dark_&]:hidden">Tema oscuro</span>
-          </button>
-          {/* Solo aparece si hay vía de instalación y la app no corre ya instalada */}
-          <InstallAppItem rowClassName={row} />
-        </div>
-        <div className="tone-rows mt-3">
-          <button
-            type="button"
-            className={cn(row, "font-semibold text-destructive hover:bg-destructive-soft")}
-            onClick={() => {
-              setSheetOpen(false)
-              onSignOut?.()
-            }}
-          >
-            <LogOut aria-hidden />
-            Cerrar sesión
-          </button>
-        </div>
-      </ResponsivePopover>
-    )
   }
 
   return (
@@ -716,20 +645,6 @@ function UserMenu({
             Perfil
           </DropdownMenuItem>
         )}
-        <DropdownMenuItem
-          onSelect={(e) => {
-            e.preventDefault() // no cerrar el menú al alternar
-            haptic("light")
-            toggleTheme(e.currentTarget instanceof Element ? e.currentTarget : null)
-          }}
-        >
-          {/* icono/texto por CSS anclado al <html> (next-themes): [html.dark_&] mira solo el tema
-              real. Sin mismatch de hidratación ni useEffect. */}
-          <Sun className="hidden size-4 [html.dark_&]:block" />
-          <Moon className="size-4 [html.dark_&]:hidden" />
-          <span className="hidden [html.dark_&]:inline">Tema claro</span>
-          <span className="[html.dark_&]:hidden">Tema oscuro</span>
-        </DropdownMenuItem>
         {/* Solo aparece si hay vía de instalación y la app no corre ya instalada */}
         <InstallAppItem />
         <DropdownMenuSeparator />

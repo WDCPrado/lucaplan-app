@@ -17,6 +17,8 @@ para consultar la caja actual. Mantén los tres conceptos separados aun cuando l
 - Las barras de tope y de cuotas son rectas e inclinadas, como la marca. En un tope, lo gastado va en tinta y lo
   comprometido lo sigue en naranjo; pasado el tope se vuelve roja. En las cuotas hay un tramo por cuota: pagadas en
   tinta y las que toca pagar en naranjo.
+- La barra superior lleva la marca, el período, Buscar y el cambio de tema. En escritorio suma las secciones y la
+  cuenta. En el teléfono las secciones flotan abajo y la cuenta está en Ajustes.
 - El día se elige con el mouse, el dedo o las flechas del teclado. Al pasar por un día anterior la
   cifra dice cuánto se gastó en él dentro del ritmo.
 - En una lista, alinea los montos a la derecha y usa el espacio entre filas para agrupar.

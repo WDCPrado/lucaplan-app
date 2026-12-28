@@ -149,7 +149,7 @@ function PaymentsScreen() {
             value={formatCLP(p.monthly)}
             valueNote={p.paid ? <span className="text-success">Pagada</span> : `faltan ${formatCLP(p.outstanding)}`}
           />
-          <InstallmentBar paid={p.paidCount} due={p.paid ? 0 : 1} total={p.total} label={`Cuotas pagadas de ${p.label}`} />
+          <InstallmentBar paid={p.paidCount} due={p.paid ? 0 : 1} total={p.total} />
         </div>
       ))}
     </Phone>

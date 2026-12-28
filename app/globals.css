@@ -372,8 +372,8 @@
   transition: left 160ms var(--ease-out), transform 160ms var(--ease-out);
 }
 @media (prefers-reduced-motion: reduce) {
-  .bar-grow, .landing-row, .landing-screen, .landing-bubble { animation: none; }
-  .day-bar, .brand-bar { animation: none; transition: none; }
+  .landing-row, .landing-screen, .landing-bubble { animation: none; }
+  .day-bar, .brand-bar, .bar-grow { animation: none; transition: none; }
   .hero-tip { transition: none; }
 }
 

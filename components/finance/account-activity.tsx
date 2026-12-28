@@ -43,7 +43,7 @@ export function AccountActivity({
     <div className="min-w-0">
       {groups.length > 0 && (
         <>
-          <p className="text-callout text-ink-2">{group ? group.name : `Gastado en ${periodName}`}</p>
+          <p className="text-callout text-ink-2">{group ? group.name : `Cargos de ${periodName}`}</p>
           <p aria-live="polite" className="font-heading text-[1.875rem] leading-9 font-semibold tracking-tight">
             {formatCLP(group ? group.amount : total)}
           </p>

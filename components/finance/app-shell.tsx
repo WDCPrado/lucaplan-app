@@ -129,10 +129,17 @@ function holdKeyboard() {
   setTimeout(() => bridge.remove(), 3000)
 }
 
-function focusSearch() {
+function searchHere(replace: (href: string) => void) {
   const input = document.getElementById(SEARCH_INPUT_ID)
-  input?.focus()
-  return input !== null
+  if (!input) return false
+  input.focus()
+  const params = new URLSearchParams(window.location.search)
+  if (!params.has("buscar")) {
+    params.set("buscar", "1")
+    params.delete("page")
+    replace(`/movements?${params.toString()}`)
+  }
+  return true
 }
 
 export function AppFrame({
@@ -186,7 +193,7 @@ export function AppFrame({
       const key = e.key.toLowerCase()
       if (key === "/" || (key === "k" && (e.ctrlKey || e.metaKey))) {
         e.preventDefault()
-        if (!focusSearch()) router.push(SEARCH_HREF)
+        if (!searchHere(router.replace)) router.push(SEARCH_HREF)
       }
     }
     window.addEventListener("keydown", onKey)
@@ -371,7 +378,7 @@ function Chrome({
     titleProp ?? NAV.find((n) => n.key === navKeyOf(pathname))?.label
 
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div data-slot="app-shell" className="flex min-h-dvh flex-col">
       <div
         style={{ viewTransitionName: "app-topbar" }}
         className="cobalt desktop-top-bar sticky top-0 z-20 hidden bg-background text-foreground md:block"
@@ -426,9 +433,9 @@ function Chrome({
             </div>
             {search && <SearchLink />}
           </div>
-          <div className="min-w-0 flex-1 bg-background pb-[calc(6rem+var(--tab-bar-inset))] md:pb-0">
-            {children}
-          </div>
+      <main className="min-w-0 flex-1 bg-background pb-[calc(6rem+var(--tab-bar-inset))] md:pb-0">
+        {children}
+      </main>
 
       <BottomNav active={active} onNavigate={onNavigate} />
     </div>
@@ -437,6 +444,7 @@ function Chrome({
 
 function SearchLink() {
   const pathname = usePathname()
+  const router = useRouter()
   return (
     <Link
       href={SEARCH_HREF}
@@ -444,7 +452,7 @@ function SearchLink() {
       title="Buscar (/ o Ctrl K)"
       onClick={(event) => {
         haptic("light")
-        if (pathname === "/movements" && focusSearch()) event.preventDefault()
+        if (pathname === "/movements" && searchHere(router.replace)) event.preventDefault()
         else if (matchMedia("(pointer: coarse)").matches) holdKeyboard()
       }}
       className="press grid size-11 shrink-0 place-items-center rounded-sm hover:bg-secondary"

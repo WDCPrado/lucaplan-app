@@ -24,6 +24,7 @@ export function MonthHero({
   lastIndex,
   daysLeft,
   selectedDay,
+  chargedDays,
   onSelectDay,
   onOpenPlan,
 }: {
@@ -35,13 +36,14 @@ export function MonthHero({
   lastIndex: number
   daysLeft: number
   selectedDay: string
+  chargedDays: Set<string>
   onSelectDay: (day: string) => void
   onOpenPlan: () => void
 }) {
   const [preview, setPreview] = useState<number | null>(null)
   const closed = status === "closed"
   const { spendable, globalPace } = budget
-  const { bars, allowance, pace, diff, top, remainingAfter } = monthBars({
+  const { bars, allowance, pace, diff, top } = monthBars({
     daily: globalPace.daily,
     budget: globalPace.budget,
     available: closed ? 0 : spendable.amount,
@@ -50,19 +52,19 @@ export function MonthHero({
   })
   const index = Math.min(preview ?? days.indexOf(selectedDay), lastIndex)
   const past = index >= 0 && index < lastIndex && (!closed || preview !== null)
-  const figure = past ? remainingAfter(index) : closed ? budget.spent : spendable.amount
+  const figure = past ? bars[index].amount : closed ? budget.spent : spendable.amount
   const amount = formatCLP(Math.abs(figure))
   const deficit = closed ? closingDeficit(budget) : 0
 
   const label = past
-    ? figure < 0 ? "Te habías pasado por" : "Te quedaban"
+    ? figure < 0 ? "Te devolvieron" : "Gastaste"
     : closed
       ? "Gastaste"
-      : figure < 0
-        ? "Te pasaste por"
-        : status === "future" ? "Tendrás" : "Te quedan"
+      : status === "future"
+        ? figure < 0 ? "Te faltarían" : "Tendrás"
+        : figure < 0 ? "Te pasaste por" : "Te quedan"
   const tail = past
-    ? `al cerrar el ${shortDate(days[index])}`
+    ? `el ${shortDate(days[index])}, sin pagos fijos`
     : closed || status === "future"
       ? `en ${monthName(period.month).toLowerCase()}`
       : figure < 0
@@ -76,7 +78,10 @@ export function MonthHero({
   const isToday = status === "current" && index === lastIndex
   const dayName = index >= 0 ? (isToday ? "Hoy" : shortDate(days[index])) : ""
   const spentThatDay = index >= 0 ? bars[index].amount : 0
-  const tip = spentThatDay > 0 ? `${dayName}: ${formatCLP(spentThatDay)}` : `${dayName}: sin gasto diario`
+  const tip =
+    spentThatDay !== 0
+      ? `${dayName}: ${formatCLP(spentThatDay)}`
+      : `${dayName}: ${chargedDays.has(days[index]) ? "solo gastos fuera del ritmo" : "sin gastos"}`
 
   const indexAt = (event: PointerEvent<HTMLElement>) => {
     const box = event.currentTarget.getBoundingClientRect()
@@ -94,6 +99,7 @@ export function MonthHero({
     }[event.key]
     if (next === undefined) return
     event.preventDefault()
+    setPreview(null)
     onSelectDay(days[Math.min(lastIndex, Math.max(0, next))])
   }
 
@@ -106,7 +112,7 @@ export function MonthHero({
             <span
               className={cn(
                 "block leading-none whitespace-nowrap",
-                figure < 0 ? "text-destructive" : !closed || past ? "text-remaining" : "text-foreground"
+                past || closed ? "text-foreground" : figure < 0 ? "text-destructive" : "text-remaining"
               )}
               style={{ fontSize: `min(9rem, 21cqi, ${168 / amount.length}cqi)` }}
             >
@@ -225,8 +231,12 @@ export function MonthHero({
           </div>
           <figcaption className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-callout">
             {lastIndex >= 0 && pace > 0 && (
-              <Legend mark={<i className="w-3.5 border-t-2 border-dashed border-pace" />} name={`Ritmo de ${formatCLP(pace)} al día`}>
-                {diff === 0 ? "Vas justo" : `${closed ? "Cerraste" : "Vas"} ${formatCLP(Math.abs(diff))} ${diff > 0 ? "sobre" : "bajo"}`}
+              <Legend mark={<i className="w-3.5 border-t-2 border-dashed border-pace" />} name={closed ? "Ritmo del período" : `Ritmo de ${formatCLP(pace)} al día`}>
+                {closed
+                  ? `${formatCLP(pace)} al día`
+                  : diff === 0
+                    ? "Vas justo"
+                    : `Vas ${formatCLP(Math.abs(diff))} ${diff > 0 ? "sobre" : "bajo"}`}
               </Legend>
             )}
             {!closed && allowance > 0 && (

@@ -11,10 +11,11 @@ para consultar la caja actual. Mantén los tres conceptos separados aun cuando l
   y la billetera, en ese orden en móvil y en columnas en escritorio.
 - En el gráfico, el azul claro es lo gastado, el blanco el día elegido y el verde lo que se puede
   gastar por día, contando hoy. La línea punteada reparte la base del período en partes iguales.
-  Las [reglas](../../lib/month-bars.ts) dejan fuera los pagos que saldan recurrentes o cuotas. Una
+  Las [reglas](../../lib/month-bars.ts) dejan fuera los pagos que saldan recurrentes o cuotas, los gastos sin categoría y las categorías
+  con el ritmo apagado. Si un día solo tiene de esos, el gráfico lo dice. Una
   compra fuera de lo común se corta con una marca y su monto exacto aparece al elegir el día.
 - El día se elige con el mouse, el dedo o las flechas del teclado. Al pasar por un día anterior la
-  cifra dice cuánto quedaba al cerrarlo.
+  cifra dice cuánto se gastó en él.
 - En una lista, alinea los montos a la derecha y usa el espacio entre filas para agrupar.
   Conserva las acciones en su sección. Un aviso de categoría lleva a esa categoría.
 - «Por revisar» va bajo la franja y reúne el exceso del mes y los topes superados, cada uno en su fila y sin

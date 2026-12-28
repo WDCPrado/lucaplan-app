@@ -23,7 +23,7 @@ export function monthBars({
   lastIndex: number
   daysLeft: number
 }) {
-  const { cumulative, diff } = spendPace(daily, Math.max(0, budget), lastIndex)
+  const { diff } = spendPace(daily, Math.max(0, budget), lastIndex)
   const allowance = dailyAllowance(available, daysLeft)
   const pace = budget > 0 && daily.length > 0 ? Math.round(budget / daily.length) : 0
   const bars = daily.map((amount, i) =>
@@ -36,6 +36,5 @@ export function monthBars({
     pace,
     diff,
     top,
-    remainingAfter: (index: number) => budget - cumulative[index + 1],
   }
 }

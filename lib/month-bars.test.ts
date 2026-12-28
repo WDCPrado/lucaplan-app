@@ -10,7 +10,6 @@ type Salida = {
   pace: number
   diff: number
   top: number
-  quedaba: number[]
 }
 
 function restriccionesBarras(e: Entrada, s: Salida): string[] {
@@ -36,17 +35,13 @@ function restriccionesBarras(e: Entrada, s: Salida): string[] {
   if (e.budget > 0 && 2 * Math.abs(s.pace * n - e.budget) > n) errores.push("el ritmo reparte el total en partes iguales")
   if (e.budget <= 0 && s.pace !== 0) errores.push("sin base no hay ritmo")
   if (s.pace > s.top) errores.push("la línea de ritmo cabe en el gráfico")
-  s.quedaba.forEach((queda, i) => {
-    const antes = i === 0 ? e.budget : s.quedaba[i - 1]
-    if (antes - queda !== e.daily[i]) errores.push(`día ${i + 1}: lo que quedaba baja lo gastado ese día`)
-  })
+  const gastado = e.daily.slice(0, e.lastIndex + 1).reduce((a, b) => a + b, 0)
+  const ideal = e.daily.length > 0 ? (Math.max(0, e.budget) * (e.lastIndex + 1)) / n : 0
+  if (Math.abs(s.diff - (gastado - ideal)) > 0.5) errores.push("la diferencia compara lo gastado con el ritmo a la fecha")
   return errores
 }
 
-const salidaDe = (e: Entrada): Salida => {
-  const { remainingAfter, ...real } = monthBars(e)
-  return { ...real, quedaba: Array.from({ length: e.lastIndex + 1 }, (_, i) => remainingAfter(i)) }
-}
+const salidaDe = (e: Entrada): Salida => monthBars(e)
 
 const ejemplo: Entrada = { daily: [300, 0, 100, 0], budget: 1000, available: 600, lastIndex: 2, daysLeft: 2 }
 
@@ -62,7 +57,6 @@ test("Modelo · cada día muestra lo gastado o la cuota que queda y el ritmo rep
     pace: 250,
     diff: -350,
     top: 300,
-    quedaba: [700, 700, 600],
   }
   if (!isDeepStrictEqual(restriccionesBarras(ejemplo, aMano), [])) throw new Error("El modelo rechaza la solución resuelta a mano")
   const sinHoy = { ...aMano, allowance: 600, top: 600, bars: aMano.bars.map((b) => (b.spent ? b : { ...b, amount: 600 })) }

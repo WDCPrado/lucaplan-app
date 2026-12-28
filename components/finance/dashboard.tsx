@@ -178,6 +178,11 @@ export function Dashboard({
   const [budgetLimitOpen, setBudgetLimitOpen] = useState(false)
   // Plan del mes (ingresos + presupuesto): decisiones ocasionales, fuera del flujo diario.
   const [planOpen, setPlanOpen] = useState(false)
+  const [planIncome, setPlanIncome] = useState(false)
+  const openPlan = (income: boolean) => {
+    setPlanIncome(income)
+    setPlanOpen(true)
+  }
 
   // "Mes en curso" según el modo (en modo tarjeta, el 28/09 ya es octubre) y el calendario del
   // usuario, no el de UTC (ver APP_TZ). Lo resuelve el servidor en `cycle.current`.
@@ -436,14 +441,14 @@ export function Dashboard({
         daysLeft={daysLeft}
         selectedDay={selectedDay}
         onSelectDay={(day) => day !== selectedDay && selectDay(day)}
-        onOpenPlan={() => setPlanOpen(true)}
+        onOpenPlan={() => openPlan(false)}
       />
       <div className="page-container @container/home">
         <ReviewSection
           monthOverspend={budget.monthOverspend}
           capsOverspend={budget.capsOverspend}
           categories={budget.categories}
-          onOpenPlan={() => setPlanOpen(true)}
+          onOpenPlan={() => openPlan(false)}
           onOpenCategory={openCategory}
         />
         <div className="grid grid-cols-1 gap-x-[5%] gap-y-8 pt-5 @min-[50rem]/home:grid-cols-[minmax(0,1fr)_20rem] @min-[72rem]/home:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_21rem] @min-[72rem]/home:gap-x-12">
@@ -639,7 +644,7 @@ export function Dashboard({
                   income={budget.income}
                   progress={budget.incomeProgress}
                   periodName={monthName(period.month).toLowerCase()}
-                  onClick={() => setPlanOpen(true)}
+                  onClick={() => openPlan(true)}
                 />
               </div>
               {accounts.length > 0 ? (
@@ -683,6 +688,7 @@ export function Dashboard({
       {!planOpen && budgetEditor}
       <PlanSheet
         open={planOpen}
+        showIncome={planIncome}
         closed={closed}
         planSummary={planSummary}
         onOpenChange={setPlanOpen}

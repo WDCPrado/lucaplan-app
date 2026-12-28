@@ -46,6 +46,7 @@ export function PlanSheet({
   closed,
   planSummary,
   open,
+  showIncome = false,
   onOpenChange,
   period,
   cycleRange,
@@ -67,6 +68,7 @@ export function PlanSheet({
   closed: boolean
   planSummary: ReactNode
   open: boolean
+  showIncome?: boolean
   onOpenChange: (o: boolean) => void
   period: { year: number; month: number; mode: PeriodMode }
   cycleRange?: { start: string; end: string }
@@ -224,131 +226,21 @@ export function PlanSheet({
               tone: left < 0 ? "alert" : "remaining",
               note: `Repartiste ${formatCLP(assigned)} de ${formatCLP(globalLimit ?? 0)}`,
               children: (
-                <ProgressBar spending value={assigned} max={globalLimit ?? 0} label="Repartido del tope de gasto" />
+                <ProgressBar value={assigned} max={globalLimit ?? 0} label="Repartido del tope de gasto" />
               ),
             }
       }
     >
       <div className="flex min-w-0 flex-col gap-7">
         {closed && <section>{planSummary}</section>}
-        {expenseCategories.length > 0 && (
-          <section>
-            <h3 className="text-title font-semibold">Topes por categoría</h3>
-            <form
-              id="plan-limits"
-              noValidate
-              onSubmit={(event) => {
-                event.preventDefault()
-                void saveLimits()
-              }}
-            >
-              <ul className="mt-1">
-                {expenseCategories.map((c) => (
-                  <LimitRow
-                    key={c.id}
-                    category={c}
-                    value={draftOf(c)}
-                    error={errors[c.id]}
-                    active={activeId === c.id}
-                    disabled={savingLimits}
-                    onFocus={() => setActiveId(c.id)}
-                    onChange={(value) => {
-                      setDrafts((d) => ({ ...d, [c.id]: value }))
-                      setErrors((current) =>
-                        Object.fromEntries(Object.entries(current).filter(([id]) => id !== c.id))
-                      )
-                    }}
-                  />
-                ))}
-              </ul>
-            </form>
-          </section>
-        )}
-        <ModalSection
-          title={`Tope de gasto del ${periodNoun}`}
-          footer={
-            previousMonthDebt > 0 && (
-              <p>
-                En {previousPeriod}, los gastos superaron los ingresos en{" "}
-                <span className="tabular font-semibold text-foreground">
-                  {formatMoney(previousMonthDebt, "CLP")}
-                </span>.{" "}
-                {toAllocate > 0 ? (
-                  <>
-                    Quedan{" "}
-                    <span className="tabular font-semibold text-foreground">
-                      {formatMoney(toAllocate, "CLP")}
-                    </span>{" "}
-                    para repartir este {periodNoun}.
-                  </>
-                ) : (
-                  <>
-                    No queda ingreso por repartir este {periodNoun}.
-                  </>
-                )}
-              </p>
-            )
-          }
-        >
-          {globalLimit === null ? (
-            <button
-              type="button"
-              onClick={onEditBudget}
-              className="press flex min-h-11 w-full items-center justify-between gap-3 px-4 py-3 text-left text-ink-2"
-            >
-              <span className="min-w-0">
-                <span className="block text-body text-primary">
-                  Definir presupuesto del {periodNoun}
-                </span>
-                <span className="block text-caption text-ink-3">
-                  Fija un límite global para repartir entre categorías
-                </span>
-              </span>
-              <Plus className="size-5 shrink-0 text-primary" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={onEditBudget}
-              aria-label={`Editar presupuesto del ${periodNoun}`}
-              className="press flex min-h-11 w-full items-center gap-3 px-4 py-3 text-left"
-            >
-              <span className="min-w-0 flex-1">
-                <span className="block text-title font-semibold whitespace-nowrap">
-                  {formatCLP(globalLimit)}
-                </span>
-                <span className="mt-0.5 block text-caption text-ink-3">
-                  {globalLimitFollowsIncome ? "Sigue a tus ingresos" : "Fijado por ti"}
-                </span>
-              </span>
-              <ChevronRight
-                aria-hidden
-                className="size-4 shrink-0 text-ink-3"
-              />
-            </button>
-          )}
-          {suggest && (
-            <button
-             
-              type="button"
-              onClick={applySuggested}
-              disabled={applying}
-              className="press min-h-11 px-4 text-left text-callout font-semibold text-primary disabled:opacity-45"
-            >
-              {applying ? "Actualizando…" : `Volver a seguir tus ingresos (${formatCLP(toAllocate)})`}
-            </button>
-          )}
-        </ModalSection>
-
-        <details className="group/income min-w-0">
+        <details open={showIncome} className="group/income min-w-0">
           <summary className="press -mx-3 flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-lg px-3 hover:bg-secondary [&::-webkit-details-marker]:hidden">
             <span className="min-w-0 flex-1">
               <span className="block text-title font-semibold">Ingresos del plan</span>
-              {!closed && incomeProgress && incomeProgress.pending > 0 && (
-                <span className="block text-caption text-ink-2">
-                  Faltan {formatCLP(incomeProgress.pending)} por recibir
-                </span>
-              )}
+              <span className="block text-caption text-ink-2">
+                Programados y otros
+                {!closed && incomeProgress && incomeProgress.pending > 0 && `, faltan ${formatCLP(incomeProgress.pending)}`}
+              </span>
               {income.error && (
                 <span role="alert" className="block text-caption text-destructive">
                   {income.error}
@@ -458,6 +350,114 @@ export function PlanSheet({
             )}
           </div>
         </details>
+        {expenseCategories.length > 0 && (
+          <section>
+            <h3 className="text-title font-semibold">Topes por categoría</h3>
+            <form
+              id="plan-limits"
+              noValidate
+              onSubmit={(event) => {
+                event.preventDefault()
+                void saveLimits()
+              }}
+            >
+              <ul className="mt-1">
+                {expenseCategories.map((c) => (
+                  <LimitRow
+                    key={c.id}
+                    category={c}
+                    value={draftOf(c)}
+                    error={errors[c.id]}
+                    active={activeId === c.id}
+                    disabled={savingLimits}
+                    onFocus={() => setActiveId(c.id)}
+                    onChange={(value) => {
+                      setDrafts((d) => ({ ...d, [c.id]: value }))
+                      setErrors((current) =>
+                        Object.fromEntries(Object.entries(current).filter(([id]) => id !== c.id))
+                      )
+                    }}
+                  />
+                ))}
+              </ul>
+            </form>
+          </section>
+        )}
+        <ModalSection
+          title={`Tope de gasto del ${periodNoun}`}
+          footer={
+            previousMonthDebt > 0 && (
+              <p>
+                En {previousPeriod}, los gastos superaron los ingresos en{" "}
+                <span className="tabular font-semibold text-foreground">
+                  {formatMoney(previousMonthDebt, "CLP")}
+                </span>.{" "}
+                {toAllocate > 0 ? (
+                  <>
+                    Quedan{" "}
+                    <span className="tabular font-semibold text-foreground">
+                      {formatMoney(toAllocate, "CLP")}
+                    </span>{" "}
+                    para repartir este {periodNoun}.
+                  </>
+                ) : (
+                  <>
+                    No queda ingreso por repartir este {periodNoun}.
+                  </>
+                )}
+              </p>
+            )
+          }
+        >
+          {globalLimit === null ? (
+            <button
+              type="button"
+              onClick={onEditBudget}
+              className="press flex min-h-11 w-full items-center justify-between gap-3 px-4 py-3 text-left text-ink-2"
+            >
+              <span className="min-w-0">
+                <span className="block text-body text-primary">
+                  Definir presupuesto del {periodNoun}
+                </span>
+                <span className="block text-caption text-ink-3">
+                  Fija un límite global para repartir entre categorías
+                </span>
+              </span>
+              <Plus className="size-5 shrink-0 text-primary" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onEditBudget}
+              aria-label={`Editar presupuesto del ${periodNoun}`}
+              className="press flex min-h-11 w-full items-center gap-3 px-4 py-3 text-left"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block text-title font-semibold whitespace-nowrap">
+                  {formatCLP(globalLimit)}
+                </span>
+                <span className="mt-0.5 block text-caption text-ink-3">
+                  {globalLimitFollowsIncome ? "Sigue a tus ingresos" : "Fijado por ti"}
+                </span>
+              </span>
+              <ChevronRight
+                aria-hidden
+                className="size-4 shrink-0 text-ink-3"
+              />
+            </button>
+          )}
+          {suggest && (
+            <button
+             
+              type="button"
+              onClick={applySuggested}
+              disabled={applying}
+              className="press min-h-11 px-4 text-left text-callout font-semibold text-primary disabled:opacity-45"
+            >
+              {applying ? "Actualizando…" : `Volver a seguir tus ingresos (${formatCLP(toAllocate)})`}
+            </button>
+          )}
+        </ModalSection>
         <section>
           <div className="mb-2 flex items-baseline justify-between gap-3">
             <h3 className="text-title font-semibold">Período</h3>

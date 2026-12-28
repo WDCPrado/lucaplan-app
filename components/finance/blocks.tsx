@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
 
 import { limitShares } from "@/lib/plan-bars"
+import { spendingColors } from "@/lib/spending-colors"
 import { cn } from "@/lib/utils"
 
 // Piezas de presentación compartidas. Solo dibujan: no piden datos,
@@ -315,7 +316,7 @@ export function ProgressBar({
   className?: string
 }) {
   const { spent, committed: reserved, over } = limitShares(value, committed, max)
-  const t = over ? "alert" : spending ? "default" : tone
+  const t = over ? "alert" : tone
   const ariaMax = Math.max(1, max)
   return (
     <div
@@ -328,13 +329,13 @@ export function ProgressBar({
             "aria-valuemax": ariaMax,
             "aria-valuenow": Math.max(0, Math.min(value, ariaMax)),
           })}
-      className={cn("mx-0.5 flex h-2.5 -skew-x-[14deg] overflow-hidden bg-track", className)}
+      className={cn("mx-0.5 flex h-2.5 -skew-x-[14deg] gap-0.5 overflow-hidden bg-track", className)}
     >
       <i
         style={{ width: spent + "%" }}
-        className={cn("bar-grow block", t === "alert" ? "bg-destructive-bar" : t === "warn" ? "bg-warning-bar" : "bg-bar")}
+        className={cn("bar-grow block", spending ? spendingColors(value, max).bar : t === "alert" ? "bg-destructive-bar" : t === "warn" ? "bg-warning-bar" : "bg-bar")}
       />
-      {reserved > 0 && <i style={{ width: reserved + "%" }} className="bar-grow block bg-committed" />}
+      {reserved > 0 && <i style={{ width: reserved + "%" }} className={cn("bar-grow block bg-committed-bar", spending && "ml-auto origin-right")} />}
     </div>
   )
 }
@@ -361,7 +362,7 @@ export function InstallmentBar({
           key={i}
           className={cn(
             "bar-grow block min-w-0 flex-1 -skew-x-[14deg]",
-            i < paid ? "bg-bar" : i < paid + due ? "bg-committed" : "bg-track"
+            i < paid ? "bg-bar" : i < paid + due ? "bg-committed-bar" : "bg-track"
           )}
           style={{ animationDelay: `${i * 25}ms` }}
         />

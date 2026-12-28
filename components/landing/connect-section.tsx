@@ -96,7 +96,7 @@ export function ConnectSection() {
             por vencer en Android, Windows o iOS 16.4+ con la app en inicio.
           </p>
         </div>
-        <div className="border-l-2 border-primary py-1 pl-5">
+        <div className="rounded-xl bg-secondary p-5">
           <p className={styles.caption}>Ejemplo de notificación</p>
           <p className="mt-2 text-title font-medium">{push?.title}</p>
           <p className="mt-1 text-ink-2">{push?.body}</p>

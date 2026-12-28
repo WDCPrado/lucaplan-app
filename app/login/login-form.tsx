@@ -1,5 +1,6 @@
 "use client"
 
+import { BrandBars } from "@/components/brand-bars"
 import { LogoMark } from "@/components/logo-mark"
 import { useState } from "react"
 import { useAppearance } from "@/components/appearance-provider"
@@ -20,7 +21,7 @@ function ThemeToggle() {
       variant="ghost"
       size="icon"
       aria-label="Cambiar tema"
-      className="absolute top-4 right-4 z-10 size-11 text-ink-2"
+      className="absolute top-[max(1.25rem,env(safe-area-inset-top))] right-5 z-10 size-11 text-ink-2"
       onClick={(event) => toggleTheme(event.currentTarget)}
     >
       <Sun className="size-5 dark:hidden" />
@@ -114,17 +115,17 @@ export function LoginForm({
   const [legal, setLegal] = useState<LegalKey | null>(null)
   const [useDemo, setUseDemo] = useState(!!localDemo)
   return (
-    <main className="relative flex min-h-dvh flex-col items-center bg-background px-4 pt-16 pb-10 md:justify-center md:py-16">
+    <main className="cobalt relative flex min-h-dvh flex-col overflow-hidden bg-background px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-10 text-foreground md:px-[9vw]">
       <ThemeToggle />
 
-      {/* Una columna sobre papel: marca, título, el paso del formulario en su tarjeta y los legales. */}
-      <div className="flex w-full max-w-100 animate-in flex-col duration-300 fade-in-0 slide-in-from-bottom-2 motion-reduce:animate-none">
-        <div className="flex items-center gap-3">
-          <LogoMark />
-          <span className="font-semibold">Luca Plan</span>
-        </div>
+      <BrandBars className="absolute right-[12%] bottom-0 h-40 w-60 md:right-[17%] md:h-[74%] md:w-[32%] [@media(max-height:46rem)]:max-md:hidden" />
+      <div className="flex min-h-11 items-center gap-2.5 text-title font-semibold tracking-tight">
+        <LogoMark />
+        Luca Plan
+      </div>
+      <div className="relative z-1 mt-[9dvh] flex w-full max-w-100 flex-col pb-44 md:my-auto md:pb-0">
 
-        <h1 className="mt-8 text-screen-title font-semibold text-balance">
+        <h1 className="text-[clamp(2.25rem,4.4vw,3.5rem)] leading-[1.04] font-semibold tracking-[-0.035em] text-balance">
           {useDemo
             ? "Entra a la demo"
             : signupOpen
@@ -132,7 +133,7 @@ export function LoginForm({
               : "Entra a tu plan"}
         </h1>
 
-        <div className="mt-4 rounded-xl bg-card p-(--pad-card)">
+        <div className="mt-7">
           {useDemo && localDemo ? (
             <LocalDemoSignIn
               demo={localDemo}
@@ -147,7 +148,7 @@ export function LoginForm({
         </div>
         {LANDING_ONLY && <OpenSourceNotice />}
 
-        <p className="mt-6 text-center text-caption text-ink-3">
+        <p className="mt-6 text-caption text-ink-2">
           Al continuar aceptas los{" "}
           <button
             type="button"

@@ -71,8 +71,8 @@ export const viewport: Viewport = {
   viewportFit: "cover",
   interactiveWidget: "overlays-content",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#F5F7FC" },
-    { media: "(prefers-color-scheme: dark)", color: "#0A1020" },
+    { media: "(prefers-color-scheme: light)", color: "#224ADF" },
+    { media: "(prefers-color-scheme: dark)", color: "#1B315F" },
   ],
 }
 

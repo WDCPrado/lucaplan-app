@@ -1,6 +1,3 @@
-// Datos de ejemplo de la landing, tipados con los DTO reales para que los componentes de la app
-// (AccountCard, MovementRow, SpendPaceChart) los pinten tal cual en el dashboard.
-// Las cifras del plan se derivan de las listas: la landing nunca se contradice entre secciones.
 import type {
   AccountDTO,
   SpendableDTO,

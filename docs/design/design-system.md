@@ -94,9 +94,11 @@ se ejecutan al cambiar el arte, fuera del build de Next.
 
 ## Movimiento y accesibilidad
 
-- La [escena pública](../../components/finance/wallet-scene.tsx) reproduce WebP al desplazarse
-  y responde al mouse con perspectiva. En equipos con ahorro de datos detectado o movimiento
-  reducido queda la imagen inicial. El contenido sigue visible sin animación.
+- La [portada](../../components/landing/hero.tsx) abre con el mes de ejemplo y lo recorre hasta hoy una vez.
+  Se puede repetir o elegir un día. Comparte el [gráfico](../../components/finance/day-bars.tsx) con el Inicio.
+  Con movimiento reducido muestra directamente el día actual.
+- El acceso y el cierre de la portada usan la franja cobalto con las
+  [barras de la marca](../../components/brand-bars.tsx), un botón principal y los demás como enlace o tono.
 - Las demostraciones de la portada usan [datos ficticios](../../components/landing/landing-data.ts).
   Se pueden repetir sin guardar cambios en la cuenta. El resumen de noviembre es el ejemplo resuelto.
 - El [cambio de tema](../../lib/theme-transition.ts) parte del icono pulsado. Con movimiento

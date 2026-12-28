@@ -36,7 +36,7 @@ export function LandingNav({ signupOpen }: { signupOpen: boolean }) {
   return (
     <nav
       aria-label="Principal"
-      className="sticky top-0 z-40 border-b bg-background pt-[env(safe-area-inset-top)]"
+      className="cobalt sticky top-0 z-40 bg-background text-foreground pt-[env(safe-area-inset-top)]"
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
       }}

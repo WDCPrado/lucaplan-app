@@ -296,6 +296,10 @@
   --rule-strong: #96B5FF;
   --ring: #FFFFFF;
   --destructive: #FFD0D3;
+  --destructive-soft: #17319C;
+  --card: #1B39B6;
+  --card-foreground: #FFFFFF;
+  --input: #96B5FF;
   --remaining: #68DFB2;
   --day-spent: #96B5FF;
   --pace: #FFC48A;
@@ -308,22 +312,29 @@
   --accent: #14264C;
   --surface-2: #14264C;
   --surface-3: #101F40;
+  --destructive-soft: #101F40;
+  --card: #14264C;
   --primary-soft: #14264C;
   --border: #35508A;
 }
 .day-bar {
   transform-origin: bottom;
+  transition: height 420ms var(--ease-out), background-color 200ms;
   animation: day-bar 480ms var(--ease-out) both;
   animation-delay: calc(var(--i) * 16ms);
 }
 @keyframes day-bar {
   from { transform: scaleY(0); }
 }
+.brand-bar {
+  transform-origin: bottom;
+  animation: day-bar 800ms var(--ease-out) both;
+}
 .hero-tip {
   transition: left 160ms var(--ease-out), transform 160ms var(--ease-out);
 }
 @media (prefers-reduced-motion: reduce) {
-  .day-bar { animation: none; }
+  .day-bar, .brand-bar { animation: none; transition: none; }
   .hero-tip { transition: none; }
 }
 

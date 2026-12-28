@@ -1,5 +1,6 @@
 import { Plus } from "lucide-react"
 import { COMING_SOON_BANKS } from "@/lib/coming-soon-banks"
+import { BrandBars } from "@/components/brand-bars"
 import { LandingCtas } from "./landing-ctas"
 import styles from "./landing.module.css"
 
@@ -39,6 +40,7 @@ const faqs = [
 
 export function Faq({ signupOpen }: { signupOpen: boolean }) {
   return (
+    <>
     <div className={styles.wrap}>
       <section id="preguntas" className={`${styles.spread} py-16 lg:py-28`}>
         <h2 data-story className={styles.title}>
@@ -61,15 +63,18 @@ export function Faq({ signupOpen }: { signupOpen: boolean }) {
           ))}
         </div>
       </section>
-      <section
-        data-story
-        className={`${styles.section} flex flex-wrap items-center justify-between gap-8`}
-      >
-        <h2 className={styles.title}>
-          {signupOpen ? "Arma tu primer plan" : "Revisa tu plan"}
-        </h2>
-        <LandingCtas signupOpen={signupOpen} closing />
-      </section>
     </div>
+      <section className="cobalt relative overflow-hidden bg-background text-foreground">
+        <div className={`${styles.wrap} relative z-1 pt-16 pb-60 sm:py-24 lg:py-32`}>
+          <h2 className={`${styles.title} max-w-[9ch]`}>
+            {signupOpen ? "Arma tu primer plan" : "Revisa tu plan"}
+          </h2>
+          <div className="mt-8">
+            <LandingCtas signupOpen={signupOpen} />
+          </div>
+        </div>
+        <BrandBars className="absolute right-[8%] bottom-0 h-44 w-64 sm:h-[88%] sm:w-[34%]" />
+      </section>
+    </>
   )
 }

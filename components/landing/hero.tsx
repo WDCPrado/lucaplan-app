@@ -1,29 +1,104 @@
-import { WalletScene } from "@/components/finance/wallet-scene"
+"use client"
+
+import { useEffect, useRef, useState } from "react"
+import { RotateCcw } from "lucide-react"
+import { DayBars, Legend } from "@/components/finance/day-bars"
+import { formatCLP } from "@/lib/finance-format"
+import { monthBars } from "@/lib/month-bars"
 import { LandingCtas } from "./landing-ctas"
+import { pace } from "./landing-data"
 import styles from "./landing.module.css"
 
+const TODAY = pace.lastIndex
+const STEP_MS = 130
+
+function monthAt(index: number) {
+  const spent = pace.spend.slice(0, index + 1).reduce((sum, amount) => sum + amount, 0)
+  const available = pace.limit - spent
+  const daysLeft = pace.days.length - Math.max(0, index)
+  return {
+    available,
+    daysLeft,
+    ...monthBars({ daily: pace.spend, budget: pace.limit, available, lastIndex: index, daysLeft }),
+  }
+}
+
 export function Hero({ signupOpen }: { signupOpen: boolean }) {
+  const [index, setIndex] = useState(TODAY)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const { available, daysLeft, bars, allowance, pace: daily, diff } = monthAt(index)
+
+  function play() {
+    clearTimeout(timer.current)
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return setIndex(TODAY)
+    const step = (day: number) => {
+      setIndex(day)
+      if (day < TODAY) timer.current = setTimeout(() => step(day + 1), day < 0 ? 700 : STEP_MS)
+    }
+    step(-1)
+  }
+  function show(day: number) {
+    clearTimeout(timer.current)
+    setIndex(day)
+  }
+
+  useEffect(() => {
+    timer.current = setTimeout(play, 900)
+    return () => clearTimeout(timer.current)
+  }, [])
+
+  const tip =
+    index < 0 ? "Empieza el mes" : `${index === TODAY ? "Hoy" : `${index + 1} nov`}: ${formatCLP(pace.spend[index])}`
+
   return (
-    <section className={`${styles.wrap} ${styles.hero}`}>
-      <div>
-        <h1 className={styles.headline}>
-          ¿Cuánto te <br />
-          queda para <br />
-          <span className="text-primary">gastar?</span>
-        </h1>
-        <p className={styles.lead}>
-          Luca Plan ordena los avisos de tu banco y descuenta del plan lo que ya
-          gastaste y los pagos que vienen. Sin pedirte claves bancarias.
-        </p>
-        <div className="mt-8">
-          <LandingCtas signupOpen={signupOpen} />
+    <section className="cobalt bg-background text-foreground">
+      <div className={`${styles.wrap} ${styles.hero}`}>
+        <div className="@container min-w-0">
+          <h1 className={styles.headline}>
+            Te quedan
+            <span className="block text-remaining" style={{ fontSize: "min(11rem, 21.5cqi)" }}>
+              {formatCLP(available)}
+            </span>
+            para gastar en {daysLeft} {daysLeft === 1 ? "día" : "días"}
+          </h1>
+          <p className={styles.lead}>
+            Luca Plan ordena los avisos de tu banco y descuenta lo que ya
+            gastaste y los pagos que vienen. Sin pedirte claves bancarias.
+          </p>
+          <div className="mt-7">
+            <LandingCtas signupOpen={signupOpen} />
+          </div>
         </div>
-      </div>
-      <div
-        aria-hidden
-        className="mx-auto aspect-[1.1] w-full max-w-xl min-[54rem]:max-w-none"
-      >
-        <WalletScene />
+        <figure className="min-w-0">
+          <DayBars
+            days={pace.days}
+            bars={bars}
+            top={monthAt(TODAY).top}
+            pace={daily}
+            index={index}
+            lastIndex={TODAY}
+            tip={tip}
+            label="Día del mes de ejemplo"
+            onPreview={(day) => day !== null && show(day)}
+            onSelect={show}
+          />
+          <figcaption className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-callout">
+            <Legend mark={<i className="w-3.5 border-t-2 border-dashed border-pace" />} name={`Ritmo de ${formatCLP(daily)} al día`}>
+              {index < 0 || diff === 0 ? "Vas justo" : `Vas ${formatCLP(Math.abs(diff))} ${diff > 0 ? "sobre" : "bajo"}`}
+            </Legend>
+            <Legend mark={<i className="size-3 rounded-xs bg-remaining" />} name="Puedes gastar">
+              {formatCLP(allowance)} al día
+            </Legend>
+            <button
+              type="button"
+              onClick={play}
+              className="press ml-auto inline-flex min-h-11 items-center gap-2 rounded-md px-3 font-semibold hover:bg-secondary"
+            >
+              <RotateCcw aria-hidden className="size-4" />
+              Repetir ejemplo
+            </button>
+          </figcaption>
+        </figure>
       </div>
     </section>
   )

@@ -78,11 +78,7 @@ export function PasskeySignIn() {
   if (!supported) return null
 
   return (
-    <div className="mt-4 flex flex-col gap-4">
-      <div aria-hidden className="flex items-center gap-3 text-caption text-ink-3">
-        <span className="h-px flex-1 bg-border" />o
-        <span className="h-px flex-1 bg-border" />
-      </div>
+    <div className="mt-3 flex flex-col gap-3">
       {error && (
         <p
           role="alert"
@@ -93,11 +89,11 @@ export function PasskeySignIn() {
       )}
       <Button
         type="button"
-        variant="outline"
+        variant="secondary"
         size="lg"
         disabled={pending}
         aria-busy={pending || undefined}
-        className="w-full"
+        className="h-13 w-full"
         onClick={() => {
           setError(null)
           setPending(true)

@@ -2,7 +2,6 @@
 
 import { useState } from "react"
 import { ListRow, ProgressBar } from "@/components/finance/blocks"
-import { SpendPaceChart } from "@/components/finance/spend-pace-chart"
 import { Segmented } from "@/components/finance/segmented"
 import { formatCLP } from "@/lib/finance-format"
 import { cn } from "@/lib/utils"
@@ -75,13 +74,13 @@ function CategoryRow({ c }: { c: Cat }) {
 
 function MonthSummary() {
   return (
-    <div className={styles.summary}>
+    <div className={`${styles.summary} cobalt rounded-2xl bg-background p-6 text-foreground sm:p-8`}>
       <p className="text-title font-medium">Disponible para gastar</p>
-      <p className="mt-2 text-display leading-none font-semibold tracking-tight whitespace-nowrap text-primary">
+      <p className="mt-2 text-display leading-none font-semibold tracking-tight whitespace-nowrap text-remaining">
         {formatCLP(plan.spendable.amount)}
       </p>
       <p className="mt-3 text-ink-2">
-        Quedan {pace.daysLeft} días para cerrar el mes.
+        Quedan {pace.daysLeft + 1} días, contando hoy.
       </p>
       <dl className="mt-6 tabular-nums">
         {(
@@ -98,17 +97,6 @@ function MonthSummary() {
           </div>
         ))}
       </dl>
-      <div className="mt-7">
-        <p className="text-callout text-ink-2">Ritmo de gasto</p>
-        <SpendPaceChart
-          days={pace.days}
-          spend={pace.spend}
-          limit={pace.limit}
-          income={plan.income}
-          lastIndex={pace.lastIndex}
-          current
-        />
-      </div>
     </div>
   )
 }

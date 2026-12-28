@@ -50,7 +50,7 @@ aviso del banco → Outlook o Gmail → adaptador del banco → movimiento → I
 3. **Un adaptador por banco lee el aviso.** Se enruta por remitente y de cada correo se extrae
    cuánto, cuándo, a qué cuenta o tarjeta y qué efecto tiene. Si falta algo, el correo se omite:
    nunca se adivina. Del correo salen **gastos** y ajustes internos de tarjeta, línea o cuentas propias.
-   En **Cuentas → Traspasos propios** puedes confirmar tus destinos y revisar gastos anteriores.
+   En **Cuentas → Conectar banco → Traspasos propios** puedes confirmar tus destinos y revisar gastos anteriores.
    El comprobante saliente basta para reconocer el traspaso por banco y número de cuenta.
    En **Ingresos** declaras lo que esperas recibir. Los abonos se registran al conciliar la cartola; un reembolso recibido también se puede registrar
    y vincular desde el MCP, sin fijar los saldos.

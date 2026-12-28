@@ -79,8 +79,8 @@ export function MonthHero({
   return (
     <section aria-labelledby="plan-title" className="cobalt bg-background text-foreground">
       <div className="@container/hero mx-auto grid w-full max-w-(--page-max) grid-cols-1 items-end gap-x-[5%] gap-y-5 px-4 pt-3 pb-5 md:px-8 md:pt-6 md:pb-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-        <div className="@container min-w-0">
-          <h2 id="plan-title" className="text-[clamp(1.625rem,3.2vw,2.75rem)] leading-[1.08] font-semibold tracking-[-0.03em]">
+        <div className="@container relative min-w-0">
+          <h2 id="plan-title" className="text-[clamp(1.375rem,6.9vw,1.625rem)] md:text-[clamp(1.625rem,3.2vw,2.75rem)] leading-[1.08] font-semibold tracking-[-0.03em]">
             {label}
             <span
               className={cn(
@@ -93,6 +93,17 @@ export function MonthHero({
             </span>
             {tail}
           </h2>
+          {budget.globalLimit !== null && (
+            <Button
+              variant="link"
+              onClick={onOpenPlan}
+              aria-haspopup="dialog"
+              className="absolute -top-1.5 right-0 min-h-11 gap-1 px-0 text-body underline underline-offset-4 md:top-0"
+            >
+              Ajustar plan
+              <ArrowUpRight aria-hidden />
+            </Button>
+          )}
           {status !== "current" && budget.globalLimit !== null && (
             <p className="mt-3 text-body text-pretty text-ink-2">
               {closedPeriodLine({ period, current, globalLimit: budget.globalLimit, spent: budget.spent })}
@@ -133,15 +144,11 @@ export function MonthHero({
               </div>
             ))}
           </dl>
-          <Button
-            variant={budget.globalLimit === null ? "default" : "link"}
-            onClick={onOpenPlan}
-            aria-haspopup="dialog"
-            className={cn("mt-2 min-h-11", budget.globalLimit !== null && "gap-1 px-0 text-body underline underline-offset-4")}
-          >
-            {budget.globalLimit === null ? `Definir tope de ${monthName(period.month).toLowerCase()}` : "Ajustar plan"}
-            {budget.globalLimit !== null && <ArrowUpRight aria-hidden />}
-          </Button>
+          {budget.globalLimit === null && (
+            <Button onClick={onOpenPlan} aria-haspopup="dialog" className="mt-2 min-h-11">
+              Definir tope de {monthName(period.month).toLowerCase()}
+            </Button>
+          )}
         </div>
 
         <figure className="min-w-0">

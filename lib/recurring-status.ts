@@ -9,7 +9,7 @@ function relativeDay(day: string, today: string): string {
 }
 
 export function shortDay(day: string): string {
-  return new Date(day).toLocaleDateString("es-CL", { day: "numeric", month: "short", timeZone: "UTC" })
+  return new Date(day).toLocaleDateString("es-CL", { day: "numeric", month: "short", timeZone: "UTC" }).replaceAll(" ", "\u00a0")
 }
 
 export function recurringStatusLabel(

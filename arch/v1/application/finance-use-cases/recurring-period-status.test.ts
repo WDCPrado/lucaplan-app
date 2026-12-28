@@ -86,7 +86,10 @@ async function estado(deps: ReturnType<typeof preparar>, hoy = "2026-12-28"): Pr
   const { recurring } = await getPeriodCommitments(deps, "u1", hoy)
   return recurring.r1 ?? { total: 0, paid: 0, nextPending: null, lastCharge: null }
 }
-const texto = (e: Estado, range: PeriodRange, periodo: string) => recurringStatusLabel(e, range, periodo, "2026-12-28")
+const texto = (e: Estado, range: PeriodRange, periodo: string) => {
+  const { paid, text } = recurringStatusLabel(e, range, periodo, "2026-12-28")
+  return { paid, text: text.replaceAll("\u00a0", " ") }
+}
 
 test("Entel cobrado el 5 de diciembre queda pendiente para el 5 de enero en el ciclo del 23 dic al 21 ene", async () => {
   const deps = preparar(ENTEL, "card_cycle")

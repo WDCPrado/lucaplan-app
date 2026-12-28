@@ -294,7 +294,7 @@ function RecurringRow({
             </span>
           ) : (
             status && (
-              <span className="block max-w-24 text-wrap sm:max-w-none">
+              <span className="block max-w-32 text-wrap sm:max-w-none">
                 {status}
               </span>
             )

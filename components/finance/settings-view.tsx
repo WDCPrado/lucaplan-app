@@ -242,6 +242,7 @@ function SignOutRow() {
 const DUE_MAX = 14
 
 function DueReminderSection({ initialDays }: { initialDays: number }) {
+  const router = useRouter()
   const [days, setDays] = useState(initialDays)
   const [pending, setPending] = useState(false)
   // Lo último que confirmó el servidor: si un guardado falla, se vuelve ahí (no al valor inicial).
@@ -267,6 +268,7 @@ function DueReminderSection({ initialDays }: { initialDays: number }) {
       })
       if (!res.ok) throw new Error()
       saved.current = value
+      router.refresh()
     } catch {
       toast.error("No se pudo guardar la anticipación.")
       setDays(saved.current)
@@ -327,7 +329,13 @@ function PaceSection({
 }: {
   initialFrequency: PaceFrequency
 }) {
+  const router = useRouter()
   const [frequency, setFrequency] = useState(initialFrequency)
+  const [received, setReceived] = useState(initialFrequency)
+  if (received !== initialFrequency) {
+    setReceived(initialFrequency)
+    setFrequency(initialFrequency)
+  }
   const [pending, setPending] = useState(false)
 
   async function change(next: PaceFrequency) {
@@ -343,6 +351,7 @@ function PaceSection({
         body: JSON.stringify({ frequency: next }),
       })
       if (!res.ok) throw new Error()
+      router.refresh()
     } catch {
       toast.error("No se pudo guardar la frecuencia.")
       setFrequency(prev)
@@ -371,6 +380,7 @@ function BudgetAlertsSection({
 }: {
   initialAlerts: BudgetAlert[]
 }) {
+  const router = useRouter()
   const [alerts, setAlerts] = useState(initialAlerts)
   const [pending, setPending] = useState<number | null>(null)
 
@@ -413,6 +423,7 @@ function BudgetAlertsSection({
       setPending(null)
     }
     if (error) toast.error(error)
+    else router.refresh()
   }
 
   return (

@@ -16,7 +16,6 @@ import { MonthHero } from "./month-hero"
 import { PeriodSummary } from "./month-status"
 import { ReviewSection } from "./review-section"
 import { PlanSheet } from "./plan-sheet"
-import { OwnTransfersEntry } from "./own-transfers/own-transfers-entry"
 import { AccountWallet } from "./account-wallet"
 import { MovementRow } from "./movement-row"
 import { CategoryIcon } from "./category-icons"
@@ -636,6 +635,7 @@ export function Dashboard({
                 <SyncBancoChileButton
                   outlookResult={onboarding ? null : outlookResult}
                   outlookReason={outlookReason}
+                  pendingTransfers={pendingTransfers}
                 />
               }
             >
@@ -660,7 +660,6 @@ export function Dashboard({
                   Conecta el correo de tu banco para ver aquí tus cuentas y movimientos.
                 </p>
               )}
-              <OwnTransfersEntry pending={pendingTransfers} />
             </DashboardSection>
           </div>
         </div>

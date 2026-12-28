@@ -59,7 +59,6 @@ const errorMessage = (error: unknown) =>
     : "No se pudo guardar. Intenta nuevamente."
 type Act = (action: OwnTransferAction) => Promise<boolean>
 
-/** Permanece en Cuentas; las otras entradas comparten las actualizaciones al guardar o conectar. */
 export function OwnTransfersEntry({
   accountId,
   pending = 0,

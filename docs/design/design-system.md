@@ -18,7 +18,7 @@ para consultar la caja actual. Mantén los tres conceptos separados aun cuando l
   parte a la izquierda en verde, amarillo o rojo según el tercio del tope que lleva; lo libre queda al medio y lo
   comprometido, en naranjo, al final. En las cuotas hay un tramo por cuota: pagadas en
   tinta y las que toca pagar en naranjo.
-- La barra superior lleva la marca, el período, Buscar y el cambio de tema. En escritorio suma las secciones y la
+- La barra superior lleva la marca, el período y Buscar. En escritorio suma el cambio de tema, las secciones y la
   cuenta. En el teléfono las secciones flotan abajo y la cuenta está en Ajustes.
 - El día se elige con el mouse, el dedo o las flechas del teclado. Al pasar por un día anterior la
   cifra dice cuánto se gastó en él dentro del ritmo.

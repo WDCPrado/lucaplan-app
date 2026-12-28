@@ -425,7 +425,6 @@ function Chrome({
               </div>
             </div>
             {search && <SearchLink />}
-            <ThemeButton />
           </div>
       <main className="min-w-0 flex-1 bg-background pb-[calc(6.5rem+var(--tab-bar-inset))] md:pb-0">
         {children}

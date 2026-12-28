@@ -15,7 +15,7 @@ export function AgentSection({ origin }: { origin: string }) {
     },
     {
       name: "ChatGPT",
-      step: "En modo desarrollador, agrega un servidor MCP con esta dirección y autenticación OAuth.",
+      step: "En modo desarrollador, agrega un servidor MCP con esta dirección y OAuth. Instálalo y elígelo con @ en el chat.",
       copy: url,
     },
     {
@@ -32,8 +32,8 @@ export function AgentSection({ origin }: { origin: string }) {
             <h2 className={styles.title}>Conecta tu agente y pregúntale por tu plata</h2>
             <p className={styles.lead}>
               Luca Plan se conecta por MCP a Claude, ChatGPT y otros asistentes.
-              Consultan tu plan y hacen cambios por ti, con los permisos que tú
-              elijas y que puedes quitar cuando quieras.
+              Consultan tu plan y hacen cambios por ti, con tu
+              autorización, que puedes quitar cuando quieras.
             </p>
           </div>
           <AgentChat />

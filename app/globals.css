@@ -360,11 +360,19 @@
   vertical-align: text-bottom;
   background: currentColor;
 }
+.bar-grow {
+  transform-origin: left;
+  transition: width 420ms var(--ease-out);
+  animation: bar-grow 520ms var(--ease-out) both;
+}
+@keyframes bar-grow {
+  from { scale: 0 1; }
+}
 .hero-tip {
   transition: left 160ms var(--ease-out), transform 160ms var(--ease-out);
 }
 @media (prefers-reduced-motion: reduce) {
-  .landing-row, .landing-screen, .landing-bubble { animation: none; }
+  .bar-grow, .landing-row, .landing-screen, .landing-bubble { animation: none; }
   .day-bar, .brand-bar { animation: none; transition: none; }
   .hero-tip { transition: none; }
 }

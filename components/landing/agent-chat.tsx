@@ -87,6 +87,7 @@ export function AgentChat() {
   const [chat, setChat] = useState(CHATS[0])
   const [phase, setPhase] = useState<Phase>("done")
   const [count, setCount] = useState(0)
+  const touched = useRef(false)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   function play(next: Chat) {
@@ -110,7 +111,13 @@ export function AgentChat() {
     })
   }
   useEffect(() => () => clearTimeout(timer.current), [])
-  const panel = useFirstView<HTMLDivElement>(() => play(CHATS[0]))
+  const panel = useFirstView<HTMLDivElement>(() => {
+    if (!touched.current) play(CHATS[0])
+  })
+  function choose(next: Chat) {
+    touched.current = true
+    play(next)
+  }
 
   const sent = phase !== "typing"
   const answered = phase === "answering" || phase === "done"
@@ -125,7 +132,7 @@ export function AgentChat() {
             value={host}
             onChange={(value) => {
               setHost(value)
-              play(chat)
+              choose(chat)
             }}
             options={[
               { value: "claude", label: "Claude" },
@@ -135,11 +142,11 @@ export function AgentChat() {
           />
           <span className="text-callout text-ink-3">Ejemplo</span>
         </div>
-        <div className="sr-only">
+        <div aria-live="polite" className="sr-only">
           <p>Tú: {chat.question}</p>
           <p>{name}: {chat.answer}</p>
         </div>
-        <div aria-hidden className="flex h-[25rem] flex-col justify-end gap-4 overflow-hidden px-4 py-5 sm:px-5">
+        <div aria-hidden className="flex h-[29rem] flex-col justify-end gap-4 overflow-hidden px-4 py-5 sm:h-[25rem] sm:px-5">
           {sent && (
             <p className="landing-bubble ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-primary-foreground">
               {chat.question}
@@ -184,7 +191,7 @@ export function AgentChat() {
             key={c.id}
             type="button"
             aria-pressed={c.id === chat.id}
-            onClick={() => play(c)}
+            onClick={() => choose(c)}
             className="press min-h-11 rounded-lg bg-secondary px-4 py-2 text-left text-callout font-semibold hover:bg-surface-3 aria-pressed:bg-foreground aria-pressed:text-hero-ink"
           >
             {c.question}

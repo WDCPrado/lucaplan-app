@@ -73,7 +73,7 @@ export function Faq({ signupOpen }: { signupOpen: boolean }) {
             <LandingCtas signupOpen={signupOpen} />
           </div>
         </div>
-        <BrandBars className="absolute right-[8%] bottom-0 h-44 w-64 sm:h-[88%] sm:w-[34%]" />
+        <BrandBars className="absolute right-16 bottom-0 h-44 w-56 sm:right-[14%] sm:h-[88%] sm:w-[30%]" />
       </section>
     </>
   )

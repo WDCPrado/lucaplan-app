@@ -183,7 +183,8 @@ test("El disponible de la portada coincide con la curva y la cuarta cuota sigue 
   )
   const item = installments[0]
   assert.equal(item.outstanding, item.monthly * 9)
-  assert.equal(item.progress, 25)
+  assert.equal(item.paidCount, 3)
+  assert.equal(item.total - item.paidCount, 9)
 })
 
 test("La misma tarjeta conserva su fondo delante y detrás de la billetera", async () => {

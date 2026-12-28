@@ -11,7 +11,7 @@ import {
   IconTile,
   KeyLine,
   ListRow,
-  ProgressBar,
+  InstallmentBar,
   SectionAction,
   SectionCard,
 } from "./blocks"
@@ -215,11 +215,11 @@ function PlanRow({
                 <span className="sr-only"> cuotas pagadas</span>
               </span>
               {p.installmentsCount > 0 && (
-                <ProgressBar
-                  className="max-w-28 flex-1"
-                  value={p.settledCount}
-                  max={p.installmentsCount}
-                  decorative
+                <InstallmentBar
+                  className="max-w-44 flex-1"
+                  paid={p.settledCount}
+                  due={p.projected || monthPaid ? 0 : Math.max(1, overdue)}
+                  total={p.installmentsCount}
                   label={`Cuotas pagadas de ${p.description}`}
                 />
               )}

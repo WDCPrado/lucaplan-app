@@ -17,7 +17,7 @@ export function AccountActivity({
   accountId: string
   transactions: TransactionDTO[]
   periodName: string
-  onOpenTx: (tx: TransactionDTO) => void
+  onOpenTx?: (tx: TransactionDTO) => void
 }) {
   const [picked, setPicked] = useState<string | null>(null)
   const { total, unconverted, groups } = accountCharges(transactions, accountId)

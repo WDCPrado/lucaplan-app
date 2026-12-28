@@ -11,7 +11,7 @@ type Layout = {
   moreMovements: boolean
 }
 
-const order = ["movimientos", "presupuestos", "cuentas"]
+const order = ["presupuestos", "movimientos", "cuentas"]
 
 function restriccionesLayout(expectedOrder: string[], layout: Layout): string[] {
   const errors: string[] = []
@@ -24,7 +24,7 @@ function restriccionesLayout(expectedOrder: string[], layout: Layout): string[] 
 }
 
 test("Modelo · solo las categorías sin tope parten cerradas y el orden cambia solo en móvil", () => {
-  const factible = { mobile: ["movimientos", "presupuestos", "cuentas"], allCategories: true, onlyUncappedClosed: true, desktopPreserved: true, moreMovements: true }
+  const factible = { mobile: ["presupuestos", "movimientos", "cuentas"], allCategories: true, onlyUncappedClosed: true, desktopPreserved: true, moreMovements: true }
   if (!isDeepStrictEqual(restriccionesLayout(order, factible), [])) throw new Error("El modelo rechaza el orden acordado")
   const anterior = { ...factible, mobile: ["cuentas", "movimientos", "presupuestos"], allCategories: false }
   if (!isDeepStrictEqual(restriccionesLayout(order, anterior), ["orden móvil", "categorías ocultas"])) throw new Error("El modelo acepta categorías ausentes")
@@ -32,8 +32,8 @@ test("Modelo · solo las categorías sin tope parten cerradas y el orden cambia 
 })
 
 function readLayout(dashboard: string): Layout {
-  const categorias = dashboard.slice(dashboard.indexOf('id="presupuestos"'), dashboard.indexOf('id="cuentas"'))
-  const movimientos = dashboard.slice(dashboard.indexOf('id="movimientos"'), dashboard.indexOf('id="presupuestos"'))
+  const categorias = dashboard.slice(dashboard.indexOf('id="presupuestos"'), dashboard.indexOf('id="movimientos"'))
+  const movimientos = dashboard.slice(dashboard.indexOf('id="movimientos"'), dashboard.indexOf('id="cuentas"'))
   const [conTope, sinTope = "", ...otrosGrupos] = categorias.split("<details")
   return {
     mobile: [...dashboard.matchAll(/id="(presupuestos|movimientos|cuentas)"/g)].map((m) => m[1]),
@@ -48,7 +48,7 @@ function readLayout(dashboard: string): Layout {
   }
 }
 
-test("Inicio conserva las columnas de escritorio y muestra los movimientos del día, las categorías y las cuentas en ese orden en móvil", () => {
+test("Inicio conserva las columnas de escritorio y muestra las categorías, los movimientos del día y las cuentas en ese orden en móvil", () => {
   const dashboard = readFileSync(new URL("../components/finance/dashboard.tsx", import.meta.url), "utf8")
   const real = readLayout(dashboard)
   assert.deepEqual(restriccionesLayout(order, real), [])

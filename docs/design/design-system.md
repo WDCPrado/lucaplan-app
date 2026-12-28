@@ -7,13 +7,16 @@ qué día se gastó y cuánto se puede gastar en cada día que falta. El saldo d
 para consultar la caja actual. Mantén los tres conceptos separados aun cuando los montos coincidan.
 
 - El Inicio abre con la [franja cobalto](../../components/finance/month-hero.tsx): el disponible, los
-  totales del plan y una barra por día. Debajo van los movimientos del día elegido, las categorías
+  totales del plan y una barra por día. Debajo van las categorías, los movimientos del día elegido
   y la billetera, en ese orden en móvil y en columnas en escritorio.
 - En el gráfico, el azul claro es lo gastado, el blanco el día elegido y el verde lo que se puede
   gastar por día, contando hoy. La línea punteada reparte la base del período en partes iguales.
   Las [reglas](../../lib/month-bars.ts) dejan fuera los pagos que saldan recurrentes o cuotas, los gastos sin categoría y las categorías
   con el ritmo apagado. La cifra lo aclara con «dentro del ritmo». Una
   compra fuera de lo común se corta con una marca y su monto exacto aparece al elegir el día.
+- Las barras de tope y de cuotas son rectas e inclinadas, como la marca. En un tope, lo gastado va en tinta y lo
+  comprometido lo sigue en naranjo; pasado el tope se vuelve roja. En las cuotas hay un tramo por cuota: pagadas en
+  tinta y las que toca pagar en naranjo.
 - El día se elige con el mouse, el dedo o las flechas del teclado. Al pasar por un día anterior la
   cifra dice cuánto se gastó en él dentro del ritmo.
 - En una lista, alinea los montos a la derecha y usa el espacio entre filas para agrupar.

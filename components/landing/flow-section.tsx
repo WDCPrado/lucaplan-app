@@ -35,12 +35,12 @@ export function FlowSection() {
       <div className="max-w-3xl">
         <h2 className={styles.title}>Compras, y tu plan se actualiza solo</h2>
         <p className={styles.lead}>
-          Tu banco te avisa por correo. Luca Plan lee ese aviso, reconoce el
-          comercio, le pone categoría y te dice cuánto te queda.
+          Tu banco te avisa por correo. Luca Plan lee ese aviso, registra la
+          compra, le sugiere una categoría y te dice cuánto te queda.
         </p>
       </div>
-      <div ref={scene} className="mt-10 grid items-center gap-10 lg:mt-14 lg:grid-cols-2 lg:gap-16">
-        <div>
+      <div ref={scene} className="mt-10 grid grid-cols-1 gap-10 md:grid-cols-2 md:items-center md:gap-8 lg:mt-14 lg:gap-16">
+        <div className="min-w-0">
           <h3 className="text-title font-semibold">Lo que manda tu banco</h3>
           <ul className="mt-4 grid gap-2.5">
             {rawToCategorized.map(({ raw, tx }, i) => {
@@ -49,7 +49,7 @@ export function FlowSection() {
                 <li
                   key={tx.id}
                   className={cn(
-                    "flex min-h-16 items-center gap-3 rounded-xl px-4 py-2.5 transition-[background-color,transform] duration-500 motion-reduce:transition-none",
+                    "flex min-h-16 min-w-0 items-center gap-3 rounded-xl px-3 lg:px-4 py-2.5 transition-[background-color,transform] duration-500 motion-reduce:transition-none",
                     i === done ? "translate-x-3 bg-primary-soft" : "bg-secondary"
                   )}
                 >
@@ -76,10 +76,10 @@ export function FlowSection() {
             Repetir
           </button>
         </div>
-        <div>
+        <div className="min-w-0">
           <h3 className="mx-auto mb-4 max-w-96 text-title font-semibold">Lo que ves en Luca Plan</h3>
           <Phone
-            className="h-[33rem]"
+            className="min-h-[33rem]"
             header={
               <PhoneFigure
                 label="Te quedan"
@@ -94,7 +94,7 @@ export function FlowSection() {
                 .reverse()
                 .map(({ tx }) => (
                   <li key={tx.id} className="landing-row">
-                    <MovementRowStatic tx={tx} />
+                    <MovementRow tx={tx} className="-mx-2 w-[calc(100%+1rem)] hover:bg-transparent" />
                   </li>
                 ))}
             </ul>
@@ -102,13 +102,5 @@ export function FlowSection() {
         </div>
       </div>
     </section>
-  )
-}
-
-function MovementRowStatic({ tx }: { tx: (typeof rawToCategorized)[number]["tx"] }) {
-  return (
-    <div inert className="-mx-2">
-      <MovementRow tx={tx} />
-    </div>
   )
 }

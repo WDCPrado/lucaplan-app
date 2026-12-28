@@ -56,8 +56,8 @@ export const recurring = [
 ] as const
 
 export const installments = [
-  { label: "iPhone 16", meta: "Cuota 4 de 12", monthly: 58000, outstanding: 522000, progress: 25, paid: false },
-  { label: "Notebook Lenovo", meta: "Cuota 6 de 6", monthly: 45000, outstanding: 0, progress: 100, paid: true },
+  { label: "iPhone 16", meta: "Cuota 4 de 12", monthly: 58000, outstanding: 522000, paidCount: 3, total: 12, paid: false },
+  { label: "Notebook Lenovo", meta: "Cuota 6 de 6", monthly: 45000, outstanding: 0, paidCount: 6, total: 6, paid: true },
 ] as const
 
 const recurringPending = recurring.filter((r) => !r.paid).reduce((s, r) => s + r.amount, 0)
@@ -115,13 +115,17 @@ export const pace = {
 export const purchase = tx("h1", "Jumbo Costanera Center", 48230, ["Supermercado", "ShoppingCart"])
 export const topUp = tx("h3", "Carga Bip!", 10000, ["Transporte", "Bus"])
 
-export const rawToCategorized: { raw: string; tx: TransactionDTO }[] = [
-  { raw: "Pago:payu *uber eats", tx: tx("ai1", "Uber Eats", 14990, ["Comida", "Utensils"]) },
-  { raw: "Pago:red Movilidad San", tx: tx("ai2", "Red Movilidad", 815, ["Transporte", "Bus"]) },
-  { raw: "Pago:enel Distribucion", tx: tx("ai3", "Enel", 38420, ["Cuentas", "Receipt"]) },
-  { raw: "Pago:cine Hoyts La Reina", tx: tx("ai4", "Cine Hoyts", 11800, ["Ocio", "Film"]) },
-  { raw: "COMPRA JUMBO COSTANERA", tx: purchase },
+const bankNotices: [raw: string, amount: number, category: [name: string, icon: string]][] = [
+  ["Pago:payu *uber eats", 14990, ["Comida", "Utensils"]],
+  ["Pago:red Movilidad San", 815, ["Transporte", "Bus"]],
+  ["Pago:enel Distribucion", 38420, ["Cuentas", "Receipt"]],
+  ["Pago:cine Hoyts La Reina", 11800, ["Ocio", "Film"]],
+  ["Pago:jumbo Costanera", 48230, ["Supermercado", "ShoppingCart"]],
 ]
+export const rawToCategorized = bankNotices.map(([raw, amount, category], i) => ({
+  raw,
+  tx: tx(`aviso-${i}`, raw, amount, category),
+}))
 
 function account(a: Partial<AccountDTO> & Pick<AccountDTO, "id" | "bankName" | "name" | "accountType" | "buckets">): AccountDTO {
   return {

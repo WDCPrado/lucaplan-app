@@ -4,7 +4,7 @@ import { useState } from "react"
 import { AccountActivity } from "@/components/finance/account-activity"
 import { AccountCard } from "@/components/finance/account-card"
 import { AccountWallet } from "@/components/finance/account-wallet"
-import { ListRow, ProgressBar } from "@/components/finance/blocks"
+import { InstallmentBar, ListRow, ProgressBar } from "@/components/finance/blocks"
 import { DayBars } from "@/components/finance/day-bars"
 import { ResponsiveModal } from "@/components/ui/responsive-modal"
 import { formatCLP } from "@/lib/finance-format"
@@ -149,7 +149,7 @@ function PaymentsScreen() {
             value={formatCLP(p.monthly)}
             valueNote={p.paid ? <span className="text-success">Pagada</span> : `faltan ${formatCLP(p.outstanding)}`}
           />
-          <ProgressBar value={p.progress} max={100} label={`Cuotas pagadas de ${p.label}`} />
+          <InstallmentBar paid={p.paidCount} due={p.paid ? 0 : 1} total={p.total} label={`Cuotas pagadas de ${p.label}`} />
         </div>
       ))}
     </Phone>
@@ -170,7 +170,6 @@ function CardsScreen() {
               accountId={account.id}
               transactions={cardTransactions}
               periodName="noviembre"
-              onOpenTx={() => {}}
             />
           </div>
         </ResponsiveModal>
@@ -204,12 +203,12 @@ export function ShowcaseSection() {
       <div className={`${styles.wrap} py-16 lg:py-28`}>
         <h2 className={`${styles.title} max-w-3xl`}>Mira la app por dentro</h2>
         <p className={styles.lead}>Es un mes de ejemplo. Toca las barras, las tarjetas y la cartola.</p>
-        <div className="mt-8 grid gap-8 lg:mt-14 lg:grid-cols-[1fr_24rem] lg:gap-20">
+        <div className="mt-8 grid grid-cols-1 gap-8 md:grid-cols-[minmax(0,1fr)_21rem] lg:mt-14 lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-20">
           <div className="min-w-0">
             <div
               role="group"
               aria-label="Partes de la app"
-              className="scrollbar-none -mx-[4.5vw] flex gap-2 overflow-x-auto px-[4.5vw] py-1 lg:mx-0 lg:flex-col lg:gap-1 lg:px-0"
+              className="flex flex-wrap gap-2 md:flex-col md:gap-1"
             >
               {FEATURES.map((f) => (
                 <button
@@ -217,7 +216,7 @@ export function ShowcaseSection() {
                   type="button"
                   aria-pressed={f.id === active}
                   onClick={() => setActive(f.id)}
-                  className="press min-h-12 shrink-0 rounded-lg px-4 text-left font-semibold whitespace-nowrap text-ink-2 hover:text-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground lg:min-h-16 lg:w-fit lg:px-5 lg:font-heading lg:text-[2rem] lg:tracking-[-0.03em]"
+                  className="press min-h-11 rounded-lg bg-surface-3 px-3.5 text-left font-semibold whitespace-nowrap text-ink-2 hover:text-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground md:min-h-13 md:w-fit md:bg-transparent md:px-4 md:text-xl lg:min-h-16 lg:w-fit lg:px-5 lg:font-heading lg:text-[2rem] lg:tracking-[-0.03em]"
                 >
                   {f.name}
                 </button>

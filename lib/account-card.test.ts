@@ -26,10 +26,10 @@ const textoDe = (html: string) =>
   html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()
 
 function restriccionesTarjeta(
-  cara: { banco: string; tipo: string; digitos: string | null },
+  cara: { banco: string; tipo: string; digitos: string | null; deCuenta?: boolean },
   texto: string
 ): string[] {
-  const encabezado = `${cara.banco} ${cara.tipo}${cara.digitos ? ` •••• terminación ${cara.digitos}` : ""} `
+  const encabezado = `${cara.banco} ${cara.tipo}${cara.digitos ? (cara.deCuenta ? ` cta. •••• cuenta terminada en ${cara.digitos}` : ` •••• tarjeta terminada en ${cara.digitos}`) : ""} `
   const errores: string[] = []
   if (!`${texto} `.startsWith(encabezado)) errores.push("arriba van el banco, el tipo y los últimos cuatro")
   if (texto.split(cara.tipo).length !== 2) errores.push("el tipo aparece una vez")
@@ -40,7 +40,7 @@ function restriccionesTarjeta(
 
 test("Modelo · la tarjeta identifica la cuenta arriba y deja el cuerpo para el dinero", () => {
   const cara = { banco: "Banco demo", tipo: "Débito", digitos: "8900" }
-  if (!isDeepStrictEqual(restriccionesTarjeta(cara, "Banco demo Débito •••• terminación 8900 Saldo $10"), []))
+  if (!isDeepStrictEqual(restriccionesTarjeta(cara, "Banco demo Débito •••• tarjeta terminada en 8900 Saldo $10"), []))
     throw new Error("El modelo rechaza una tarjeta correcta")
   if (!isDeepStrictEqual(
     restriccionesTarjeta(cara, "Banco demo Saldo $10 •••• 8900 Débito Saldo estimado"),
@@ -73,6 +73,12 @@ test("La tarjeta de crédito conectada muestra su cupo, solo cuatro dígitos y n
   assert.deepEqual(restriccionesTarjeta({ banco: "Banco demo", tipo: "Crédito", digitos: "2120" }, texto), [])
   assert.match(texto, /Cupo disponible \$700\.000/)
   assert.doesNotMatch(texto, /4111/)
+})
+
+test("El número de una cuenta corriente se rotula como cuenta y no como el de su plástico", () => {
+  const card: AccountDTO = { ...account, currency: "CLP", cardLast4: "8900", digitsKind: "account" }
+  const texto = textoDe(renderToStaticMarkup(createElement(AccountCard, { account: card })))
+  assert.deepEqual(restriccionesTarjeta({ banco: "Banco demo", tipo: "Débito", digitos: "8900", deCuenta: true }, texto), [])
 })
 
 test("El desglose del neto en pesos identifica la corriente manual negativa como sobregiro", async () => {

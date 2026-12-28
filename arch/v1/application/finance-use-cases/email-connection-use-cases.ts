@@ -10,7 +10,7 @@
 //
 // Qué es de quién: la autorización, el delta y la suscripción son del BUZÓN; el snapshot, los
 // instrumentos y los mensajes omitidos son del VÍNCULO con cada banco.
-import { accountIdentities, findConflicts, last4Of, sourceForEvent, sourceInstruments } from "./email-source.ts"
+import { accountIdentities, digitsKind, type DigitsKind, findConflicts, last4Of, sourceForEvent, sourceInstruments } from "./email-source.ts"
 import { compareInstrument, possibleCopy, type PriorNotice } from "../../domain/finance/email-source.ts"
 import { Money, type CurrencyCode } from "../../domain/finance/money.ts"
 import { LockBusyError } from "../../../shared/mutex.ts"
@@ -1752,7 +1752,7 @@ export type EmailBankLinkDTO = {
   label: string | null
   pendingSetup: boolean
   skippedCount: number
-  cards: { id: string; accountType: string; last4: string | null; confirmedAt: string | null }[]
+  cards: { id: string; accountType: string; last4: string | null; digitsKind: DigitsKind; confirmedAt: string | null }[]
 }
 
 export type EmailMailboxDTO = {
@@ -1795,11 +1795,12 @@ export async function getEmailConnectionView(
         id: a.id,
         accountType: a.accountType,
         last4: last4Of(a),
+        digitsKind: digitsKind({ ...a, provider: link.bankProvider }),
         confirmedAt: buckets
           .filter(b => b.accountId === a.id)
           .flatMap(b => (b.reconciledAt ?? link.lastBalanceReconciledAt)?.toISOString() ?? [])
           .sort()[0] ?? null,
-      })),
+      })).sort((a, b) => a.accountType.localeCompare(b.accountType) || (a.last4 ?? "").localeCompare(b.last4 ?? "")),
     }] as const
   })))
   const now = Date.now()

@@ -82,6 +82,7 @@ export function CardFace({
   bankName,
   accountType,
   last4,
+  digitsKind = "card",
   style,
   className,
   children,
@@ -90,6 +91,7 @@ export function CardFace({
   bankName: string
   accountType: string
   last4?: string | null
+  digitsKind?: "card" | "account"
 }) {
   const digits = last4?.slice(-4)
   return (
@@ -110,8 +112,12 @@ export function CardFace({
           {accountTypeLabel(accountType)}
           {digits && (
             <>
-              <span aria-hidden className="ml-1.5 tracking-widest">••••</span>
-              <span className="sr-only"> terminación</span>{" "}
+              <span aria-hidden className="ml-1.5 tracking-wide">
+                {digitsKind === "account" && "cta. "}••••
+              </span>
+              <span className="sr-only">
+                {digitsKind === "account" ? " cuenta terminada en" : " tarjeta terminada en"}
+              </span>{" "}
               <span className="tabular">{digits}</span>
             </>
           )}
@@ -169,6 +175,7 @@ export function AccountCard({
       bankName={account.bankName || account.name}
       accountType={account.accountType}
       last4={account.cardLast4}
+      digitsKind={account.digitsKind}
       className={cn(
         "min-h-44 py-5",
         onClick &&

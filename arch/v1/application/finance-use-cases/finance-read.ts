@@ -67,6 +67,7 @@ import {
   computeSpendable,
   computeGlobalPaceDaily,
 } from "./budget-formulas.ts"
+import { digitsKind, type DigitsKind } from "./email-source.ts"
 import { recurringPeriods, withRecordedPending } from "./recurring-periods.ts"
 import { netBudgetTransactions } from "./net-budget-transactions.ts"
 import { calculateFinancialHealth } from "../../../../lib/financial-health.ts"
@@ -127,6 +128,7 @@ export type AccountDTO = {
   balance: number
   color: string | null
   cardLast4: string | null
+  digitsKind?: DigitsKind
   provider: string // "manual" | "bancochile"; las conectadas son de solo lectura (badge)
   connectionMethod?: string | null // "email" (solo conectadas) = saldos ESTIMADOS
   lastSyncedAt: string | null // ISO; última sync del banco conectado (null en cuentas manuales)
@@ -482,6 +484,7 @@ export async function listAccounts(
       balance: a.balance.toMajor(),
       color: a.color,
       cardLast4: a.cardLast4,
+      digitsKind: digitsKind({ ...a, externalRef: (a.externalId ?? "").replace(/\D/g, "") }),
       provider: a.provider,
       connectionMethod: bank?.connectionMethod ?? null,
       lastSyncedAt: bank?.lastSyncedAt?.toISOString() ?? null,

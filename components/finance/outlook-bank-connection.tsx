@@ -92,7 +92,7 @@ export type OutlookBankDTO = {
   pendingSetup: boolean
   skippedCount: number
   instruments?: Instrument[]
-  cards?: { id: string; accountType: string; last4: string | null; confirmedAt: string | null }[]
+  cards?: { id: string; accountType: string; last4: string | null; digitsKind: "card" | "account"; confirmedAt: string | null }[]
   suggestedMailboxId?: string | null
 }
 
@@ -842,7 +842,7 @@ export function OutlookBankConnection({
                 <ul className="mb-3 flex flex-col gap-3">
                   {bank.cards.map((card) => (
                     <li key={card.id} className="flex flex-col gap-1">
-                      <CardFace bankName={bank.bankName} accountType={card.accountType} last4={card.last4} />
+                      <CardFace bankName={bank.bankName} accountType={card.accountType} last4={card.last4} digitsKind={card.digitsKind} />
                       <span className="text-caption text-ink-2">
                         {card.confirmedAt
                           ? `Saldo confirmado al ${new Date(card.confirmedAt).toLocaleDateString("es-CL", { day: "numeric", month: "long", year: "numeric" })}. Desde entonces, estimado.`
@@ -1466,6 +1466,7 @@ export function SnapshotForm({
           bankName={bankName}
           variant="debito"
           typeLabel="Débito"
+          digitsKind={debitOnly && !askAccountNumber ? "card" : "account"}
           movementCount={checking.movementCount}
           onRemove={() => setChecking(null)}
           refValue={checking.ref}
@@ -1814,9 +1815,11 @@ function CandidateCard({
   refLabel,
   refMaxLength,
   askAccountNumber,
+  digitsKind = "card",
   children,
 }: {
   bankName: string
+  digitsKind?: "card" | "account"
   variant: CardVariant
   typeLabel: string
   movementCount?: number
@@ -1850,6 +1853,7 @@ function CandidateCard({
             bankName={bankName}
             accountType={variant === "credito" ? "credit_card" : "checking"}
             last4={refValue}
+            digitsKind={digitsKind}
           />
         </>
       }

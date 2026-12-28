@@ -2,15 +2,16 @@ import { redirect } from "next/navigation"
 import { connection } from "next/server"
 import { isSignupOpen } from "@/arch/v1/infrastructure/auth/login-code"
 import { isInstallationEmpty } from "@/arch/v1/infrastructure/database/prisma/setup-deps"
-import { AccountsSection } from "@/components/landing/accounts-section"
+import { AgentSection } from "@/components/landing/agent-section"
 import { ConnectSection } from "@/components/landing/connect-section"
 import { Faq } from "@/components/landing/faq"
+import { FlowSection } from "@/components/landing/flow-section"
 import { Hero } from "@/components/landing/hero"
 import { LandingFooter } from "@/components/landing/landing-footer"
 import { LandingNav } from "@/components/landing/landing-nav"
 import { OpenSource } from "@/components/landing/open-source"
-import { PlanSection } from "@/components/landing/plan-section"
 import { RevealObserver } from "@/components/landing/reveal-observer"
+import { ShowcaseSection } from "@/components/landing/showcase-section"
 import { Steps } from "@/components/landing/steps"
 
 import styles from "@/components/landing/landing.module.css"
@@ -22,6 +23,9 @@ export default async function Home() {
   // «no vacía»: la landing no cae por esta consulta.
   if (await isInstallationEmpty().catch(() => false)) redirect("/setup")
   const signupOpen = isSignupOpen()
+  const origin = process.env.BETTER_AUTH_URL
+    ? new URL(process.env.BETTER_AUTH_URL).origin
+    : "https://<tu-dominio>"
   return (
     <div className={styles.page}>
       <RevealObserver />
@@ -34,10 +38,11 @@ export default async function Home() {
       <LandingNav signupOpen={signupOpen} />
       <main id="contenido">
         <Hero signupOpen={signupOpen} />
-        <PlanSection />
-        <AccountsSection />
-        <Steps signupOpen={signupOpen} />
+        <FlowSection />
+        <ShowcaseSection />
+        <AgentSection origin={origin} />
         <ConnectSection />
+        <Steps signupOpen={signupOpen} />
         <OpenSource />
         <Faq signupOpen={signupOpen} />
       </main>

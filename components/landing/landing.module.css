@@ -8,6 +8,10 @@
   scroll-margin-top: calc(6rem + env(safe-area-inset-top));
 }
 
+.page :where(section[id]) {
+  scroll-margin-top: calc(4rem + env(safe-area-inset-top));
+}
+
 .page :is(a, button, summary, [tabindex]):focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
@@ -100,14 +104,6 @@
   }
 }
 
-/* El corte queda a la vista mientras se leen los movimientos de noviembre. */
-@media (min-width: 64rem) and (min-height: 47rem) and (prefers-reduced-motion: no-preference) {
-  .summary {
-    position: sticky;
-    top: calc(7rem + env(safe-area-inset-top));
-  }
-}
-
 /* La página ya es legible antes de hidratar y cuando no hay IntersectionObserver. */
 @media (prefers-reduced-motion: no-preference) {
   .page [data-story][data-entered] {
@@ -125,5 +121,11 @@
 @media (prefers-reduced-motion: reduce) {
   .page :is(a, button):active {
     transform: none;
+  }
+}
+
+@media (min-width: 64rem) {
+  .page :where(section[id]) {
+    scroll-margin-top: calc(5rem + env(safe-area-inset-top));
   }
 }

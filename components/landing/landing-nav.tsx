@@ -11,10 +11,10 @@ import styles from "./landing.module.css"
 import { LogoMark } from "@/components/logo-mark"
 
 const links = [
-  ["#plan", "El plan"],
-  ["#empieza", "Cómo empiezas"],
-  ["#conecta", "Conexión"],
-  ["#open-source", "Código abierto"],
+  ["#como-funciona", "Cómo funciona"],
+  ["#plan", "La app"],
+  ["#asistente", "Tu asistente"],
+  ["#conecta", "Seguridad"],
   ["#preguntas", "Preguntas"],
 ] as const
 

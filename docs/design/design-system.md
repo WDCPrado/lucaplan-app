@@ -97,10 +97,12 @@ se ejecutan al cambiar el arte, fuera del build de Next.
 - La [portada](../../components/landing/hero.tsx) abre con el mes de ejemplo y lo recorre hasta hoy una vez.
   Se puede repetir o elegir un día. Comparte el [gráfico](../../components/finance/day-bars.tsx) con el Inicio.
   Con movimiento reducido muestra directamente el día actual.
+- La portada muestra el producto con [datos ficticios](../../components/landing/landing-data.ts): los avisos del
+  banco que se vuelven movimientos, las pantallas de la app en un teléfono y una
+  [conversación](../../components/landing/agent-chat.tsx) con un asistente por MCP. Cada escena corre una vez al verse, se
+  puede repetir y queda resuelta con movimiento reducido. Las respuestas del chat se calculan con las mismas cifras.
 - El acceso y el cierre de la portada usan la franja cobalto con las
   [barras de la marca](../../components/brand-bars.tsx), un botón principal y los demás como enlace o tono.
-- Las demostraciones de la portada usan [datos ficticios](../../components/landing/landing-data.ts).
-  Se pueden repetir sin guardar cambios en la cuenta. El resumen de noviembre es el ejemplo resuelto.
 - El [cambio de tema](../../lib/theme-transition.ts) parte del icono pulsado. Con movimiento
   reducido o sin transiciones de vista se aplica directamente. Las cifras de Inicio se leen
   desde el primer render. Solo los encabezados que aparecen al bajar tienen una entrada breve.

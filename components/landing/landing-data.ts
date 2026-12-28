@@ -48,14 +48,6 @@ export const categories = [
   { name: "Tecnología", limit: 110000, used: 45000, committed: 58000 },
 ] as const
 
-// Ciclo de tarjeta: la misma persona en modo crédito, con sus propios topes heredados.
-export const creditCategories = [
-  { name: "Supermercado", limit: 300000, used: 187600, committed: 0 },
-  { name: "Comida", limit: 120000, used: 131400, committed: 0 },
-  { name: "Ocio", limit: 60000, used: 18990, committed: 9990 },
-  { name: "Tecnología", limit: 70000, used: 0, committed: 58000 },
-] as const
-
 export const recurring = [
   { label: "Arriendo", meta: "Cuentas", amount: 520000, note: "Pagado", paid: true },
   { label: "Plan celular", meta: "Cuentas", amount: 18990, note: "Cobra el 22 nov", paid: false },
@@ -123,7 +115,6 @@ export const pace = {
 export const purchase = tx("h1", "Jumbo Costanera Center", 48230, ["Supermercado", "ShoppingCart"])
 export const topUp = tx("h3", "Carga Bip!", 10000, ["Transporte", "Bus"])
 
-// Glosas crudas del aviso del banco y cómo quedan categorizadas.
 export const rawToCategorized: { raw: string; tx: TransactionDTO }[] = [
   { raw: "Pago:payu *uber eats", tx: tx("ai1", "Uber Eats", 14990, ["Comida", "Utensils"]) },
   { raw: "Pago:red Movilidad San", tx: tx("ai2", "Red Movilidad", 815, ["Transporte", "Bus"]) },
@@ -183,3 +174,13 @@ export const accounts: AccountDTO[] = [
     ],
   }),
 ]
+
+export const cardTransactions: TransactionDTO[] = accounts.flatMap((account, a) =>
+  rawToCategorized.map(({ tx }, i) => ({
+    ...tx,
+    id: `${account.id}-${tx.id}`,
+    accountId: account.id,
+    amount: tx.amount + a * 1200,
+    date: `2026-11-${String(18 - i - a).padStart(2, "0")}T00:00:00.000Z`,
+  }))
+)

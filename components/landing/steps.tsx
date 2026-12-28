@@ -38,7 +38,7 @@ export function Steps({ signupOpen }: { signupOpen: boolean }) {
   ]
 
   return (
-    <section id="empieza" className="bg-secondary">
+    <section id="empieza" className="border-t">
       <div className={`${styles.wrap} py-16 lg:py-28`}>
         <h2 data-story className={styles.title}>
           Tu primer mes en Luca Plan

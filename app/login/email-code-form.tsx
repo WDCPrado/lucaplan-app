@@ -349,7 +349,7 @@ function CodeStep({
           inputMode="numeric"
           autoComplete="one-time-code"
           autoFocus
-          containerClassName="justify-start"
+          containerClassName="w-full"
           value={code}
           onChange={setCode}
           onComplete={(value) => void verify(value)}
@@ -357,22 +357,22 @@ function CodeStep({
           aria-invalid={!!codeError}
           aria-describedby={codeError ? "login-code-error" : undefined}
         >
-          <InputOTPGroup>
+          <InputOTPGroup className="flex-1">
             {[0, 1, 2].map((index) => (
               <InputOTPSlot
                 key={index}
                 index={index}
-                className="h-14 w-11 font-semibold sm:w-12"
+                className="h-14 w-auto flex-1 font-semibold"
               />
             ))}
           </InputOTPGroup>
-          <InputOTPSeparator className="text-ink-3" />
-          <InputOTPGroup>
+          <InputOTPSeparator className="px-2 text-ink-3" />
+          <InputOTPGroup className="flex-1">
             {[3, 4, 5].map((index) => (
               <InputOTPSlot
                 key={index}
                 index={index}
-                className="h-14 w-11 font-semibold sm:w-12"
+                className="h-14 w-auto flex-1 font-semibold"
               />
             ))}
           </InputOTPGroup>

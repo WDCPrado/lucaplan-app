@@ -596,7 +596,7 @@ export const pluginTools = {
   // --- Recurrentes ---
   lucaplan_listar_recurrentes: read(
     "Listar recurrentes",
-    "Úsala para ver gastos e ingresos recurrentes: monto base y rango aceptado, próximo cobro, si el período en curso ya está pagado y si se marcó a mano, y su enlace de pago (url).",
+    "Úsala para ver gastos e ingresos recurrentes: monto base y rango aceptado, próximo cobro, si el período en curso ya está pagado y si se marcó a mano, y su enlace de pago (url). currentPeriodPaid y currentExecution siguen la frecuencia de la recurrente (mes, quincena o año), no el ciclo de tarjeta: para saber qué falta cobrar en un ciclo usa lucaplan_planificar_periodo.",
     empty
   ),
   lucaplan_crear_recurrente: write(

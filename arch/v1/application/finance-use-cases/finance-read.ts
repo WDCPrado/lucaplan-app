@@ -24,6 +24,7 @@ import {
   hasEnded,
   periodKeyFor,
   periodsAround,
+  periodIsWithinValidity,
   matchesTemplateText,
   isPossibleRecurringPayment,
   periodTransactionPaying,
@@ -1200,6 +1201,7 @@ export type RecurringDTO = {
   isActive: boolean
   nextExecution: string // ISO del próximo cobro esperado: lo que el usuario viene a mirar
   possiblePayment?: boolean // cargo reciente que solo puede vincularse con confirmación
+  currentExecution: string | null
   currentPeriodPaid: boolean // el cobro del período en curso ya llegó (transacción confirmed)
   // Ese cobro lo marcó el usuario a mano, no el banco: es lo único que puede deshacerse.
   currentPeriodPaidManually: boolean
@@ -1276,6 +1278,7 @@ export async function listRecurringView(
       hasEnded: hasEnded(t, today),
       isActive: t.isActive,
       nextExecution: next.toISOString(),
+      currentExecution: periodIsWithinValidity(t, thisPeriod) ? thisPeriod.toISOString() : null,
       possiblePayment: !paid &&
         recent.some(tx => isPossibleRecurringPayment(tx, t, periodKey, today)),
       currentPeriodPaid: paid,

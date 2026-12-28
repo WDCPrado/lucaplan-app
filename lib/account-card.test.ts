@@ -22,38 +22,58 @@ const account: AccountDTO = {
   lastSyncedAt: null,
 }
 
-for (const variant of ["tone", "art"] as const) {
-  test(`La tarjeta ${variant} de una cuenta manual en dólares muestra US$19,75`, () => {
-    const html = renderToStaticMarkup(
-      createElement(AccountCard, { account, variant })
-    )
-    assert.match(html, />US\$19,75</)
-  })
+const textoDe = (html: string) =>
+  html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()
 
-  test(`La tarjeta ${variant} identifica el cupo de crédito por separado del saldo de la cuenta`, () => {
-    const card = {
-      ...account,
-      name: "Tarjeta demo",
-      currency: "CLP",
-      accountType: "credit_card",
-      balance: -300_000,
-      buckets: [
-        {
-          kind: "credit_national",
-          currency: "CLP",
-          limit: 1_000_000,
-          used: 300_000,
-          available: 700_000,
-          asOf: null,
-        },
-      ],
-    }
-    const html = renderToStaticMarkup(
-      createElement(AccountCard, { account: card, variant })
-    )
-    assert.match(html.replace(/<[^>]*>/g, " "), /Cupo disponible\s+\$700\.000/)
-  })
+function restriccionesTarjeta(
+  cara: { banco: string; tipo: string; digitos: string | null },
+  texto: string
+): string[] {
+  const encabezado = `${cara.banco} ${cara.tipo}${cara.digitos ? ` •••• terminación ${cara.digitos}` : ""} `
+  const errores: string[] = []
+  if (!`${texto} `.startsWith(encabezado)) errores.push("arriba van el banco, el tipo y los últimos cuatro")
+  if (texto.split(cara.tipo).length !== 2) errores.push("el tipo aparece una vez")
+  if (cara.digitos && texto.split(cara.digitos).length !== 2) errores.push("el número aparece una vez")
+  if (/estimado/i.test(texto)) errores.push("la tarjeta no habla de saldo estimado")
+  return errores
 }
+
+test("Modelo · la tarjeta identifica la cuenta arriba y deja el cuerpo para el dinero", () => {
+  const cara = { banco: "Banco demo", tipo: "Débito", digitos: "8900" }
+  if (!isDeepStrictEqual(restriccionesTarjeta(cara, "Banco demo Débito •••• terminación 8900 Saldo $10"), []))
+    throw new Error("El modelo rechaza una tarjeta correcta")
+  if (!isDeepStrictEqual(
+    restriccionesTarjeta(cara, "Banco demo Saldo $10 •••• 8900 Débito Saldo estimado"),
+    ["arriba van el banco, el tipo y los últimos cuatro", "la tarjeta no habla de saldo estimado"]
+  )) throw new Error("El modelo acepta la tarjeta anterior")
+})
+
+test("La tarjeta de una cuenta manual en dólares muestra US$19,75", () => {
+  const texto = textoDe(renderToStaticMarkup(createElement(AccountCard, { account })))
+  assert.deepEqual(restriccionesTarjeta({ banco: "Banco demo", tipo: "Débito", digitos: null }, texto), [])
+  assert.match(texto, /Saldo US\$19,75/)
+  assert.match(texto, /Cuenta en dólares/)
+})
+
+test("La tarjeta de crédito conectada muestra su cupo, solo cuatro dígitos y no dice estimado", () => {
+  const card: AccountDTO = {
+    ...account,
+    name: "Tarjeta demo",
+    currency: "CLP",
+    accountType: "credit_card",
+    provider: "bancochile",
+    connectionMethod: "email",
+    cardLast4: "4111222233332120",
+    balance: -300_000,
+    buckets: [
+      { kind: "credit_national", currency: "CLP", limit: 1_000_000, used: 300_000, available: 700_000, asOf: "2026-12-20T12:00:00.000Z" },
+    ],
+  }
+  const texto = textoDe(renderToStaticMarkup(createElement(AccountCard, { account: card })))
+  assert.deepEqual(restriccionesTarjeta({ banco: "Banco demo", tipo: "Crédito", digitos: "2120" }, texto), [])
+  assert.match(texto, /Cupo disponible \$700\.000/)
+  assert.doesNotMatch(texto, /4111/)
+})
 
 test("El desglose del neto en pesos identifica la corriente manual negativa como sobregiro", async () => {
   const { LiquidityDetail, liquidityHero } =

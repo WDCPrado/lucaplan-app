@@ -168,3 +168,53 @@ for (const [nombre, ms, configurado, estado, esperado] of [
     assert.deepEqual(restriccionesAvisos(esperado, await avisosActivos(ms, configurado, estado)), [])
   })
 }
+
+type Corte = { id: string; cortes: (string | null)[] }
+
+function restriccionesConfirmado(cuentas: Corte[], conexion: string | null, vistas: { id: string; confirmedAt: string | null }[]) {
+  return cuentas.flatMap(({ id, cortes }) => {
+    const fechas = cortes.map(c => c ?? conexion).filter(c => c !== null).sort()
+    return vistas.find(v => v.id === id)?.confirmedAt === (fechas[0] ?? null)
+      ? [] : [`${id}: la fecha es la del corte confirmado más antiguo`]
+  })
+}
+
+test("Modelo · el saldo se confirma en el corte del banco o, sin él, al conectar", () => {
+  const cuentas = [{ id: "cc", cortes: ["2026-12-20", null] }]
+  if (!isDeepStrictEqual(restriccionesConfirmado(cuentas, "2026-12-01", [{ id: "cc", confirmedAt: "2026-12-01" }]), []))
+    throw new Error("Se rechazó el corte más antiguo")
+  if (!isDeepStrictEqual(restriccionesConfirmado(cuentas, "2026-12-01", [{ id: "cc", confirmedAt: "2026-12-20" }]),
+    ["cc: la fecha es la del corte confirmado más antiguo"])) throw new Error("Se aceptó un cupo sin confirmar")
+})
+
+const CUENTAS: Corte[] = [
+  { id: "corriente", cortes: ["2026-12-20T12:00:00.000Z", "2026-12-20T12:00:00.000Z"] },
+  { id: "credito", cortes: ["2026-12-20T12:00:00.000Z", null] },
+  { id: "sin-saldos", cortes: [] },
+]
+
+async function tarjetasDeConectar(conexion: string | null) {
+  const { getEmailConnectionView } = await import("./email-connection-use-cases.ts")
+  const { deps } = preparar({ vinculo: { lastBalanceReconciledAt: conexion ? new Date(conexion) : null } })
+  const accounts = [
+    { id: "corriente", accountType: "checking", externalRef: "12345001", cardLast4: "8900" },
+    { id: "credito", accountType: "credit_card", externalRef: null, cardLast4: "2120" },
+    { id: "sin-saldos", accountType: "checking", externalRef: "00987654", cardLast4: null },
+  ]
+  const buckets = CUENTAS.flatMap(({ id, cortes }) =>
+    cortes.map(c => ({ accountId: id, reconciledAt: c ? new Date(c) : null })))
+  const view = await getEmailConnectionView({
+    ...deps,
+    store: { listInstruments: async () => ({ accounts, buckets }) as never },
+    webhookConfigured: () => false,
+  }, usuario)
+  return view.mailboxes[0].banks[0].cards
+}
+
+test("Conectar muestra cada tarjeta con sus últimos cuatro dígitos y la fecha de su saldo confirmado", async () => {
+  const conexion = "2026-12-01T12:00:00.000Z"
+  const cards = await tarjetasDeConectar(conexion)
+  assert.deepEqual(restriccionesConfirmado(CUENTAS, conexion, cards), [])
+  assert.deepEqual(cards.map(c => c.last4), ["8900", "2120", "7654"])
+  assert.deepEqual(restriccionesConfirmado(CUENTAS, null, await tarjetasDeConectar(null)), [])
+})

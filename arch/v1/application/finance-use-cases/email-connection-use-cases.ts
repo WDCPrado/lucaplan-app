@@ -1753,6 +1753,7 @@ export type EmailBankLinkDTO = {
   pendingSetup: boolean
   skippedCount: number
   lastBalanceReconciledAt: string | null
+  cards: { id: string; accountType: string; last4: string | null; confirmedAt: string | null }[]
 }
 
 export type EmailMailboxDTO = {
@@ -1785,9 +1786,22 @@ export async function getEmailConnectionView(
     deps.links.listByUser(userId),
   ])
   const registry = registryOf(deps)
-  const instruments = new Map(await Promise.all(links.map(async link => {
-    const refs = await sourceInstruments(deps.store, link)
-    return [link.id, refs.map(({kind, ref}) => ({kind, last4: ref.slice(-4)}))] as const
+  const stored = new Map(await Promise.all(links.map(async link => {
+    const { accounts, buckets } = link.bankId
+      ? await deps.store.listInstruments(link.bankId)
+      : { accounts: [], buckets: [] }
+    return [link.id, {
+      instruments: accountIdentities(accounts).map(({kind, ref}) => ({kind, last4: ref.slice(-4)})),
+      cards: accounts.map(a => ({
+        id: a.id,
+        accountType: a.accountType,
+        last4: a.cardLast4 ?? (a.externalRef ? a.externalRef.slice(-4) : null),
+        confirmedAt: buckets
+          .filter(b => b.accountId === a.id)
+          .flatMap(b => (b.reconciledAt ?? link.lastBalanceReconciledAt)?.toISOString() ?? [])
+          .sort()[0] ?? null,
+      })),
+    }] as const
   })))
   const now = Date.now()
   return {
@@ -1810,7 +1824,8 @@ export async function getEmailConnectionView(
           const bank = registry.find((b) => b.key === l.bankProvider)
           return {
             id: l.id,
-            instruments: instruments.get(l.id) ?? [],
+            instruments: stored.get(l.id)?.instruments ?? [],
+            cards: stored.get(l.id)?.cards ?? [],
             suggestedMailboxId: mailboxes.find(other => other.id === l.suggestedMailboxId)?.id ?? null,
             bankProvider: l.bankProvider,
             bankId: l.bankId,

@@ -117,6 +117,9 @@ se ejecutan al cambiar el arte, fuera del build de Next.
 - El [cambio de tema](../../lib/theme-transition.ts) parte del icono pulsado. Con movimiento
   reducido o sin transiciones de vista se aplica directamente. Las cifras de Inicio se leen
   desde el primer render. Solo los encabezados que aparecen al bajar tienen una entrada breve.
+- Toda tarjeta de cuenta usa [`CardFace`](../../components/finance/account-card.tsx): banco a la izquierda, tipo y
+  últimos cuatro dígitos a la derecha, solo dinero en el cuerpo y el logo de Luca Plan como marca de agua.
+  La diferencia entre saldo confirmado y estimado se explica en el modal de conectar, no en la tarjeta.
 - La [billetera](../../components/finance/account-wallet.tsx) apila hasta tres tarjetas y conserva su
   alto al cambiar de cuenta. Al abrir el detalle, la
   [tarjeta de adelante viaja](../../components/finance/flying-account-card.tsx) hasta su lugar en la

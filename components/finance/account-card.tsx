@@ -1,11 +1,10 @@
-import type { CSSProperties, KeyboardEvent, ReactNode } from "react"
+import type { ComponentProps, CSSProperties, KeyboardEvent } from "react"
 import type { AccountDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
 import type { CurrencyCode } from "@/arch/v1/domain/finance/money"
 import { formatMoney } from "@/lib/finance-format"
-import { cardBackground, resolveCardArt } from "@/lib/bank-cards"
-import { CreditCard, Landmark } from "lucide-react"
+import { cardBackground } from "@/lib/bank-cards"
+import { LOGO_PATH } from "@/lib/logo"
 import { cn } from "@/lib/utils"
-import { IconTile, ProgressBar } from "./blocks"
 import { SyncStatusLine } from "./sync-status-line"
 
 // Barra de cupo DISPONIBLE (cupo de crédito o línea de sobregiro): llena = cupo intacto, se vacía a
@@ -66,24 +65,72 @@ export function accountCardBackground(account: AccountDTO): CSSProperties {
   }
 }
 
-// Tarjeta de una cuenta: nuestro estilo (color de su banco) + el isotipo del banco como
-// marca de agua de fondo; encima, banco, saldo, los últimos 4 dígitos reales y el tipo. Clickable
-// (opcional) para abrir su detalle.
+export function CardLogo({ className }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 32 32"
+      fill="currentColor"
+      className={cn("pointer-events-none absolute text-white/10", className)}
+    >
+      <path d={LOGO_PATH} />
+    </svg>
+  )
+}
+
+export function CardFace({
+  bankName,
+  accountType,
+  last4,
+  style,
+  className,
+  children,
+  ...props
+}: Omit<ComponentProps<"div">, "title"> & {
+  bankName: string
+  accountType: string
+  last4?: string | null
+}) {
+  const digits = last4?.slice(-4)
+  return (
+    <div
+      {...props}
+      className={cn(
+        "account-card relative flex w-full min-w-0 flex-col justify-between gap-3 overflow-hidden rounded-xl px-5 py-3 text-left text-white",
+        className
+      )}
+      style={style ?? { background: cardBackground(bankName, accountType) }}
+    >
+      <CardLogo className={children ? "-right-4 -bottom-6 size-40" : "-right-2 -bottom-8 size-24"} />
+      <div className="relative flex items-center justify-between gap-3">
+        <span className="min-w-0 truncate text-body font-semibold [text-shadow:0_1px_3px_rgb(0_0_0/0.45)]">
+          {bankName}
+        </span>
+        <span className="shrink-0 text-caption font-semibold whitespace-nowrap">
+          {accountTypeLabel(accountType)}
+          {digits && (
+            <>
+              <span aria-hidden className="ml-1.5 tracking-widest">••••</span>
+              <span className="sr-only"> terminación</span>{" "}
+              <span className="tabular">{digits}</span>
+            </>
+          )}
+        </span>
+      </div>
+      {children}
+    </div>
+  )
+}
+
 export function AccountCard({
   account,
-  aside,
-  variant = "art",
   onClick,
   actionLabel,
 }: {
   account: AccountDTO
-  aside?: ReactNode
-  // «tone» muestra las mismas cifras sobre una superficie sólida.
-  variant?: "art" | "tone"
   onClick?: () => void
   actionLabel?: string
 }) {
-  const art = resolveCardArt(account.bankName, account.accountType)
   // Conectada = importada por un banco, cualquiera sea. Comparar contra un banco concreto
   // dejaría las cuentas de los demás como editables (y sus movimientos, borrables a mano).
   const connected = account.provider !== "manual"
@@ -102,15 +149,6 @@ export function AccountCard({
   const chip = nat && intl ? intl : null
   const usedPct =
     primary && primary.limit > 0 ? (primary.used / primary.limit) * 100 : 0
-  // El más antiguo acota de verdad desde cuándo se estima (los buckets sincronizan por separado).
-  const estimatedSince =
-    account.connectionMethod === "email"
-      ? buckets
-          .map((b) => b.asOf)
-          .filter((d): d is string => !!d)
-          .sort()[0]
-      : null
-
   const interactive = onClick
     ? {
         role: "button" as const,
@@ -125,119 +163,19 @@ export function AccountCard({
         },
       }
     : {}
-  const typeLabel = accountTypeLabel(account.accountType)
-  const syncLine = estimatedSince ? (
-    `Saldo estimado desde ${new Date(estimatedSince).toLocaleDateString("es-CL")}`
-  ) : connected && account.lastSyncedAt ? (
-    <SyncStatusLine lastSyncedAt={account.lastSyncedAt} className="text-ink-3" />
-  ) : null
-
-  if (variant === "tone") {
-    return (
-      <div
-        {...interactive}
-        className={cn(
-          "flex min-h-40 w-full min-w-0 flex-col gap-2 rounded-lg bg-secondary p-4 text-left",
-          onClick && "press cursor-pointer hover:bg-surface-3"
-        )}
-      >
-        <span className="flex min-w-0 items-center gap-3">
-          <IconTile>{isCredit ? <CreditCard /> : <Landmark />}</IconTile>
-          <span className="truncate font-semibold">{account.bankName || account.name}</span>
-        </span>
-        {isCredit && primary ? (
-          <span className="flex flex-col">
-            <span className="text-caption text-ink-3">Cupo disponible</span>
-            <span className="text-title font-semibold whitespace-nowrap">
-              {formatMoney(primary.available, primary.currency as CurrencyCode)}
-            </span>
-            {chip && (
-              <span className="text-callout whitespace-nowrap text-ink-2">
-                Internacional {formatMoney(chip.available, chip.currency as CurrencyCode)}
-              </span>
-            )}
-          </span>
-        ) : (
-          <span className="flex flex-col">
-            <span className="text-caption text-ink-3">Saldo</span>
-            <span
-              className={cn(
-                "text-title font-semibold whitespace-nowrap",
-                balance < 0 && "text-destructive"
-              )}
-            >
-              {formatMoney(balance, currency)}
-            </span>
-          </span>
-        )}
-        {isCredit && primary && primary.limit > 0 && (
-          <>
-            <ProgressBar
-              value={primary.used}
-              max={primary.limit}
-              decorative
-              label={`Cupo usado de ${account.bankName || account.name}`}
-            />
-            <span className="text-callout text-ink-2">
-              Usado {formatMoney(primary.used, primary.currency as CurrencyCode)} de{" "}
-              {formatMoney(primary.limit, primary.currency as CurrencyCode)}
-            </span>
-          </>
-        )}
-        {!isCredit && overdraft && overdraft.limit > 0 && (
-          <>
-            <ProgressBar
-              value={overdraft.used}
-              max={overdraft.limit}
-              tone={overdraft.used > 0 ? "warn" : "default"}
-              decorative
-              label={`Sobregiro usado de ${account.bankName || account.name}`}
-            />
-            <span className="text-callout text-ink-2">
-              {overdraft.used > 0
-                ? `Sobregiro usado ${overdraftAmount(overdraft.used)} de ${overdraftAmount(overdraft.limit)}`
-                : `Sobregiro ${overdraftAmount(overdraft.limit)} disponible`}
-            </span>
-          </>
-        )}
-        <span className="mt-auto flex flex-col gap-0.5 pt-1 text-caption text-ink-3">
-          <span className="truncate">
-            {account.cardLast4 ? `•••• ${account.cardLast4}` : account.name} <span className="ml-2">{typeLabel}</span>
-          </span>
-          {syncLine}
-        </span>
-      </div>
-    )
-  }
-
   return (
-    <div
+    <CardFace
       {...interactive}
+      bankName={account.bankName || account.name}
+      accountType={account.accountType}
+      last4={account.cardLast4}
       className={cn(
-        "account-card relative flex min-h-44 w-full flex-col justify-between gap-3 overflow-hidden rounded-xl p-5 text-white",
+        "min-h-44 py-5",
         onClick &&
           "cursor-pointer transition-transform duration-150 ease-out motion-safe:hover:-translate-y-0.5 motion-safe:active:scale-[0.98] motion-reduce:transition-none"
       )}
       style={accountCardBackground(account)}
     >
-      {art && (
-        // Monograma propio del banco, grande y tenue, a la derecha, como marca de agua (sin logo de terceros).
-        <span
-          aria-hidden
-          // Excepción a la escala tipográfica: es arte decorativo (aria-hidden), no texto que se lee.
-          className="pointer-events-none absolute top-1/2 -right-3 -translate-y-1/2 text-8xl leading-none font-semibold text-white/12 select-none"
-        >
-          {art.monogram}
-        </span>
-      )}
-
-      <div className="relative flex items-start justify-between gap-2">
-        <div className="min-w-0 truncate text-body font-semibold [text-shadow:0_1px_3px_rgb(0_0_0/0.45)]">
-          {account.bankName || account.name}
-        </div>
-        {aside}
-      </div>
-
       {isCredit && primary ? (
         // Crédito: UN héroe (el cupo disponible principal) + el otro cupo como chip, y el uso como
         // barra + frase. Misma gramática que la rama corriente: etiqueta → número grande → contexto.
@@ -306,24 +244,12 @@ export function AccountCard({
         </div>
       )}
 
-      <div className="relative space-y-1.5">
-        <div className="flex items-center justify-between gap-2 text-caption text-white/85">
-          <span className="tabular truncate tracking-widest">
-            {account.cardLast4 ? `•••• ${account.cardLast4}` : account.name}
-          </span>
-          <span className="shrink-0">
-            {accountTypeLabel(account.accountType)}
-          </span>
-        </div>
-        {estimatedSince ? (
-          <div className="text-caption text-white/85">
-            Saldo estimado desde{" "}
-            {new Date(estimatedSince).toLocaleDateString("es-CL")}
-          </div>
-        ) : connected && account.lastSyncedAt ? (
-          <SyncStatusLine lastSyncedAt={account.lastSyncedAt} />
-        ) : null}
-      </div>
-    </div>
+      {!account.cardLast4 && account.bankName && account.name !== account.bankName && (
+        <span className="relative truncate text-caption text-white/85">{account.name}</span>
+      )}
+      {connected && account.connectionMethod !== "email" && account.lastSyncedAt && (
+        <SyncStatusLine lastSyncedAt={account.lastSyncedAt} />
+      )}
+    </CardFace>
   )
 }

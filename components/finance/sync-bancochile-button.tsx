@@ -17,9 +17,11 @@ import {
 export function SyncBancoChileButton({
   outlookResult,
   outlookReason,
+  pendingTransfers = 0,
 }: {
   outlookResult?: string | null
   outlookReason?: string | null
+  pendingTransfers?: number
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
@@ -108,7 +110,7 @@ export function SyncBancoChileButton({
             <Button type="button" variant="secondary" onClick={loadStatus}>
               Reintentar
             </Button>
-            <OwnTransfersEntry />
+            <OwnTransfersEntry pending={pendingTransfers} />
           </div>
         ) : (
           <OutlookBankConnection
@@ -118,7 +120,7 @@ export function SyncBancoChileButton({
             onImportingChange={setLocked}
           >
             {/* Conserva el diálogo abierto cuando el escaneo cambia el orden de las filas. */}
-            <OwnTransfersEntry key="own-transfers" />
+            <OwnTransfersEntry key="own-transfers" pending={pendingTransfers} />
           </OutlookBankConnection>
         )}
       </ResponsiveModal>

@@ -40,7 +40,7 @@ de saldo"** y no suman en el total del día.
 
 ### Traspasos propios
 
-En **Cuentas → Traspasos propios** se registra cada destino una vez. La clave es el banco y el
+En **Cuentas → Conectar banco → Traspasos propios** o en el detalle de una cuenta se registra cada destino una vez. La clave es el banco y el
 número completo de la cuenta CLP, normalizado sin separadores ni ceros iniciales. Una cuenta
 conectada con número completo ya identifica su destino. En MACH la terminación de la tarjeta
 Visa Débito sirve para reconocer las compras, y el número de cuenta se vincula por separado.

@@ -1399,10 +1399,8 @@ export async function listInstallmentsView(
       .filter((id): id is string => id !== null)
   )
   const txById = new Map<string, Transaction>()
-  for (const id of txIds) {
-    const tx = await deps.transactions.findById(id)
-    if (tx) txById.set(id, tx)
-  }
+  for (const tx of await Promise.all(txIds.map((id) => deps.transactions.findById(id))))
+    if (tx) txById.set(tx.id, tx)
 
   return plans.map((plan): InstallmentPlanDTO => {
     const cat = catById.get(plan.categoryId)

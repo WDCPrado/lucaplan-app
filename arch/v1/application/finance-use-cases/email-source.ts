@@ -63,6 +63,9 @@ export async function sourceInstruments(
   return accountIdentities(accounts)
 }
 
+export const last4Of = (account: Pick<EmailStoredAccount, "cardLast4" | "externalRef">) =>
+  account.cardLast4 ?? (account.externalRef.length >= 4 ? account.externalRef.slice(-4) : null)
+
 export function accountIdentities(accounts: EmailStoredAccount[]) {
   const result: Instrument[] = []
   for (const account of accounts) {

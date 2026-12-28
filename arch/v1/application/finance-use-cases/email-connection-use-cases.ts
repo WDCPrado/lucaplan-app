@@ -10,7 +10,7 @@
 //
 // Qué es de quién: la autorización, el delta y la suscripción son del BUZÓN; el snapshot, los
 // instrumentos y los mensajes omitidos son del VÍNCULO con cada banco.
-import { accountIdentities, findConflicts, sourceForEvent, sourceInstruments } from "./email-source.ts"
+import { accountIdentities, findConflicts, last4Of, sourceForEvent, sourceInstruments } from "./email-source.ts"
 import { compareInstrument, possibleCopy, type PriorNotice } from "../../domain/finance/email-source.ts"
 import { Money, type CurrencyCode } from "../../domain/finance/money.ts"
 import { LockBusyError } from "../../../shared/mutex.ts"
@@ -1752,7 +1752,6 @@ export type EmailBankLinkDTO = {
   label: string | null
   pendingSetup: boolean
   skippedCount: number
-  lastBalanceReconciledAt: string | null
   cards: { id: string; accountType: string; last4: string | null; confirmedAt: string | null }[]
 }
 
@@ -1795,7 +1794,7 @@ export async function getEmailConnectionView(
       cards: accounts.map(a => ({
         id: a.id,
         accountType: a.accountType,
-        last4: a.cardLast4 ?? (a.externalRef ? a.externalRef.slice(-4) : null),
+        last4: last4Of(a),
         confirmedAt: buckets
           .filter(b => b.accountId === a.id)
           .flatMap(b => (b.reconciledAt ?? link.lastBalanceReconciledAt)?.toISOString() ?? [])
@@ -1833,8 +1832,6 @@ export async function getEmailConnectionView(
             label: l.label,
             pendingSetup: !l.bankId,
             skippedCount: l.skippedCount,
-            lastBalanceReconciledAt:
-              l.lastBalanceReconciledAt?.toISOString() ?? null,
           }
         }),
     })),

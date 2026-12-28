@@ -180,7 +180,7 @@ export function AccountCard({
         // Crédito: UN héroe (el cupo disponible principal) + el otro cupo como chip, y el uso como
         // barra + frase. Misma gramática que la rama corriente: etiqueta → número grande → contexto.
         <div className="relative">
-          <div className="text-caption text-white/85">Cupo disponible</div>
+          <div className="text-caption text-white">Cupo disponible</div>
           <div className="text-title font-semibold [text-shadow:0_1px_3px_rgb(0_0_0/0.45)]">
             {formatMoney(primary.available, primary.currency as CurrencyCode)}
           </div>
@@ -194,7 +194,7 @@ export function AccountCard({
           {primary.limit > 0 && (
             <>
               <CapacityBar usedPct={usedPct} />
-              <div className="tabular mt-1 text-caption text-white/85">
+              <div className="tabular mt-1 text-caption text-white">
                 Usado{" "}
                 {formatMoney(
                       primary.used,
@@ -212,7 +212,7 @@ export function AccountCard({
       ) : (
         // Cuenta corriente (cash + sobregiro) o cuenta manual (saldo simple).
         <div className="relative">
-          <div className="text-caption text-white/85">Saldo</div>
+          <div className="text-caption text-white">Saldo</div>
           <div
             className={cn(
               "text-title font-semibold [text-shadow:0_1px_3px_rgb(0_0_0/0.45)]",
@@ -225,7 +225,7 @@ export function AccountCard({
           {overdraft && overdraft.limit > 0 && (
             <>
               <CapacityBar usedPct={(overdraft.used / overdraft.limit) * 100} />
-              <div className="tabular mt-1 text-caption text-white/85">
+              <div className="tabular mt-1 text-caption text-white">
                 {overdraft.used > 0 ? (
                   <>
                     Sobregiro usado{" "}
@@ -245,7 +245,7 @@ export function AccountCard({
       )}
 
       {!account.cardLast4 && account.bankName && account.name !== account.bankName && (
-        <span className="relative truncate text-caption text-white/85">{account.name}</span>
+        <span className="relative truncate text-caption text-white">{account.name}</span>
       )}
       {connected && account.connectionMethod !== "email" && account.lastSyncedAt && (
         <SyncStatusLine lastSyncedAt={account.lastSyncedAt} />

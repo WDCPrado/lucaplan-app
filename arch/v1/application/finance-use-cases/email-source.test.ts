@@ -198,7 +198,7 @@ async function tarjetasDeConectar(conexion: string | null) {
   const { deps } = preparar({ vinculo: { lastBalanceReconciledAt: conexion ? new Date(conexion) : null } })
   const accounts = [
     { id: "corriente", accountType: "checking", externalRef: "12345001", cardLast4: "8900" },
-    { id: "credito", accountType: "credit_card", externalRef: null, cardLast4: "2120" },
+    { id: "credito", accountType: "credit_card", externalRef: "", cardLast4: "2120" },
     { id: "sin-saldos", accountType: "checking", externalRef: "00987654", cardLast4: null },
   ]
   const buckets = CUENTAS.flatMap(({ id, cortes }) =>

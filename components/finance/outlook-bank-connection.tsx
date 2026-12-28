@@ -91,7 +91,6 @@ export type OutlookBankDTO = {
   label: string | null
   pendingSetup: boolean
   skippedCount: number
-  lastBalanceReconciledAt: string | null
   instruments?: Instrument[]
   cards?: { id: string; accountType: string; last4: string | null; confirmedAt: string | null }[]
   suggestedMailboxId?: string | null

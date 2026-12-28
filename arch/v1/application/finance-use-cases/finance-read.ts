@@ -1017,6 +1017,28 @@ export async function getBudgetView(
   }
 }
 
+export async function getSpendByRange(
+  deps: ReadDeps,
+  userId: string,
+  period: PeriodRange,
+  parts: PeriodRange[] = [period]
+): Promise<{ parts: { total: number; byCategory: Record<string, number> }[]; exchangeRateUnavailable: boolean }> {
+  const txs = await deps.transactions.listByUserPeriod(userId, period)
+  const { clpTxs, rateUnavailable } = await clpView(deps.exchangeRates, await netBudgetTransactions(deps, userId, txs))
+  const categoryIds = [...new Set(clpTxs.flatMap((t) => t.categoryId ?? []))]
+  return { exchangeRateUnavailable: rateUnavailable, parts: parts.map((range) => ({
+    total: clpTxs
+      .filter((t) =>
+        t.direction === "debit" && t.status === "confirmed" && !t.isInternal &&
+        t.amount.currency === CLP && inRange(t.date, range))
+      .reduce((sum, t) => sum.add(t.amount), Money.zero(CLP))
+      .toMajor(),
+    byCategory: Object.fromEntries(categoryIds.map((id) => [
+      id, computeCategoryUsage(id, Money.zero(CLP), clpTxs, range).used.toMajor(),
+    ])),
+  })) }
+}
+
 export async function getPreviousMonthDebt(
   deps: ReadDeps,
   userId: string,
@@ -1245,7 +1267,7 @@ export async function getCategoryDetail(
   categoryId: string,
   year: number,
   month: number
-): Promise<CategoryDTO & { transactions: TransactionDTO[] }> {
+): Promise<CategoryDTO & { transactions: TransactionDTO[]; exchangeRateUnavailable: boolean }> {
   deps = await scopeBudgetPeriod(deps, userId)
   const category = await deps.categories.findById(categoryId)
   if (!category) throw new CategoryNotFoundError(categoryId)
@@ -1265,7 +1287,7 @@ export async function getCategoryDetail(
   ])
   const filtered = filterInstallmentRecurringReservations(txs, withRecordedPending(periods, txs), plans)
   const netTxs = await netBudgetTransactions(deps, userId, filtered.txs)
-  const [{ clpAmounts }, { clpTxs: netBudgetTxs }, projected] = await Promise.all([
+  const [{ clpAmounts }, { clpTxs: netBudgetTxs, rateUnavailable }, projected] = await Promise.all([
     clpView(deps.exchangeRates, filtered.txs),
     clpView(deps.exchangeRates, netTxs),
     projectedCommitments(deps.exchangeRates, filtered.txs, filtered.plans.filter(p => p.categoryId === categoryId), filtered.periods, range),
@@ -1297,6 +1319,7 @@ export async function getCategoryDetail(
       category.type === "expense" &&
       isInPlan({ limit: limit.toMajor(), used: used.toMajor(), committed: committed.toMajor() }),
     status: categoryStatus(used, limit),
+    exchangeRateUnavailable: rateUnavailable || projected.rateUnavailable,
     transactions: filtered.txs
       .map((t, i) => ({ t, clp: clpAmounts[i] }))
       .filter(({ t }) => t.status !== "reversed" && t.status !== "duplicated")

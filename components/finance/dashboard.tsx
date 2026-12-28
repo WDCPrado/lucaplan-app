@@ -23,7 +23,7 @@ import { CategoryIcon } from "./category-icons"
 import { Chevron, IconTile, ProgressBar } from "./blocks"
 import { CategoryModal } from "./category-modal"
 import { BudgetLimitModal } from "./budget-limit-modal"
-import { CategoryDetailSheet, categoryAmounts } from "./category-detail-sheet"
+import { CategoryDetailSheet } from "./category-detail-sheet"
 import { AccountInfoModal } from "./account-info-modal"
 import { LiquidityDetailModal, NetBalanceButton } from "./liquidity-detail-modal"
 import { SyncBancoChileButton } from "./sync-bancochile-button"
@@ -42,6 +42,7 @@ import {
 } from "@/lib/finance-format"
 import { dateOf, daysLeftIn } from "@/lib/day-spend"
 import { periodStatus } from "@/lib/period-status"
+import { categoryAmounts } from "@/lib/plan-bars"
 import { VISIBLE_ROWS, overLimitFirst } from "@/lib/finance-lists"
 import {
   daysOf,

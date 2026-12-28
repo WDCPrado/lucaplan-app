@@ -27,6 +27,11 @@ import {
   transactionUpdateSchema,
 } from "../finance-form-schemas.ts"
 
+export const CHAT_VIEWS = [
+  "mes", "presupuesto", "compra", "categoria", "exceso", "cuotas", "credito",
+  "recurrentes", "cuenta", "ingresos", "comparar", "pagos", "cuentas",
+] as const
+
 const id = z.string().trim().min(1).max(200)
 const ref = (what: string) => id.describe(what)
 const operation = {
@@ -845,6 +850,39 @@ export const pluginTools = {
     "Planificar período",
     "Úsala para planificar un mes actual o futuro: posición de hoy por moneda (caja, sobregiro usado y disponible, deuda y cupo de tarjetas), ingresos del período (programados y abonos de ingreso), recurrentes esperadas vs pagadas, cuotas que vencen (expected = valor de la cuota; done = lo pagado, que puede diferir; paidAmount por cuota; projected = sin compra confirmada), movimientos confirmados con fecha futura y el presupuesto como tope. El ingreso del plan = por cada programado el mayor entre esperado y recibido, más abonos sueltos. Al cerrar solo cuenta lo recibido. incomeProgress muestra esperado, recibido y pendiente. En recurrentes compara expectedAmount y expectedCurrency con amount y currency del pago. La moneda de liquidación puede diferir. Solo lectura. En modo card_cycle devuelve creditCycleCoverage con los abonos de ingreso del ciclo anterior, que sirven para pagar su factura después del cierre. No atribuyas automáticamente al ciclo actual el sueldo recibido después del cierre anterior; evita duplicar ingresos entre facturaciones.",
     z.strictObject(period)
+  ),
+
+  lucaplan_mostrar: read(
+    "Mostrar en pantalla",
+    "Úsala primero cuando la persona pregunte cómo va su plata y una vista responda: abre una pantalla de Luca Plan con las cifras y gráficos ya calculados. Vistas: mes = cómo voy; presupuesto = tope global y reparto; compra = si alcanza para gastar monto; categoria = cómo voy en una categoría; exceso = en cuánto me pasé; cuotas = todos los créditos y compras en cuotas; credito = cuánto falta de uno; recurrentes = cobros recurrentes; cuenta = una tarjeta o cuenta y en qué se usó; ingresos = si llegó lo esperado; comparar = contra el mes anterior; pagos = qué falta pagar; cuentas = saldos. Una llamada por pregunta. Después responde con una o dos frases que interpreten: no repitas en una lista lo que ya se ve. Donde el chat no muestre pantallas, usa el texto del resultado. El cupo de una tarjeta es crédito, no dinero propio. Solo lectura.",
+    z
+      .strictObject({
+        vista: z.enum(CHAT_VIEWS).describe("Qué pantalla responde la pregunta"),
+        nombre: name
+          .optional()
+          .describe("Nombre o id de la categoría, el crédito o la cuenta. Obligatorio en categoria, credito y cuenta; una cuenta también se reconoce por sus últimos 4 dígitos"),
+        monto: positive.int().max(1e12)
+          .optional()
+          .describe("Pesos chilenos que quiere gastar; obligatorio en compra"),
+        year: period.year.optional(),
+        month: period.month.optional(),
+      })
+      .refine((v) => (v.year === undefined) === (v.month === undefined), {
+        message: "Indica año y mes juntos, u omite los dos para el período actual",
+        path: ["month"],
+      })
+      .refine((v) => !["categoria", "credito", "cuenta"].includes(v.vista) || v.nombre, {
+        message: "Indica de cuál: su nombre o id",
+        path: ["nombre"],
+      })
+      .refine((v) => v.vista !== "compra" || v.monto, {
+        message: "Indica cuánto quiere gastar, en pesos",
+        path: ["monto"],
+      })
+      .refine((v) => !["compra", "cuotas", "credito", "cuentas"].includes(v.vista) || v.year === undefined, {
+        message: "Esta vista siempre es la de hoy: omite año y mes",
+        path: ["year"],
+      })
   ),
 
   lucaplan_consultar_avisos_banco: {

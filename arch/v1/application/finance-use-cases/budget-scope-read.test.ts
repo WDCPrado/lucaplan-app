@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util"
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { Money } from "../../domain/finance/money.ts"
@@ -589,3 +590,35 @@ for (const mode of ["calendar", "card_cycle"] as const) {
     assert.equal(result.summary.expense, expected)
   })
 }
+
+type PlanDelPeriodo = Awaited<ReturnType<typeof getPeriodPlan>>
+function restriccionesDetalle(
+  { recurring, byCurrency }: { recurring: { currency: string; direction: string; status: string; amount: number }[]
+    byCurrency: { currency: string; recurringExpenses: { pending: number } }[] }
+) {
+  return byCurrency.filter(({ currency, recurringExpenses }) => recurringExpenses.pending !== recurring
+    .filter((r) => r.currency === currency && r.direction === "debit" && r.status !== "pagado")
+    .reduce((sum, r) => sum + r.amount, 0)
+  ).map((c) => `el detalle no suma lo pendiente en ${c.currency}`)
+}
+
+test("Modelo · los recurrentes sin pagar del detalle suman lo pendiente del período", () => {
+  const byCurrency = [{ currency: "CLP", recurringExpenses: { pending: 30 } }]
+  const fila = { currency: "CLP", direction: "debit", status: "esperado", amount: 30 }
+  if (!isDeepStrictEqual(restriccionesDetalle({ recurring: [fila, { ...fila, status: "pagado" }], byCurrency }), []))
+    throw new Error("lo pagado no cuenta")
+  if (!isDeepStrictEqual(restriccionesDetalle({ recurring: [], byCurrency }), ["el detalle no suma lo pendiente en CLP"]))
+    throw new Error("falta la fila de 30")
+})
+
+test("Un cobro pendiente de una recurrente pausada también aparece en el detalle del período", async () => {
+  for (const isActive of [true, false]) {
+    const { internet, registrar, planificar } = planConRecurrente("calendar", 2099)
+    internet.isActive = isActive
+    registrar("pending", "2099-10-05")
+    const plan: PlanDelPeriodo = await planificar("2099-10-01")
+    assert.deepEqual(restriccionesDetalle(plan), [], `activa: ${isActive}`)
+    assert.equal(plan.byCurrency.find((c) => c.currency === "CLP")!.recurringExpenses.pending, 20_000)
+    assert.equal(plan.recurring.length, 1)
+  }
+})

@@ -9,13 +9,13 @@ import { Toaster } from "@/components/ui/sonner"
 import { cn } from "@/lib/utils"
 
 const fontSans = localFont({
-  src: "./fonts/PlusJakartaSans.woff2",
+  src: "../public/fonts/PlusJakartaSans.woff2",
   weight: "200 800",
   variable: "--font-jakarta",
 })
 
 const fontDisplay = localFont({
-  src: "./fonts/BricolageGrotesque.woff2",
+  src: "../public/fonts/BricolageGrotesque.woff2",
   weight: "200 800",
   variable: "--font-bricolage",
 })

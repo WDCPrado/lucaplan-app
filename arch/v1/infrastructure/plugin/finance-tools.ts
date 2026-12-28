@@ -105,6 +105,7 @@ import {
 } from "../../application/plugin-use-cases/plugin-tools.ts"
 import { InstallmentPlanNotFoundError } from "../../domain/finance/installment.domain.ts"
 import { listBankNotices } from "../../application/plugin-use-cases/bank-notices.ts"
+import { getChatView } from "./chat-view/chat-view-data.ts"
 import { bankNoticesDeps, readBankNotices } from "./bank-notices.infrastructure.ts"
 import {
   getPluginTransaction,
@@ -348,6 +349,7 @@ const handlers: Handlers = {
       dueDays,
     }
   },
+  lucaplan_mostrar: (userId, input) => getChatView(deps, userId, input),
   lucaplan_consultar_avisos_banco: (userId, input, actor) =>
     readBankNotices(actor, () => listBankNotices(bankNoticesDeps(), userId, input)),
   lucaplan_eliminar_categoria: async (userId, input) => {

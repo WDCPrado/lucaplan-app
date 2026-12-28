@@ -1,7 +1,6 @@
 import Link from "next/link"
 import { ArrowUpRight } from "lucide-react"
 
-// Galería de mocks de diseño. Agrega aquí cada vista nueva (carpeta en app/design/<slug>).
 const mocks = [
   {
     slug: "liquid-glass",

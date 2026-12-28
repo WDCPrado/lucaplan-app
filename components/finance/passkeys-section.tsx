@@ -33,11 +33,6 @@ const addedFmt = new Intl.DateTimeFormat("es-CL", {
 })
 const nameOf = (p: Passkey) => p.name || "Aparato sin nombre"
 
-/**
- * Los aparatos con que la cuenta entra con biometría (passkeys del plugin de Better Auth). Sin
- * límite; se puede quitar el último porque el código por correo sigue. La lista es un atom del
- * cliente: se refresca sola al agregar o quitar.
- */
 export function PasskeysSection() {
   const passkeys = authClient.useListPasskeys()
   const supported = useSyncExternalStore(noSubscribe, hasWebAuthn, () => false)
@@ -181,7 +176,6 @@ export function PasskeysSection() {
               variant="destructive"
               disabled={removePending}
               onClick={(event) => {
-                // Se cierra al terminar, no antes: si falla, la persona sigue ahí.
                 event.preventDefault()
                 if (removing) void remove(removing)
               }}

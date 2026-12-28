@@ -2,7 +2,6 @@ import { changeCreditKindSchema } from "@/lib/schemas/credit-kind"
 import { withUser, financeDeps } from "@/arch/v1/presentation/finance/finance-http"
 import { changeCreditKind } from "@/arch/v1/application/finance-use-cases/credit-kind-use-cases"
 
-// Corrige el tipo de un abono (ingreso ↔ reembolso); el tope que sigue al ingreso se alinea solo.
 export async function PATCH(
   req: Request,
   ctx: { params: Promise<{ id: string }> }

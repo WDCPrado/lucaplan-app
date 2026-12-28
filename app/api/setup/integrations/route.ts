@@ -1,5 +1,3 @@
-// Claves de terceros desde el asistente de /setup: con la cookie verificada, mismas reglas que
-// PUT /api/integrations. 401 sin cookie · 404 ya instalado.
 import { cookies } from "next/headers"
 import { respond } from "@/arch/v1/presentation/finance/finance-http"
 import { updateSetupIntegrations } from "@/arch/v1/application/setup-use-cases/setup-use-cases"

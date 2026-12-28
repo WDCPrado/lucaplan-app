@@ -1,4 +1,3 @@
-// Integration regression: owns a disposable PostgreSQL container; never reads a real DATABASE_URL.
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { readFileSync, readdirSync } from "node:fs"
@@ -53,7 +52,6 @@ try {
   assert.throws(() => sql(`UPDATE income_plan SET "endedMonth"=13 WHERE "incomeId"='ended'`))
   assert.throws(() => sql(`UPDATE income_plan SET "endedMonth"=NULL WHERE "incomeId"='ended'`))
   assert.throws(() => sql(`UPDATE monthly_budget SET mode='other'`))
-  // Las migraciones posteriores, para que la base calce con el schema actual.
   for (const name of migrations.filter(name => name > target))
     sql(readFileSync(new URL(`../prisma/migrations/${name}/migration.sql`, import.meta.url), "utf8"))
   execFileSync(process.execPath, [fileURLToPath(new URL("../node_modules/prisma/build/index.js", import.meta.url)), "migrate", "diff", "--from-config-datasource", "--to-schema", "prisma/schema.prisma", "--exit-code"], { stdio: "pipe" })
@@ -70,7 +68,6 @@ try {
   const base = { budgetPeriod: undefined, accounts: accountRepository, banks: bankRepository, categories: categoryRepository, monthlyBudgets: monthlyBudgetRepository, transactions: transactionRepository, exchangeRates: { clpPerUsdAt: async () => 950 } }
   const debit = await scopeBudgetPeriod(base, "plan-modes", "calendar")
   const credit = await scopeBudgetPeriod(base, "plan-modes", "card_cycle")
-  // WDC-183: el cobro histórico quedó como abono de ingreso (backfill) y el ingreso sale de los abonos.
   const legacy = await prisma.transaction.findUniqueOrThrow({ where: { id: "legacy" } })
   assert.deepEqual([legacy.origin, legacy.creditKind], ["legacy", "income"])
   assert.equal((await getBudgetView(debit, "user", 2026, 9)).income, 1000)
@@ -87,12 +84,10 @@ try {
   assert.deepEqual([d.globalLimit, d.allocated], [1100, 500])
   assert.deepEqual([c.globalLimit, c.allocated], [1800, 700])
   assert.equal((await getBudgetView(credit, "user", 2026, 10)).globalLimit, 1100)
-  // El tope de tarjeta se fijó a mano (1800, sin la marca): un abono nuevo no lo resiembra.
   await prisma.transaction.create({ data: { userId: "user", accountId: "account", categoryId: "salary", transactionDate: new Date("2026-12-05"), description: "Sueldo", amount: 2000, currency: "CLP", direction: "credit", origin: "statement", creditKind: "income" } })
   assert.equal((await alignGlobalLimit(credit, "user", { today: "2026-12-15" }))?.seeded, false)
   assert.equal((await getBudgetView(credit, "user", 2026, 12)).globalLimit, 1800)
 
-  // El tope sigue al ingreso contra la base real (calendario, diciembre en curso).
   const dec = { today: "2026-12-15" }
   const total = async () => planTotal((await getBudgetView(debit, "user", 2026, 12)).income, await getPreviousMonthDebt(debit, "user", 2026, 12))
   const followed = await setMonthlyBudgetFollowing(debit, "user", { year: 2026, month: 12, globalLimit: 1, followIncome: true }, dec)
@@ -108,7 +103,7 @@ try {
 
   await prisma.transaction.create({ data: { userId: "user", accountId: "account", categoryId: "expense", transactionDate: new Date("2026-10-23"), description: "Después del cierre", amount: 1500, currency: "CLP", direction: "debit", origin: "statement" } })
   assert.equal(await getPreviousMonthDebt(credit, "user", 2026, 11), 0)
-  assert.equal(await getPreviousMonthDebt(debit, "user", 2026, 11), 1500) // octubre no tuvo abonos de ingreso
+  assert.equal(await getPreviousMonthDebt(debit, "user", 2026, 11), 1500)
   assert.equal(await prisma.financialAccount.count(), 1)
   assert.equal(await prisma.category.count(), 2)
   console.log(`${postgresImage}: migration preserves history and real data; independent modes/carry/validity/deficit; income from bank credits: OK`)

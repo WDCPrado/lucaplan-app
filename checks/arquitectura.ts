@@ -1,4 +1,3 @@
-// node checks/arquitectura.ts revisa el árbol de trabajo, incluidos los archivos nuevos.
 import { readdirSync, readFileSync } from "node:fs"
 import { posix as ruta, resolve } from "node:path"
 import ts from "typescript"
@@ -22,7 +21,6 @@ function capaDe(archivo: string): Capa | undefined {
   if (capa === "domain" || capa === "application") return capa
 }
 
-// Las declaraciones de tipo también crean dependencias entre capas.
 function modulo(nodo: ts.Node) {
   if (ts.isImportDeclaration(nodo) || ts.isExportDeclaration(nodo))
     return nodo.moduleSpecifier
@@ -59,7 +57,6 @@ function permitido(archivo: string, capa: Capa, origen: string, nodo: ts.Node) {
       ? ruta.join(ruta.dirname(archivo), origen)
       : undefined
 
-  // Las rutas componen adaptadores en database/prisma, pero el cliente es del adaptador.
   if (
     /^@prisma\//.test(origen) ||
     /(^|\/)prisma(\/(client|generated)([./]|$)|\.[jt]s$|$)/.test(destino ?? "")
@@ -75,7 +72,6 @@ function permitido(archivo: string, capa: Capa, origen: string, nodo: ts.Node) {
 
   const version = archivo.split("/")[1]
   if (destino.startsWith(`arch/${version}/domain/`)) return true
-  // lib comparte contratos con el frontend y cálculos puros con los casos de uso.
   if (capa === "domain")
     return (
       /^lib\/(schemas\/|[^/]+-schemas(\.ts)?$)/.test(destino) && soloTipos(nodo)

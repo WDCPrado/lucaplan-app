@@ -1,24 +1,18 @@
-// La cuenta demo: el usuario, su banco, cuentas y cupos, categorías con tope, presupuesto, sueldo,
-// movimientos del mes en curso y del anterior, recurrentes y planes de cuotas. Es la base sobre la
-// que `2-casos/` agrega los casos de cada dominio. No decide el entorno: eso es de scripts/seed.ts.
 
 import { prisma } from "../../../../arch/v1/infrastructure/database/prisma/client.ts"
 import { DEMO_EMAIL, DEVELOPMENT_DEMO_ID, demoEnvironment, isDevelopmentDemoUser } from "../../../../lib/pr-demo.ts"
 import { randomUUID } from "node:crypto"
 
-// Lo que reciben los casos: la cuenta ya sembrada y lo que casi siempre necesitan, para que no
-// tengan que volver a consultarlo.
 export type DemoContext = {
   prisma: typeof prisma
   userId: string
   checkingId: string
   creditCardId: string
-  nationalBucketId: string // cupo CLP de la tarjeta: sin bucket, la conciliación rechaza el cargo
-  internationalBucketId: string // cupo USD
-  categoryId: Map<string, string> // nombre de la categoría → id
+  nationalBucketId: string
+  internationalBucketId: string
+  categoryId: Map<string, string>
 }
 
-// [nombre, icono, color, límite del mes, descripción para la IA]
 const EXPENSE_CATEGORIES: [string, string, string, number, string][] = [
   ["Supermercado", "ShoppingCart", "#f59e0b", 250000, "Compras de supermercado y almacén: Lider, Jumbo, Unimarc, ferias."],
   ["Comida", "UtensilsCrossed", "#ef4444", 120000, "Restaurantes, delivery y cafés: Rappi, Uber Eats, PedidosYa."],
@@ -30,7 +24,6 @@ const EXPENSE_CATEGORIES: [string, string, string, number, string][] = [
   ["Entretención", "Popcorn", "#a855f7", 55000, "Cine, panoramas, salidas y hobbies."],
 ]
 
-// [día, descripción, monto, categoría (null = sin categoría), dirección]
 const MOVEMENTS: [number, string, number, string | null, "debit" | "credit"][] = [
   [2, "Pago:lider Vitacura", 48990, "Supermercado", "debit"],
   [3, "MERCPAGO*UBER TRIP", 6400, "Transporte", "debit"],
@@ -54,7 +47,6 @@ const MOVEMENTS: [number, string, number, string | null, "debit" | "credit"][] =
   [26, "Pago:sodimac homecenter", 28990, "Compras", "debit"],
 ]
 
-// [etiqueta, descripción (clave de match), monto, día, categoría]
 const RECURRING: [string, string, number, number, string][] = [
   ["Netflix", "Pago:netflix.com", 12900, 8, "Suscripciones"],
   ["Spotify", "SPOTIFY P2B4RT", 5990, 16, "Suscripciones"],
@@ -67,7 +59,6 @@ async function resolveUser(email: string, nombre: string) {
   const existing = await prisma.user.findUnique({ where: { email } })
   if (!existing) {
     const user = await prisma.user.create({
-      // La demo ya hizo el onboarding: entra directo al dashboard.
       data: {
         id: shared ? DEVELOPMENT_DEMO_ID : randomUUID(),
         name: nombre, email, role: "USER", onboardingCompletedAt: new Date(),
@@ -78,20 +69,11 @@ async function resolveUser(email: string, nombre: string) {
   if (shared && !isDevelopmentDemoUser(existing)) {
     throw new Error("No se puede resembrar la cuenta demo: identidad o rol inesperado.")
   }
-  // El título de la escena pudo cambiar desde la siembra anterior, y el login lo lee de acá.
   await prisma.user.update({ where: { id: existing.id }, data: { name: nombre } })
-  // "Ya sembrado" se decide por EVIDENCIA de que la siembra terminó, no por la existencia de la
-  // fila `user`: esa se crea PRIMERO y las escrituras que siguen no van en una transacción, así
-  // que una siembra cortada a la mitad dejaría un usuario creado y vacío que el login lista igual
-  // y que nunca se reintentaría. Todo lo sembrado cuelga del banco, así que sin banco no hay nada:
-  // ese usuario se trata como fresco y el próximo deploy lo rehace.
   const completo = await prisma.bank.count({ where: { userId: existing.id } })
   if (completo > 0 && process.env.SEED_DEMO_FORCE !== "1") {
     return { id: existing.id, fresh: false }
   }
-  // Re-siembra: borrar el banco arrastra en cascada cuentas, tarjetas, movimientos,
-  // ingresos, recurrentes y planes de cuotas. Los buzones de correo cuelgan del usuario, no del
-  // banco. Las categorías (y sus límites) las borra la limpieza de más abajo, común a los dos caminos.
   await prisma.emailMailbox.deleteMany({ where: { userId: existing.id } })
   await prisma.bankConnectionMethod.deleteMany({ where: { userId: existing.id } })
   await prisma.ownTransferTarget.deleteMany({ where: { userId: existing.id } })
@@ -101,10 +83,6 @@ async function resolveUser(email: string, nombre: string) {
   return { id: existing.id, fresh: true }
 }
 
-/**
- * Siembra la cuenta demo y devuelve su contexto. `null` si ya tenía datos y no se pidió re-sembrar
- * (`SEED_DEMO_FORCE=1`): es idempotente, un redeploy del PR no pisa lo que ya estaba ahí.
- */
 export async function seed({
   email,
   nombre,
@@ -112,14 +90,11 @@ export async function seed({
   email: string
   nombre: string
 }): Promise<DemoContext | null> {
-  // TODO en UTC, igual que los casos: las fechas de movimiento son días civiles (@db.Date) y
-  // mezclar getters locales acá con UTC allá hace que, corrido desde Chile el último día del mes
-  // pasadas las 20:00, "el mes anterior" sea un mes distinto en cada lado.
   const now = new Date()
   const year = now.getUTCFullYear()
   const month = now.getUTCMonth() + 1
   const today = now.getUTCDate()
-  const prev = new Date(Date.UTC(year, month - 2, 1)) // mes anterior (base 0, menos 1 mes)
+  const prev = new Date(Date.UTC(year, month - 2, 1))
   const prevYear = prev.getUTCFullYear()
   const prevMonth = prev.getUTCMonth() + 1
 
@@ -131,9 +106,6 @@ export async function seed({
     return null
   }
 
-  // El seed controla las categorías de esta cuenta ficticia y
-  // este seed necesita SU set exacto: varios nombres coinciden y el unique (userId, name) reventaría.
-  // Vale para los dos caminos: cuenta nueva (las por defecto) y re-siembra (las del seed anterior).
   await prisma.category.deleteMany({ where: { userId } })
 
   const bank = await prisma.bank.create({
@@ -164,7 +136,6 @@ export async function seed({
     },
   })
 
-  // Cupos separados por moneda: nunca se suman entre sí (el nacional manda en la UI).
   await prisma.balanceBucket.createMany({
     data: [
       {
@@ -196,7 +167,6 @@ export async function seed({
       data: { userId, name, icon, color, description, type: "expense" },
     })
     categoryId.set(name, cat.id)
-    // Solo el mes actual: los meses anteriores heredan por carry-forward.
     await prisma.categoryLimit.createMany({
       data: ["calendar", "card_cycle"].map(mode => ({ categoryId: cat.id, mode, year, month, limitAmount })),
     })
@@ -220,11 +190,6 @@ export async function seed({
     ]),
   })
 
-  // Movimientos: el mes actual solo hasta hoy (el ritmo diario del dashboard sería falso si el mes
-  // apareciera completo), y el anterior entero con montos un poco distintos para que el historial
-  // y el carry-forward tengan de dónde comparar.
-  // Todo movimiento real viene del banco (aquí, del aviso por correo). Un abono de un tercero en la
-  // demo es un reembolso (p. ej. Camila devolviendo su parte): no es ingreso del plan.
   const bankKinds = (direction: "debit" | "credit") => ({
     origin: "email",
     creditKind: direction === "credit" ? "reimbursement" : null,
@@ -259,8 +224,6 @@ export async function seed({
   ]
   await prisma.transaction.createMany({ data: movementRows })
 
-  // Ingresos programados (WDC-185): el sueldo, base del plan, y una cuota que se recibe con un monto
-  // distinto el mes siguiente (aún pendiente este mes: muestra «Pendiente» en el plan).
   const salarySource = await prisma.incomeSource.create({
     data: {
       userId,
@@ -288,7 +251,6 @@ export async function seed({
     },
   })
 
-  // Sueldo de $1.400.000 con un primer depósito de $1.200.000 y $200.000 pendientes.
   await prisma.transaction.createMany({
     data: [
       { year, month, amount: 1200000 },
@@ -326,9 +288,6 @@ export async function seed({
     })
   }
 
-  // Cuotas: una compra en tarjeta (el plan genera el movimiento de cada cuota) y un crédito de
-  // consumo (el plan adopta el movimiento que trae el correo). Las cuotas ya vencidas antes de este
-  // mes van como pagadas fuera de la app: inventarles un movimiento falsearía meses ya cerrados.
   const plans: [string, string, string, number, number, number, string][] = [
     ["card", "Notebook Lenovo", creditCard.id, 899990, 12, 3, "Compras"],
     ["loan", "Crédito de consumo", checking.id, 2400000, 24, 8, "Cuentas"],
@@ -360,7 +319,6 @@ export async function seed({
           create: Array.from({ length: count }, (_, i) => ({
             index: i + 1,
             dueDate: new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + i, 5)),
-            // La última absorbe el redondeo para que la suma cuadre con el total.
             amount: i === count - 1 ? totalAmount - amount * (count - 1) : amount,
             paidOutsideApp: i < elapsed,
           })),

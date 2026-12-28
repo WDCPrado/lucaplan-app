@@ -27,6 +27,11 @@ import {
   transactionUpdateSchema,
 } from "../finance-form-schemas.ts"
 
+export const CHAT_VIEWS = [
+  "mes", "presupuesto", "compra", "categoria", "exceso", "cuotas", "credito",
+  "recurrentes", "cuenta", "ingresos", "comparar", "pagos", "cuentas",
+] as const
+
 const id = z.string().trim().min(1).max(200)
 const ref = (what: string) => id.describe(what)
 const operation = {
@@ -66,7 +71,6 @@ const reimbursementConversion = z
   })
   .optional()
   .describe("Solo si gasto y abono tienen monedas distintas y hay una tasa respaldada. Si se omite se usa el dólar observado de la fecha del gasto")
-// Límites técnicos de payload; no cambian la regla financiera del dominio.
 const MAX_INSTALLMENTS = 1000
 const period = {
   year: monthlyBudgetSchema.shape.year.describe(
@@ -149,7 +153,6 @@ function read<S extends z.ZodObject>(
     destructive: false,
   }
 }
-// destructive: borra, sobrescribe o deshace datos existentes. Crear o registrar algo aditivo no lo es.
 function write<S extends z.ZodObject>(
   { title, destructive = false }: ToolOptions,
   description: string,
@@ -165,18 +168,13 @@ function write<S extends z.ZodObject>(
   }
 }
 
-// Contrato compartido de herramientas. Todas las entradas rechazan claves adicionales,
-// incluidas userId/email/scopes. Los IDs de recursos requieren autorización en el caso de uso.
-// Los importes conservan su moneda; jamás sumar CLP y USD como si fueran equivalentes.
 export const pluginTools = {
-  // --- Operaciones ---
   lucaplan_ver_operacion: read(
     "Ver resultado de una operación",
     "Úsala cuando una escritura respondió pendiente, incierto o se cortó la respuesta: devuelve el estado (pending, completed, failed, uncertain) y el resultado guardado de esa operationId. Ante pending o uncertain no repitas la escritura ni cambies la clave: revisa los datos afectados con las herramientas de lectura y explícale al usuario qué pasó. Devuelve null si la clave no existe (un rechazo previo no deja recibo).",
     z.strictObject({ operationId: operation.operationId })
   ),
 
-  // --- Cuentas y saldos ---
   lucaplan_listar_cuentas: read(
     "Listar cuentas y saldos",
     "Identifica la cuenta por banco, tipo y últimos dígitos. Comprueba reconciledUntil (último corte conciliado), distinto de lastSyncedAt (sincronización). Revisa buckets y asOf para conocer los saldos registrados y su fecha. Separa caja, línea y cupos nacional e internacional. Si hay varias cuentas posibles, pregunta cuál corresponde.",
@@ -255,7 +253,6 @@ export const pluginTools = {
       ...operation,
     })
   ),
-  // --- Categorías ---
   lucaplan_listar_categorias: read(
     "Listar categorías",
     "Úsala para obtener los ids y tipos (income = ingreso, expense = gasto) de las categorías antes de categorizar, presupuestar o crear recurrentes y cuotas. Una categoría de gasto solo aplica a cargos (debit) y una de ingreso a abonos (credit). Para el uso del mes por categoría usa lucaplan_ver_presupuesto.",
@@ -365,7 +362,6 @@ export const pluginTools = {
     })
   ),
 
-  // --- Movimientos ---
   lucaplan_buscar_movimientos: read(
     "Buscar movimientos",
     "Para comparar un documento sin guardar cambios, filtra por cuenta y fechas, contempla desfases de contabilización y recorre todas las páginas con nextOffset. Usa settledOnly=false para revisar también pendientes, anulados y duplicados antes de proponer altas. source=bank_email identifica avisos procesados, no liquidaciones definitivas. Revisa glosa, importe, dirección, moneda y vínculos. Para confirmar evidencia y acciones permitidas consulta lucaplan_ver_movimiento.",
@@ -494,7 +490,6 @@ export const pluginTools = {
     })
   ),
 
-  // --- Presupuesto ---
   lucaplan_resumen_mes: read(
     "Resumen del mes",
     "Úsala para un vistazo del período: caja, deudas, ingresos y gastos del mes. Los totales del presupuesto van en CLP con conversión referencial; movementTotalsByCurrency trae los montos originales separados por moneda, sin sumar CLP y USD. Para planificar lo que falta usa lucaplan_planificar_periodo.",
@@ -540,7 +535,6 @@ export const pluginTools = {
     })
   ),
 
-  // --- Ingresos ---
   lucaplan_listar_ingresos: read(
     "Listar ingresos del período",
     "Lista el ingreso del plan del período, por moneda (CLP y USD nunca se suman): los ingresos programados (sources) con su estado en el período —expected, received, pending, status received|partial|pending|none y los abonos vinculados que le cuentan (credits)— y los abonos de ingreso sueltos (looseCredits: sin programado o de un programado sin ocurrencia en el período). Ingreso del plan = Σ por programado (el mayor entre received y expected) + Σ sueltos. Al cerrar solo cuenta lo recibido. Un programado es una expectativa: nunca crea movimientos. Para pasar un abono a reembolso usa lucaplan_cambiar_tipo_abono; para atarlo a su programado, lucaplan_vincular_abono_ingreso.",
@@ -593,7 +587,6 @@ export const pluginTools = {
       .strict()
   ),
 
-  // --- Recurrentes ---
   lucaplan_listar_recurrentes: read(
     "Listar recurrentes",
     "Úsala para ver gastos e ingresos recurrentes: monto base y rango aceptado, próximo cobro, si el período en curso ya está pagado y si se marcó a mano, y su enlace de pago (url). currentPeriodPaid y currentExecution siguen la frecuencia de la recurrente (mes, quincena o año), no el ciclo de tarjeta: para saber qué falta cobrar en un ciclo usa lucaplan_planificar_periodo.",
@@ -677,7 +670,6 @@ export const pluginTools = {
     })
   ),
 
-  // --- Cuotas ---
   lucaplan_listar_planes_cuotas: read(
     "Listar planes de cuotas",
     "Úsala para ver todos los planes (card = compra en cuotas con tarjeta; loan = crédito de consumo) con cada cuota, su estado y el movimiento que la pagó. Para uno solo usa lucaplan_ver_plan_cuotas.",
@@ -854,14 +846,45 @@ export const pluginTools = {
       })
   ),
 
-  // --- Planificación ---
   lucaplan_planificar_periodo: read(
     "Planificar período",
     "Úsala para planificar un mes actual o futuro: posición de hoy por moneda (caja, sobregiro usado y disponible, deuda y cupo de tarjetas), ingresos del período (programados y abonos de ingreso), recurrentes esperadas vs pagadas, cuotas que vencen (expected = valor de la cuota; done = lo pagado, que puede diferir; paidAmount por cuota; projected = sin compra confirmada), movimientos confirmados con fecha futura y el presupuesto como tope. El ingreso del plan = por cada programado el mayor entre esperado y recibido, más abonos sueltos. Al cerrar solo cuenta lo recibido. incomeProgress muestra esperado, recibido y pendiente. En recurrentes compara expectedAmount y expectedCurrency con amount y currency del pago. La moneda de liquidación puede diferir. Solo lectura. En modo card_cycle devuelve creditCycleCoverage con los abonos de ingreso del ciclo anterior, que sirven para pagar su factura después del cierre. No atribuyas automáticamente al ciclo actual el sueldo recibido después del cierre anterior; evita duplicar ingresos entre facturaciones.",
     z.strictObject(period)
   ),
 
-  // --- Avisos del banco ---
+  lucaplan_mostrar: read(
+    "Mostrar en pantalla",
+    "Úsala primero cuando la persona pregunte cómo va su plata y una vista responda: abre una pantalla de Luca Plan con las cifras y gráficos ya calculados. Vistas: mes = cómo voy; presupuesto = tope global y reparto; compra = si alcanza para gastar monto; categoria = cómo voy en una categoría; exceso = en cuánto me pasé; cuotas = todos los créditos y compras en cuotas; credito = cuánto falta de uno; recurrentes = cobros recurrentes; cuenta = una tarjeta o cuenta y en qué se usó; ingresos = si llegó lo esperado; comparar = contra el mes anterior; pagos = qué falta pagar; cuentas = saldos. Una llamada por pregunta. Después responde con una o dos frases que interpreten: no repitas en una lista lo que ya se ve. Donde el chat no muestre pantallas, usa el texto del resultado. El cupo de una tarjeta es crédito, no dinero propio. Solo lectura.",
+    z
+      .strictObject({
+        vista: z.enum(CHAT_VIEWS).describe("Qué pantalla responde la pregunta"),
+        nombre: name
+          .optional()
+          .describe("Nombre o id de la categoría, el crédito o la cuenta. Obligatorio en categoria, credito y cuenta; una cuenta también se reconoce por sus últimos 4 dígitos"),
+        monto: positive.int().max(1e12)
+          .optional()
+          .describe("Pesos chilenos que quiere gastar; obligatorio en compra"),
+        year: period.year.optional(),
+        month: period.month.optional(),
+      })
+      .refine((v) => (v.year === undefined) === (v.month === undefined), {
+        message: "Indica año y mes juntos, u omite los dos para el período actual",
+        path: ["month"],
+      })
+      .refine((v) => !["categoria", "credito", "cuenta"].includes(v.vista) || v.nombre, {
+        message: "Indica de cuál: su nombre o id",
+        path: ["nombre"],
+      })
+      .refine((v) => v.vista !== "compra" || v.monto, {
+        message: "Indica cuánto quiere gastar, en pesos",
+        path: ["monto"],
+      })
+      .refine((v) => !["compra", "cuotas", "credito", "cuentas"].includes(v.vista) || v.year === undefined, {
+        message: "Esta vista siempre es la de hoy: omite año y mes",
+        path: ["year"],
+      })
+  ),
+
   lucaplan_consultar_avisos_banco: {
     ...read(
       "Consultar avisos del banco",
@@ -878,7 +901,6 @@ export const pluginTools = {
     scope: "bank_notices:read" as const satisfies PluginScope,
   },
 
-  // --- Configuración ---
   lucaplan_ver_configuracion: read(
     "Ver configuración financiera",
     "Úsala para ver el modo del período (calendar = mes calendario; card_cycle = ciclo de la tarjeta) y los cierres corregidos, el ritmo de gasto, los umbrales de alerta del presupuesto y los días de anticipación del aviso de vencimientos. Es la misma configuración que usan la app, los cálculos y las notificaciones. Solo lectura y propia de cada persona: se cambia desde Configuración en la app, no desde el chat.",

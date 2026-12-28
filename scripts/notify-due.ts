@@ -1,9 +1,3 @@
-// Recordatorio de pagos por vencer (recurrentes y cuotas) por consola. La misma pasada que expone
-// `POST /api/cron/notify-due`: úsalo para probar a mano; en el despliegue lo dispara el scheduler
-// contra el endpoint.
-//
-//   pnpm notify:due            # ventana que cada persona configuró en Configuración → Pagos por vencer
-//   pnpm notify:due -- 5       # ventana de 5 días (puntual, ignora la configuración)
 import { runDueReminders } from "../arch/v1/infrastructure/database/prisma/push-deps.ts"
 import { prisma } from "../arch/v1/infrastructure/database/prisma/client.ts"
 

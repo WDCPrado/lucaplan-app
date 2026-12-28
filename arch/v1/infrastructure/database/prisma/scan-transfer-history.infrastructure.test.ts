@@ -7,7 +7,6 @@ import type {
   TransferHistoryScope,
 } from "../../../application/finance-use-cases/scan-transfer-history.ts"
 
-// Sin DB: el singleton toma este cliente antes de importar los adaptadores.
 const prisma = {
   userSetting: { findUnique: async () => null },
   ownTransferTarget: { findMany: async () => [] },

@@ -1,5 +1,3 @@
-// El mes al final de la glosa cambia en cada cobro. Los demás números pueden
-// identificar el servicio (Seguro 360) o la cuota y se conservan.
 function bankText(text: string): string {
   return text
     .normalize("NFD")
@@ -13,8 +11,6 @@ function bankText(text: string): string {
     .replace(/^CARGO /, "")
 }
 
-// El aviso de crédito de consumo puede indicar la cuota y la cartola decir
-// solamente «Pago Préstamo». Si ambos la indican, los números deben coincidir.
 const loanPayment =
   /^PAGO (?:PRESTAMO|(?:(?:DE )?CUOTA(?: (\d{1,3}))? DE )?CREDITO DE CONSUMO)$/
 

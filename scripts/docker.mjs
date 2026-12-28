@@ -1,6 +1,3 @@
-// Verifica que se pueda hablar con el daemon de Docker antes de hacer nada. Sin esto el fallo sale
-// como un stack trace de Node, o como un mensaje que solo aplica a Docker Desktop: en Linux las dos
-// causas habituales (daemon apagado, usuario fuera del grupo `docker`) se arreglan distinto.
 import { execFileSync } from "node:child_process";
 
 const linux = process.platform === "linux";

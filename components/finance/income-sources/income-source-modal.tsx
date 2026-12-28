@@ -45,7 +45,6 @@ import {
   type IncomeSourceDTO,
 } from "./http"
 
-// El formulario valida con el mismo esquema que el POST; el PATCH manda solo lo que cambió.
 const formSchema = createIncomeSourceSchema
 type FormValues = z.input<typeof formSchema>
 
@@ -54,7 +53,6 @@ const CURRENCIES = [
   { value: "USD" as const, label: "Dólares" },
 ]
 
-/** Crear o editar un ingreso programado (el sueldo): base del plan de cada mes. */
 export function IncomeSourceModal({
   open,
   onOpenChange,
@@ -64,7 +62,7 @@ export function IncomeSourceModal({
 }: {
   open: boolean
   onOpenChange: (o: boolean) => void
-  source: IncomeSourceDTO | null // null = crear
+  source: IncomeSourceDTO | null
   incomeCategories: CategoryDTO[]
   onSaved: () => void
 }) {
@@ -99,7 +97,6 @@ export function IncomeSourceModal({
     form.clearErrors("root")
     try {
       if (source) {
-        // Solo lo que cambió.
         const changed = Object.fromEntries(
           (Object.keys(dirtyFields) as (keyof FormValues)[]).map((k) => [k, values[k]])
         ) as UpdateIncomeSourceInput
@@ -228,7 +225,6 @@ export function IncomeSourceModal({
                     disabled={busy}
                     onChange={(next) => {
                       field.onChange(next)
-                      // Pesos y dólares no se convierten: el monto se vuelve a escribir.
                       form.setValue("amount", 0, { shouldDirty: true })
                     }}
                   />

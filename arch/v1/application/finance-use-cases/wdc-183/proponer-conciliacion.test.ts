@@ -1,9 +1,3 @@
-// WDC-183 · proponerConciliacion (3.1): emparejamiento determinístico de la cartola contra lo que ya
-// tiene la app. Puro: estado de la cuenta + documento leído → entrada para previsualizar.
-// Firma propuesta (no la fija el contrato): proposeReconciliation(state, accountId, document) en
-// finance-use-cases/propose-reconciliation.ts, con state = ReconciliationState (reconciledUntil y
-// origin de cada movimiento incluidos).
-// Corre con: node --test arch/v1/application/finance-use-cases/wdc-183/proponer-conciliacion.test.ts
 import test from "node:test"
 import assert from "node:assert/strict"
 import { proposeReconciliation } from "../propose-reconciliation.ts"
@@ -48,7 +42,6 @@ const categories = [
   { id: "sueldo", type: "income" },
 ]
 
-// Tarjeta del Banco de Chile: cupo nacional CLP e internacional USD.
 const card = (
   movements: ReconciliationMovement[],
   reconciledUntil: string | null = null
@@ -63,7 +56,6 @@ const card = (
   categories,
 })
 
-// Cuenta corriente con línea de sobregiro.
 const checking = (movements: ReconciliationMovement[]): ReconciliationState => ({
   accountType: "checking",
   reconciledUntil: null,
@@ -114,19 +106,16 @@ const retentionIds = (p: ReturnType<typeof proposeReconciliation>) =>
   (p.retentionNotices ?? []).map((r) => r.before.id).sort()
 
 test("par exacto: un cargo del correo y su fila de la cartola (mismo monto, ±5 días) quedan emparejados sin alta ni retención; cada fila toma el más cercano, 1 a 1", () => {
-  // En el límite: 5 días después.
   const uber = mov("uber", "2026-11-03", "UBER", 5990)
   const p = proposeReconciliation(card([uber]), "tarjeta", cardDoc([row("2026-11-08", "UBER", 5990)]))
   assert.deepEqual(p.matched, [{ rowIndex: 0, transactionId: "uber" }])
   assert.deepEqual(p.reconcileInput.additions, [])
   assert.deepEqual(retentionIds(p), [])
 
-  // Justo después del límite: 6 días ya no es su par; la fila entra como alta.
   const far = proposeReconciliation(card([uber]), "tarjeta", cardDoc([row("2026-11-09", "UBER", 5990)]))
   assert.deepEqual(far.matched, [])
   assert.equal(far.reconcileInput.additions.length, 1)
 
-  // Dos cafés iguales: cada fila se queda con el movimiento más cercano y ninguno se usa dos veces.
   const a = mov("cafe-a", "2026-11-02", "STARBUCKS", 3000)
   const b = mov("cafe-b", "2026-11-06", "STARBUCKS", 3000)
   const two = proposeReconciliation(
@@ -151,12 +140,11 @@ test("par por comercio con cambio de moneda: el aviso de Lime por CLP 1.000 se c
   assert.equal(c.amount, 2.07)
   assert.equal(c.currency, "USD")
   assert.equal(c.date, "2026-11-03")
-  assert.equal(c.categoryId, "gasto") // conserva la categoría
+  assert.equal(c.categoryId, "gasto")
   assert.ok(c.evidence.trim().length > 0)
   assert.deepEqual(p.reconcileInput.additions, [])
   assert.deepEqual(retentionIds(p), [])
 
-  // Fuera de la ventana (6 días): no hay corrección; la fila es alta y el aviso queda como retención.
   const far = proposeReconciliation(
     card([lime]),
     "tarjeta",
@@ -180,7 +168,6 @@ test("fila sin par en la corriente → alta con su tipo: sueldo como ingreso con
       row("2026-11-01", "COMISION MANTENCION", 4500, { direction: "debit", kind: "fee" }),
     ])
   )
-  // La propuesta completa cumple el contrato (creditKind/internalKind donde corresponde).
   reconciliationProposalSchema.parse(p)
   const by = (d: string) => {
     const a = p.reconcileInput.additions.find((x) => x.description === d)
@@ -193,7 +180,6 @@ test("fila sin par en la corriente → alta con su tipo: sueldo como ingreso con
   assert.equal(sueldo.creditKind, "income")
   assert.equal(sueldo.amount, 1_500_000)
   assert.equal(sueldo.date, "2026-11-05")
-  // Supuesto: un ingreso se propone con la categoría de ingreso del usuario (reconcile la exige).
   assert.equal(sueldo.categoryId, "sueldo")
   assert.equal(by("TRANSF DE JUAN PEREZ").creditKind, "reimbursement")
   const draw = by("TRASPASO DE LINEA DE CREDITO")
@@ -215,14 +201,12 @@ test("fila sin par en la corriente → alta con su tipo: sueldo como ingreso con
 test("retención: un cargo del correo confirmado, entre la primera fila y el corte, sin fila en la cartola, se propone anular; uno avisado después de la hora del corte y los demás no", () => {
   const p = proposeReconciliation(
     card([
-      mov("pedidosya", "2026-11-04", "PEDIDOSYA", 12_000), // retención
-      // En el día del corte, avisado antes de la hora del corte (18:00): retención.
+      mov("pedidosya", "2026-11-04", "PEDIDOSYA", 12_000),
       mov("dia-corte", "2026-11-10", "STARBUCKS", 4500, { bankReceivedAt: "2026-11-10T12:00:00-03:00" }),
-      // Mismo día pero avisado después del corte: la cartola todavía no podía traerlo.
       mov("tras-corte", "2026-11-10", "UBER EATS", 8900, { bankReceivedAt: "2026-11-10T18:01:00-03:00" }),
-      mov("despues", "2026-11-11", "JUMBO", 30_000), // después del corte: el banco aún no lo muestra
-      mov("antes", "2026-10-31", "SHELL", 25_000), // antes de la primera fila del documento
-      mov("cartola", "2026-11-05", "FARMACIA", 8000, { origin: "statement" }), // no vino del correo
+      mov("despues", "2026-11-11", "JUMBO", 30_000),
+      mov("antes", "2026-10-31", "SHELL", 25_000),
+      mov("cartola", "2026-11-05", "FARMACIA", 8000, { origin: "statement" }),
       mov("pendiente", "2026-11-05", "CINE", 9000, { status: "pending" }),
       mov("abono", "2026-11-05", "DEVOLUCION", 7000, { direction: "credit" }),
     ]),
@@ -251,7 +235,6 @@ test("reverso: el abono de reverso apunta al cargo que anula (mismo comercio y m
   assert.equal(rev.creditKind, "reversal")
   assert.equal(rev.reversalOfId, "cargo")
 
-  // En el límite: el cargo 30 días antes todavía es el que se anula.
   const limite = proposeReconciliation(
     card([mov("viejo", "2026-10-07", "PEDIDOSYA", 12_000)]),
     "tarjeta",
@@ -259,7 +242,6 @@ test("reverso: el abono de reverso apunta al cargo que anula (mismo comercio y m
   )
   assert.equal(limite.reconcileInput.additions[0]?.reversalOfId, "viejo")
 
-  // 31 días antes ya no: el reverso queda para decidir, con su alta lista por si Willy lo agrega.
   const sinCargo = proposeReconciliation(
     card([mov("viejo", "2026-10-06", "PEDIDOSYA", 12_000)]),
     "tarjeta",
@@ -318,7 +300,6 @@ test("varios candidatos: una fila de MercadoLibre con dos avisos del mismo comer
   assert.deepEqual(p.ambiguous.length, 1)
   const a = p.ambiguous[0]
   assert.equal(a.reason, "multiple_candidates")
-  // Cada candidato con lo que Willy necesita para elegir.
   assert.deepEqual(
     a.candidates.map((c) => ({ id: c.id, date: c.date, amount: c.amount, currency: c.currency, origin: c.origin })).sort((x, y) => x.id.localeCompare(y.id)),
     [
@@ -326,7 +307,6 @@ test("varios candidatos: una fila de MercadoLibre con dos avisos del mismo comer
       { id: "ml-2", date: "2026-11-05", amount: 8990, currency: "CLP", origin: "email" },
     ]
   )
-  // «Es otro movimiento»: el alta lista con la fila y distinctFrom hacia los dos candidatos.
   assert.ok(a.addition, "trae el alta lista")
   assert.equal(a.addition.amount, 12_990)
   assert.equal(a.addition.description, "MERCADOLIBRE")
@@ -335,7 +315,6 @@ test("varios candidatos: una fila de MercadoLibre con dos avisos del mismo comer
   reconciliationProposalSchema.parse(p)
   assert.deepEqual(p.reconcileInput.corrections, [])
   assert.deepEqual(p.reconcileInput.additions, [])
-  // Supuesto: un candidato en duda no se propone como retención.
   assert.deepEqual(retentionIds(p), [])
 })
 
@@ -345,13 +324,11 @@ test("filas anteriores al día de la última conciliación (hora de Chile) se de
     row("2026-11-04", "JUMBO", 30_000),
     row("2026-11-06", "LIDER", 15_000),
   ]
-  // 01:00 UTC del 5 = 22:00 del 4 en Santiago: el día de la última conciliación es el 4.
   const p = proposeReconciliation(card([], "2026-11-05T01:00:00Z"), "tarjeta", cardDoc(rows))
   assert.equal(p.skippedBeforeCutoff, 1)
   assert.deepEqual(p.rows.map((r) => r.rowIndex), [1, 2])
   assert.deepEqual(p.reconcileInput.additions.map((a) => a.description).sort(), ["JUMBO", "LIDER"])
 
-  // 12:00 del 5 en Santiago: el 3 y el 4 ya estaban conciliados.
   const later = proposeReconciliation(card([], "2026-11-05T15:00:00Z"), "tarjeta", cardDoc(rows))
   assert.equal(later.skippedBeforeCutoff, 2)
   assert.deepEqual(later.rows.map((r) => r.rowIndex), [2])

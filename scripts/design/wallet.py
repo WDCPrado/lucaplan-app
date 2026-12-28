@@ -131,7 +131,6 @@ for i,(mat,title) in enumerate([(lime,'Ahorro'),(silver,'Crédito'),(blue,'Débi
     label(card,title,(2.53,1.37,.042),.355,tint,'RIGHT')
     label(card,'••   '+['4081','7312','0954'][i],(-2.57,1.49,.042),.225,tint)
     if i==2:
-        # Curvas de nivel grabadas bajo la lámina de la tarjeta.
         thread(card,[[(1.64+(1.12+j*.039)*cos(a),-.64+(.87+j*.037)*sin(a)+.12*cos(3*a),.041)
             for a in [1.03+k*.035 for k in range(81)]] for j in range(24)],foil,.0065)
         chip = slab(card,'Circuito',(.82,.61,.021),(-2,.43,.05),gold,.105,.007)

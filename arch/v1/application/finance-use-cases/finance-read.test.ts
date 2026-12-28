@@ -1,5 +1,3 @@
-// Lectura de sin categoría para el triage: filtro delegado al repo y "hay más" vía limit+1.
-// Corre con: node --test arch/v1/application/finance-use-cases/finance-read.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { isDeepStrictEqual } from "node:util"
@@ -62,7 +60,6 @@ const account = (id: string, provider: "manual" | "bancochile"): Account => ({
   externalId: null,
 })
 
-// Deps con un repo que simula el `take` de Prisma y registra los filtros recibidos.
 function makeDeps(rows: Transaction[], accounts: Account[]) {
   let received: TransactionSearchFilters | null = null
   const transactions: TransactionRepository = {
@@ -118,10 +115,6 @@ function makeDeps(rows: Transaction[], accounts: Account[]) {
   }
 }
 
-// Modelos del contrato: CLP enteros; la salida es una decisión candidata, nunca se llama
-// al producto desde una restricción. No hay optimización en lecturas ni clasificación.
-// Cada posición de la página debe corresponder a la misma posición en la lectura ordenada.
-// La normalización se expresa por clases: entero positivo / fuera de dominio.
 function restriccionesPagina(
   entrada: { ids: string[]; page: number; size: number },
   salida: { items: { id: string }[]; total: number; page: number; pageSize: number }
@@ -206,8 +199,6 @@ test("Modelo · triage conserva orden y señala filas restantes", () => {
 type PartidaCategoria = { id: string; limit: number; used: number; committed: number }
 type FilaPlan = PartidaCategoria & { available: number; free: number }
 
-// La entrada declara todas las categorías y sus importes. Conservar sumas no basta:
-// cada peso y cada compromiso deben permanecer en la categoría que los originó.
 function restriccionesCategoria(
   entrada: PartidaCategoria[],
   salida: FilaPlan | { categories: FilaPlan[] }
@@ -273,7 +264,6 @@ test("Modelo · la categoría conserva su identidad, tope y reserva compromisos"
   ) {
     throw new Error(`Categoría duplicada aceptada: ${duplicado}`)
   }
-  // El total sigue siendo 37 y cada fila conserva su tope; solo cambió el dueño del gasto.
   const trasladado = restriccionesCategoria(entrada, {
     categories: [
       { id: "hogar", limit: 100, used: 37, committed: 20, available: 63, free: 43 },
@@ -287,8 +277,6 @@ test("Modelo · la categoría conserva su identidad, tope y reserva compromisos"
   }
 })
 
-// Decisión de gasto disponible: maximizar x sujeto a dos cotas. La igualdad con
-// alguna cota certifica optimalidad sin reproducir el algoritmo que elige la menor.
 function restriccionesDisponible(
   entrada: { ingreso: number; topes: number | null; gasto: number; pendiente: number },
   salida: {
@@ -368,8 +356,6 @@ test("Modelo · el disponible es factible y máximo con o sin topes", () => {
     throw new Error("Margen negativo válido rechazado")
 })
 
-// Decisiones de presentación de ritmo: presencia, siguiente reinicio y prioridad.
-// La recencia se recibe como orden de lectura; no se ordena la salida para validarla.
 function restriccionesRitmo(
   entrada: { activos: string[]; recencia: string[]; reinicio?: string },
   salida: { categories: { id: string; pace?: { nextResetDate: string } | null }[] }
@@ -458,8 +444,6 @@ test("Modelo · el cupo no aumenta el efectivo ni mezcla USD", () => {
     throw new Error("Cupo contado como efectivo")
 })
 
-// Ritmo: cada día conserva el gasto variable de categorías activas; recurrentes,
-// cuotas, internos y pendientes no pueden aparecer en la curva.
 function restriccionesCurva(
   entrada: { dias: number; gastoHoy: number; base: number },
   salida: { globalPace: { daily: number[]; budget: number } }
@@ -520,10 +504,9 @@ test("searchTransactions: pide solo movimientos ocurridos (sin las recurrentes p
   )
   assert.deepEqual(real.map(t => t.id), ["t1"])
   assert.equal(filters()?.settledOnly, true)
-  assert.equal(filters()?.query, "jumbo") // el resto del filtro llega intacto
+  assert.equal(filters()?.query, "jumbo")
 })
 
-// Deps completas para el buscador (categorías y tipo de cambio no influyen en la paginación).
 function searchDeps(rows: Transaction[]) {
   const { deps, filters } = makeDeps(rows, [account("a1", "bancochile")])
   return {
@@ -610,7 +593,6 @@ test("listUncategorized: acota al mes (from/to), delega el criterio y pide limit
   assert.deepEqual(restriccionesTriage(["t1"], real), [])
   assert.equal(filters()?.uncategorized, true)
   assert.equal(filters()?.limit, 51)
-  // Ventana del mes en vista: [1 jul, 31 jul].
   assert.equal(filters()?.from?.toISOString(), "2026-07-01T00:00:00.000Z")
   assert.equal(filters()?.to?.toISOString(), "2026-07-31T00:00:00.000Z")
 })
@@ -635,16 +617,10 @@ test("listUncategorized: bajo el tope devuelve todas sin hasMore, con DTO mapead
   assert.equal(result.hasMore, false)
   assert.equal(result.transactions[0].amount, 1000)
   assert.equal(result.transactions[0].categoryId, null)
-  assert.equal(result.transactions[0].editable, true) // cuenta manual
-  assert.equal(result.transactions[1].editable, false) // cuenta conectada
+  assert.equal(result.transactions[0].editable, true)
+  assert.equal(result.transactions[1].editable, false)
 })
 
-// --- getBudgetView: los excedentes del mes, con el cableado real ---
-// Las fórmulas puras ya se prueban en finance.test.ts. Lo que se fija acá es lo que ELIGE
-// getBudgetView al llamarlas: que sume `used` y no `committed`, que las categorías de ingreso no
-// entren al gasto del mes, que las de gasto sin tope queden fuera del plan y sus excedentes,
-// y que los internos no cuenten en ninguna de las dos. Un cambio en cualquiera de esas
-// decisiones deja este test en rojo aunque las fórmulas sigan bien.
 
 const cat = (id: string, type: CategoryType, name = id): Category => ({
   id,
@@ -670,18 +646,15 @@ const budgetTx = (
   status: "confirmed",
   isInternal: false,
   externalId: null,
-  // Un abono no interno es ingreso salvo que el test diga otra cosa (WDC-183).
   creditKind: over.direction === "credit" && !over.isInternal ? "income" : null,
   ...over,
 })
 
-// Mes de agosto 2026 con las cuatro formas de categoría que importan y los dos estados que no
-// deben contar (pending e interno).
 const CATS: Category[] = [
   cat("c-sueldo", "income", "Sueldo"),
   cat("c-super", "expense", "Supermercado"),
   cat("c-comida", "expense", "Comida"),
-  cat("c-transfer", "expense", "Transferencias"), // de gasto y SIN tope
+  cat("c-transfer", "expense", "Transferencias"),
 ]
 const LIMITS: CategoryLimit[] = [
   {
@@ -704,23 +677,23 @@ const TXS: Transaction[] = [
     id: "t1",
     categoryId: "c-super",
     amount: Money.of(130000, "CLP"),
-  }), // +30.000 sobre el tope
+  }),
   budgetTx({
     id: "t2",
     categoryId: "c-super",
     amount: Money.of(40000, "CLP"),
     status: "pending",
-  }), // comprometido
+  }),
   budgetTx({
     id: "t3",
     categoryId: "c-comida",
     amount: Money.of(20000, "CLP"),
-  }), // bajo el tope
+  }),
   budgetTx({
     id: "t4",
     categoryId: "c-transfer",
     amount: Money.of(200000, "CLP"),
-  }), // sin tope
+  }),
   budgetTx({
     id: "t5",
     categoryId: "c-sueldo",
@@ -735,8 +708,6 @@ const TXS: Transaction[] = [
   }),
 ]
 
-// getBudgetView solo toca estos cuatro puertos; el resto de ReadDeps (cuentas, bancos) no se
-// invoca en esta vista, así que no se le escriben stubs que nadie llamaría.
 function budgetDeps(budgets: MonthlyBudget[], cats: Category[] = CATS) {
   return {
     categories: {
@@ -807,10 +778,7 @@ test("getBudgetView: el excedente de topes suma lo confirmado sobre el tope (tod
     2026,
     8
   )
-  // Supermercado se pasó 30.000 (130.000 de 100.000) y la sin tope entra al plan con tope 0:
-  // sus 200.000 son exceso (WDC-177). Ni el pending de 40.000, ni el interno de 500.000, ni el sueldo.
   assert.equal(view.capsOverspend, esperado)
-  // WDC-171: el gastado suma todo gasto real, también la categoría sin tope: 130.000 + 20.000 + 200.000.
   assert.equal(view.spent, 350000)
   assert.equal(view.committed, 40000)
   assert.equal(view.monthOverspend, 50000)
@@ -821,10 +789,9 @@ test("getBudgetView: pasarse del presupuesto global cuenta todo el gasto incluid
   const view = await getBudgetView(
     budgetDeps(globalBudget(100000)), "u1", 2026, 8
   )
-  // WDC-171: incluye los 200.000 de la categoría sin tope.
   assert.equal(view.spent, 350000)
   assert.equal(view.monthOverspend, esperado)
-  assert.equal(view.capsOverspend, 230000) // 30.000 de Supermercado + 200.000 de la sin tope
+  assert.equal(view.capsOverspend, 230000)
 })
 
 test("getBudgetView: el DTO de la categoría excedida conserva sus cifras", async () => {
@@ -842,8 +809,8 @@ test("getBudgetView: el DTO de la categoría excedida conserva sus cifras", asyn
     { id: "c-sueldo", limit: 1400000, used: 1400000, committed: 0 },
   ], view), [])
   assert.equal(super_.limit, 100000)
-  assert.equal(super_.used, 130000) // el interno no suma
-  assert.equal(super_.committed, 40000) // el pending vive en su propia capa
+  assert.equal(super_.used, 130000)
+  assert.equal(super_.committed, 40000)
   assert.equal(super_.available, -30000)
   assert.equal(super_.status, "excedido")
 })
@@ -856,15 +823,15 @@ test("getBudgetView: con el gasto bajo el presupuesto solo queda el excedente de
     2026,
     8
   )
-  assert.equal(view.capsOverspend, 230000) // 30.000 de Supermercado + 200.000 de la sin tope
-  assert.equal(view.monthOverspend, esperado) // el mes todavía alcanza: son dos cifras independientes
+  assert.equal(view.capsOverspend, 230000)
+  assert.equal(view.monthOverspend, esperado)
 })
 
 test("getBudgetView: sin presupuesto del mes el excedente del mes es 0, no el gasto entero", async () => {
   const esperado = excesoDelMes(null, 130_000, 20_000, 200_000)
   const view = await getBudgetView(budgetDeps([]), "u1", 2026, 8)
   assert.equal(view.globalLimit, null)
-  assert.equal(view.capsOverspend, 230000) // 30.000 de Supermercado + 200.000 de la sin tope
+  assert.equal(view.capsOverspend, 230000)
   assert.equal(view.monthOverspend, esperado)
 })
 
@@ -906,15 +873,12 @@ test("getBudgetView: sin categorías pasadas de tope ambos excedentes quedan en 
   assert.equal(view.monthOverspend, 0)
 })
 
-// --- getPreviousMonthDebt: la deuda que un mes hereda del anterior ---
-// El arrastre compara gastos realizados contra ingresos del período anterior, no contra topes.
 
 const DEBT_CATS: Category[] = [
   cat("c-super", "expense", "Supermercado"),
   cat("c-sueldo", "income", "Sueldo"),
 ]
 
-// Julio 2026 gastó 1.100.000 y recibió 1.350.000 de sueldo; agosto 2026 lleva 100.000.
 const DEBT_TXS: Record<string, Transaction[]> = {
   "2026-7": [
     budgetTx({
@@ -949,8 +913,6 @@ const DEBT_TXS: Record<string, Transaction[]> = {
   ],
 }
 
-// `listByUserPeriod` respeta el rango a propósito: si el cableado pidiera el mes equivocado, unos
-// deps que devuelven siempre lo mismo lo taparían.
 function debtDeps(
   budgets: MonthlyBudget[],
   txs: Transaction[] = Object.values(DEBT_TXS).flat(),
@@ -962,7 +924,6 @@ function debtDeps(
         return DEBT_CATS
       },
       async listLimitsByUser() {
-        // Pertenece al plan desde diciembre; el carry mantiene ese alcance en los meses siguientes.
         return [{
           id: "debt-limit", categoryId: "c-super", year: 2025, month: 12,
           limit: Money.of(100000, "CLP"),
@@ -1004,7 +965,6 @@ const monthBudget = (
   globalLimit: Money.of(amount, "CLP"),
 })
 
-// En el cierre solo se arrastra el déficit real, sin pendientes ni topes.
 function deficit(gastoConfirmado: number, ingresosCLP: number) {
   return Math.max(0, gastoConfirmado - ingresosCLP)
 }
@@ -1034,10 +994,8 @@ test("getPreviousMonthDebt: ingresos que cubren gastos no generan descuento aunq
 test("getPreviousMonthDebt: la deuda es del mes anterior, no del que se está mirando", async () => {
   const esperado = deficit(1_100_000, 1_350_000)
   const budgets = [monthBudget(2026, 7, 1500000), monthBudget(2026, 8, 50000)]
-  // Agosto sí está excedido (100.000 de 50.000)…
   const agosto = await getBudgetView(debtDeps(budgets), "u1", 2026, 8)
   assert.equal(agosto.monthOverspend, 50000)
-  // …pero la deuda que hereda mira a julio, que cerró holgado.
   assert.equal(await getPreviousMonthDebt(debtDeps(budgets), "u1", 2026, 8), esperado)
 })
 
@@ -1065,7 +1023,7 @@ test("getPreviousMonthDebt: en enero el mes anterior es diciembre del año pasad
     2026,
     1
   )
-  assert.equal(debt, esperado) // diciembre 2025 no tuvo ingresos; su tope no los sustituye
+  assert.equal(debt, esperado)
 })
 
 for (const mode of ["calendar", "card_cycle"] as const) {
@@ -1094,8 +1052,6 @@ for (const mode of ["calendar", "card_cycle"] as const) {
   })
 }
 
-// El ritmo reparte el tope del mes entre los días o las semanas que quedan. Hay categorías donde
-// ese reparto no describe nada —una suscripción se cobra un día y listo—, y ahí se apaga.
 for (const scenario of [
   { mode: "card_cycle", month: 11, today: "2026-10-29", frequency: "weekly", nextResetDate: "2026-10-30" },
   { mode: "card_cycle", month: 11, today: "2026-11-20", frequency: "weekly", nextResetDate: "2026-11-21" },
@@ -1144,8 +1100,6 @@ test("el ritmo semanal usa el modo capturado aunque cambie la configuración", a
   const expected = await getBudgetView(scoped, "u1", 2026, 8, pace)
   mode = "calendar"
   const actual = await getBudgetView(scoped, "u1", 2026, 8, pace)
-  // A mano: ciclo desde viernes 24/07; semanas 24–30, 31–6, 7–13 y 14–20.
-  // El sábado 15/08 cae en 14–20: reinicia el viernes 21/08.
   assert.deepEqual(
     restriccionesRitmo(
       {
@@ -1221,8 +1175,6 @@ test("getBudgetView: apagar el ritmo no toca las cifras del presupuesto", async 
 })
 
 test("getBudgetView: las categorías con ritmo van primero, y dentro de cada grupo manda la recencia", async () => {
-  // c-super tiene la transacción más reciente del mes (t1, la primera de TXS) pero el ritmo
-  // apagado; c-comida no tiene ninguna, pero sí ritmo. El ritmo manda sobre la recencia.
   const cats: Category[] = [
     { ...cat("c-super", "expense", "Supermercado"), paceEnabled: false },
     { ...cat("c-comida", "expense", "Comida"), paceEnabled: true },
@@ -1243,7 +1195,6 @@ test("getBudgetView: las categorías con ritmo van primero, y dentro de cada gru
 })
 
 test("getBudgetView: sin ritmo en ninguna, el orden es el de siempre (recencia)", async () => {
-  // Es el caso de un mes pasado o de todas apagadas: nada debe moverse respecto a hoy.
   const cats: Category[] = [
     { ...cat("c-comida", "expense", "Comida"), paceEnabled: false },
     { ...cat("c-super", "expense", "Supermercado"), paceEnabled: false },
@@ -1256,7 +1207,6 @@ test("getBudgetView: sin ritmo en ninguna, el orden es el de siempre (recencia)"
     { frequency: "weekly", today: "2026-08-15" }
   )
 
-  // c-super primero: es la de la transacción más reciente del mes.
   assert.deepEqual(
     view.categories.map((c) => c.id),
     ["c-super", "c-comida"]
@@ -1264,9 +1214,6 @@ test("getBudgetView: sin ritmo en ninguna, el orden es el de siempre (recencia)"
   assert.deepEqual(restriccionesRitmo({ activos: [], recencia: ["c-super", "c-comida"] }, view), [])
 })
 
-// --- Modo tarjeta: el mes del presupuesto es el ciclo de facturación ---
-// Cierres estimados de 2026: agosto 21/08, septiembre 22/09, octubre 22/10. Así, en modo tarjeta
-// septiembre va del 22/08 al 22/09 y octubre del 23/09 al 22/10.
 
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`)
 const spentIn = async (
@@ -1290,7 +1237,6 @@ test("modo tarjeta: un gasto después del cierre cuenta en el mes siguiente", as
   )
   assert.equal((await spentIn(txs, "card_cycle", 10)).used, 1000)
   assert.equal((await spentIn(txs, "card_cycle", 9)).used, 0)
-  // Mismo gasto, modo débito: septiembre, como antes de este cambio.
   assert.equal((await spentIn(txs, "calendar", 9)).used, 1000)
   assert.equal((await spentIn(txs, "calendar", 10)).used, 0)
 })
@@ -1335,11 +1281,8 @@ test("modo tarjeta: la recurrente que vence el 25/09 es comprometido de octubre"
 test("modo tarjeta: la deuda del mes anterior mide el ciclo anterior (22/08 → 22/09)", async () => {
   const esperado = deficit(150_000, 100_000)
   const txs = [
-    // Ciclo de agosto (termina el 21/08): no es de septiembre.
     budgetTx({ id: "k4", categoryId: "c-super", date: day("2026-08-21"), amount: Money.of(900000, "CLP") }),
-    // Ciclo de septiembre: 150.000 contra un límite de 100.000.
     budgetTx({ id: "k5", categoryId: "c-super", date: day("2026-08-22"), amount: Money.of(150000, "CLP") }),
-    // Después del cierre de septiembre: ya es octubre.
     budgetTx({ id: "k6", categoryId: "c-super", date: day("2026-09-25"), amount: Money.of(900000, "CLP") }),
     budgetTx({ id: "ingreso", categoryId: "c-sueldo", date: day("2026-09-10"), amount: Money.of(100000, "CLP"), direction: "credit" }),
   ]
@@ -1348,7 +1291,6 @@ test("modo tarjeta: la deuda del mes anterior mide el ciclo anterior (22/08 → 
     await getPreviousMonthDebt(debtDeps(budgets, txs, "card_cycle"), "u1", 2026, 10),
     esperado
   )
-  // En modo débito septiembre es 1/09 → 30/09: solo entra el del 25/09.
   assert.equal(
     await getPreviousMonthDebt(debtDeps(budgets, txs, "calendar"), "u1", 2026, 10),
     800000
@@ -1400,7 +1342,6 @@ test("modo tarjeta: el triage acota al rango del ciclo", async () => {
 })
 
 
-// Para vínculos válidos, a cada movimiento se le resta solo la parte que le corresponde.
 function importeNeto(bruto: number, ...aplicados: number[]) {
   return bruto - aplicados.reduce((total, monto) => total + monto, 0)
 }
@@ -1568,9 +1509,6 @@ test("Un traspaso propio mantiene el saldo neto y el disponible del plan", async
   }
 })
 
-// --- WDC-171 · presupuesto, ritmo y titular del Inicio ---
-// Noviembre 2026, mes calendario. Hogar tiene tope 450.000 y paga un arriendo recurrente de 400.000.
-// Hoy es lunes 2-nov: del 2 al 30 quedan 29 días (hoy incluido).
 
 const NOV_TODAY = { frequency: "daily" as const, today: "2026-11-02" }
 const novTx = (over: Partial<Transaction> & { id: string }) =>
@@ -1589,7 +1527,6 @@ const cuota = (paid: boolean): InstallmentPlan => ({
   }],
 })
 
-// `listByUserPeriod` respeta el rango: así el arrastre del mes anterior (regla 6) tiene que pedirlo.
 function wdc171Deps(opts: {
   txs: Transaction[]
   cats?: Category[]
@@ -1629,7 +1566,6 @@ function wdc171Deps(opts: {
   } as unknown as Parameters<typeof getBudgetView>[0]
 }
 
-// Lo que la fila dice que «quedan»: tope − usado − comprometido.
 const quedan = (c: { limit: number; used: number; committed: number }) => c.limit - c.used - c.committed
 
 const hogarOf = async (deps: Parameters<typeof getBudgetView>[0], year = 2026, month = 11, pace = NOV_TODAY) =>
@@ -1646,13 +1582,11 @@ test("pres-ritmo-comprometido: el ritmo y el «quedan» de Hogar descuentan el a
   assert.equal(quedan(soloArriendo), 50000, "quedan = 450.000 − 0 usado − 400.000 comprometido")
   assert.equal(soloArriendo.pace?.budget, Math.floor(50000 / 29), "1.724 por día, no 15.517")
 
-  // La cuota del sillón que vence el 10-nov y aún no se paga también es comprometido de Hogar.
   const conCuota = await hogarOf(wdc171Deps({ txs: [arriendoPendiente], plans: [cuota(false)] }))
   assert.equal(conCuota.committed, 420000)
   assert.equal(quedan(conCuota), 30000)
   assert.equal(conCuota.pace?.budget, Math.floor(30000 / 29))
 
-  // La fila del Inicio pinta «quedan» con tope − usado − comprometido, no con `available`.
   const dashboard = readFileSync(join(import.meta.dirname, "../../../../components/finance/dashboard.tsx"), "utf8")
   const shown = dashboard.match(/quedan <span className="tabular">\{formatCLP\(([^)]*)\)\}/)?.[1]
   assert.ok(shown, "la fila sigue diciendo «quedan $X»")
@@ -1684,7 +1618,6 @@ test("pres-pagar-recurrente: pagar el arriendo y la cuota no pinta el ritmo ni m
   assert.equal(hoy.pace?.budget, pendientes.pace?.budget, "la meta del día tampoco se mueve")
   assert.equal(hoy.pace?.status, "ok")
 
-  // Bordes del ritmo con un gasto variable del mismo día: justo en la meta es alerta, $1 más es excedido.
   const meta = Math.floor(30000 / 29)
   const justo = await hogarOf(pagados([novTx({ id: "t-pan", categoryId: "c-hogar", amount: Money.of(meta, "CLP") })]))
   assert.equal(justo.pace?.spent, meta)
@@ -1692,7 +1625,6 @@ test("pres-pagar-recurrente: pagar el arriendo y la cuota no pinta el ritmo ni m
   const pasado = await hogarOf(pagados([novTx({ id: "t-pan", categoryId: "c-hogar", amount: Money.of(meta + 1, "CLP") })]))
   assert.equal(pasado.pace?.status, "excedido")
 
-  // Si el arriendo se cobra por más de lo esperado, la diferencia sí sale de lo que queda.
   const caro = await hogarOf(pagados([], 410000))
   assert.equal(quedan(caro), quedan(pendientes) - 10000)
 })
@@ -1748,11 +1680,9 @@ test("pres-banda-y-titular: con tope de gasto 500.000, ingreso 1.000.000 y gasta
   })
   assert.equal(titular.balance, 400000, "el titular lee `balance`")
 
-  // Bordes del tope de gasto: gastar justo 500.000 no muestra banda; $1 más, $1.
   assert.equal((await getBudgetView(mes(50000), "u1", 2026, 11)).monthOverspend, 0)
   assert.equal((await getBudgetView(mes(50001), "u1", 2026, 11)).monthOverspend, 1)
 
-  // El texto de «Por revisar» habla del tope de gasto, no del presupuesto ni del plan.
   const banner = readFileSync(join(import.meta.dirname, "../../../../components/finance/review-section.tsx"), "utf8")
   assert.match(banner, /tope de gasto/)
   assert.doesNotMatch(banner, /del presupuesto de/)
@@ -1764,19 +1694,14 @@ test("pres-aviso-plugin: el aviso del plan en el plugin ya no dice que solo cuen
   const schema = readFileSync(join(import.meta.dirname, "../../../../lib/schemas/plugin.ts"), "utf8")
   assert.equal(tools.includes("solo cuentan gastos de categorías presupuestadas"), false)
   assert.equal(schema.includes("gastos confirmados de categorías con tope >0"), false)
-  // includes y no match: el mensaje de un match fallido vuelca el archivo entero.
   assert.ok(!tools.includes("solo cuentan gastos de categorías presupuestadas"), "finance-tools.ts: notice de lucaplan_medidor_financiero")
   assert.ok(!schema.includes("gastos confirmados de categorías con tope >0"), "lib/schemas/plugin.ts: descripción de lucaplan_medidor_financiero")
 })
 
-// --- WDC-171 · USD: se convierte con el dólar observado, pero nunca con una tasa inventada ---
-// Propuesta de contrato: `clpPerUsdAt` devuelve `null` cuando no hay dólar observado, y la vista
-// trae `exchangeRateUnavailable: true` con los montos USD fuera de los totales.
 const withRate = (deps: Parameters<typeof getBudgetView>[0], rate: number | null) =>
   ({ ...deps, exchangeRates: { clpPerUsdAt: async () => rate } }) as unknown as Parameters<typeof getBudgetView>[0]
 const rateFlag = (view: object) => (view as { exchangeRateUnavailable?: boolean }).exchangeRateUnavailable
 
-// En compras positivas se conserva el producto en diezmilésimas de peso hasta el final.
 function gastoEnPesos(pesos: number, centavos: number, tasaEnCentesimas: number | null) {
   if (tasaEnCentesimas === null) return pesos
   return pesos + Math.floor((centavos * tasaEnCentesimas + 5_000) / 10_000)
@@ -1830,7 +1755,6 @@ test("pres-usd-sin-tasa: si el dólar observado no responde, el gasto en USD que
   assert.equal(sinTasa.categories.find((c) => c.id === "c-hogar")!.used, 100000)
   assert.equal(rateFlag(sinTasa), true, "la vista avisa que falta el dólar observado")
 
-  // Borde: sin movimientos en USD no hay nada que avisar aunque el proveedor no responda.
   assert.equal(rateFlag(await getBudgetView(withRate(mes([txs[0]]), null), "u1", 2026, 11)), false)
 })
 
@@ -1883,8 +1807,6 @@ test("pres-detalle-cuadra: el detalle de Hogar dice el mismo comprometido y «li
   assert.equal(detalle.used, fila.used)
 })
 
-// --- WDC-177 · disponible para gastar (titular del Inicio) y ritmo global ---
-// Noviembre 2026, mes calendario; hoy lunes 2-nov (índice 1 de los 30 días del mes).
 const sueldo = (amount: number, date = new Date(Date.UTC(2026, 10, 1))) =>
   novTx({ id: `sueldo-${amount}`, categoryId: "c-sueldo", direction: "credit", amount: Money.of(amount, "CLP"), date })
 const HOGAR_REGALOS = [cat("c-hogar", "expense", "Hogar"), cat("c-regalos", "expense", "Regalos"), cat("c-sueldo", "income", "Sueldo")]
@@ -1894,7 +1816,6 @@ const catOf = (view: Awaited<ReturnType<typeof getBudgetView>>, id: string) => v
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0)
 const NOV_2 = 1
 
-// Con topes, solo se puede gastar la parte de los ingresos ya repartida.
 function disponible(ingreso: number, topes: number | null, gasto: number, pendiente = 0) {
   return Math.min(ingreso, topes ?? ingreso) - gasto - pendiente
 }
@@ -1920,7 +1841,6 @@ test("disp-falta-repartir: ingresos 2.000.000, arriendo comprometido 600.000 y s
     ],
   })
   const view = await viewOf(mes(1200000))
-  // Topes 1.800.000 de 2.000.000: los 200.000 sin repartir no se ofrecen para gastar.
   assert.equal(view.spendable.amount, esperado)
   assert.deepEqual(view.spendable, { amount: 900000, margin: 1100000, plannedLeft: 900000, limitedBy: "plan" })
   const titular = calculateFinancialOverview({
@@ -1963,7 +1883,6 @@ test("disp-sin-tope-con-gasto: Regalos no tiene tope y se gastan 50.000: entra a
   assert.equal(catOf(view, "c-viajes").inPlan, false, "sin tope y sin movimientos sigue «sin tope»")
   assert.equal(catOf(view, "c-sueldo").inPlan, false, "una categoría de ingreso no es parte del plan de gasto")
 
-  // Borde: $1 gastado basta para entrar.
   const unPeso = await viewOf(wdc171Deps({ cats, txs: [sueldo(1000000), novTx({ id: "regalo", categoryId: "c-regalos", amount: Money.of(1, "CLP") })] }))
   assert.equal(catOf(unPeso, "c-regalos").inPlan, true)
   assert.equal(unPeso.spendable.amount, 449999)
@@ -2005,7 +1924,6 @@ test("disp-sin-tope-comprometido: Regalos sin tope solo tiene una recurrente de 
 
 test("disp-negativo: el disponible puede quedar bajo cero, por el margen o por el plan, y no se recorta a 0", async () => {
   const esperado = disponible(300_000, 450_000, 450_000)
-  // Por el margen: ingresos 300.000 y Hogar gastó su tope entero de 450.000.
   const sinPlata = await viewOf(wdc171Deps({
     cats: HOGAR_REGALOS,
     txs: [sueldo(300000), novTx({ id: "hogar", categoryId: "c-hogar", amount: Money.of(450000, "CLP") })],
@@ -2013,7 +1931,6 @@ test("disp-negativo: el disponible puede quedar bajo cero, por el margen o por e
   assert.equal(sinPlata.spendable.amount, esperado)
   assert.deepEqual(sinPlata.spendable, { amount: -150000, margin: -150000, plannedLeft: 0, limitedBy: "margin" })
 
-  // Por el plan: ingresos 1.000.000, Hogar intacto y Regalos (sin tope) gastó 600.000.
   const deficitPlan = disponible(1_000_000, 450_000, 600_000)
   const sinPlan = await viewOf(wdc171Deps({
     cats: HOGAR_REGALOS,
@@ -2049,7 +1966,6 @@ test("ritmo-pagar-compromiso: pagar el arriendo de 400.000 y la cuota del silló
   assert.equal(sum(ambos.globalPace.daily), 0, "la cuota pagada tampoco")
   assert.equal(ambos.globalPace.budget, antes.globalPace.budget)
 
-  // Un gasto variable el mismo día sí pinta el ritmo.
   const conPan = await mes(true, true, [novTx({ id: "pan", categoryId: "c-hogar", amount: Money.of(5000, "CLP") })])
   assert.equal(conPan.globalPace.daily[NOV_2], 5000)
   assert.equal(conPan.globalPace.budget, antes.globalPace.budget)
@@ -2069,7 +1985,6 @@ test("ritmo-meta-estable: un gasto de 20.000 hoy sube lo gastado del ritmo, pero
   assert.equal(despues.globalPace.budget, despues.spendable.amount + sum(despues.globalPace.daily))
   assert.equal(despues.globalPace.budget, 450000, "registrar gastos no mueve la meta")
 
-  // Lo pendiente no es gasto del ritmo (aún no salió).
   const pendiente = await mes([novTx({ id: "pend", categoryId: "c-hogar", amount: Money.of(40000, "CLP"), status: "pending" })])
   assert.equal(sum(pendiente.globalPace.daily), 0)
 })
@@ -2115,7 +2030,6 @@ test("disp-modo-tarjeta: en el ciclo 23-sep a 22-oct, un regalo del 25-sep cuent
   assert.equal(catOf(ciclo, "c-regalos").inPlan, true)
   assert.deepEqual(ciclo.spendable, { amount: 420000, margin: 970000, plannedLeft: 420000, limitedBy: "plan" })
 
-  // Mismo mes en modo débito (1 al 31 de octubre): el regalo es de septiembre y el gasto del 25-oct sí entra.
   const mesCalendario = await viewOf(deps("calendar"), today, 10)
   assert.equal(mesCalendario.globalPace.daily.length, 31)
   assert.equal(mesCalendario.globalPace.daily[24], 9000)
@@ -2166,7 +2080,6 @@ test("disp-sin-ningun-tope: usuario nuevo sin topes con 50.000 en Regalos: el di
   assert.equal(view.spendable.amount, esperado)
   assert.deepEqual(view.spendable, { amount: 950000, margin: 950000, plannedLeft: -50000, limitedBy: "margin" })
   assert.equal(view.globalPace.budget, 1000000, "la meta del ritmo es el margen más lo ya gastado")
-  // Sin plan ninguna categoría entra: Regalos no se pinta como excedida ni suma exceso.
   assert.equal(view.categories.find((c) => c.id === "c-regalos")?.inPlan, false)
   assert.equal(view.capsOverspend, sinExceso)
 })
@@ -2202,8 +2115,6 @@ test("ritmo-meta-estable-margen: con topes por encima de los ingresos manda el m
   assert.equal(despues.globalPace.budget, antes.globalPace.budget)
 })
 
-// Enumeración exhaustiva pequeña: tamaño 1/100, límites 0/1/49/50/51/100/101,
-// páginas vacías y extremos de normalización. Se verifica cada posición, no solo el total.
 test("lecturas: todas las páginas conservan filas en bordes de tamaño y total", async () => {
   for (const total of [0, 1, 49, 50, 51, 100, 101]) {
     const rows = Array.from({ length: total }, (_, i) => mov(`fila-${i}`))
@@ -2238,7 +2149,6 @@ test("disponible: combina ingresos, topes, gastos sin categoría y compromisos c
     return semilla
   }
   for (let i = 0; i < 400; i++) {
-    // 0, 1 y vecinos de 80 se fuerzan; el empate se cubre en la enumeración posterior.
     const ingreso = i < 8 ? [0, 1, 79, 80, 81, 99, 100, 101][i] : siguiente() % 100001
     const tope = i % 3 === 0 ? null : i < 8 ? 80 : i % 11 === 0 ? 0 : 1 + (siguiente() % 100003)
     const segundoTope = i >= 8 && i % 5 === 0 ? siguiente() % 100019 : 0
@@ -2395,8 +2305,6 @@ test("disponible: igualdad de ingreso y topes favorece al plan, sin topes manda 
   }
 })
 
-// Ambos gastos ocurren el 2/11. El esperado de la curva sale de la entrada y de
-// qué categoría está activa; apagar una no puede habilitar el gasto de la otra.
 test("ritmo: Hogar y Regalos gastan simultáneamente con estados independientes", async () => {
   for (const hogarActivo of [false, true]) {
     for (const regalosActivo of [false, true]) {

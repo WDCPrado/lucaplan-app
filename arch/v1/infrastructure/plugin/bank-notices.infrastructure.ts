@@ -1,5 +1,3 @@
-// Composición y resguardo de la consulta de avisos: dependencias de solo lectura, una consulta a la
-// vez por persona, tope por ventana y constancia sin datos financieros.
 import { createHmac, randomUUID } from "node:crypto"
 import type { PluginActor } from "../../domain/plugin/plugin.domain.ts"
 import {
@@ -33,9 +31,6 @@ export const bankNoticesDeps = (): BankNoticesDeps => ({
       .slice(0, 22),
 })
 
-// La constancia usa el registro de operaciones del plugin: quién, qué conexión, cuándo y cuántos
-// avisos salieron. Nunca fechas consultadas, montos, comercios ni cuentas.
-// ponytail: el candado vive en el proceso; con dos réplicas el tope podría pasarse por una consulta.
 export async function readBankNotices<T extends { items: unknown[] }>(
   { userId, clientId }: PluginActor,
   read: () => Promise<T>

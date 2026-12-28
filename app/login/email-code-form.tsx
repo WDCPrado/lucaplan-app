@@ -91,8 +91,6 @@ export function LocalDemoSignIn({
   )
 }
 
-// Con el registro cerrado, un correo nuevo no recibe código: el texto no lo promete.
-// `codeInConsole`: el servidor imprime el código en vez de enviarlo (printsLoginCodeLocally).
 export function EmailCodeForm({
   signupOpen,
   codeInConsole,
@@ -424,7 +422,6 @@ function CodeStep({
       >
         {pending === "verify" ? "Entrando…" : "Entrar"}
       </Button>
-      {/* Secundarias en callout; a 360 px se parten en dos líneas en vez de desbordar. */}
       <div className="-mx-3 -mb-1 flex flex-wrap items-center justify-between gap-x-2">
         <Button
           type="button"

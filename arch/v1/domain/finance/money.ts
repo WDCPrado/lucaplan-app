@@ -1,6 +1,3 @@
-// Value object de dinero. Guarda el monto en la unidad mínima de la moneda (enteros
-// vía bigint) para evitar errores de float. Prohíbe operar entre monedas distintas:
-// sumar CLP + USD lanza error en vez de producir un total sin sentido.
 
 export const CURRENCY_DECIMALS = { CLP: 0, USD: 2 } as const
 export type CurrencyCode = keyof typeof CURRENCY_DECIMALS
@@ -34,12 +31,10 @@ export class Money {
     this.currency = currency
   }
 
-  /** Construye desde unidad mayor (ej. 19.10 USD, 19005 CLP) o string decimal. */
   static of(value: number | string, currency: CurrencyCode): Money {
     return new Money(toMinor(value, CURRENCY_DECIMALS[currency]), currency)
   }
 
-  /** Construye desde la unidad MÍNIMA ya entera (centavos USD, pesos CLP). */
   static fromMinor(minor: number | bigint, currency: CurrencyCode): Money {
     return new Money(
       typeof minor === "bigint" ? minor : BigInt(Math.round(minor)),
@@ -82,18 +77,15 @@ export class Money {
     return this.minor === BigInt(0)
   }
 
-  /** -1, 0, 1 comparando con otro monto de la misma moneda. */
   compare(other: Money): number {
     this.guard(other)
     return this.minor < other.minor ? -1 : this.minor > other.minor ? 1 : 0
   }
 
-  /** Monto en unidad mayor, para display/tests (puede perder precisión en floats grandes). */
   toMajor(): number {
     return Number(this.minor) / 10 ** CURRENCY_DECIMALS[this.currency]
   }
 
-  /** Decimal string exacto (sin float), para persistir en columnas NUMERIC. Ej. "19.10", "-100000". */
   toDecimalString(): string {
     const decimals = CURRENCY_DECIMALS[this.currency]
     const neg = this.minor < BigInt(0)

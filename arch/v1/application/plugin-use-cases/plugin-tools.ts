@@ -14,7 +14,6 @@ import { domainErrorStatus } from "../domain-error-status.ts"
 
 export class PluginToolError extends Error {
   readonly status: number
-  // Solo en faltas de permiso: el host lo usa para pedir el scope que falta.
   readonly requiredScope: string | null
   constructor(
     message: string,
@@ -28,7 +27,6 @@ export class PluginToolError extends Error {
   }
 }
 
-// Un id de entrada que no es del usuario, con el nombre del campo para que el chat sepa cuál.
 export class PluginReferenceError extends NotOwnerError {
   constructor(field: string) {
     super()
@@ -36,7 +34,6 @@ export class PluginReferenceError extends NotOwnerError {
   }
 }
 
-// Rechazo propio del borde del plugin (antes de escribir), p. ej. un nombre ya usado (→ 422).
 export class PluginRejection extends Error {
   constructor(message: string) {
     super(message)
@@ -65,7 +62,6 @@ function zodMessage(error: ZodError): string {
     .join("; ")
 }
 
-// Mensaje accionable de un error de negocio; null si el error no es de negocio (no se expone).
 function domainMessage(error: unknown): string | null {
   if (error instanceof PluginRejection) return error.message
   const status = domainErrorStatus(error)
@@ -162,8 +158,6 @@ export async function executePluginTool(
   try {
     result = await deps.executor.execute(actor, toolName, args)
   } catch (error) {
-    // Rechazo de negocio: el caso de uso validó (propiedad, regla, datos) y no escribió. Se libera
-    // la reserva para que la misma clave sirva con los datos corregidos.
     const message = domainMessage(error)
     if (message) {
       const released = await deps.operations
@@ -191,7 +185,6 @@ export async function executePluginTool(
       409
     )
   }
-  // Si falla guardar el recibo se mantiene pending: jamás afirmar que se puede reintentar.
   try {
     if (!(await deps.operations.finish(key, { status: "completed", result })))
       throw new Error("Recibo ya finalizado")

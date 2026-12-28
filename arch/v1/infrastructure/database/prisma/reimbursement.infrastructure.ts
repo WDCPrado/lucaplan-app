@@ -23,14 +23,12 @@ import {
   rankReimbursementCandidates,
 } from "../../../application/finance-use-cases/reimbursement-candidates.ts"
 
-/** Serializable retries re-read both capacities and the unique pair after a racing commit. */
 export async function reimbursementTransaction<T>(work: (db: Prisma.TransactionClient) => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
       return await prisma.$transaction(work, { isolationLevel: "Serializable" })
     } catch (error) {
       const { code, message } = error as { code?: string; message?: string }
-      // Un conflicto de serialización dentro de un $queryRaw llega como P2010 con SQLSTATE 40001.
       const conflict = code === "P2034" || code === "P2002" || (code === "P2010" && /40001/.test(message ?? ""))
       if (attempt >= 4 || !conflict) throw error
     }
@@ -97,8 +95,6 @@ async function linkInTransaction(
   input: LinkInput & { currency: CurrencyCode }, explicitConversion = false
 ) {
   const requested = exactMoney(input.amount, input.currency)
-  // Serialize against ordinary transaction edits/deletes too (those may use ReadCommitted).
-  // Stable order avoids deadlocks when two links share a credit or an expense.
   await db.$queryRaw`SELECT id FROM "transaction"
     WHERE "userId" = ${userId} AND id IN (${input.expenseId}, ${input.creditId})
     ORDER BY id FOR UPDATE`
@@ -163,8 +159,6 @@ async function linkInTransaction(
     } : {}),
     budgetEffects: { create: effect },
   } })
-  // Un abono cubierto entero por reembolsos deja de ser ingreso del plan (WDC-183); uno parcial sigue
-  // siendo ingreso. Un reverso se queda reverso.
   if (credit.creditKind === "income" && requested.compare(creditFree) === 0)
     await db.transaction.update({ where: { id: credit.id, userId }, data: { creditKind: "reimbursement" } })
   return { reimbursementId: linked.id, amount: input.amount, created: true,
@@ -173,7 +167,6 @@ async function linkInTransaction(
       ...effect, categoryName: category.name, legacy: false }, netExpenseReduction: covered.toMajor() }
 }
 
-/** El presupuesto usa un abono respaldado sin establecer un saldo bancario ni simular caja. */
 export async function registerReimbursement(userId: string, input: {
   expenseId: string; accountId: string; date: string; amount: number; currency?: CurrencyCode
   description: string; evidence: string; reference?: string; conversion?: ReimbursementConversion
@@ -232,17 +225,11 @@ export async function registerReimbursement(userId: string, input: {
   })
 }
 
-/**
- * Deshace un vínculo (WDC-184). Sus efectos en el tope caen por cascada. Un abono que era reembolso
- * y ya no queda cubierto entero vuelve a ingreso del plan. `transactionId`: si viene, el vínculo
- * tiene que tocar ese movimiento (cualquiera de los dos lados).
- */
 export async function unlinkReimbursement(userId: string, reimbursementId: string, transactionId?: string) {
   return reimbursementTransaction(async db => {
     const link = await db.expenseReimbursement.findFirst({ where: { id: reimbursementId, userId,
       ...(transactionId ? { OR: [{ expenseId: transactionId }, { creditId: transactionId }] } : {}) } })
     if (!link) throw new PluginReferenceError("reimbursementId")
-    // Mismo orden de bloqueo que linkReimbursement.
     await db.$queryRaw`SELECT id FROM "transaction"
       WHERE "userId" = ${userId} AND id IN (${link.expenseId}, ${link.creditId})
       ORDER BY id FOR UPDATE`
@@ -275,12 +262,10 @@ export async function listReimbursementCandidates(userId: string, transactionId:
   const day = 86_400_000
   const [before, after] = isCredit
     ? [CANDIDATES_DAYS_BEFORE, CANDIDATES_DAYS_AFTER] : [CANDIDATES_DAYS_AFTER, CANDIDATES_DAYS_BEFORE]
-  // ponytail: el saldo libre se calcula en memoria; la ventana de ~4 meses acota las filas.
   const rows = await prisma.transaction.findMany({
     where: {
       userId, status: "confirmed", isInternal: false,
       transactionDate: { gte: new Date(at - before * day), lte: new Date(at + after * day) },
-      // Un par ya vinculado no admite otro vínculo: se corrige deshaciéndolo.
       id: { notIn: isCredit
         ? source.reimbursementsReceived.map(link => link.expenseId)
         : source.reimbursementsPaid.map(link => link.creditId) },
@@ -316,14 +301,12 @@ export async function listReimbursementCandidates(userId: string, transactionId:
   }
 }
 
-/** Opt-in histórico. Preview por defecto; no altera topes ni saldos ni vuelve a sumar dinero. */
 export async function normalizeManualReimbursements(input: {
   userId: string; reimbursementIds: string[]; mode: "calendar" | "card_cycle"; apply?: boolean
 }) {
   if (!input.reimbursementIds.length) throw new PluginRejection("Indica los vínculos exactos que ya ajustaste manualmente")
   return reimbursementTransaction(async db => {
     if (input.apply) {
-      // Lock the expense before taking the snapshot used for the manual marker.
       const links = await db.expenseReimbursement.findMany({
         where: { id: { in: input.reimbursementIds }, userId: input.userId }, select: { expenseId: true },
       })

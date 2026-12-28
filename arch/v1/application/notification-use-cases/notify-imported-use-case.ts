@@ -33,11 +33,6 @@ export type NotifyImportedDeps = PushDeps & BudgetPeriodDeps & ReimbursementLook
   budgetAlerts: Pick<BudgetAlertRepository, "list">
 }
 
-/**
- * Gasto que cuenta para el presupuesto: mismo criterio que el resumen y el medidor de la UI —
- * SOLO con categoría. Un movimiento sin clasificar no gasta nada hasta que se clasifica (por eso
- * categorizarlo puede cruzar un umbral). Los reembolsos vinculados se descuentan aparte.
- */
 function countsForBudget(t: Transaction): boolean {
   return (
     t.categoryId !== null &&
@@ -47,25 +42,14 @@ function countsForBudget(t: Transaction): boolean {
   )
 }
 
-/**
- * Evalúa el cruce de umbral en el presupuesto de CADA categoría tocada y notifica las que cruzan.
- * Los umbrales configurados son los mismos para todas; lo que cambia es el límite contra el que se
- * miden. `justEntered` marca los movimientos que ACABAN de entrar a su categoría (importados, o
- * recién categorizados): el gasto de "antes" se deriva excluyéndolos, así el cruce se detecta sin
- * guardar estado de "avisos ya enviados".
- *
- * Las categorías que no tocó ese cambio no se revisan: su gasto no se movió, no hay cruce posible.
- */
 export async function notifyBudgetCrossing(
   deps: NotifyImportedDeps,
   userId: string,
-  // Mes del presupuesto (clave de los límites) y su rango de fechas según el modo.
   period: { year: number; month: number; range: PeriodRange },
   justEntered: (t: Transaction) => boolean
 ): Promise<void> {
   deps = await scopeBudgetPeriod(deps, userId)
   const { year, month, range } = period
-  // Umbrales configurables (Configuración → Alertas de presupuesto). Sin ninguno, no se alerta.
   const percents = (await deps.budgetAlerts.list(userId)).map((a) => a.percent)
   if (percents.length === 0) return
 
@@ -90,7 +74,7 @@ export async function notifyBudgetCrossing(
     const category = categories.find((c) => c.id === categoryId)
     if (!category || category.type !== "expense") continue
     const limit = effectiveLimit(limits, categoryId, year, month)
-    if (limit.isZero) continue // sin límite no hay porcentaje que cruzar
+    if (limit.isZero) continue
     const own = txs.filter(
       (t) => t.categoryId === categoryId && t.amount.currency === limit.currency
     )
@@ -106,12 +90,6 @@ export async function notifyBudgetCrossing(
   }
 }
 
-/**
- * Datos del movimiento YA persistido que el aviso necesita: su id (para enlazar directo a su modal)
- * y el nombre de la categoría que le quedó. Se busca por el id del banco entre los movimientos del
- * mes CALENDARIO de su fecha, no en el ciclo en curso: un cargo del día del cierre que llega al día
- * siguiente es del ciclo anterior y ahí no se encontraría. Sin fecha se mira el mes de hoy.
- */
 async function persisted(
   deps: NotifyImportedDeps,
   userId: string,
@@ -134,14 +112,6 @@ async function persisted(
   }
 }
 
-/**
- * Avisa de los movimientos que ENTRARON SOLOS (correo del banco) y, si con ellos alguna categoría
- * cruza un umbral, de su presupuesto. Los movimientos manuales no notifican: el usuario acaba de
- * crearlos y ve el resultado en pantalla.
- *
- * Del lote solo pesan los que quedaron CON categoría (la IA corre antes de notificar); los que no,
- * alertarán cuando el usuario los clasifique.
- */
 export async function notifyImportedMovements(
   deps: NotifyImportedDeps,
   userId: string,
@@ -149,12 +119,8 @@ export async function notifyImportedMovements(
   now = new Date()
 ): Promise<void> {
   deps = await scopeBudgetPeriod(deps, userId)
-  // Mes del presupuesto en curso según el modo (en modo tarjeta, el ciclo que contiene a hoy), con
-  // el "hoy" del calendario del usuario, no el de UTC.
   const today = todayKey(now)
   const current = await currentBudgetPeriod(deps, userId, today)
-  // Un solo movimiento se nombra: ahí valen la categoría que le puso la IA y el enlace directo a su
-  // modal. Con varios el resumen no los lista, así que ni se consultan.
   const message = newMovementsMessage(
     movements.length === 1
       ? [

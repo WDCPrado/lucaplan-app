@@ -1,8 +1,3 @@
-// WDC-171: la cuota `card` que registra la app va contra el cupo de su moneda; sin bucket, la
-// conciliación siguiente de la tarjeta la rechazaba («Movimiento posterior sin bucket»).
-// Sin base de datos: `client.ts` reutiliza `globalThis.prisma`, así que se deja un Prisma falso
-// ANTES de importar el repo. Cubre solo lo que usa `registerItemTransaction`.
-// Corre con: node --test arch/v1/infrastructure/database/prisma/installment-infrastructure.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { Money } from "../../../domain/finance/money.ts"
@@ -14,8 +9,6 @@ const buckets = [
 ]
 const created: { bucketId: string | null; installmentItemId: string }[] = []
 
-// WDC-178: movimientos del adoptTransaction (id → fila). `items` dice qué movimiento salda cada cuota.
-// `generated`: lo creó «Generar cuota»; `reimbursed`: tiene reembolsos (pagados o recibidos).
 type Row = {
   id: string
   externalId: string | null
@@ -51,7 +44,6 @@ const fake: Record<string, unknown> & { installmentPlan?: unknown } = {
       return data
     },
     findUnique: async ({ where }: { where: { id: string } }) => rows.find((r) => r.id === where.id) ?? null,
-    // Respeta los filtros que el borrado le exige al movimiento reemplazado.
     deleteMany: async ({ where }: { where: Record<string, unknown> }) => {
       const none = JSON.stringify({ none: {} })
       const guarded =
@@ -79,7 +71,6 @@ const fake: Record<string, unknown> & { installmentPlan?: unknown } = {
       return { count: 1 }
     },
   },
-  // Transacción de mentira: copia las filas y las restaura si el callback lanza.
   $transaction: async (fn: (db: unknown) => Promise<unknown>) => {
     const snapshot = rows.map((r) => ({ ...r }))
     const links = new Map(items)
@@ -107,7 +98,6 @@ test("cuo-bucket: la cuota de tarjeta queda en el cupo nacional (CLP) o internac
   const fecha = new Date("2026-10-15T00:00:00Z")
   assert.equal(await installmentPlanRepository.registerItemTransaction(plan("card", "CLP"), "i1", fecha, Money.of(100, "CLP")), true)
   assert.equal(await installmentPlanRepository.registerItemTransaction(plan("card", "USD"), "i2", fecha, Money.of(100, "USD")), true)
-  // Sin cupo de esa moneda en la cuenta, o un crédito de consumo: sin bucket.
   await installmentPlanRepository.registerItemTransaction(plan("card", "CLP", "otra"), "i3", fecha, Money.of(100, "CLP"))
   await installmentPlanRepository.registerItemTransaction(plan("loan", "CLP"), "i4", fecha, Money.of(100, "CLP"))
   assert.deepEqual(
@@ -128,19 +118,16 @@ test("WDC-178: el correo reemplaza el movimiento manual de una cuota y nunca uno
     items.set("c1", "previo")
   }
 
-  // Manual + correo: el manual desaparece y la cuota queda con el del banco.
   seed(null)
   assert.equal(await installmentPlanRepository.adoptTransaction(loan, "c1", "correo"), true)
   assert.deepEqual(rows.map((r) => r.id), ["correo", "a-mano"])
   assert.equal(items.get("c1"), "correo")
 
-  // Saldada por el banco: no se pisa.
   seed("bch-0")
   assert.equal(await installmentPlanRepository.adoptTransaction(loan, "c1", "correo"), false)
   assert.equal(items.get("c1"), "previo")
   assert.equal(rows.length, 3)
 
-  // Manual reemplazado por otro manual: no (solo el banco manda).
   seed(null)
   assert.equal(await installmentPlanRepository.adoptTransaction(loan, "c1", "a-mano"), false)
   assert.equal(items.get("c1"), "previo")

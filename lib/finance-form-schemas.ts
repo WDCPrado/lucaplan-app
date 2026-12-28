@@ -20,8 +20,6 @@ const period = {
     .max(12, "Mes inválido (1–12)"),
 }
 
-// Valores canónicos: los controles monetarios entregan números; las rutas conservan sus
-// conversiones históricas de JSON antes de validar. No se coaccionan textos de las máscaras.
 export const monthlyBudgetSchema = z.object({
   ...period,
   globalLimit: number
@@ -29,8 +27,6 @@ export const monthlyBudgetSchema = z.object({
     .min(0, "El límite global debe ser un monto CLP entero ≥ 0"),
 })
 
-// El límite de categoría admite decimales y valores negativos como el caso de uso existente:
-// Money realiza su redondeo. No se impone aquí la regla exclusiva del presupuesto global.
 export const categoryLimitSchema = z.object({
   categoryId: text,
   year: number,
@@ -98,14 +94,11 @@ export const transactionSchema = z.object({
   currency: z.enum(["CLP", "USD"], { error: "Selecciona una moneda" }),
   amount: number.positive("El monto debe ser mayor que 0"),
 })
-// PATCH histórico reemplaza estos campos completos y admite monto cero/negativo; la cuenta y
-// moneda quedan fijadas por el movimiento. El dominio conserva permisos y reglas de cuotas.
 export const transactionUpdateSchema = z.object({
   ...transactionFields,
   amount: number,
 })
 
-// El editor conserva la restricción de la UI existente. El PATCH mantiene su contrato histórico.
 export const transactionEditFormSchema = transactionUpdateSchema.extend({
   amount: transactionSchema.shape.amount,
   description: text.refine(

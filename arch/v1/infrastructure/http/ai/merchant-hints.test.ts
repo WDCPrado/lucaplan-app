@@ -1,6 +1,3 @@
-// Matching glosa bancaria → comercio. Cubre los bordes que rompen el match ingenuo:
-// pasarela pegada al comercio, aliases cortos (falsos positivos), "más largo gana".
-// node --test arch/v1/infrastructure/http/ai/merchant-hints.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import {

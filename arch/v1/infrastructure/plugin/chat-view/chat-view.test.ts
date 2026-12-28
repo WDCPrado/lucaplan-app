@@ -1,0 +1,372 @@
+import { readFileSync } from "node:fs"
+import { isDeepStrictEqual } from "node:util"
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import type {
+  BudgetViewDTO,
+  InstallmentPlanDTO,
+} from "../../../application/finance-use-cases/finance-read.ts"
+import type { getPeriodPlan } from "../../../application/finance-use-cases/plan-period-use-case.ts"
+import { daysOf, periodRange, type PeriodRange } from "../../../../shared/billing-cycle.ts"
+import { CHAT_VIEWS, pluginTools } from "../../../../../lib/schemas/plugin.ts"
+import { findByName } from "./chat-view-data.ts"
+import { chatViewHtml, chatViewResource } from "./chat-view-html.ts"
+import {
+  budgetView,
+  categoryView,
+  chatViewText,
+  comparedCategories,
+  creditView,
+  installmentsView,
+  monthView,
+  noteMissingRate,
+  overspendView,
+  pendingPayments,
+  pendingView,
+  purchaseView,
+  sumByCurrency,
+  weeksOf,
+  type ChatPeriod,
+  type ChatView,
+  type Piece,
+} from "./chat-view.ts"
+
+function generador(semilla: number) {
+  let s = semilla
+  return (max: number) => {
+    s = (s * 1103515245 + 12345) % 2147483648
+    return s % (max + 1)
+  }
+}
+const diciembre: ChatPeriod = {
+  year: 2026, month: 12, today: "2026-12-28", range: { start: "2026-12-01", end: "2026-12-31" },
+}
+const pesos = (n: number) => `${n < 0 ? "-" : ""}$${String(Math.abs(n)).replace(/\B(?=(\d{3})+$)/g, ".")}`
+const hero = (view: ChatView) => {
+  const piece = view.pieces[0]
+  if (piece.kind !== "hero") throw new Error("la primera pieza debía ser la cifra principal")
+  return piece
+}
+const seccion = (piece: Piece) => {
+  if (piece.kind !== "section") throw new Error("la pieza debía ser una lista")
+  return piece
+}
+const dato = (piece: Extract<Piece, { kind: "hero" }>, label: string) =>
+  piece.facts.find((f) => f.label === label)?.value
+
+function presupuesto(over: Partial<BudgetViewDTO> = {}): BudgetViewDTO {
+  return {
+    categories: [], income: 0, spent: 0, committed: 0, exchangeRateUnavailable: false,
+    globalLimit: null, globalLimitFollowsIncome: false, allocated: 0, remainingToAllocate: null,
+    capsOverspend: 0, monthOverspend: 0,
+    spendable: { amount: 0, margin: 0, plannedLeft: 0, limitedBy: "margin" },
+    globalPace: { budget: 0, daily: daysOf(diciembre.range).map(() => 0) },
+    ...over,
+  }
+}
+const libre = (amount: number) =>
+  presupuesto({ spendable: { amount, margin: amount, plannedLeft: amount, limitedBy: "margin" } })
+const categoria = (name: string, limit: number, used: number, committed = 0, inPlan = true) => ({
+  id: name, name, type: "expense", icon: null, color: null, description: null, paceEnabled: true,
+  limit, used, committed, available: limit - used, free: limit - used - committed, inPlan, status: "bueno",
+})
+
+function comprar(libreHoy: number, monto: number) {
+  const pieza = hero(purchaseView(libre(libreHoy), monto, diciembre))
+  return {
+    cifra: pieza.amount.text, sePasa: /te pasas/.test(pieza.label), antes: dato(pieza, "Por día, antes"),
+    despues: dato(pieza, "Por día, después"), barra: pieza.bar!.reduce((s, b) => s + b.share, 0),
+  }
+}
+
+type Compra = { libre: number; monto: number; dias: number }
+type Resultado = { cifra: string; sePasa: boolean; antes?: string; despues?: string; barra: number }
+function restriccionesCompra({ libre, monto, dias }: Compra, r: Resultado) {
+  const queda = libre - monto
+  const fallas: string[] = []
+  if (r.sePasa !== queda < 0) fallas.push("dice que alcanza cuando no, o al revés")
+  if (r.cifra !== pesos(Math.abs(queda))) fallas.push("la cifra no es lo libre menos la compra")
+  if (queda >= 0 && r.antes !== pesos(Math.round(libre / dias))) fallas.push("el diario de antes no reparte lo libre")
+  if (queda >= 0 && r.despues !== pesos(Math.round(queda / dias))) fallas.push("el diario de después no reparte lo que queda")
+  if (Math.abs(r.barra - 100) > 1e-6) fallas.push("la barra no suma el total")
+  return fallas
+}
+
+test("Modelo · una compra descuenta de lo libre y reparte el resto en los días que faltan", () => {
+  const caso = { libre: 251_600, monto: 120_000, dias: 4 }
+  const bien = { cifra: "$131.600", sePasa: false, antes: "$62.900", despues: "$32.900", barra: 100 }
+  if (!isDeepStrictEqual(restriccionesCompra(caso, bien), [])) throw new Error("el ejemplo a mano debía cumplir")
+  if (!isDeepStrictEqual(restriccionesCompra(caso, { ...bien, sePasa: true }), ["dice que alcanza cuando no, o al revés"]))
+    throw new Error("debía detectar la respuesta al revés")
+})
+
+test("«¿Puedo comprar esto?» responde con lo libre menos la compra, también al borde y ya pasado", () => {
+  const azar = generador(290)
+  const casos = [[0, 1], [1, 1], [120_000, 120_000], [119_999, 120_000], [120_001, 120_000], [-50_000, 10_000]]
+  for (let i = 0; i < 300; i++) casos.push([azar(900_001) - 200_000, 1 + azar(500_003)])
+  for (const [libreHoy, monto] of casos) {
+    const real = comprar(libreHoy, monto)
+    assert.deepEqual(restriccionesCompra({ libre: libreHoy, monto, dias: 4 }, real), [], `${libreHoy} − ${monto}`)
+  }
+})
+
+test("«¿Cómo voy?» dice cuánto queda, o por cuánto te pasaste, y el gasto si el mes ya cerró", () => {
+  const cerrado = { ...diciembre, month: 11, range: { start: "2026-11-01", end: "2026-11-30" } }
+  const futuro = { ...diciembre, year: 2027, month: 1, range: { start: "2027-01-01", end: "2027-01-31" } }
+  const mes = (monto: number, periodo: ChatPeriod) => {
+    const datos = libre(monto)
+    datos.spent = 777
+    datos.globalPace.daily = daysOf(periodo.range).map(() => 0)
+    const pieza = hero(monthView(datos, [], periodo))
+    return `${pieza.label}: ${pieza.amount.text} en ${pieza.days!.bars.length} días`
+  }
+  assert.equal(mes(251_600, diciembre), "Te queda para gastar en diciembre: $251.600 en 31 días")
+  assert.equal(mes(0, diciembre), "Te queda para gastar en diciembre: $0 en 31 días")
+  assert.equal(mes(-1, diciembre), "Te pasaste en diciembre por: $1 en 31 días")
+  assert.equal(mes(-1, futuro), "Te faltarían en enero de 2027: $1 en 31 días")
+  assert.equal(mes(10, futuro), "Tendrás para gastar en enero de 2027: $10 en 31 días")
+  assert.equal(mes(10, cerrado), "Gastaste en noviembre: $777 en 30 días")
+})
+
+test("cada categoría dice lo que queda, lo que faltará con lo comprometido o cuánto se pasó", () => {
+  const datos = presupuesto({
+    capsOverspend: 38_500,
+    categories: [
+      categoria("Justa", 100, 60, 40), categoria("Libre", 380_000, 312_400), categoria("Pasada", 160_000, 198_500),
+      categoria("Faltará", 100, 60, 41), categoria("Sin tope", 0, 5), categoria("Al tope", 100, 100),
+    ],
+  })
+  const filas = Object.fromEntries(seccion(monthView(datos, [], diciembre).pieces[1]).rows.map((r) => [r.name, r.value]))
+  assert.deepEqual(filas, {
+    Pasada: "Te pasaste $38.500", "Sin tope": "Gasto sin tope", Libre: "Quedan $67.600",
+    "Al tope": "Todo asignado", Justa: "Todo asignado", "Faltará": "Te pasarías $1",
+  })
+  const exceso = overspendView(datos, null, diciembre)
+  assert.equal(hero(exceso).label, "Te pasaste en 2 categorías por")
+  assert.deepEqual(seccion(exceso.pieces[1]).rows.map((r) => r.name), ["Pasada", "Sin tope"])
+})
+
+test("un mes con gasto y sin topes muestra ese gasto, no «sin gastos»", () => {
+  const datos = presupuesto({ categories: [categoria("Comida", 0, 18_713, 0, false), categoria("Vacía", 0, 0, 0, false)] })
+  assert.deepEqual(seccion(monthView(datos, [], diciembre).pieces[1]).rows.map((r) => [r.name, r.value]), [["Comida", "$18.713"]])
+  assert.match(hero(overspendView(datos, null, diciembre)).label, /^Ninguna categoría se pasó/)
+})
+
+test("el presupuesto global separa gastado, comprometido y libre, y avisa si juntos superan el tope", () => {
+  const global = (spent: number) =>
+    hero(budgetView(presupuesto({ globalLimit: 1_450_000, spent, committed: 186_000 }), diciembre)).facts.at(-1)
+  assert.deepEqual(global(1_012_400), { label: "Libre", value: "$251.600", tone: "free" })
+  assert.deepEqual(global(1_264_000), { label: "Libre", value: "$0", tone: "free" })
+  assert.deepEqual(global(1_264_001), { label: "Sobre el tope", value: "$1" })
+})
+
+type Plan = Awaited<ReturnType<typeof getPeriodPlan>>
+const cuota = (index: number, dueDate: string, status: string, amount = 1000) =>
+  ({ id: `${index}`, index, dueDate: `${dueDate}T00:00:00.000Z`, amount, paidAmount: null, status, transaction: null })
+const credito = (over: object = {}) => ({
+  id: "p", kind: "loan", description: "Notebook", currency: "CLP", installmentsCount: 4, completedAt: null,
+  outstanding: 3000, startDate: "2026-10-05", items: [
+    cuota(1, "2026-10-05", "paid"), cuota(2, "2026-11-05", "overdue"), cuota(3, "2026-12-30", "upcoming"), cuota(4, "2027-01-05", "upcoming"),
+  ], ...over,
+}) as unknown as InstallmentPlanDTO
+const recurrente = (label: string, date: string, status: string, over: object = {}) =>
+  ({ id: label, label, direction: "debit", date, amount: 500, currency: "CLP", status, ...over })
+const plan = (recurring: object[], installments: object[] = []) => ({ recurring, installments }) as unknown as Plan
+
+test("«¿Qué me falta pagar?» suma solo lo del período y deja aparte lo de antes, sin cuotas futuras ni ingresos", () => {
+  const pagos = pendingPayments(plan([
+    recurrente("Luz", "2026-12-12", "pagado"), recurrente("Seguro", "2026-12-26", "esperado"),
+    recurrente("Agua", "2026-12-28", "esperado"), recurrente("Sueldo", "2026-12-30", "esperado", { direction: "credit" }),
+  ]), [credito()], diciembre)
+  const secciones = () => pendingView(pagos, diciembre).pieces.length
+  assert.equal(secciones(), 2)
+  assert.deepEqual(pagos.map((p) => [p.name, p.date, p.paid, p.late]), [
+    ["Notebook", "2026-11-05", false, true], ["Luz", "2026-12-12", true, false], ["Seguro", "2026-12-26", false, false],
+    ["Agua", "2026-12-28", false, false], ["Notebook", "2026-12-30", false, false],
+  ])
+  const [vista, antes] = pendingView(pagos, diciembre).pieces.map(seccion)
+  assert.equal(vista.note, "Faltan $2.000")
+  assert.deepEqual(vista.rows.map((r) => [r.name, r.detail]), [
+    ["Seguro", "Pendiente, se esperaba el 26 dic"], ["Agua", "Por pagar hoy"],
+    ["Notebook", "Cuota 3 de 4 · por pagar el 30 dic"], ["Luz", "Pagado"],
+  ])
+  assert.equal(antes.note, "Aparte, $1.000 por confirmar")
+  assert.deepEqual(antes.rows.map((r) => r.detail), ["Cuota 2 de 4 · atrasada, vencía el 5 nov"])
+})
+
+test("en un mes cerrado lo comprometido queda por conciliar y no descuenta de lo que sobró", () => {
+  const noviembre = { ...diciembre, month: 11, range: { start: "2026-11-01", end: "2026-11-30" } }
+  const casa = categoria("Casa", 100_000, 60_000, 50_000)
+  const datos = presupuesto({ globalLimit: 100_000, spent: 60_000, committed: 50_000, categories: [casa] })
+  const etiqueta = (periodo: ChatPeriod) => {
+    const pieza = hero(categoryView({ ...casa, transactions: [] }, [], { name: "Octubre", spent: 0 }, periodo))
+    return `${pieza.label}: ${pieza.amount.text}`
+  }
+  assert.equal(etiqueta(noviembre), "Sobró en Casa: $40.000")
+  assert.equal(etiqueta(diciembre), "Con lo por pagar, te pasarías en Casa: $10.000")
+  const casaCerrada = hero(categoryView({ ...casa, transactions: [] }, [], { name: "Octubre", spent: 0 }, noviembre))
+  assert.equal(dato(casaCerrada, "Por conciliar"), "$50.000")
+  const vista = budgetView(datos, noviembre)
+  assert.equal(dato(hero(vista), "Libre"), "$40.000")
+  assert.equal(dato(hero(vista), "Por conciliar"), "$50.000")
+  assert.equal(seccion(vista.pieces[1]).rows[0].value, "Quedan $40.000")
+})
+
+test("una compra proyectada no se presenta como deuda", () => {
+  const etiqueta = (over: object) => hero(creditView(credito(over), diciembre)).label
+  assert.equal(etiqueta({}), "Te falta pagar de Notebook")
+  assert.equal(etiqueta({ projected: true, projectedOutstanding: 4000 }), "Proyectado en Notebook")
+  assert.match(chatViewText(creditView(credito({ projected: true }), diciembre)), /no es deuda/)
+  const sinAviso = credito({ projected: true, items: [cuota(1, "2026-12-05", "upcoming")] })
+  const pagos = pendingPayments(plan([], [{ planId: "p" }]), [sinAviso], diciembre)
+  assert.deepEqual(seccion(pendingView(pagos, diciembre).pieces[0]).rows.map((r) => r.detail),
+    ["Cuota 1 de 4 · proyectada · pendiente, se esperaba el 5 dic"])
+})
+
+test("si faltó el tipo de cambio, la pantalla y el texto avisan que los dólares quedaron fuera", () => {
+  const texto = (falta: boolean) => chatViewText(noteMissingRate(budgetView(presupuesto(), diciembre), falta))
+  const avisa = (falta: boolean) => /dólares quedaron fuera/.test(texto(falta))
+  assert.equal(avisa(true), true)
+  assert.equal(avisa(false), false)
+})
+
+test("lo que falta en pesos y en dólares se informa por separado", () => {
+  assert.deepEqual(sumByCurrency([
+    { currency: "CLP", amount: 1000 }, { currency: "USD", amount: 0.1 }, { currency: "USD", amount: 0.2 }, { currency: "CLP", amount: 5 },
+  ]), [{ currency: "CLP", amount: 1005 }, { currency: "USD", amount: 0.3 }])
+  const vista = installmentsView([credito(), credito({ id: "u", currency: "USD", outstanding: 30 })], diciembre)
+  assert.equal(seccion(vista.pieces[0]).note, "Faltan $3.000 y US$30,00")
+  assert.equal(vista.pieces.length, 3, "un gráfico por moneda")
+})
+
+test("los créditos terminados y las compras proyectadas no cuentan como deuda", () => {
+  const vista = installmentsView([credito({ completedAt: "2026-12-01", outstanding: 0 }), credito({ projected: true })], diciembre)
+  const cuantas = () => seccion(vista.pieces[0]).rows.length
+  assert.equal(cuantas(), 0)
+  assert.equal(seccion(vista.pieces[0]).empty, "No tienes cuotas por pagar")
+})
+
+type Mes = { total: number; byCategory: Record<string, number> }
+type Comparacion = { names: Record<string, string>; now: Mes; before: Mes }
+function restriccionesComparacion({ now, before }: Comparacion, filas: { now: number; before: number }[]) {
+  const suma = (parte: "now" | "before") => filas.reduce((s, r) => s + r[parte], 0)
+  return [
+    suma("now") !== now.total && "las filas no suman este mes",
+    suma("before") !== before.total && "las filas no suman el mes anterior",
+    filas.some((r, i) => i > 0 && filas[i - 1].now - filas[i - 1].before < r.now - r.before) && "lo que más subió no va primero",
+  ].filter(Boolean)
+}
+
+test("Modelo · la comparación reparte el total de cada mes y ordena por lo que más subió", () => {
+  const caso = { names: { a: "A" }, now: { total: 30, byCategory: { a: 20 } }, before: { total: 5, byCategory: { a: 5 } } }
+  if (!isDeepStrictEqual(restriccionesComparacion(caso, [{ now: 20, before: 5 }, { now: 10, before: 0 }]), []))
+    throw new Error("20 + 10 = 30 y 5 + 0 = 5")
+  if (!isDeepStrictEqual(restriccionesComparacion(caso, [{ now: 10, before: 0 }, { now: 20, before: 5 }]), ["lo que más subió no va primero"]))
+    throw new Error("subir 15 va antes que subir 10")
+})
+
+test("comparar meses incluye lo que no tiene categoría y pone primero lo que más subió", () => {
+  const azar = generador(12)
+  for (let i = 0; i < 200; i++) {
+    const mes = () => {
+      const byCategory = Object.fromEntries(["a", "b", "c"].filter(() => azar(3)).map((id) => [id, azar(90_001)]))
+      return { byCategory, total: Object.values(byCategory).reduce((s, n) => s + n, 0) + azar(1) * azar(9_999) }
+    }
+    const entrada = { names: { a: "A", b: "B", c: "C" }, now: mes(), before: mes() }
+    const filas = comparedCategories(entrada)
+    assert.deepEqual(restriccionesComparacion(entrada, filas), [], JSON.stringify(entrada))
+  }
+})
+
+function restriccionesSemanas({ range }: { range: PeriodRange }, semanas: PeriodRange[]) {
+  return [
+    semanas[0].start !== range.start && "no parte con el período",
+    semanas.some((s, i) => i > 0 && Date.parse(s.start) - Date.parse(semanas[i - 1].end) !== 86_400_000) && "deja huecos o repite días",
+    semanas.at(-1)!.end !== range.end && "no termina con el período",
+  ].filter(Boolean)
+}
+
+test("Modelo · las semanas parten y terminan con el período", () => {
+  const caso = { range: { start: "2026-12-01", end: "2026-12-10" } }
+  if (!isDeepStrictEqual(restriccionesSemanas(caso, [{ start: "2026-12-01", end: "2026-12-07" }, { start: "2026-12-08", end: "2026-12-10" }]), []))
+    throw new Error("7 días + 3 días cubren hasta el 10")
+  if (!isDeepStrictEqual(restriccionesSemanas(caso, [{ start: "2026-12-01", end: "2026-12-07" }]), ["no termina con el período"]))
+    throw new Error("faltan del 8 al 10")
+})
+
+test("las semanas de una categoría cubren el período sin huecos ni repetir días", () => {
+  for (let month = 1; month <= 12; month++) {
+    const range = periodRange(2026, month, "calendar", {})
+    const semanas = weeksOf({ range })
+    assert.deepEqual(restriccionesSemanas({ range }, semanas), [], range.start)
+  }
+})
+
+test("un gasto confirmado con fecha futura aparece en su semana; las futuras vacías no", () => {
+  const hoy = { ...diciembre, today: "2026-12-05" }
+  const gastos = [10_000, 0, 5_000, 0, 0]
+  const semanas = weeksOf(hoy).map((range, i) => ({ range, spent: gastos[i] }))
+  const columnas = () => hero(categoryView({ ...categoria("Casa", 100_000, 15_000), transactions: [] }, semanas, { name: "Noviembre", spent: 0 }, hoy))
+    .columns!.map((c) => `${c.label}: ${c.value}`).join(" · ")
+  assert.equal(columnas(), "1–7: $10.000 · 15–21: $5.000")
+})
+
+test("encuentra por id, por nombre sin tildes o por parte del nombre, y pregunta si hay más de una", () => {
+  const items = [["1", "Supermercado"], ["2", "Súper"], ["3", "Banco Chile Crédito ··7734"], ["4", "Banco Chile Débito ··4821"]]
+    .map(([id, name]) => ({ id, name }))
+  const buscar = (q: string) => findByName(items, q, (i) => i.name, "una categoría").id
+  assert.equal(buscar("1"), "1")
+  assert.equal(buscar("SUPER"), "2", "el nombre exacto gana al parcial")
+  assert.equal(buscar("mercado"), "1")
+  assert.equal(buscar("credito chile"), "3")
+  assert.equal(buscar("4821"), "4")
+  assert.throws(() => buscar("banco"), /más de una opción.*id 3.*id 4/)
+  assert.throws(() => buscar("perros"), /No hay una categoría.*Opciones: Supermercado/)
+  assert.throws(() => findByName([], "x", () => "", "una cuenta"), /Todavía no hay ninguna/)
+})
+
+test("la herramienta exige lo que cada vista necesita y rechaza lo que no corresponde", () => {
+  const tool = pluginTools.lucaplan_mostrar
+  const ok = (v: object) => tool.inputSchema.safeParse(v).success
+  for (const vista of CHAT_VIEWS) {
+    const conNombre = ["categoria", "credito", "cuenta"].includes(vista)
+    const deHoy = ["compra", "cuotas", "credito", "cuentas"].includes(vista)
+    const base = { vista, ...(conNombre && { nombre: "x" }), ...(vista === "compra" && { monto: 1 }) }
+    assert.equal(ok(base), true, vista)
+    assert.equal(ok({ vista }), !conNombre && vista !== "compra", `${vista} sin datos`)
+    assert.equal(ok({ ...base, year: 2026, month: 11 }), !deHoy, `${vista} de otro mes`)
+    assert.equal(ok({ ...base, month: 11 }), false, `${vista} con mes sin año`)
+    assert.equal(ok({ ...base, userId: "otro" }), false)
+  }
+  assert.equal(ok({ vista: "compra", monto: 0 }), false)
+  assert.equal(ok({ vista: "compra", monto: 10.5 }), false)
+  assert.equal(tool.scope, "finance:read")
+  assert.equal(tool.readOnly, true)
+})
+
+test("un chat sin pantallas recibe en texto las mismas cifras", () => {
+  const datos = presupuesto({ globalLimit: 1000, spent: 400, committed: 100, categories: [categoria("Comida", 1000, 400, 100)] })
+  const vista = monthView(datos, pendingPayments(plan([recurrente("Agua", "2026-12-30", "esperado")]), [], diciembre), diciembre)
+  const texto = chatViewText(vista)
+  const cuantas = (parte: string) => texto.split(parte).length - 1
+  assert.equal(cuantas("Comida: Quedan $500"), 1)
+  for (const cifra of ["$400", "$100", "$1.000", "Comida: Quedan $500", "Agua: $500 (Por pagar el 30 dic)", "0 de 1 pagados"])
+    assert.ok(texto.includes(cifra), `falta «${cifra}» en:\n${texto}`)
+})
+
+test("la pantalla usa los colores de la app y nunca inserta texto del banco como HTML", () => {
+  const html = chatViewHtml("https://lucaplan.cl")
+  const veces = (texto: string) => html.split(texto).length - 1
+  assert.equal(veces("innerHTML"), 0)
+  assert.doesNotMatch(html, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/)
+  const css = readFileSync(new URL("../../../../../app/globals.css", import.meta.url), "utf8")
+  const bloque = (fuente: string, selector: string) =>
+    Object.fromEntries([...(fuente.split(`\n${selector}`)[1] ?? "").split("}")[0].matchAll(/(--[\w-]+):\s*(#[0-9A-Fa-f]{6})/g)].map((m) => [m[1], m[2]]))
+  for (const [aqui, app] of [[":root{", ":root {"], [":root.dark{", ".dark {"], [".hero{", ".cobalt {"], [".dark .hero{", ".dark .cobalt {"]]) {
+    const propios = bloque(html, aqui)
+    assert.ok(Object.keys(propios).length > 0, aqui)
+    const deLaApp = bloque(css, app)
+    for (const [token, color] of Object.entries(propios)) assert.equal(color, deLaApp[token], `${aqui} ${token}`)
+  }
+  assert.deepEqual(chatViewResource("https://lucaplan.cl")._meta.ui.csp, { resourceDomains: ["https://lucaplan.cl"] })
+})

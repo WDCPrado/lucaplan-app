@@ -36,7 +36,6 @@ test("Modelo · solo se descarga el cuerpo de un aviso bancario después de revi
     throw new Error("Comprobar después de descargar es demasiado tarde")
 })
 
-// Gmail puede devolver coincidencias aproximadas de la búsqueda por remitente.
 function buzon(listar: (ruta: string, params: URLSearchParams) => Response) {
   const lecturas: Lectura[] = []
   async function request(path: string) {
@@ -207,8 +206,6 @@ function errorGoogle({ status, reason }: Respuesta) {
   )
 }
 
-// Gmail pide bajar el ritmo con 429 o con 403 y un motivo de límite. Solo eso se reintenta,
-// con espera creciente y como máximo 7 intentos; cualquier otra respuesta se entrega tal cual.
 function restriccionesReintento(respuestas: Respuesta[], { llamadas, esperas }: { llamadas: number; esperas: number[] }) {
   const limita = ({ status, reason }: Respuesta) =>
     status === 429 || (status === 403 && /rate_?limit/i.test(reason))
@@ -244,7 +241,7 @@ async function reintentos(respuestas: Respuesta[]) {
   const esperas: number[] = []
   const api = createGmailApi(
     async (path) => {
-      if (!path.startsWith("messages?")) return request(path) // lecturas del aviso
+      if (!path.startsWith("messages?")) return request(path)
       const respuesta = respuestas[llamadas++]
       return respuesta.status === 200 ? request(path) : errorGoogle(respuesta)
     },
@@ -288,8 +285,6 @@ test("Si Gmail responde 429 por demasiadas consultas, espera una vez y trae los 
   assert.equal(real.llamadas, 2)
 })
 
-// Cuota de Gmail por usuario: 6.000 unidades por minuto. Un remitente cuesta 20 y un cuerpo, 60.
-// Tres meses de avisos no caben en un minuto: el escaneo tiene que esperar el siguiente y terminar.
 const CUOTA_POR_MINUTO = 6_000
 
 function restriccionesEscaneo(avisos: string[], traidos: string[]) {
@@ -309,7 +304,6 @@ test("Modelo · el escaneo inicial trae cada aviso del banco una sola vez", () =
     throw new Error("Un aviso repetido duplicaría el movimiento")
 })
 
-// Reloj simulado: cuando todas las lecturas esperan, salta a la que despierta primero.
 function relojSimulado() {
   let ahora = 0
   const dormidos: { hasta: number; despertar: () => void }[] = []
@@ -338,7 +332,7 @@ for (const cantidad of [74, 75, 200])
       const unidades = path.startsWith("messages?") ? 5 : path.includes("format=full") ? 60 : 20
       const ultimoMinuto = consumo.filter((c) => c.en > reloj.ahora() - 60_000)
       const usado = ultimoMinuto.reduce((total, c) => total + c.unidades, 0)
-      consumo.push({ en: reloj.ahora(), unidades }) // Google también cobra los rechazos
+      consumo.push({ en: reloj.ahora(), unidades })
       if (usado + unidades > CUOTA_POR_MINUTO) return errorGoogle({ status: 403, reason: "RATE_LIMIT_EXCEEDED" })
       return request(path)
     }, reloj.esperar)

@@ -37,7 +37,7 @@ const shortDate = (iso: string) =>
   new Date(iso).toLocaleDateString("es-CL", {
     day: "numeric",
     month: "short",
-    timeZone: "UTC", // @db.Date es medianoche UTC
+    timeZone: "UTC",
   })
 
 const signed = (clp: number) => `${clp > 0 ? "+" : ""}${formatCLP(clp)}`
@@ -56,7 +56,6 @@ export function ReimbursementSection({
 }) {
   const router = useRouter()
   const [links, setLinks] = useState<ReimbursementLink[]>([])
-  // Sube con cada vínculo creado o deshecho: vuelve a leer aunque el DTO diga 0 vínculos.
   const [version, setVersion] = useState(0)
   const [picking, setPicking] = useState(false)
   const [undoing, setUndoing] = useState<string | null>(null)
@@ -72,14 +71,12 @@ export function ReimbursementSection({
     txCurrency
   ).toMajor()
 
-  // Efecto genuino: leer de la API al abrir el movimiento (no hay render del servidor aquí).
   useEffect(() => {
     if (!tx.reimbursementCount && version === 0) return
     const controller = new AbortController()
     listReimbursements(tx.id, controller.signal)
       .then((l) => setLinks(l))
       .catch(() => {
-        /* El modal sigue utilizable aunque falle la consulta de vínculos. */
       })
     return () => controller.abort()
   }, [tx.id, tx.reimbursementCount, version])
@@ -231,7 +228,6 @@ function ReimbursementPicker({
   const [saving, setSaving] = useState(false)
   const formId = useId()
 
-  // Efecto genuino: leer candidatos al abrir el paso.
   useEffect(() => {
     if (!open) return
     const controller = new AbortController()
@@ -401,7 +397,6 @@ function AmountForm({
   const rate = candidate.clpPerUsd ?? 1
   const cap = maxReimbursementCredit(expenseFree, currency, rate)
   const max = (creditFree.compare(cap) < 0 ? creditFree : cap).toMajor()
-  // El esquema compartido del POST más el tope del abono y del gasto elegidos.
   const schema = z.object({
     amount: linkReimbursementSchema.shape.amount.max(max, `No puede pasar de ${formatMoney(max, currency)}`),
   })
@@ -473,7 +468,6 @@ function AmountForm({
                 required
                 ref={field.ref}
                 value={field.value}
-                // Bloquea al escribir: no deja pasar el tope del abono ni del gasto.
                 onValueChange={(v) => field.onChange(Math.min(v, max))}
                 onBlur={field.onBlur}
                 aria-invalid={!!errors.amount}

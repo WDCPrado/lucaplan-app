@@ -12,13 +12,11 @@ function ago(ms: number): string {
   return `hace ${Math.floor(h / 24)} d`
 }
 
-// Línea "Actualizado hace X" para tarjetas de cuentas conectadas. Refresca el reloj
-// cada 30s. Renderiza null hasta montar (evita mismatch de hidratación por usar la hora del cliente).
 export function SyncStatusLine({ lastSyncedAt }: { lastSyncedAt: string }) {
   const [now, setNow] = useState<number | null>(null)
 
   useEffect(() => {
-    const raf = requestAnimationFrame(() => setNow(Date.now())) // set inicial (tras montar)
+    const raf = requestAnimationFrame(() => setNow(Date.now()))
     const id = setInterval(() => setNow(Date.now()), 30_000)
     return () => {
       cancelAnimationFrame(raf)

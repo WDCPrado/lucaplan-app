@@ -49,7 +49,6 @@ const precise = (amount: number, currency: string) =>
       Math.round(amount * (currency === "CLP" ? 1 : 100))
   ) < 0.000001
 
-/** Construye una propuesta pura; los saldos del documento YA incluyen todo lo anterior al corte. */
 export function planBankReconciliation(
   state: ReconciliationState,
   input: BankReconciliationInput,
@@ -143,7 +142,6 @@ export function planBankReconciliation(
     reject(
       "cardCorrections conserva la compra origen y las cuotas registradas; no repitas esos movimientos en corrections"
     )
-  // Ni dos importes para el mismo pago ni una fecha distinta al corregir su cronograma.
   const loanPaymentIds = new Set(
     loanChanges.loans.flatMap((p) =>
       p.before.items.flatMap((i) => (i.transactionId ? [i.transactionId] : []))
@@ -173,7 +171,6 @@ export function planBankReconciliation(
       )
     if (c.date > cutoffDay || !precise(c.amount, c.currency))
       reject("Fecha posterior al corte o precisión inválida")
-    // Un abono vinculado como reembolso puede conservar su categoría original de ingreso.
     const expense = old.direction === "debit" || old.creditKind === "reimbursement" || old.creditKind === "reversal"
     if (
       c.categoryId &&
@@ -214,8 +211,6 @@ export function planBankReconciliation(
             ? "No cambiar importe ni moneda de una transferencia interna sin conciliar ambas patas"
             : "El movimiento está vinculado a una cuota: conserva importe y moneda o concilia primero su plan"
       )
-    // Ingreso programado: explícito solo en un abono de ingreso y en su moneda; heredado, se suelta
-    // si la corrección cambia la moneda (el programado es de otra).
     let incomeSourceId = c.incomeSourceId === undefined ? (old.incomeSourceId ?? null) : c.incomeSourceId
     if (c.incomeSourceId !== undefined && c.incomeSourceId !== null) {
       if (old.direction !== "credit" || old.isInternal || old.creditKind !== "income")
@@ -242,10 +237,6 @@ export function planBankReconciliation(
       },
     }))
   )
-  // Movimiento que queda anulado (retención o reverso): confirmado, hasta el corte, no interno (una
-  // pata de un pago no se anula sola), sin reembolso, cuota ni recurrente vinculada (no se desvincula
-  // solo) y sin otra decisión en el lote. El reverso anula un cargo; la retención, un cargo del correo
-  // o un movimiento previo a la cartola (legacy) en cualquier sentido.
   const voidable = (id: string, what: string) => {
     if (ids.has(id))
       reject(`${what}: el movimiento ${id} ya tiene otra decisión en el lote`)
@@ -302,8 +293,6 @@ export function planBankReconciliation(
     if (a.date > cutoffDay || !precise(a.amount, a.currency))
       reject("Alta posterior al corte o precisión inválida")
     if (a.isInternal) {
-      // Una sola pata: el giro y el pago de la línea, y el traspaso propio, en la corriente.
-      // El pago de tarjeta va por su flujo; la compra origen de un plan la crea el plan.
       const leg = {
         overdraft_draw: "credit",
         overdraft_payment: "debit",
@@ -331,16 +320,13 @@ export function planBankReconciliation(
       type !== (a.direction === "debit" ? "expense" : "income")
     )
       reject("Categoría inválida")
-    // Conservador: incluso otra moneda del mismo comercio es candidata, no un alta automática.
     const similar = (m: Parameters<typeof isReconciliationDuplicate>[1]) =>
       isReconciliationDuplicate(a, m)
-    // Las altas del mismo lote no tienen identidad persistida: resolver en lotes separados.
     if (input.additions.slice(0, index).some((other) => isDuplicateAddition(a, other)))
       reject(
         `Posible duplicado entre altas del lote ${index}; concilia por separado`
       )
     const candidates = movements.filter(similar)
-    // El cargo que este reverso anula (cargo, no abono) nunca es candidato: si viene, se ignora.
     const reviewed = (a.distinctFrom ?? []).filter(
       (r) => r.transactionId !== a.reversalOfId
     )
@@ -386,10 +372,8 @@ export function planBankReconciliation(
   const inferredCash: NonNullable<BankReconciliationPlan["inferredCash"]> = []
   for (const m of movements.filter((m) => m.status === "confirmed")) {
     if (m.date < cutoffDay || included.has(m.id) || ids.has(m.id)) continue
-    if (m.date > today) continue // el plan futuro no es dinero bancario ocurrido
-    if (m.origin === "receipt") continue // hasta vincular la fila de cartola, solo afecta el gasto neto
-    // La cuota de tarjeta no vuelve a consumir cupo: la compra en cuotas ya lo consumió completo.
-    // Solo las `card`: la cuota `loan` adopta el cargo real del banco y sí mueve el saldo.
+    if (m.date > today) continue
+    if (m.origin === "receipt") continue
     if (m.cardInstallment) continue
     if (
       m.date === cutoffDay &&
@@ -401,8 +385,6 @@ export function planBankReconciliation(
         `Confirma si el documento incluye el movimiento del día del corte ${m.id}`
       )
     if (!m.bucketId) {
-      // Solo para movimientos antiguos del corte explícitamente fuera de la cartola.
-      // No se reescribe el movimiento ni se altera su vínculo con el gasto.
       const cash = projected.find(b => b.kind === "cash" && b.currency === m.currency)
       if (!cash || m.isInternal || m.internalKind || m.date !== cutoffDay || !excluded.has(m.id))
         return reject(
@@ -415,10 +397,6 @@ export function planBankReconciliation(
   }
   if (state.accountType === "checking") {
     for (const day of new Set(replay.map((m) => m.date))) {
-      // Los del día del corte que el documento no trae (excludedSameDayIds, los decide la propuesta
-      // sola) se reproyectan en el orden fijo de abajo: bloquearlos dejaría la cartola sin aplicar.
-      // ponytail: su orden real se desconoce; solo importa con caja negativa o línea en el piso, y la
-      // cartola siguiente corrige.
       if (day === cutoffDay) continue
       const sameDay = replay.filter((m) => m.date === day)
       if (sameDay.length > 1 && sameDay.some((m) => !m.bankReceivedAt))
@@ -488,13 +466,6 @@ export function planBankReconciliation(
   }
 }
 
-/**
- * Previsualiza (sin `previewToken`) o aplica la conciliación. Preview y aplicación recorren la misma
- * validación; el token incluye el día civil de `now` (`todayKey`), así que vence al cambiar el día.
- * Un token ya aplicado con el mismo input devuelve su recibo.
- * En una tarjeta, la previsualización trae además `cuotasPendientes`: las cuotas `card` sin saldar
- * que vencen hasta el día del corte, para saldarlas después con lucaplan_pagar_cuota.
- */
 export async function reconcileBankAccount(
   deps: {
     bankReconciliation: BankReconciliationStore
@@ -557,7 +528,6 @@ export async function reconcileBankAccount(
   })
 }
 
-/** Cuotas `card` sin saldar de la cuenta que vencen hasta `cutoffDay` (YYYY-MM-DD), por vencimiento. */
 async function pendingCardInstallments(
   installments: Pick<InstallmentPlanRepository, "listActiveByAccount">,
   accountId: string,
@@ -575,7 +545,6 @@ async function pendingCardInstallments(
           description: p.description,
           index: i.index,
           installmentsCount: p.installmentsCount,
-          // dueDate es un día civil guardado a medianoche UTC.
           dueDate: i.dueDate.toISOString().slice(0, 10),
           amount: i.amount.toMajor(),
           currency: i.amount.currency,

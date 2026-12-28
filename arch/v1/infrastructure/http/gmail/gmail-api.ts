@@ -13,8 +13,6 @@ type Page = {
 const MAX_PAGES = 40
 const MAX_MESSAGES = 2000
 const PARALLEL_READS = 5
-// Gmail da 6.000 unidades por usuario y por minuto: remitente (20) + cuerpo (60) son unos 75 avisos.
-// El escaneo inicial puede pasarse, así que las esperas suman más de un minuto (63 s como mínimo).
 const RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 16_000, 32_000]
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
@@ -35,7 +33,6 @@ function newest(matches: GmailMetadata[]) {
   return matches.length ? new Date(Math.max(...matches.map((m) => +m.receivedAt))) : null
 }
 
-// Solo el código del motivo (p. ej. userRateLimitExceeded): el mensaje puede traer datos del buzón.
 async function errorReasons(response: Response) {
   const body = await response.clone().json().catch(() => null)
   const error = body?.error
@@ -49,7 +46,6 @@ async function rateLimited(response: Response) {
   return (await errorReasons(response)).some((r) => /rate_?limit|RESOURCE_EXHAUSTED/i.test(r))
 }
 
-// Un error de JSON puede contener texto de la respuesta. Nunca propagarlo al log.
 export async function gmailJson<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const reason = (await errorReasons(response)).at(-1)
@@ -69,8 +65,6 @@ function cursor(historyId?: string) {
 }
 
 function search(senders: Set<string>, since: Date, until?: Date) {
-  // La búsqueda tiene resolución de segundos. Ampliamos los bordes y
-  // verificamos la ventana inclusiva en milisegundos con internalDate.
   const terms = [
     `{${Array.from(senders, (s) => `from:${s}`).join(" ")}}`,
     `after:${Math.floor(since.getTime() / 1000) - 1}`,
@@ -84,13 +78,11 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
     for (const delay of RETRY_DELAYS_MS) {
       const res = await send(path, init)
       if (!(await rateLimited(res))) return res
-      await wait(delay + Math.random() * delay) // azar amplio: las lecturas paralelas no vuelven juntas
+      await wait(delay + Math.random() * delay)
     }
     return send(path, init)
   }
 
-  // Reunir los ids primero. Un tope, página fallida o cursor ausente
-  // invalida la lectura entera y permite reintentar desde el cursor anterior.
   async function list(resource: "messages" | "history", params: URLSearchParams) {
     const ids = new Set<string>()
     params.set("maxResults", "100")
@@ -105,7 +97,6 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
         if (!ref.id) throw new Error("Gmail no entregó el identificador del mensaje")
         ids.add(ref.id)
         if (ids.size > MAX_MESSAGES) {
-          // Un historial demasiado grande se recupera con la búsqueda por remitentes.
           if (resource === "history") throw new EmailDeltaExpiredError()
           throw new Error("Se excedió el límite de mensajes de Gmail")
         }
@@ -124,7 +115,7 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
       params.set("fields", "id,labelIds,internalDate,payload/headers")
     }
     const res = await request(`messages/${encodeURIComponent(id)}?${params}`)
-    if (res.status === 404) return null // borrado después del listado
+    if (res.status === 404) return null
     const raw = await gmailJson<GmailMessage>(res)
     return raw.id === id && raw.labelIds?.includes("INBOX") ? raw : null
   }
@@ -170,8 +161,6 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
     async lastMessageDate(senders: string[], since: Date, until: Date) {
       const allowed = allowedSenders(senders)
       if (!allowed.size) return null
-      // El listado no garantiza el orden. Una muestra da un piso comprobado
-      // para buscar solo los avisos que podrían ser más recientes.
       const params = search(allowed, since, until)
       params.set("maxResults", String(PARALLEL_READS))
       const first = await gmailJson<Page>(await request(`messages?${params}`))
@@ -209,7 +198,6 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ topicName: topic, labelIds: ["INBOX"], labelFilterBehavior: "include" }),
       })
-      // El historyId de watch puede estar por delante de cambios sin leer.
       const { expiration } = await gmailJson<{ expiration: string }>(res)
       const expiresAt = new Date(Number(expiration))
       if (!expiration || !Number.isFinite(expiresAt.getTime()))

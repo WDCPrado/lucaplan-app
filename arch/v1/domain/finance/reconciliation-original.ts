@@ -1,8 +1,6 @@
 import type { BankMovementKey } from "./bank-reconciliation.domain.ts"
 import { CURRENCY_DECIMALS } from "./money.ts"
 
-// Cada nueva corrección envuelve la conciliación anterior en "original".
-// Las altas de cartola sin aviso previo no tienen una compra original.
 export function originalBankMovement(reconciliation: unknown): BankMovementKey | null {
   if (!reconciliation || typeof reconciliation !== "object" || !("original" in reconciliation))
     return null

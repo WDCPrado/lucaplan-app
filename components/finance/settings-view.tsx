@@ -33,16 +33,12 @@ import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import type { BudgetAlert } from "@/arch/v1/domain/notifications/budget-alert.domain"
 
-// Umbrales ofrecidos. Elegir "aviso al 80%" es una decisión discreta, no un continuo. Un umbral
-// guardado fuera de esta lista igual aparece como opción (se puede quitar).
 const PRESETS = [25, 50, 75, 80, 90, 100]
 
 const CONTROL_ROW =
   "flex min-h-11 items-center gap-3 [&_label]:flex [&_label]:min-h-11 [&_label]:items-center [&_[data-slot=switch]]:after:-inset-y-2.5"
 const SECTION_TITLE = "text-screen-title font-semibold tracking-tight"
 
-// Modo oscuro leído del <html> (next-themes pone la clase antes del primer pintado). En el servidor
-// no hay <html>: parte apagado y al hidratar toma el real, sin mismatch ni useEffect.
 function subscribeDark(onChange: () => void) {
   const observer = new MutationObserver(onChange)
   observer.observe(document.documentElement, {
@@ -65,9 +61,7 @@ export function SettingsView({
   alerts: BudgetAlert[]
   dueDays: number
   paceFrequency: PaceFrequency
-  // Vacío = sin claves VAPID en el servidor: se oculta el interruptor de avisos.
   vapidPublicKey: string
-  // Integraciones son de la instalación: solo ADMIN las ve (GET/PUT /api/integrations).
   redirectUris: RedirectUris | null
 }) {
   const { toggleTheme } = useAppearance()
@@ -194,12 +188,11 @@ function SignOutRow() {
     setPending(true)
     try {
       await releasePush()
-      // better-auth devuelve el rechazo del servidor en `error`; solo lanza si se cae la red.
       const { error } = await authClient.signOut()
       if (error) throw error
       router.push("/login")
     } catch {
-      void claimPush() // sigue dentro: recupera sus avisos
+      void claimPush()
       toast.error("No se pudo cerrar la sesión. Inténtalo de nuevo.")
       setPending(false)
     }
@@ -237,17 +230,13 @@ function SignOutRow() {
   )
 }
 
-// Anticipación del recordatorio de recurrentes y cuotas. Rango del dominio (0–14); 0 = el día del
-// cobro. Stepper en vez de slider: son 15 valores enteros y el número es la información.
 const DUE_MAX = 14
 
 function DueReminderSection({ initialDays }: { initialDays: number }) {
   const router = useRouter()
   const [days, setDays] = useState(initialDays)
   const [pending, setPending] = useState(false)
-  // Lo último que confirmó el servidor: si un guardado falla, se vuelve ahí (no al valor inicial).
   const saved = useRef(initialDays)
-  // Un POST por clic convertiría "subir a 5 días" en cinco guardados; se persiste al parar.
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   function change(next: number) {
@@ -384,7 +373,6 @@ function BudgetAlertsSection({
   const [alerts, setAlerts] = useState(initialAlerts)
   const [pending, setPending] = useState<number | null>(null)
 
-  // Presets + los umbrales guardados que no estén en la lista: nada configurado queda oculto.
   const percents = [
     ...new Set([...PRESETS, ...alerts.map((a) => a.percent)]),
   ].sort((a, b) => a - b)
@@ -394,7 +382,6 @@ function BudgetAlertsSection({
     const existing = alerts.find((a) => a.percent === percent)
     haptic("light")
     setPending(percent)
-    // El mensaje de la API, si trae uno; una caída de red cae al genérico.
     let error: string | null = null
     try {
       if (existing) {

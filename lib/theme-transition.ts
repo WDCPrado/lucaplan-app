@@ -1,6 +1,5 @@
 import { flushSync } from "react-dom"
 
-// La diagonal hasta la esquina más distante cubre también pantallas apaisadas.
 export function revealRadius(
   x: number,
   y: number,
@@ -37,7 +36,6 @@ export function revealTheme(origin: Element | null, apply: () => void) {
     root.style.removeProperty("--theme-origin")
     root.style.removeProperty("--theme-radius")
   }
-  // next-themes debe pintar su clase antes de capturar la vista nueva.
   const transition = document.startViewTransition(() => flushSync(apply))
   transition.finished.then(clear, clear)
 }

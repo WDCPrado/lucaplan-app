@@ -17,7 +17,6 @@ export const dataDeletionRepository: DataDeletionRepository = {
     return prisma.dataDeletionRequest.findFirst({ where: { userId, ...PENDING_DELETION } })
   },
   async request(userId, requestedAt, scheduledFor) {
-    // Dos toques a la vez: el índice único parcial deja pasar uno y ambos leen la misma.
     await prisma.dataDeletionRequest.createMany({
       data: [{ userId, requestedAt, scheduledFor }],
       skipDuplicates: true,
@@ -41,7 +40,6 @@ export const dataDeletionRepository: DataDeletionRepository = {
   erase: (request, now) => eraseUser(request, now),
 }
 
-// Quien también pidió borrarse no cuenta como reemplazo.
 async function isLastAdmin(db: Prisma.TransactionClient, userId: string): Promise<boolean> {
   const [admins, leaving] = await Promise.all([
     db.user.findMany({ where: { role: "ADMIN", NOT: { banned: true } }, select: { id: true } }),
@@ -53,8 +51,6 @@ async function isLastAdmin(db: Prisma.TransactionClient, userId: string): Promis
   )
 }
 
-// Los modelos financieros guardan `userId` sin relación con User, así que no caen en cascada: un
-// modelo nuevo con `userId` se agrega aquí. scripts/verify-data-deletion.ts falla si falta alguno.
 async function eraseUser({ id, userId }: DataDeletionRequest, now: Date): Promise<boolean> {
   return prisma.$transaction(
     async (db) => {
@@ -64,24 +60,23 @@ async function eraseUser({ id, userId }: DataDeletionRequest, now: Date): Promis
         data: { completedAt: now },
       })
       if (!claimed.count) return false
-      // Pudo quedar sola administrando durante la espera. De a un borrado por vez para no cruzarse.
       await db.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('data-deletion'))::text`
       if (await isLastAdmin(db, userId)) throw new LastAdminError()
       const user = await db.user.findUnique({ where: { id: userId }, select: { email: true } })
       const where = { userId }
-      await db.expenseReimbursement.deleteMany({ where }) // sus efectos bloquean borrar categorías
-      await db.bank.deleteMany({ where }) // cuentas, tarjetas, saldos, movimientos, recurrentes y cuotas
-      await db.category.deleteMany({ where }) // topes, correcciones e ingresos
+      await db.expenseReimbursement.deleteMany({ where })
+      await db.bank.deleteMany({ where })
+      await db.category.deleteMany({ where })
       await db.monthlyBudget.deleteMany({ where })
       await db.bankReconciliation.deleteMany({ where })
-      await db.emailMailbox.deleteMany({ where }) // permisos de lectura y vínculos
+      await db.emailMailbox.deleteMany({ where })
       await db.bankConnectionMethod.deleteMany({ where })
       await db.pushSubscription.deleteMany({ where })
       await db.pluginOperation.deleteMany({ where })
       await db.pluginGrantRevocation.deleteMany({ where })
       if (user)
         await db.verification.deleteMany({ where: { identifier: `sign-in-otp-${user.email}` } })
-      await db.user.deleteMany({ where: { id: userId } }) // sesiones, passkeys, ajustes y accesos del plugin
+      await db.user.deleteMany({ where: { id: userId } })
       return true
     },
     { timeout: 120_000 }

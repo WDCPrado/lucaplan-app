@@ -6,12 +6,7 @@ import { limitShares } from "@/lib/plan-bars"
 import { spendingColors } from "@/lib/spending-colors"
 import { cn } from "@/lib/utils"
 
-// Piezas de presentación compartidas. Solo dibujan: no piden datos,
-// no calculan dominio ni mutan. Guía de uso en docs/design/design-system.md.
 
-/**
- * Sección de página con título, acción y una cifra destacada opcional.
- */
 export function SectionCard({
   title,
   help,
@@ -23,9 +18,7 @@ export function SectionCard({
 }: Omit<React.ComponentProps<"section">, "title"> & {
   title?: React.ReactNode
   help?: React.ReactNode
-  /** Acción de la tarjeta: normalmente un <SectionAction>. */
   action?: React.ReactNode
-  /** Línea clave: <KeyLine value="$ 120.000" note="de $ 400.000" />. */
   keyLine?: React.ReactNode
 }) {
   const titleId = React.useId()
@@ -59,10 +52,6 @@ export function SectionCard({
   )
 }
 
-/**
- * Acción de texto para el encabezado de una tarjeta («Ver todo», «Editar»). Botón; con
- * `asChild` toma la forma de su hijo (un `<Link>`) con las mismas clases.
- */
 export function SectionAction({
   className,
   children,
@@ -83,7 +72,6 @@ export function SectionAction({
   )
 }
 
-/** Línea clave de una tarjeta: la cifra en tinta primaria (title) y su contexto en callout. Los montos no se parten. */
 export function KeyLine({
   value,
   note,
@@ -108,14 +96,6 @@ export function KeyLine({
   )
 }
 
-/**
- * Fila de lista: icono de 36 a la izquierda, título y meta, valor a la derecha y chevron opcional.
- * 56 px de alto mínimo. Con onClick o href es interactiva (hover en tono); sin ellos, solo lectura.
- * Las filas van en una columna con gap-2, sin separadores.
- * `aside` es una acción secundaria dentro de la fila (un enlace al portal de pago): como un control
- * no puede ir dentro de otro, la acción principal pasa a cubrir la fila por debajo y `aside` queda
- * encima; el nombre accesible de la fila es su título y su valor.
- */
 export function ListRow({
   icon,
   title,
@@ -133,10 +113,8 @@ export function ListRow({
   title: React.ReactNode
   meta?: React.ReactNode
   value?: React.ReactNode
-  /** Segunda línea bajo el valor (caption, tinta 3). */
   valueNote?: React.ReactNode
   chevron?: boolean
-  /** Acción secundaria dentro de la fila, entre el texto y el valor. */
   aside?: React.ReactNode
   href?: string
   onClick?: () => void
@@ -145,7 +123,6 @@ export function ListRow({
   const inner = (
     <>
       {icon && <span className="grid size-9 shrink-0 place-items-center">{icon}</span>}
-      {/* Con aside, la fila ya se nombra con aria-labelledby: el texto visible no se lee dos veces. */}
       <span aria-hidden={aside ? true : undefined} className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span id={`${id}-t`} className={cn("font-semibold", href || onClick ? "truncate" : "wrap-anywhere")}>{title}</span>
         {meta && (
@@ -217,7 +194,6 @@ export function ListRow({
   )
 }
 
-/** Cuadro de icono de 36 para ListRow. `color` es un color de categoría (var o hex del dato); sin él, neutro. */
 export function IconTile({
   color,
   className,
@@ -246,11 +222,6 @@ const noticeTone = {
   accent: "bg-primary-soft text-primary",
 } as const
 
-/**
- * Aviso en línea: fila a ancho completo de 44 px, radio 8, en tono suave (ámbar, óxido o verde).
- * Nunca una píldora suelta. Con onClick es un botón (y lleva chevron). `wrap` deja que un mensaje
- * largo (el de la API) se envuelva en vez de cortarse.
- */
 export function InlineNotice({
   tone = "warn",
   label,
@@ -263,7 +234,6 @@ export function InlineNotice({
   tone?: keyof typeof noticeTone
   wrap?: boolean
   label: React.ReactNode
-  /** Cifra o acción a la derecha, en semibold. */
   value?: React.ReactNode
   icon?: React.ReactNode
   onClick?: () => void
@@ -310,7 +280,6 @@ export function ProgressBar({
   max: number
   tone?: "default" | "warn" | "alert"
   spending?: boolean
-  /** Nombre accesible («Gastado de Supermercado»). */
   label: string
   decorative?: boolean
   className?: string
@@ -371,10 +340,6 @@ export function InstallmentBar({
   )
 }
 
-/**
- * Chevron que gira 180° cuando su botón está abierto (aria-expanded="true" o data-state="open" en un
- * ancestro con la clase `group`). Va dentro del botón que abre.
- */
 export function Chevron({ className }: { className?: string }) {
   return (
     <ChevronDown

@@ -23,7 +23,6 @@ export async function budgetPeriodSettings(db: Pick<Prisma.TransactionClient, "u
   return { mode, overrides, holidays: days.map(row => row.date.toISOString().slice(0, 10)) }
 }
 
-// Solo pendientes de tarjeta de esa persona en el mes de facturación; conserva todos los movimientos históricos.
 export async function realignPendingCardItems(
   db: Prisma.TransactionClient,
   userId: string,

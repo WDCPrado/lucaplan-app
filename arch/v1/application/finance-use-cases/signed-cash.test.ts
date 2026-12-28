@@ -6,8 +6,6 @@ import { applyDebitToCash, applyInternalCredit } from "./email-projection.ts";
 
 const inicial = { caja: -110_517, cupo: 1_000_000, usado: 0, disponible: 1_000_000 };
 
-// Movimiento interno en pesos enteros, positivo al abonar y negativo al cargar.
-// Solo se financia el exceso del cargo si la caja partió sin saldo negativo.
 function formulaMovimiento(saldos: typeof inicial, movimiento: number) {
   const giro = saldos.caja < 0 ? 0 : Math.max(0, -movimiento - saldos.caja);
   return {
@@ -83,8 +81,6 @@ test("la proyección existente de caja positiva sigue usando la línea por el ex
   assert.deepEqual(real, esperado, "cargo de 10.000 CLP sobre 5.000 CLP");
 });
 
-// Variables: giro nuevo, caja y deuda. Conservación + complementariedad caja/giro.
-// El modelo no decide el giro: verifica la salida recibida. Enteros CLP, sin objetivo.
 function restriccionesCaja(antes: typeof inicial, movimiento: number, despues: typeof inicial) {
   const errores: string[] = []
   const giro = despues.usado - antes.usado

@@ -25,7 +25,7 @@ function proposal(): ReconciliationProposal {
   return {
     reconcileInput: {
       accountId: "cuenta",
-      snapshotAt: "2026-11-11T01:00:00Z", // Aún es el 10 en Chile.
+      snapshotAt: "2026-11-11T01:00:00Z",
       source: "Cartola de prueba",
       buckets: [
         { kind: "cash", currency: "CLP", available: 50000, limit: 0, used: 0 },

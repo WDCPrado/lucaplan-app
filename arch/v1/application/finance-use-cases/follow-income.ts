@@ -1,8 +1,3 @@
-// El tope global sigue al ingreso solo (WDC-178): tras una escritura que puede mover el total del
-// plan (ingreso − déficit del período anterior), el tope del período en curso que sigue al
-// ingreso queda igual a ese total, como si se hubiera apretado «Igualar al ingreso». Sigue el tope
-// con la marca `followsIncome` (la pone Igualar, heredada como el tope) y el que no existe; uno
-// escrito a mano no se toca.
 import { PERIOD_MODES } from "../../domain/finance/budget-period.domain.ts"
 import { Money } from "../../domain/finance/money.ts"
 import { planTotal } from "../../../../lib/plan-total.ts"
@@ -15,10 +10,8 @@ import type { MonthlyBudget } from "../../domain/finance/finance.domain.ts"
 
 export type FollowIncomeDeps = Parameters<typeof getBudgetView>[0]
 
-// Lo que muestra el toast del ingreso: si el tope cambió y el tope vigente (modo de la vista).
 export type FollowIncomeSeed = { seeded: boolean; total: number | null }
 
-// Un modo: devuelve null si no corresponde seguir (otro modo sin tope).
 async function followMode(
   deps: FollowIncomeDeps,
   userId: string,
@@ -29,15 +22,13 @@ async function followMode(
   const { year, month } = await currentBudgetPeriod(deps, userId, today)
   const current = effectiveGlobalBudget(await deps.monthlyBudgets.listByUser(userId, mode), year, month)
   const limit = current ? current.globalLimit.toMajor() : null
-  if (!current && !isViewMode) return null // no se le crea un tope a un modo que nadie usa
+  if (!current && !isViewMode) return null
   if (current && !current.followsIncome) return { seeded: false, total: limit }
   const [view, debt] = await Promise.all([
     getBudgetView(deps, userId, year, month, { today }),
     getPreviousMonthDebt(deps, userId, year, month, today),
   ])
   const total = planTotal(view.income, debt)
-  // Un total en 0 no se escribe (dejar el tope en cero es decisión del usuario, ver
-  // lib/plan-total.ts): la marca se conserva y el tope vuelve a seguir cuando entre ingreso.
   if (total === limit || total === 0) return { seeded: false, total: limit }
   const seeded = await deps.monthlyBudgets.setFollowingIncome({
     mode, userId, year, month, globalLimit: Money.of(total, "CLP"),
@@ -45,14 +36,6 @@ async function followMode(
   return { seeded, total: seeded ? total : limit }
 }
 
-/**
- * Corre la escritura y después alinea el tope. `allModes`: la escritura toca movimientos, que
- * comparten los dos modos; las fuentes de ingreso son de un modo (sin `allModes`). Un fallo del
- * seguimiento no rompe la escritura, que ya quedó guardada: se registra y sigue.
- *
- * ponytail: sin lock. Dos escrituras concurrentes pueden dejar el total de la primera; la marca
- * sigue puesta, así que la próxima escritura que mueva ingresos lo corrige.
- */
 export async function followIncome<T>(
   deps: FollowIncomeDeps,
   userId: string,
@@ -63,7 +46,6 @@ export async function followIncome<T>(
   return { result, seed: await alignGlobalLimit(deps, userId, opts) }
 }
 
-/** El seguimiento solo, para quien ya escribió (la sincronización por correo). Nunca lanza. */
 export async function alignGlobalLimit(
   deps: FollowIncomeDeps,
   userId: string,
@@ -88,12 +70,6 @@ export async function alignGlobalLimit(
   return seed
 }
 
-/**
- * El cron del inicio de período (WDC-186): sin escritura que lo dispare, el tope de un período
- * nuevo quedaba en el del anterior. Solo quien tiene algún tope con la marca, en cualquier modo:
- * a quien nunca la tuvo no se le crea un tope. `alignGlobalLimit` no lanza, así que un usuario
- * que falla no corta a los demás. `adjusted` cuenta los del modo de la vista.
- */
 export async function alignGlobalLimits(
   deps: FollowIncomeDeps,
   userIds: string[],
@@ -117,11 +93,6 @@ export async function alignGlobalLimits(
   return { users, adjusted }
 }
 
-/**
- * «Igualar al ingreso» (la app o el agente): guarda el tope con la marca y, si es el período en
- * curso, lo deja en el total que calcula el servidor; el número que mandó el cliente puede estar
- * viejo. Otro período se guarda tal cual. Sin `followIncome` es un tope a mano, sin seguimiento.
- */
 export async function setMonthlyBudgetFollowing(
   deps: FollowIncomeDeps,
   userId: string,

@@ -8,11 +8,9 @@ import { createPasskeyPlugin, PASSKEY_DISABLED_PATHS } from "./passkey.ts"
 
 const ORIGIN = "http://localhost:3188"
 
-// Un autenticador de software: firma con P-256 lo mismo que firmaría una huella real.
 function softAuthenticator(userId: string) {
   const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" })
   const jwk = publicKey.export({ format: "jwk" })
-  // Clave COSE EC2/ES256: {1: 2, 3: -7, -1: 1, -2: x, -3: y}
   const cose = Buffer.concat([
     Buffer.from([0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20]),
     Buffer.from(jwk.x!, "base64url"),
@@ -36,13 +34,12 @@ function softAuthenticator(userId: string) {
       transports: "internal",
       createdAt: new Date(),
     },
-    // Registro con attestation "none": {fmt, attStmt, authData} en CBOR.
     attestation(challenge: string, { uv = true } = {}) {
       const authData = Buffer.concat([
         rpIdHash,
-        Buffer.from([uv ? 0x45 : 0x41]), // presencia, (verificación), credencial incluida
+        Buffer.from([uv ? 0x45 : 0x41]),
         Buffer.alloc(4),
-        Buffer.alloc(16), // aaguid
+        Buffer.alloc(16),
         Buffer.from([0x00, 0x10]),
         Buffer.from(credentialID, "base64url"),
         cose,
@@ -68,7 +65,7 @@ function softAuthenticator(userId: string) {
       const clientDataJSON = clientData("webauthn.get", challenge, origin)
       const authData = Buffer.concat([
         rpIdHash,
-        Buffer.from([uv ? 0x05 : 0x01]), // presencia y (verificación) del usuario
+        Buffer.from([uv ? 0x05 : 0x01]),
         Buffer.alloc(4),
       ])
       const signature = sign(
@@ -92,7 +89,6 @@ function softAuthenticator(userId: string) {
 }
 
 function fixture({
-  // null = sin URL (undefined tomaría el valor por defecto)
   pluginUrl = ORIGIN as string | null,
   baseURL = ORIGIN as string | null,
   requestBase = ORIGIN,
@@ -128,7 +124,6 @@ function fixture({
     rateLimit: { enabled: false },
     logger: { disabled: true },
   })
-  // Un navegador mínimo: guarda las cookies que responde el servidor.
   const jar = new Map<string, string>()
   const call = async (method: "GET" | "POST", path: string, body?: unknown) => {
     const res = await auth.handler(
@@ -216,7 +211,6 @@ test("con sesión, registrar entrega opciones de Luca Plan con credencial guarda
   assert.equal(options.rp.name, "Luca Plan")
   assert.equal(options.rp.id, "localhost")
   assert.equal(options.authenticatorSelection.residentKey, "required")
-  // El selector del aparato muestra la cuenta, no el nombre del aparato.
   assert.equal(options.user.name, "me@example.com")
   assert.deepEqual(
     options.excludeCredentials.map((c: { id: string }) => c.id),

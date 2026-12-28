@@ -1,12 +1,10 @@
-// WDC-183 · extraerCartola: qué se rechaza antes de mandar la cartola afuera, qué hace con una salida
-// mala del lector y cómo recorta un corte futuro. Lector falso que cuenta llamadas.
 import test from "node:test"
 import assert from "node:assert/strict"
 import { extraerCartola, STATEMENT_MAX_BYTES } from "./extract-statement.ts"
 import { StatementReadError } from "../../domain/finance/bank-reconciliation.domain.ts"
 import { NotOwnerError } from "../../domain/finance/finance.domain.ts"
 
-const NOW = new Date("2026-11-10T15:00:00Z") // 12:00 en Santiago
+const NOW = new Date("2026-11-10T15:00:00Z")
 const doc = (snapshotAt: string) => ({
   snapshotAt,
   source: "Cartola corriente",

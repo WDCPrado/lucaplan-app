@@ -123,7 +123,6 @@ function StatementSession({ accountId, open, onOpenChange }: ModalProps) {
   const fail = (e: unknown, fallback: string) => {
     haptic("error")
     if (isStalePreview(e)) {
-      // Una corrección de la propuesta anterior podría reponer datos ya editados.
       reset()
       setError(
         "La cuenta cambió. Vuelve a leer la cartola para revisar los cambios."
@@ -147,7 +146,6 @@ function StatementSession({ accountId, open, onOpenChange }: ModalProps) {
       return
     }
     if (id !== request.current) return
-    // Conserva la lectura para reintentar la vista previa salvo si cambió la cuenta.
     setRead(next)
     await runPreview(next, initial)
   }
@@ -155,7 +153,6 @@ function StatementSession({ accountId, open, onOpenChange }: ModalProps) {
   async function runPreview(proposal: Read, next: Decisions) {
     const id = ++request.current
     setDecisions(next)
-    // La entrada anterior queda invalidada incluso si falla el nuevo cálculo.
     setReview((current) => current && { ...current, input: null })
     setBusy("preview")
     setError(null)
@@ -165,8 +162,6 @@ function StatementSession({ accountId, open, onOpenChange }: ModalProps) {
       if (id !== request.current) return
       if (!preview.previewToken)
         throw new Error("Falta la confirmación de la vista previa. Reintenta.")
-      // Los avisos conservados desaparecen de la respuesta. Mantenerlos en su lugar
-      // permite volver a marcarlos y conserva el foco del botón.
       const updated = new Map(preview.retentions.map((r) => [r.before.id, r]))
       const retentions = review
         ? review.retentions.map((r) => updated.get(r.before.id) ?? r)
@@ -379,7 +374,6 @@ function StatementSession({ accountId, open, onOpenChange }: ModalProps) {
   )
 }
 
-// Título de sección con cuántas filas trae, en tinta 3: se lee el tamaño de cada grupo sin contarlo.
 function CountTitle({ label, count }: { label: string; count: number }) {
   return (
     <span className="flex items-baseline gap-2">
@@ -680,7 +674,6 @@ const BUCKET_LABEL: Record<Bucket["kind"], string> = {
   credit_international: "Cupo internacional disponible",
 }
 
-// Cada bucket en su moneda: caja = disponible; línea = usado de total; cupos = disponible de total.
 function bucketValue(b: Bucket) {
   if (b.kind === "cash") return money(b.available, b.currency)
   if (b.kind === "overdraft") return money(b.used, b.currency)
@@ -783,7 +776,6 @@ function AmbiguousRow({
         amount={money(row.amount, row.currency)}
         credit={row.direction === "credit"}
       />
-      {/* Cada botón pide otra vista previa. aria-disabled conserva el foco mientras llega. */}
       <div className="flex flex-col gap-1 px-2 pb-2">
         {options.map((o) => {
           const selected = value === o.value
@@ -812,7 +804,6 @@ function AmbiguousRow({
                   {taken && <span className="block">Ya elegido en otra fila</span>}
                 </span>
               </span>
-              {/* La elegida lleva su marca además del tono. */}
               {selected && (
                 <Check
                   aria-hidden

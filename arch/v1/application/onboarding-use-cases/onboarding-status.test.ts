@@ -1,5 +1,3 @@
-// Estado y término del onboarding (WDC-181), más la migración que marca a los usuarios existentes.
-// Corre con: node --test arch/v1/application/onboarding-use-cases/onboarding-status.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync, readdirSync, existsSync } from "node:fs"
@@ -10,7 +8,6 @@ import type { OnboardingRepository } from "../../domain/onboarding/onboarding.do
 import type { IntegrationDeps } from "../../domain/integrations/integrations.domain.ts"
 import { integrationCipher } from "../../infrastructure/crypto/integration-cipher.ts"
 
-// Sin nada guardado en Ajustes: la disponibilidad sale solo del entorno.
 const integrations = (env: Record<string, string | undefined>): IntegrationDeps => ({
   settings: { async list() { return [] }, async save() {}, async remove() {} },
   cipher: integrationCipher,
@@ -41,7 +38,6 @@ test("usuario nuevo: el onboarding no está terminado, y dice si hay IA y Outloo
     outlookAvailable: true,
     gmailAvailable: false,
   })
-  // Bordes: clave vacía no cuenta; Outlook necesita las dos variables.
   for (const [env, expected] of [
     [{}, { aiAvailable: false, outlookAvailable: false }],
     [{ OPENAI_API_KEY: "" }, { aiAvailable: false, outlookAvailable: false }],
@@ -71,7 +67,6 @@ test("migración: los usuarios que ya existían quedan con el onboarding termina
   const root = join(import.meta.dirname, "../../../..")
   const schema = readFileSync(join(root, "prisma/schema.prisma"), "utf8")
   const user = schema.match(/model User \{[\s\S]*?\n\}/)?.[0] ?? ""
-  // Nullable y sin default: una cuenta recién creada queda con completed=false.
   assert.match(user, /onboardingCompletedAt\s+DateTime\?(?![^\n]*@default)/)
   const dir = join(root, "prisma/migrations")
   const sql = readdirSync(dir)

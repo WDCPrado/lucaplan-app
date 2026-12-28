@@ -1,16 +1,9 @@
-// Recuperación manual del correo (Outlook o Gmail); no se programa sondeo periódico.
-// Ejecuta el delta del proveedor: importa idempotente, proyecta buckets y categoriza los
-// movimientos nuevos. Mismo efecto que "Sincronizar" en la app; alternativa local al
-// webhook, que exige una URL HTTPS pública (ver docs/email-connection-outlook.md).
-//
-//   pnpm sync:email
 import { syncUserMailboxes } from "../arch/v1/application/finance-use-cases/email-connection-use-cases.ts"
 import { makeEmailConnectionDeps } from "../arch/v1/infrastructure/database/prisma/email-connection.infrastructure.ts"
 import { prisma } from "../arch/v1/infrastructure/database/prisma/client.ts"
 
 async function resolveUserId(): Promise<string> {
   if (process.env.OUTLOOK_USER_ID) return process.env.OUTLOOK_USER_ID
-  // Un fallo transitorio marca "error": debe poder reintentarse sin intervención manual.
   const mailbox = await prisma.emailMailbox.findFirst({
     where: { status: { in: ["active", "error"] } },
   })

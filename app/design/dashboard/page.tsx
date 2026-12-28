@@ -222,7 +222,6 @@ export default function DashboardMock() {
         {tab === "perfil" && <Perfil />}
       </div>
 
-      {/* Navegación inferior */}
       <nav className="fixed inset-x-0 bottom-0 z-50">
         <div className="mx-auto flex max-w-md items-center justify-around border-t border-border bg-card/80 px-6 pt-3 pb-5 backdrop-blur-xl">
           <NavItem
@@ -260,7 +259,6 @@ export default function DashboardMock() {
         </div>
       </nav>
 
-      {/* Agregar movimiento */}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>

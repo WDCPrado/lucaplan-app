@@ -4,21 +4,11 @@ import {
   type UserSettingsPatch,
 } from "./schemas/user-settings.ts"
 
-// Apariencia por usuario (tema y nivel del vidrio): la fuente es la base (`user_setting`); el
-// layout de app/(app) la lee en el servidor y este módulo la lleva al <html> antes del primer
-// pintado. `theme` en localStorage queda solo como el almacén de next-themes (el script lo pisa
-// con el valor de la base en cada carga); `glass-level` es la clave vieja, por dispositivo.
 
 const LEGACY_GLASS = "glass-level"
-const THEME = "theme" // storageKey por defecto de next-themes
-// Marca de este dispositivo: sus valores viejos ya se subieron (o no había nada que subir). Sin
-// ella, la clave `theme` que next-themes reescribe se confundiría con un valor viejo cada vez que
-// el usuario vuelve a los defaults en otro dispositivo.
+const THEME = "theme"
 const MIGRATED = "appearance-migrated"
 
-// Migración única desde localStorage. Criterio: solo si el usuario nunca guardó nada en la base
-// (`stored`: no tiene filas; guardar los defaults sí cuenta como elección) y este dispositivo no
-// migró aún; sube lo local que difiera de la base. Devuelve el patch a subir, o null si no hay nada.
 export function legacyPatch(
   server: UserSettings,
   stored: boolean
@@ -37,11 +27,10 @@ export function legacyPatch(
       patch.glassLevel = Number(glass)
     return Object.keys(patch).length ? patch : null
   } catch {
-    return null // sin almacenamiento: no hay nada que migrar
+    return null
   }
 }
 
-// La clave vieja del vidrio se borra; `theme` no, porque es el almacén vivo de next-themes.
 export function markMigrated() {
   try {
     localStorage.setItem(MIGRATED, "1")
@@ -51,11 +40,7 @@ export function markMigrated() {
   }
 }
 
-// Script en línea que corre al parsear el HTML, antes de pintar el contenido de la app. Aplica la
-// misma lógica que `legacyPatch` (en la carga que migra se ve el valor local, sin salto) y deja el
-// tema en localStorage para que next-themes hidrate con el valor de la base.
 export function appearanceScript(server: UserSettings, stored: boolean) {
-  // Va dentro de <script>: sin «<» (no puede cerrar la etiqueta) ni U+2028/2029.
   const s = JSON.stringify(server)
     .replace(/</g, "\\u003c")
     .replace(/\u2028/g, "\\u2028")
@@ -63,10 +48,6 @@ export function appearanceScript(server: UserSettings, stored: boolean) {
   return `(function(s){var t=s.theme,g=s.glassLevel,r=document.documentElement;try{var l=localStorage;if(${!stored}&&!l.getItem("${MIGRATED}")){var lt=l.getItem("${THEME}"),lg=l.getItem("${LEGACY_GLASS}");if(lt==="light"||lt==="dark"||lt==="system")t=lt;if(/^[0-4]$/.test(lg))g=+lg}l.setItem("${THEME}",t)}catch(e){}var m=t==="system"?(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):t;r.classList.remove("light","dark");r.classList.add(m);r.dataset.theme=m;r.style.colorScheme=m;if(g!==${USER_SETTINGS_DEFAULTS.glassLevel})r.dataset.glass=String(g);else delete r.dataset.glass})(${s})`
 }
 
-// Guardado optimista: la pantalla cambia al instante y cada PATCH puede fallar o llegar en
-// desorden. Por campo se lleva lo último que la base confirmó (`saved`), lo último que se pidió
-// (`requested`, contra eso se compara para no mandar repetidos) y un contador: un PATCH que falla
-// solo revierte los campos de los que sigue siendo el último pedido.
 type Field = keyof UserSettings
 export type SaveTracker = {
   saved: UserSettings
@@ -104,8 +85,6 @@ export function beginSave(
   return { tracker, ticket }
 }
 
-// `confirmed`: el estado completo que devolvió la base, o null si el PATCH falló. Devuelve el
-// tracker nuevo y lo que hay que volver a pintar (vacío si nada).
 export function endSave(
   t: SaveTracker,
   ticket: SaveTicket,
@@ -122,12 +101,9 @@ export function endSave(
   for (const f of fieldsOf(ticket)) {
     const n = ticket[f]!
     if (confirmed) {
-      // Una respuesta vieja que llega después de una más nueva no pisa lo confirmado.
       if (n > tracker.confirmedSeq[f]) {
         Object.assign(tracker.saved, { [f]: confirmed[f] })
         tracker.confirmedSeq[f] = n
-        // El último pedido ya falló y se revirtió a un `saved` viejo: lo que quedó en la base es
-        // esto, así que la pantalla y `requested` lo siguen.
         if (tracker.failedSeq[f] === tracker.seq[f]) {
           Object.assign(revert, { [f]: confirmed[f] })
           Object.assign(tracker.requested, { [f]: confirmed[f] })

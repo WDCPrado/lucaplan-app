@@ -1,5 +1,3 @@
-// Umbrales de alerta del presupuesto (Configuración → Alertas de presupuesto).
-// Cada persona ve y edita solo los suyos.
 import { withUser } from "@/arch/v1/presentation/finance/finance-http"
 import {
   deleteBudgetAlert,
@@ -15,7 +13,6 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null)
   const percent = Number(body?.percent)
-  // Validación de entrada en el boundary; el rango permitido lo decide el dominio.
   if (!Number.isFinite(percent)) {
     return Response.json(
       { error: "percent debe ser un número" },

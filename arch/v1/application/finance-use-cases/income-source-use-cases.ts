@@ -1,6 +1,3 @@
-// Ingresos programados (WDC-185): lo que se espera recibir cada mes. Son la base del plan: el
-// esperado se cubre con uno o más abonos (ver `planIncome`). Nunca crean movimientos.
-// Toda escritura mueve el ingreso del plan, así que pasa por `followIncome` en los dos modos.
 import {
   AccountNotFoundError,
   CategoryNotFoundError,
@@ -27,9 +24,9 @@ import { followIncome, type FollowIncomeDeps } from "./follow-income.ts"
 export type IncomeSourceDeps = FollowIncomeDeps & { incomeSources: IncomeSourceRepository }
 
 export type IncomeSourcePeriodDTO = {
-  expected: number // Σ esperado de sus ocurrencias en el período (0 = no le toca)
-  received: number // Σ abonos vinculados que el plan le cuenta en el período
-  pending: number // diferencia aún no recibida, sin proyectarla al cerrar
+  expected: number
+  received: number
+  pending: number
   status: "partial" | "received" | "pending" | "none"
   credits: { id: string; date: string; description: string; amount: number }[]
 }
@@ -40,17 +37,16 @@ export type IncomeSourceDTO = {
   categoryId: string
   categoryName: string
   currency: CurrencyCode
-  amount: number // monto base por ocurrencia
+  amount: number
   dayOfMonth: number
   startsOn: string
   endsOn: string | null
-  amounts: { month: string; amount: number }[] // meses con monto propio, YYYY-MM
+  amounts: { month: string; amount: number }[]
   period: IncomeSourcePeriodDTO
 }
 
 type Opts = { today?: string }
 
-/** Programados del usuario con su estado en el período del plan (por defecto el actual del modo activo). */
 export async function listIncomeSources(
   deps: IncomeSourceDeps,
   userId: string,
@@ -117,7 +113,6 @@ async function toDTOs(
   })
 }
 
-// Monto en su moneda sin redondeo silencioso: CLP en pesos enteros, USD con 2 decimales.
 function money(amount: number, currency: CurrencyCode): Money {
   const m = Money.of(amount, currency)
   if (m.toMajor() !== amount)
@@ -191,7 +186,6 @@ export async function updateIncomeSource(
   const currency = input.currency ?? source.currency
   if (input.categoryId !== undefined) await assertIncomeCategory(deps, userId, input.categoryId)
   if (currency !== source.currency) {
-    // Los abonos vinculados y los montos por mes están en la moneda vieja: no se reinterpretan.
     if ((await deps.incomeSources.countLinked(id)) > 0 || source.amounts.length > 0)
       throw new InvalidIncomeSourceError("Tiene abonos o montos por mes en su moneda: no puede cambiarla")
     if (input.amount === undefined) throw new InvalidIncomeSourceError("Al cambiar la moneda, indica el monto")
@@ -222,10 +216,6 @@ export async function updateIncomeSource(
   return (await toDTOs(deps, userId, [await owned(deps, userId, id)], {}, opts))[0]
 }
 
-/**
- * Con abonos vinculados no se borra (perdería de qué programado vino cada abono): termina su vigencia
- * hoy. Sin vínculos, se borra.
- */
 export async function deleteIncomeSource(
   deps: IncomeSourceDeps,
   userId: string,
@@ -250,7 +240,6 @@ export async function deleteIncomeSource(
   return result
 }
 
-/** Fija (amount) o quita (null) el monto de un mes calendario YYYY-MM. */
 export async function setIncomeSourceMonthAmount(
   deps: IncomeSourceDeps,
   userId: string,
@@ -268,10 +257,6 @@ export async function setIncomeSourceMonthAmount(
   return (await toDTOs(deps, userId, [await owned(deps, userId, id)], {}, opts))[0]
 }
 
-/**
- * Valida que un abono pueda vincularse a un programado: abono de ingreso propio, no interno, y
- * programado propio en la misma moneda (la conciliación repite la regla en planBankReconciliation).
- */
 function assertLinkable(
   tx: { direction: string; isInternal: boolean; creditKind?: string | null; amount: Money },
   source: IncomeSource
@@ -284,7 +269,6 @@ function assertLinkable(
     )
 }
 
-/** Vincula un abono de ingreso a un programado del usuario, o lo desvincula con null. */
 export async function linkCreditToIncomeSource(
   deps: IncomeSourceDeps,
   userId: string,

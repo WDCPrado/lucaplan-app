@@ -1,6 +1,3 @@
-// Claves de terceros en Ajustes → Integraciones (WDC-181): ver, cambiar y resolver. Solo ADMIN.
-// Repo en memoria (la tabla app_setting) y el cifrado real de la instalación.
-// Corre con: node --test arch/v1/application/integration-use-cases/integrations.test.ts
 import { test } from "node:test"
 import { isDeepStrictEqual } from "node:util"
 import assert from "node:assert/strict"
@@ -25,7 +22,6 @@ import type {
 } from "../../domain/integrations/integrations.domain.ts"
 import type { Actor } from "../../domain/authorization/authorization.domain.ts"
 
-// Llave maestra de prueba: así el cifrado real no escribe .bancochile-key en el repo.
 const MASTER = "wdc181-llave-maestra-de-prueba-0123456789abcdef"
 process.env.BANCOCHILE_ENC_KEY = MASTER
 
@@ -35,7 +31,6 @@ const premium: Actor = { userId: "prem1", role: "PREMIUM" }
 
 const SECRET = "sk-proj-Zq81VeryLongSecretValueabcd"
 
-// app_setting en memoria: guarda `value` tal cual lo manda el caso de uso (cifrado si es secreto).
 function store(initial: StoredIntegration[] = []) {
   const rows = new Map(initial.map((r) => [r.key, { ...r }]))
   const writes: string[] = []
@@ -61,8 +56,6 @@ function deps(
   s: ReturnType<typeof store>,
   env: Record<string, string | undefined> = {}
 ): IntegrationDeps {
-  // Con la llave de cifrado en el entorno, como debe estar fuera de local para guardar secretos.
-  // Mismo objeto (no copia): hay tests que cambian el entorno después.
   if (!("BANCOCHILE_ENC_KEY" in env)) env.BANCOCHILE_ENC_KEY = MASTER
   return { settings: s.settings, cipher: integrationCipher, env, cache: new Map() }
 }
@@ -73,7 +66,6 @@ const entry = (status: IntegrationsStatus, key: IntegrationKey) => {
   return e!
 }
 
-// Todo lo que el servidor imprime durante `fn`.
 async function captureConsole<T>(t: { mock: typeof test.mock }, fn: () => Promise<T>) {
   const printed: string[] = []
   for (const m of ["log", "info", "warn", "error", "debug"] as const)
@@ -84,9 +76,7 @@ async function captureConsole<T>(t: { mock: typeof test.mock }, fn: () => Promis
   return { printed, result }
 }
 
-// --- Ver ---------------------------------------------------------------------------------------
 
-// Tabla de decisión: cada proveedor necesita su propio par de credenciales.
 const mailboxes = [
   { gmail: "id", outlook: false, expected: [false, false] },
   { gmail: "secret", outlook: true, expected: [false, true] },
@@ -150,26 +140,22 @@ test("ADMIN configura Gmail con el secreto protegido y el onboarding lo ofrece s
 
 test("ADMIN ve las 9 claves, cada una con su origen: entorno, Ajustes o nada; con la variable de entorno puesta manda el entorno", async () => {
   const s = store()
-  // Se guardó en Ajustes cuando aún no estaba la variable; después se puso en el entorno.
   await updateIntegrations(deps(s), admin, { values: { OUTLOOK_CLIENT_ID: "app-123", OPENAI_MODEL: "gpt-x" } })
-  const d = deps(s, { OPENAI_MODEL: "gpt-4.1", OUTLOOK_TENANT: "" }) // vacía no cuenta como entorno
+  const d = deps(s, { OPENAI_MODEL: "gpt-4.1", OUTLOOK_TENANT: "" })
   const status = await getIntegrations(d, admin)
   integrationsStatus.parse(status)
   assert.deepEqual(status.entries.map((e) => e.key).sort(), Object.keys(INTEGRATION_KEYS).sort())
   assert.equal(status.entries.length, 9)
-  // Entorno: manda aunque haya algo guardado en Ajustes, y no tiene fecha.
   assert.deepEqual(entry(status, "OPENAI_MODEL"), {
     key: "OPENAI_MODEL",
     source: "env",
     display: "gpt-4.1",
     updatedAt: null,
   })
-  // Ajustes: con la fecha ISO del guardado.
   const outlook = entry(status, "OUTLOOK_CLIENT_ID")
   assert.equal(outlook.source, "app")
   assert.equal(outlook.display, "app-123")
   assert.ok(outlook.updatedAt && !Number.isNaN(Date.parse(outlook.updatedAt)))
-  // Nada: ni entorno (la variable vacía no cuenta) ni Ajustes.
   assert.deepEqual(entry(status, "OUTLOOK_TENANT"), {
     key: "OUTLOOK_TENANT",
     source: "none",
@@ -186,16 +172,11 @@ test("un secreto se muestra «••••» con sus últimos 4 caracteres y nun
   })
   const status = await getIntegrations(d, admin)
   assert.equal(entry(status, "OPENAI_API_KEY").display, "••••abcd")
-  // El secreto que viene del entorno también va enmascarado.
   assert.equal(entry(status, "RESEND_API_KEY").display, "••••9876")
-  // No secreto: entero.
   assert.equal(entry(status, "RESEND_FROM").display, "hola@lucaplan.cl")
-  // Borde: un secreto de 4 caracteres o menos no se revela; solo «••••».
   assert.equal(entry(status, "OUTLOOK_CLIENT_SECRET").display, "••••")
-  // En ninguna parte de la respuesta aparece un secreto completo.
   const json = JSON.stringify(status)
   for (const secret of [SECRET, "re_EnvSecret9876", "Q7z"]) assert.ok(!json.includes(secret), secret)
-  // Tampoco la respuesta de guardar.
   const saved = await updateIntegrations(d, admin, { values: { OPENAI_API_KEY: SECRET } })
   assert.ok(!JSON.stringify(saved).includes(SECRET))
 })
@@ -214,7 +195,6 @@ test("solo ADMIN ve o cambia las integraciones: USER y PREMIUM reciben 403 y sin
       (e) => domainErrorStatus(e) === status,
       `PUT ${actor?.role}`
     )
-    // Borde: el permiso se mira antes que la entrada; un cuerpo inválido de USER sigue siendo 403.
     await assert.rejects(
       updateIntegrations(d, actor, { values: { NO_EXISTE: "x" } }),
       (e) => domainErrorStatus(e) === status
@@ -224,13 +204,11 @@ test("solo ADMIN ve o cambia las integraciones: USER y PREMIUM reciben 403 y sin
   assert.equal(s.reads(), 0)
 })
 
-// --- Cambiar -----------------------------------------------------------------------------------
 
 test("ADMIN guarda OPENAI_API_KEY: queda cifrada en app_setting y la resolución la devuelve en el siguiente uso, sin reiniciar", async () => {
   const s = store()
   const d = deps(s)
   assert.equal(await resolveIntegration(d, "OPENAI_API_KEY"), null)
-  // Caché: el segundo uso no vuelve a leer la base.
   const before = s.reads()
   assert.equal(await resolveIntegration(d, "OPENAI_API_KEY"), null)
   assert.equal(s.reads(), before)
@@ -239,9 +217,7 @@ test("ADMIN guarda OPENAI_API_KEY: queda cifrada en app_setting y la resolución
   const stored = s.rows.get("OPENAI_API_KEY")!.value
   assert.ok(!stored.includes(SECRET), "app_setting guarda el texto plano")
   assert.ok(!stored.includes("abcd"))
-  // Mismas deps (mismo proceso): guardar invalida la caché.
   assert.equal(await resolveIntegration(d, "OPENAI_API_KEY"), SECRET)
-  // Cambiarla otra vez también rige al tiro.
   await updateIntegrations(d, admin, { values: { OPENAI_API_KEY: "sk-otra-clave-9999" } })
   assert.equal(await resolveIntegration(d, "OPENAI_API_KEY"), "sk-otra-clave-9999")
 })
@@ -260,9 +236,7 @@ test("guardar null borra la clave de Ajustes: queda sin configurar y la resoluci
   })
   assert.equal(s.rows.has("OPENAI_API_KEY"), false)
   assert.equal(await resolveIntegration(d, "OPENAI_API_KEY"), null)
-  // Solo cambia lo que viene en la entrada.
   assert.equal(await resolveIntegration(d, "OPENAI_MODEL"), "gpt-x")
-  // Borde: borrar una clave que no estaba guardada no falla.
   await updateIntegrations(d, admin, { values: { RESEND_API_KEY: null } })
 })
 
@@ -277,7 +251,6 @@ test("una clave que viene del entorno no se puede cambiar ni borrar desde Ajuste
   }
   assert.deepEqual(s.writes, [])
   assert.equal(await resolveIntegration(d, "OPENAI_API_KEY"), "sk-env-1234")
-  // Borde: con la variable vacía no viene del entorno y sí se puede guardar.
   const d2 = deps(s, { OPENAI_API_KEY: "" })
   await updateIntegrations(d2, admin, { values: { OPENAI_API_KEY: "sk-nueva-5678" } })
   assert.deepEqual(s.writes, ["save:OPENAI_API_KEY"])
@@ -290,13 +263,13 @@ test("una clave desconocida, un valor vacío, una clave con espacios o de más d
     { NO_EXISTE: "x" },
     { OPENAI_API_KEY: "" },
     { OPENAI_API_KEY: "   " },
-    { OPENAI_API_KEY: "sk abc" }, // secreto con espacios
+    { OPENAI_API_KEY: "sk abc" },
     { RESEND_API_KEY: "re_abc 123" },
     { OUTLOOK_CLIENT_SECRET: "entra\tsecret" },
-    { OUTLOOK_TENANT: "mi tenant" }, // no secreto, pero tampoco lleva espacios
-    { RESEND_FROM: "Luca Plan <a@b.cl>", RESEND_API_KEY: "re_abc 123" }, // el remitente bueno no salva al secreto malo
+    { OUTLOOK_TENANT: "mi tenant" },
+    { RESEND_FROM: "Luca Plan <a@b.cl>", RESEND_API_KEY: "re_abc 123" },
     { OPENAI_API_KEY: "x".repeat(501) },
-    { OPENAI_MODEL: "gpt-x", RESEND_FROM: "" }, // una mala tumba el envío entero
+    { OPENAI_MODEL: "gpt-x", RESEND_FROM: "" },
   ]) {
     await assert.rejects(
       updateIntegrations(d, admin, { values }),
@@ -305,14 +278,11 @@ test("una clave desconocida, un valor vacío, una clave con espacios o de más d
     )
   }
   assert.deepEqual(s.writes, [])
-  // Bordes válidos: 500 caracteres justos, y los espacios de los extremos se recortan.
   await updateIntegrations(d, admin, { values: { OPENAI_API_KEY: "x".repeat(500), OPENAI_MODEL: "  gpt-x  " } })
   assert.equal(await resolveIntegration(d, "OPENAI_API_KEY"), "x".repeat(500))
   assert.equal(await resolveIntegration(d, "OPENAI_MODEL"), "gpt-x")
-  // Borde: el remitente de Resend sí admite espacios («Nombre <correo>»), y se guarda tal cual.
   await updateIntegrations(d, admin, { values: { RESEND_FROM: "Luca Plan <a@b.cl>" } })
   assert.equal(await resolveIntegration(d, "RESEND_FROM"), "Luca Plan <a@b.cl>")
-  // Pero tampoco puede quedar vacío ni pasar de 500.
   for (const RESEND_FROM of ["   ", "a".repeat(501)])
     await assert.rejects(updateIntegrations(d, admin, { values: { RESEND_FROM } }), (e) => domainErrorStatus(e) === 422)
 })
@@ -333,19 +303,14 @@ test("cambiar o borrar una clave deja en el log del servidor cuál y quién la c
   assert.ok(!all.includes("consumers"), "el log trae el valor")
 })
 
-// --- Resolver ----------------------------------------------------------------------------------
 
 test("la resolución sigue el orden entorno, luego Ajustes, luego nada", async () => {
   const s = store()
   await updateIntegrations(deps(s), admin, { values: { OPENAI_API_KEY: SECRET } })
-  // Entorno no vacío: manda sobre Ajustes.
   assert.equal(await resolveIntegration(deps(s, { OPENAI_API_KEY: "sk-env-1234" }), "OPENAI_API_KEY"), "sk-env-1234")
-  // Borde: variable vacía o ausente → Ajustes.
   assert.equal(await resolveIntegration(deps(s, { OPENAI_API_KEY: "" }), "OPENAI_API_KEY"), SECRET)
   assert.equal(await resolveIntegration(deps(s, {}), "OPENAI_API_KEY"), SECRET)
-  // Ni entorno ni Ajustes → null.
   assert.equal(await resolveIntegration(deps(s, {}), "RESEND_API_KEY"), null)
-  // El entorno se mira en cada uso: no queda pegado en la caché.
   const env: Record<string, string | undefined> = {}
   const d = deps(s, env)
   assert.equal(await resolveIntegration(d, "OPENAI_API_KEY"), SECRET)
@@ -371,7 +336,6 @@ test("con las claves en Ajustes y sin variables de entorno, la IA y Outlook qued
   assert.equal(cfg.model, "gpt-4.1-mini")
   status = await getOnboardingStatus({ onboarding, integrations: d }, "u1")
   assert.equal(status.aiAvailable, true)
-  // Borde: Outlook necesita client id y client secret; con uno solo sigue no disponible.
   assert.equal(status.outlookAvailable, false)
   await updateIntegrations(d, admin, { values: { OUTLOOK_CLIENT_SECRET: "entra-secret-0001" } })
   status = await getOnboardingStatus({ onboarding, integrations: d }, "u1")
@@ -395,7 +359,6 @@ test("si un secreto guardado no se puede descifrar (cambió la llave maestra), q
     assert.equal(entry(result.status, "OPENAI_API_KEY").display, null)
     assert.ok(printed.some((l) => l.includes("OPENAI_API_KEY")), "falta el aviso")
     assert.ok(!printed.join("\n").includes(SECRET))
-    // Guardarla de nuevo con la llave nueva la repara.
     await updateIntegrations(d, admin, { values: { OPENAI_API_KEY: SECRET } })
     assert.equal(await resolveIntegration(d, "OPENAI_API_KEY"), SECRET)
   } finally {
@@ -416,11 +379,9 @@ test("fuera de local, sin BANCOCHILE_ENC_KEY (32+) en el entorno, guardar un sec
       JSON.stringify(env)
     )
     assert.deepEqual(s.writes, [], JSON.stringify(env))
-    // Borde: sin secretos en el envío, o borrando uno, no hace falta la llave.
     await updateIntegrations(deps(s, env), admin, { values: { OPENAI_MODEL: "gpt-x", OPENAI_API_KEY: null } })
     assert.deepEqual(s.writes, ["save:OPENAI_MODEL", "remove:OPENAI_API_KEY"])
   }
-  // Local (development fuera de Railway): la guarda no exige la llave y se guarda.
   const s = store()
   await updateIntegrations(deps(s, { NODE_ENV: "development", BANCOCHILE_ENC_KEY: undefined }), admin, { values: { OPENAI_API_KEY: SECRET } })
   assert.deepEqual(s.writes, ["save:OPENAI_API_KEY"])
@@ -428,7 +389,6 @@ test("fuera de local, sin BANCOCHILE_ENC_KEY (32+) en el entorno, guardar un sec
 
 test("un guardado que llega mientras otra lectura de Ajustes está en curso no queda pisado: la siguiente lectura ve el valor nuevo", async () => {
   const s = store([{ key: "OPENAI_MODEL", value: "gpt-viejo", updatedAt: new Date() }])
-  // La primera lectura toma lo viejo y se queda esperando; las siguientes responden al tiro.
   let release!: () => void
   const gate = new Promise<void>((r) => (release = r))
   let calls = 0

@@ -9,7 +9,6 @@ import {
 } from "@/arch/v1/application/finance-use-cases/update-transaction-use-case"
 import { followIncome } from "@/arch/v1/application/finance-use-cases/follow-income"
 
-// Editar un movimiento manual (los de cuentas conectadas son de solo lectura → 422).
 export async function PATCH(
   req: Request,
   ctx: { params: Promise<{ id: string }> }
@@ -18,7 +17,6 @@ export async function PATCH(
   const body = await req.json()
 
   return withUser(req, async (userId) => {
-    // Sin fecha se conserva la del movimiento: un PATCH sin `date` no lo mueve a hoy.
     const parsed = transactionUpdateSchema.partial({ date: true }).parse({
       description: String(body.description ?? "").trim() || "Movimiento",
       amount: Number(body.amount) || 0,
@@ -34,7 +32,6 @@ export async function PATCH(
   })
 }
 
-// Borrar un movimiento manual (revierte su efecto en el saldo).
 export async function DELETE(
   req: Request,
   ctx: { params: Promise<{ id: string }> }

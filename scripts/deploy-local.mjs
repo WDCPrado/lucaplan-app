@@ -20,7 +20,6 @@ export function affectedServices(paths) {
     } else if (/^(app\/|components\/|hooks\/|public\/)/.test(path) || /^(next|postcss)\.config\./.test(path)) {
       affected.add("app")
     } else {
-      // shortcut: rutas desconocidas actualizan ambos; afinar solo con una dependencia comprobada.
       services.forEach((service) => affected.add(service))
     }
   }
@@ -31,7 +30,6 @@ function run(command, args, options = {}) {
   try {
     return execFileSync(command, args, { encoding: "utf8", maxBuffer: 32 * 1024 * 1024, ...options })?.trim() ?? ""
   } catch {
-    // Compose puede incluir valores runtime en sus errores; no publicarlos en Actions.
     throw new Error(`Falló ${command} ${args[0] ?? ""}; revisa el estado local. No se confirmó el despliegue.`)
   }
 }
@@ -96,7 +94,6 @@ export function deploy({ sha, runtimeDir, cwd = process.cwd(), execute = run }) 
     if (!["true", "false"].includes(String(landingOnly))) throw new Error("NEXT_PUBLIC_LANDING_ONLY debe ser true o false en el runtime.")
     console.log(`Construyendo ${sha}; servicios: ${selected.join(", ")}.`)
     execute("docker", ["build", "--build-arg", `NEXT_PUBLIC_LANDING_ONLY=${landingOnly}`, "--label", `org.opencontainers.image.revision=${sha}`, "-t", image, "."], { cwd, stdio: "inherit" })
-    // Un merge durante el build debe esperar su propia validación de CI.
     if (git("ls-remote", "origin", "refs/heads/main").split(/\s/)[0] !== sha) return { skipped: true }
     const previousImages = { services: Object.fromEntries(services.map((service) => [service, { image: state[service].image }])) }
     writeJson(join(runtimeDir, "deploy-previous.json"), previousImages)
@@ -116,7 +113,6 @@ export function deploy({ sha, runtimeDir, cwd = process.cwd(), execute = run }) 
       try {
         execute("docker", [...composeArgs, "exec", "-T", "postgres", "pg_restore", "--list"], { stdio: [input, "ignore", "pipe"] })
       } finally { closeSync(input) }
-      // El cron no debe escribir mientras la app aplica migraciones.
       if (migrations) compose(["stop", "cron"])
       compose(["up", "-d", "--no-deps", "--wait", "--wait-timeout", "180", "app"], candidatePath)
       if (migrations || selected.includes("cron")) compose(["up", "-d", "--no-deps", "--wait", "--wait-timeout", "60", "cron"], candidatePath)

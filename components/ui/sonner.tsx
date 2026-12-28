@@ -10,7 +10,6 @@ import {
   Loader2Icon,
 } from "lucide-react"
 
-// Superficie popover, radio 12 y tipografía en globals.css (sonner trae su CSS sin capa).
 const Toaster = ({ ...props }: ToasterProps) => {
   const { theme = "system" } = useTheme()
 

@@ -5,7 +5,6 @@ import { memoryAdapter } from "better-auth/adapters/memory"
 import { createLoginCodePlugin } from "./login-code.ts"
 import { withPluginAuthRequest } from "./plugin-request.ts"
 
-// Importa la composición REAL con configuración ficticia; no abre .env ni conecta a PostgreSQL.
 process.env.BETTER_AUTH_URL = "http://localhost:3154"
 process.env.BETTER_AUTH_SECRET =
   "wdc154-test-only-secret-not-production-123456789"

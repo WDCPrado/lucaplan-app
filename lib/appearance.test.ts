@@ -17,7 +17,6 @@ globalThis.localStorage = {
   removeItem: (k: string) => void store.delete(k),
 } as Storage
 
-// Corre el script del layout contra un <html> de mentira y devuelve cómo quedó.
 function runScript(
   server: typeof USER_SETTINGS_DEFAULTS,
   stored: boolean,
@@ -60,7 +59,6 @@ test("Si el usuario nunca guardó nada, sube una vez lo que el dispositivo tení
     theme: "light",
     glassLevel: 4,
   })
-  // La carga que migra ya pinta lo local, sin salto.
   assert.deepEqual(runScript(USER_SETTINGS_DEFAULTS, false), {
     theme: "light",
     glass: "4",
@@ -69,7 +67,6 @@ test("Si el usuario nunca guardó nada, sube una vez lo que el dispositivo tení
   markMigrated()
   assert.equal(store.has("glass-level"), false)
   assert.equal(legacyPatch(USER_SETTINGS_DEFAULTS, false), null)
-  // Migrado, manda la base aunque next-themes haya dejado otro tema guardado.
   assert.deepEqual(runScript(USER_SETTINGS_DEFAULTS, false), {
     theme: "dark",
     glass: undefined,
@@ -120,11 +117,9 @@ test("Con varios PATCH en vuelo, solo revierte el que sigue siendo el último pe
   t = a.tracker
   const b = beginSave(t, { glassLevel: 4 })
   t = b.tracker
-  // El viejo falla después de que salió el nuevo: la pantalla ya muestra el nuevo.
   let r = endSave(t, a.ticket, null)
   assert.deepEqual(r.revert, {})
   t = r.tracker
-  // El nuevo falla: vuelve a lo último confirmado.
   r = endSave(t, b.ticket, null)
   assert.deepEqual(r.revert, { glassLevel: 2 })
   assert.equal(r.tracker.requested.glassLevel, 2)
@@ -136,11 +131,9 @@ test("Campos distintos en desorden: cada respuesta confirma o revierte solo su c
   t = theme.tracker
   const glass = beginSave(t, { glassLevel: 0 })
   t = glass.tracker
-  // Llega primero el vidrio (la base ya tiene el tema nuevo también) y confirma solo el vidrio.
   let r = endSave(t, glass.ticket, { glassLevel: 0, theme: "light" })
   assert.deepEqual(r.tracker.saved, { glassLevel: 0, theme: "dark" })
   t = r.tracker
-  // El tema falla: revierte el tema, no el vidrio.
   r = endSave(t, theme.ticket, null)
   assert.deepEqual(r.revert, { theme: "dark" })
   assert.deepEqual(r.tracker.saved, { glassLevel: 0, theme: "dark" })
@@ -160,7 +153,6 @@ test("Una respuesta vieja que llega tarde no pisa lo confirmado más nuevo.", ()
 test("2→4→2 rápido: lo último pedido es 2 aunque la base aún tenga 2 confirmado.", () => {
   let t = createSaveTracker(base)
   t = beginSave(t, { glassLevel: 4 }).tracker
-  // saveGlass compara contra requested: 2 ≠ 4, así que el segundo 2 sí se manda.
   assert.equal(t.requested.glassLevel, 4)
   assert.equal(t.saved.glassLevel, 2)
 })
@@ -177,11 +169,9 @@ test("Si el pedido nuevo falla antes que el viejo, la pantalla sigue a lo que qu
   t = a.tracker
   const b = beginSave(t, { glassLevel: 4 })
   t = b.tracker
-  // B falla primero: revierte a lo confirmado (2).
   let r = endSave(t, b.ticket, null)
   assert.deepEqual(r.revert, { glassLevel: 2 })
   t = r.tracker
-  // A confirma 3: eso es lo que quedó en la base, así que se repinta y requested lo sigue.
   r = endSave(t, a.ticket, { glassLevel: 3, theme: "dark" })
   assert.deepEqual(r.revert, { glassLevel: 3 })
   assert.equal(r.tracker.saved.glassLevel, 3)

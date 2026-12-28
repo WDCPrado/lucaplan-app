@@ -1,9 +1,3 @@
-// WDC-171: el correo «Pago de tarjeta de crédito» ya no salda cuotas `card` (se saldan al conciliar
-// la factura); el pago de una cuota de crédito de consumo sigue enganchándose solo.
-// Sin base de datos: `client.ts` reutiliza `globalThis.prisma` si existe, así que se deja ahí un
-// Prisma falso en memoria ANTES de importar el módulo. El falso cubre solo las llamadas que hacen
-// `runInstallmentsForImported` y el repo de cuotas.
-// Corre con: node --test arch/v1/infrastructure/database/prisma/run-installments.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 
@@ -171,10 +165,8 @@ test("Dado el plan Notebook con dos cuotas atrasadas, cuando en el mismo ciclo p
     [cardPlan({ id: "notebook" })],
     [cardPayment("p1", "2026-10-10", "300000"), cardPayment("p2", "2026-10-24", "550000")]
   )
-  // Llegan en dos importaciones separadas, como dos correos.
   assert.equal(await runInstallmentsForImported("u1", ["ext-p1"]), 0)
   assert.equal(await runInstallmentsForImported("u1", ["ext-p2"]), 0)
-  // Y reprocesar los dos juntos tampoco.
   assert.equal(await runInstallmentsForImported("u1", ["ext-p1", "ext-p2"]), 0)
   assert.deepEqual(settledIds(), [])
   assert.deepEqual(db.created, [])
@@ -224,7 +216,6 @@ test("Dado la cuota de octubre del Notebook ($100.000) vencida e impaga, cuando 
   reset([cardPlan({ id: "notebook" })], [])
   const [plan] = await installmentPlanRepository.listActiveByAccount("tarjeta", "card")
   assert.equal(committedForMonth(plan, octubre).toMajor(), 100_000)
-  // Saldada (al conciliar la factura), deja de contar: nunca cuenta dos veces.
   itemById("notebook-i3")!.transaction = { id: "pagada-al-conciliar" }
   const [after] = await installmentPlanRepository.listActiveByAccount("tarjeta", "card")
   assert.equal(committedForMonth(after, octubre).toMajor(), 0)

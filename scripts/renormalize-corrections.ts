@@ -1,23 +1,14 @@
-// Re-normaliza el `normalizedText` de TODAS las correcciones de aprendizaje con la versión vigente
-// de normalizeMovementText. Necesario tras cambiar esa función: las correcciones viejas quedaron con
-// la forma anterior y dejarían de matchear en silencio. Re-deriva el texto desde `sampleText` (la
-// descripción original guardada) y resuelve colisiones (dos correcciones que ahora normalizan igual)
-// quedándose con la MÁS RECIENTE y borrando las demás.
-//
-//   node --env-file=.env scripts/renormalize-corrections.ts          # dry-run: solo informa
-//   node --env-file=.env scripts/renormalize-corrections.ts --apply  # aplica los cambios
 import { prisma } from "../arch/v1/infrastructure/database/prisma/client.ts"
 import { normalizeMovementText } from "../arch/v1/domain/finance/categorization-learning.domain.ts"
 
 const apply = process.argv.includes("--apply")
 
 async function main() {
-  // Más nuevas primero: ante colisión, la primera vista (más reciente) gana.
   const all = await prisma.categorizationCorrection.findMany({
     orderBy: { updatedAt: "desc" },
   })
 
-  const keptKeys = new Set<string>() // `${userId}|${direction}|${newNorm}`
+  const keptKeys = new Set<string>()
   const toUpdate: { id: string; from: string; to: string; sample: string }[] =
     []
   const toDelete: { id: string; reason: string; sample: string }[] = []
@@ -64,14 +55,11 @@ async function main() {
     return
   }
 
-  // Borrar primero libera los unique (userId, direction, normalizedText).
   if (toDelete.length)
     await prisma.categorizationCorrection.deleteMany({
       where: { id: { in: toDelete.map((d) => d.id) } },
     })
 
-  // Dos fases: primero a un valor temporal único (evita choques transitorios con filas aún sin
-  // actualizar), luego al valor final. Los finales son únicos entre las que quedan.
   for (const u of toUpdate)
     await prisma.categorizationCorrection.update({
       where: { id: u.id },

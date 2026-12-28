@@ -1,7 +1,3 @@
-// Aviso por correo ambiguo contra altas conciliadas (WDC-123): se salta, cuenta como omitido y la
-// sincronización sigue. Contrato propuesto: `upsertMovements` devuelve además
-// `ambiguousExternalIds` (los que no escribió por ambiguos) en vez de lanzar.
-// Corre con: node --test arch/v1/application/finance-use-cases/email-ambiguous-notice.test.ts
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { Money } from "../../domain/finance/money.ts"
@@ -18,7 +14,6 @@ import {
   type ResolvedEmailMovement,
 } from "./email-connection-use-cases.ts"
 
-// Banco de prueba: "Cargo por $ N en LUGAR" → gasto CLP en la corriente 2345.
 const BANCO = {
   key: "bancoprueba",
   name: "Banco Prueba",
@@ -142,7 +137,6 @@ test("un aviso ambiguo frente a altas conciliadas se salta y queda omitido para 
         ],
         buckets: [cash],
       }),
-      // Como el adapter: el ambiguo no se escribe ni lanza; se informa aparte.
       upsertMovements: async (_userId: string, movements: ResolvedEmailMovement[]) => {
         const created = movements.map((m) => m.externalId).filter((id) => id !== ambiguousId)
         written.push(...created)
@@ -170,6 +164,5 @@ test("un aviso ambiguo frente a altas conciliadas se salta y queda omitido para 
   assert.equal(res.created, 1)
   assert.equal(res.skipped, 1, "el ambiguo cuenta como omitido, pendiente de revisión")
   assert.deepEqual(linkPatches.at(-1), { skippedCount: 1 })
-  // Solo el aviso creado mueve la caja: 100.000 − 3.000.
   assert.deepEqual(bucketWrites, [{ id: "cash-1", available: 97000 }])
 })

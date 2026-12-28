@@ -1,7 +1,3 @@
-// Config de Better Auth (autenticación). Es infraestructura: implementa el authN.
-// La autorización (roles → permisos) vive en el dominio (can()/authorize()); aquí el
-// admin plugin solo aporta los campos role/banned al schema y reconoce ADMIN como rol
-// administrador. Rol por defecto al registrarse: USER.
 import type { BetterAuthOptions } from "better-auth"
 import { prismaAdapter } from "better-auth/adapters/prisma"
 import { admin, jwt } from "better-auth/plugins"
@@ -29,7 +25,6 @@ import { setupTokenFrom } from "../../domain/setup/setup.domain.ts"
 import { setupDeps } from "../database/prisma/setup-deps.ts"
 import { firstAdminRepository } from "./user.repository.ts"
 
-// Build sin secretos: se comprueba otra vez en cada petición OAuth, nunca al importar.
 const canonical = (() => {
   try {
     return getPluginConfig()
@@ -57,7 +52,6 @@ export const authOptions = {
   disabledPaths: [
     ...PASSWORD_DISABLED_PATHS,
     ...PASSKEY_DISABLED_PATHS,
-    // Una passkey persistiría en el entorno compartido incluso después de apagar la demo.
     ...(process.env.RAILWAY_ENVIRONMENT_NAME === "development"
       ? ["/passkey/generate-register-options", "/passkey/verify-registration"]
       : []),
@@ -128,12 +122,10 @@ export const authOptions = {
   },
   appName: "Luca Plan",
   database: prismaAdapter(prisma, { provider: "postgresql" }),
-  // Cada demo solo confía en el dominio de su propio servicio.
   trustedOrigins: demoOrigin ? [demoOrigin] : [],
   emailAndPassword: { enabled: false },
   plugins: [
     createLoginCodePlugin(
-      // El plugin se arma al importar; la clave se resuelve en cada envío (entorno o Ajustes).
       createResendLoginCodeMailer({
         credentials: async () => ({
           apiKey: await resolveIntegration(integrationDeps, "RESEND_API_KEY"),
@@ -141,7 +133,6 @@ export const authOptions = {
         }),
       }),
       process.env,
-      // Base vacía: la primera cuenta solo nace con la cookie del asistente de /setup.
       {
         hasAccounts: () => setupDeps.accounts.hasAccounts(),
         isVerified: (headers) => isSetupVerified(setupDeps, setupTokenFrom(headers)),
@@ -166,8 +157,6 @@ export const authOptions = {
       resources: canonical
         ? [{ identifier: canonical.resource, allowedScopes: pluginScopes }]
         : [],
-      // Todos los clientes, incluidos los ya registrados, pueden solicitar el único
-      // recurso de Luca Plan. El consentimiento y los scopes se validan por usuario.
       enforcePerClientResources: false,
       grantTypes: ["authorization_code", "refresh_token"],
       allowDynamicClientRegistration: true,
@@ -195,20 +184,11 @@ export const authOptions = {
       },
     }),
   ],
-  // 30 días en vez de los 7 del default: Luca Plan se instala como PWA y se abre cada varios
-  // días, así que a la semana sacaba al usuario. La ventana se corre sola con cada uso
-  // (updateAge default: 1 día), así que usándola nunca expira.
   session: { expiresIn: 60 * 60 * 24 * 30 },
-  // Cuenta nueva → categorías por defecto, si no el usuario aterriza sin nada contra qué
-  // categorizar (ni él en el triage, ni la IA). Auth actúa aquí como adaptador conductor: recibe
-  // un evento externo y llama a un use-case, igual que el wiring de push (push-deps.ts). Un fallo
-  // NO puede tumbar el registro: se loguea y la cuenta queda creada.
   databaseHooks: {
     verification: {
       create: {
         before: async (verification) => {
-          // El provider redondea createdAt a segundos. Guardamos el inicio exacto del
-          // grant dentro del código opaco para que revocar también invalide códigos pendientes.
           let value
           try {
             value = JSON.parse(verification.value)
@@ -231,9 +211,6 @@ export const authOptions = {
     user: {
       create: {
         after: async (user, ctx) => {
-          // La primera cuenta de una base vacía, creada con la cookie del asistente de /setup,
-          // queda ADMIN para que alguien pueda configurar las integraciones. Un fallo deja la
-          // cuenta como USER (se loguea, no tumba el alta).
           try {
             const token = setupTokenFrom(ctx?.headers ?? null)
             if (await promoteFirstAccount(setupDeps, firstAdminRepository, user.id, token))

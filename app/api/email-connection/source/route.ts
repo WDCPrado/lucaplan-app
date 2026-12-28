@@ -24,8 +24,6 @@ export async function PATCH(req: Request) {
         userId,
         change
       )
-      // Un aviso detectado en el otro correo puede haber quedado detrás de su cursor.
-      // El cambio ya se confirmó, aunque falle la descarga.
       try {
         await syncMailbox(deps, change.toMailboxId)
         return { ok: true, synced: true }

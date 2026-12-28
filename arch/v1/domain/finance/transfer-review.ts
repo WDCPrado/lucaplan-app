@@ -31,8 +31,6 @@ export function sameDestination(
   return a.bankKey === b.bankKey && a.numberHash === b.numberHash
 }
 
-// La referencia completa que confirmó el usuario al conectar el banco también
-// identifica su cuenta. Una tarjeta o una terminación de cuatro cifras jamás basta.
 export function transferDirectory(
   accounts: TransferAccount[],
   confirmed: TransferTarget[],
@@ -141,8 +139,6 @@ export function transferReview(directory: Directory, rows: TransferRow[]) {
       suggestions.push(row)
     if (kind === "own") history.push(row)
   }
-  // Si dos números se ven iguales enmascarados, solo se puede confirmar
-  // ingresando el número completo en el formulario de registro.
   const candidates = [
     ...directory.targets,
     ...suggestions.map((s) => s.destination),
@@ -163,8 +159,6 @@ export function transferReview(directory: Directory, rows: TransferRow[]) {
   }
 }
 
-// Los cortes de cartola cierran movimientos. Un saldo informado al conectar
-// solo fija el inicio de la proyección y permite conservar el historial.
 export function ownCreditEffect(
   date: Date,
   received: Date,

@@ -68,21 +68,14 @@ const PERIODICITIES = [
   { value: "yearly", label: "Anual" },
 ]
 
-// Qué escritura está en curso: la acción tocada muestra su spinner y todas quedan deshabilitadas.
 type Busy = "save" | "paid" | "pick" | "toggle" | "undo" | "delete" | null
 
-// Modal de plantilla recurrente (crear/editar). El monto base no es el monto exacto del cargo: es
-// el centro del rango ± tolerancia con el que se reconoce el cobro cuando llega por correo.
-// Valores con los que se abre el formulario al crear desde un movimiento: la creación nunca es
-// directa, el usuario revisa y confirma (el monto del cargo es solo el centro del rango).
 export type RecurringPreset = {
-  label?: string // nombre inicial editable (por defecto, la descripción del movimiento)
+  label?: string
   accountId?: string
   categoryId?: string | null
   baseAmount?: number
   dayOfMonth?: number
-  // Movimiento desde el que se abre el formulario: al guardar queda vinculado como la ejecución
-  // de su período (así aparece marcado como recurrente y no se duplica el comprometido del mes).
   sourceTransactionId?: string
 }
 
@@ -101,17 +94,13 @@ export function RecurringModal({
   onSaved?: () => void
   accounts: AccountDTO[]
   categories: CategoryDTO[]
-  template?: RecurringDTO | null // null/undefined = crear
-  preset?: RecurringPreset | null // precarga al crear desde un movimiento
+  template?: RecurringDTO | null
+  preset?: RecurringPreset | null
   periodNote?: string
 }) {
   const router = useRouter()
-  // Id por instancia: el botón del pie envía este formulario con `form=`, y un modal anidado
-  // puede montar otro igual.
   const formId = `recurring-form-${useId()}`
   const [label, setLabel] = useState(template?.label ?? preset?.label ?? "")
-  // La cuenta de una recurrente existente puede estar oculta porque su banco se desconectó: se
-  // conserva como opción, para no moverla de cuenta al guardar otro cambio.
   const accounts: Pick<AccountDTO, "id" | "name" | "currency">[] =
     template && !visibleAccounts.some((a) => a.id === template.accountId)
       ? [
@@ -126,8 +115,6 @@ export function RecurringModal({
   const [accountId, setAccountId] = useState(
     template?.accountId ?? preset?.accountId ?? accounts[0]?.id ?? ""
   )
-  // La categoría siempre viene del movimiento de origen (creación) o de la plantilla (edición):
-  // no se elige aquí, es de solo lectura.
   const categoryId = template?.categoryId ?? preset?.categoryId ?? null
   const [tolerancePct, setTolerancePct] = useState(template?.tolerancePct ?? 10)
   const [customTolerance, setCustomTolerance] = useState<string | null>(() => {
@@ -145,18 +132,15 @@ export function RecurringModal({
   const [day, setDay] = useState(
     template?.dayOfMonth ?? preset?.dayOfMonth ?? 1
   )
-  // Fin de vigencia: vacío = indefinida (nunca termina), que es el caso normal.
   const [endDate, setEndDate] = useState(
     template?.endDate ? template.endDate.slice(0, 10) : ""
   )
   const [withEnd, setWithEnd] = useState(!!template?.endDate)
-  // Enlace al portal donde se paga (opcional): se escribe libre y se normaliza al guardar.
   const urlId = `${formId}-url`
   const [url, setUrl] = useState(template?.url ?? "")
   const [urlError, setUrlError] = useState<string | null>(null)
   const [busy, setBusy] = useState<Busy>(null)
   const saving = busy !== null
-  // Selector de un movimiento existente como cobro del período. null = cargando.
   const [pickerOpen, setPickerOpen] = useState(false)
   const [candidates, setCandidates] = useState<
     RecurringCandidateDTO[] | null | "error"
@@ -165,8 +149,6 @@ export function RecurringModal({
     q: "",
     days: 10,
   })
-  // Cada carga lleva un número: si cambia un filtro o se reabre la lista antes de que llegue la
-  // anterior, la vieja no pisa a la nueva.
   const reqRef = useRef(0)
   const typingRef = useRef<ReturnType<typeof setTimeout>>(undefined)
 
@@ -178,7 +160,6 @@ export function RecurringModal({
     template?.baseAmount ?? preset?.baseAmount ?? 0
   )
   const needsDay = periodicity !== "biweekly"
-  // Editar sin cambios no guarda nada: el check queda gris, como en los movimientos.
   const dirty =
     !template ||
     label.trim() !== template.label ||
@@ -214,7 +195,6 @@ export function RecurringModal({
     }
   }
 
-  // Valida el enlace con el esquema compartido; devuelve el valor normalizado o undefined si falla.
   function parseUrl(): string | null | undefined {
     const parsed = recurringUrlSchema.safeParse(url)
     if (parsed.success) return parsed.data
@@ -230,7 +210,6 @@ export function RecurringModal({
       document.getElementById(urlId)?.focus()
       return
     }
-    // El enlace va solo si cambió (al crear, solo si se escribió).
     const urlChanged = nextUrl !== (template?.url ?? null)
     setBusy("save")
     try {
@@ -248,7 +227,6 @@ export function RecurringModal({
             tolerancePct,
             periodicity,
             dayOfMonth: needsDay ? day : null,
-            // Hoy en Chile, no el instante UTC: a las 22:00 ya es mañana y se perdía el período.
             startDate: template?.startDate ?? todayKey(),
             endDate: endDate || null,
             isActive: template?.isActive ?? true,
@@ -278,8 +256,6 @@ export function RecurringModal({
     }
   }
 
-  // Cambio de estado de la plantilla. Cierra el modal como las demás acciones — el estado nuevo
-  // se ve en la fila, que sí se refresca.
   async function patch(
     kind: Exclude<Busy, "save" | "delete" | null>,
     body: object,
@@ -313,8 +289,6 @@ export function RecurringModal({
     }
   }
 
-  // "Ya lo pagué": confirma el comprometido del período sin esperar el aviso del banco. Cuando el
-  // cargo real llegue por correo, reemplaza esta marca con su monto y su fecha.
   function markPaid() {
     patch(
       "paid",
@@ -324,7 +298,6 @@ export function RecurringModal({
     )
   }
 
-  // Deshace el "Ya lo pagué". Solo lo marcado a mano: un cargo del banco es un hecho.
   function undoPaid() {
     patch(
       "undo",
@@ -334,8 +307,6 @@ export function RecurringModal({
     )
   }
 
-  // El cargo llegó con otra fecha y no se enganchó solo: se elige a mano entre los gastos sueltos.
-  // Se carga al abrir y en cada cambio de filtro, desde el evento, sin efecto.
   async function loadCandidates(f: CandidateFilters) {
     if (!template) return
     const id = ++reqRef.current
@@ -361,8 +332,6 @@ export function RecurringModal({
     loadCandidates(filters)
   }
 
-  // El texto y los días escritos esperan 300 ms a que se deje de escribir, como el buscador de
-  // movimientos; los chips recargan al tiro. Cualquier cambio cancela la espera pendiente.
   function changeFilters(next: CandidateFilters, debounce = false) {
     const typing = debounce || next.q !== filters.q
     setFilters(next)
@@ -371,7 +340,6 @@ export function RecurringModal({
     else loadCandidates(next)
   }
 
-  // En error, patch no cierra nada: la lista sigue abierta para elegir otro.
   function pickTransaction(tx: RecurringCandidateDTO) {
     patch(
       "pick",
@@ -384,8 +352,6 @@ export function RecurringModal({
     )
   }
 
-  // Pausar es lo excepcional: vive acá y no en la fila, donde su botón le comía el ancho al
-  // nombre en móvil. Terminada no se reanuda: hay que correr su fecha de fin.
   function toggleActive() {
     if (!template) return
     patch(
@@ -510,7 +476,6 @@ export function RecurringModal({
 
           <form
             id={formId}
-            // Sin validación nativa: type="url" rechazaría «www.enel.cl», que el esquema completa.
             noValidate
             onSubmit={(e) => {
               e.preventDefault()
@@ -751,7 +716,6 @@ export function RecurringModal({
                   setUrl(e.target.value)
                   if (urlError) setUrlError(null)
                 }}
-                // Al salir queda a la vista el enlace detectado («Paga en enel.cl» → https://enel.cl).
                 onBlur={() => {
                   if (!url.trim()) return
                   const next = parseUrl()
@@ -763,8 +727,6 @@ export function RecurringModal({
             </FinanceField>
           </form>
 
-          {/* Lo excepcional, como filas de texto bajo el formulario y lejos de Guardar: pausar y
-              deshacer la marca manual del período. Eliminar va solo, en rojo y con confirmación. */}
           {template &&
             (!template.hasEnded ||
               (template.isActive && template.currentPeriodPaidManually)) && (
@@ -857,7 +819,6 @@ export function RecurringModal({
   )
 }
 
-// Indicador de actividad de una fila mientras escribe; quieto con «reducir movimiento».
 function BusySpinner() {
   return (
     <Loader

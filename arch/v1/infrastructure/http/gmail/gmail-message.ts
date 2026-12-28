@@ -23,8 +23,6 @@ function header(part: Part, name: string): string | null {
   return values?.length === 1 ? values[0].value.trim() || null : null
 }
 
-// Aceptamos una dirección sola o con nombre visible. Un nombre entre comillas
-// puede contener otra dirección: solo cuenta la que está entre < y >.
 export function gmailMetadata(raw: GmailMessage): GmailMetadata | null {
   if (!raw.id || !raw.payload || !raw.internalDate || !/^\d+$/.test(raw.internalDate))
     return null
@@ -37,8 +35,6 @@ export function gmailMetadata(raw: GmailMessage): GmailMetadata | null {
   return { id: raw.id, from, receivedAt }
 }
 
-// Gmail entrega el cuerpo ya convertido a UTF-8 pero conserva el charset original del encabezado
-// (MACH declara iso-8859-1). El declarado solo sirve si los bytes no son UTF-8 válido.
 function decode(bytes: Buffer, charset?: string) {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes)
@@ -47,8 +43,6 @@ function decode(bytes: Buffer, charset?: string) {
   }
 }
 
-// Recorre solo contenedores multipart. Un message/rfc822 puede incluir un
-// mensaje entero con su propio HTML, que no pertenece al aviso original.
 function bodyText(part: Part): { text: string; html: boolean } | null {
   if (
     part.filename || part.body?.attachmentId ||
@@ -76,7 +70,7 @@ function bodyText(part: Part): { text: string; html: boolean } | null {
     const text = decode(Buffer.from(data, "base64url"), charset)
     return text.trim() ? { text, html: type === "text/html" } : null
   } catch {
-    return null // codificación desconocida
+    return null
   }
 }
 

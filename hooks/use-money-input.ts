@@ -7,9 +7,6 @@ import {
 } from "@/arch/v1/domain/finance/money"
 import { groupByCurrency } from "@/lib/finance-format"
 
-// Hook para inputs de dinero. Entrada "cents-first": el usuario teclea dígitos y se formatean en
-// vivo según la moneda (CLP sin decimales, USD con 2). Devuelve el string a mostrar y el valor
-// numérico (unidad mayor) listo para enviar a la API. Usar en todo input de monto.
 export function useMoneyInput(currency: CurrencyCode, initialValue = 0) {
   const decimals = CURRENCY_DECIMALS[currency]
   const scale = 10 ** decimals

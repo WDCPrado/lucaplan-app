@@ -11,7 +11,6 @@ const periodQuery = z.object({
   month: z.coerce.number().int().min(1).max(12).optional(),
 })
 
-// Ingresos programados con su estado en el período del plan (?year=&month=; por defecto el actual).
 export async function GET(req: Request) {
   return withUser(req, async (userId) => {
     const params = new URL(req.url).searchParams

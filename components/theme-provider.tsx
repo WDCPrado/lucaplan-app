@@ -3,8 +3,6 @@
 import * as React from "react"
 import { ThemeProvider as NextThemesProvider, useTheme } from "next-themes"
 
-// Quién atiende la tecla D: este provider (rutas públicas, solo local) o, dentro de la app,
-// AppearanceProvider, que monta su propia ThemeHotkey (la que guarda) y apaga esta.
 const HotkeyOwnerContext = React.createContext<(owned: boolean) => void>(
   () => {}
 )
@@ -29,9 +27,6 @@ function ThemeProvider({
       defaultTheme="dark"
       enableSystem
       disableTransitionOnChange
-      // El script anti-parpadeo solo sirve en el HTML del servidor (corre antes de pintar). En el
-      // cliente React 19 avisa «Encountered a script tag…» al renderizarlo: con type text/plain
-      // ya no es un script ejecutable y el aviso no sale. El del servidor sigue intacto.
       scriptProps={{
         type: typeof window === "undefined" ? "text/javascript" : "text/plain",
       }}
@@ -53,7 +48,6 @@ function ThemeColor() {
   React.useEffect(() => {
     if (!theme) return
     const color = theme === "dark" ? "#1B315F" : "#224ADF"
-    // Las dos metas de layout.tsx (una por prefers-color-scheme) pasan a decir el mismo color.
     document
       .querySelectorAll('meta[name="theme-color"]')
       .forEach((meta) => meta.setAttribute("content", color))
@@ -62,7 +56,6 @@ function ThemeColor() {
   return null
 }
 
-// Campos de texto y menús/listas abiertos (su typeahead usa las letras): ahí la D no es atajo.
 function isTypingTarget(target: EventTarget | null) {
   if (!(target instanceof HTMLElement)) {
     return false
@@ -78,8 +71,6 @@ function isTypingTarget(target: EventTarget | null) {
   )
 }
 
-// La tecla D alterna el tema. Sin `onToggle` (rutas públicas) solo cambia el tema local; dentro de
-// la app AppearanceProvider le pasa el suyo, que además lo guarda en la base.
 function ThemeHotkey({ onToggle }: { onToggle?: () => void }) {
   const { resolvedTheme, setTheme } = useTheme()
 

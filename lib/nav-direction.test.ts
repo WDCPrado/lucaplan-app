@@ -1,4 +1,3 @@
-// Corre con: node --test lib/nav-direction.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { navDirection, reverseNav } from "./nav-direction.ts"
@@ -11,7 +10,7 @@ test("entre pestañas sigue su orden", () => {
 })
 
 test("entrar y volver van por profundidad", () => {
-  assert.equal(navDirection("/recurring", "/installments", tabs), "forward") // fuera de las pestañas
+  assert.equal(navDirection("/recurring", "/installments", tabs), "forward")
   assert.equal(navDirection("/installments", "/recurring", tabs), "back")
   assert.equal(navDirection("/movements", "/movements/abc", tabs), "forward")
   assert.equal(navDirection("/movements/abc", "/movements", tabs), "back")

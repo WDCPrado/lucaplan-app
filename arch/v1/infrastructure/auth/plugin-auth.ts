@@ -47,7 +47,6 @@ export async function getPluginActor(headers: Headers): Promise<PluginActor> {
       { ...config, now: new Date() }
     )
   } catch {
-    // Nunca reflejar token, claims ni errores criptográficos/SQL al cliente o al log.
     throw new PluginAuthenticationError()
   }
 }
@@ -88,8 +87,6 @@ export const pluginConnectionStore: PluginConnectionStore = {
   },
 }
 
-// RFC 7009: el provider no persiste JWT y su revoke nativo es un no-op para ellos.
-// Reutilizamos el mismo corte que la pantalla, después de autenticar al cliente y el token.
 export async function revokePluginCredential(
   headers: Headers,
   body: Record<string, unknown>
@@ -139,7 +136,6 @@ export async function revokePluginCredential(
       return
     }
   } else {
-    // Configuración explícita storeTokens:"hashed", sin prefijo ni formato personalizado.
     const stored = await prisma.oAuthRefreshToken.findUnique({
       where: { token: createHash("sha256").update(token).digest("base64url") },
     })

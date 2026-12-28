@@ -1,4 +1,3 @@
-// Explicit, scoped, non-destructive backfill. Preview unless --apply is present.
 import { normalizeManualReimbursements } from "../arch/v1/infrastructure/database/prisma/reimbursement.infrastructure.ts"
 import { prisma } from "../arch/v1/infrastructure/database/prisma/client.ts"
 

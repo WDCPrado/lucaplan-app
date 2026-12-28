@@ -8,19 +8,11 @@ import { MovementRow } from "./movement-row"
 import { ProgressBar } from "./blocks"
 import { cn } from "@/lib/utils"
 import { formatCLP } from "@/lib/finance-format"
+import { categoryAmounts } from "@/lib/plan-bars"
 import type {
   CategoryDTO,
   TransactionDTO,
 } from "@/arch/v1/application/finance-use-cases/finance-read"
-
-export function categoryAmounts(
-  category: Pick<CategoryDTO, "available" | "free" | "committed">,
-  closed: boolean
-) {
-  return closed
-    ? { free: category.available, reserved: 0 }
-    : { free: category.free, reserved: category.committed }
-}
 
 export function CategoryDetailSheet({
   closed,
@@ -43,7 +35,6 @@ export function CategoryDetailSheet({
   const txs = category
     ? transactions.filter((tx) => tx.categoryId === category.id)
     : []
-  // En el plan sin tope es tope $0 (como en la fila del Inicio): lo usado llena la barra.
   const capped = !!category && (category.limit > 0 || category.inPlan)
   return (
     <ResponsiveModal

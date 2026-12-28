@@ -21,14 +21,11 @@ import type { CurrencyCode } from "@/arch/v1/domain/finance/money"
 import type { RecurringCandidateDTO, RecurringDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
 import { Chip } from "./transaction-modal"
 
-// Filtros del pedido de candidatos. La categoría no es filtro: el backend siempre trae solo los
-// cargos de la categoría de la recurrente.
 export type CandidateFilters = { q: string; days: number }
 
 const DAY_PRESETS = [5, 10, 15, 20]
 const MAX_DAYS = 365
 
-// Monto con signo como en MovementRow: hay plantillas de ingreso.
 function signedAmount(tx: RecurringCandidateDTO): string {
   const abs = Math.abs(tx.amount)
   return (
@@ -39,14 +36,6 @@ function signedAmount(tx: RecurringCandidateDTO): string {
   )
 }
 
-/**
- * Elige un movimiento YA EXISTENTE como el cobro del período en curso de una recurrente: el cargo
- * a veces llega antes o después de su fecha y no se engancha solo. No hace fetch ni muta: quien lo
- * abre carga los candidatos (con los filtros que se le devuelven) y hace el PATCH cuando se confirma
- * la fila elegida.
- *
- * `items`: null = cargando, "error" = falló la carga.
- */
 export function RecurringLinkPicker({
   template,
   open,
@@ -63,26 +52,19 @@ export function RecurringLinkPicker({
   onOpenChange: (o: boolean) => void
   items: RecurringCandidateDTO[] | null | "error"
   filters: CandidateFilters
-  // debounce: el cambio viene de algo que se escribe y espera a que se deje de escribir.
   onFiltersChange: (f: CandidateFilters, debounce?: boolean) => void
   busy: boolean
   onPick: (tx: RecurringCandidateDTO) => void
   onRetry: () => void
 }) {
-  // Fila tocada, esperando confirmación: vincular no se deshace desde aquí.
   const selectedRow = useRef<HTMLButtonElement>(null)
   const [pending, setPending] = useState<RecurringCandidateDTO | null>(null)
-  // Texto del campo de días propio; null = se usa uno de los atajos. Solo un valor en rango
-  // llega a los filtros: mientras está fuera de rango la lista se queda con el último válido, y
-  // el error lo dice. Vacío también es error: Personalizado se abre con los días actuales, así
-  // que vacío solo ocurre si se borró.
   const [customDays, setCustomDays] = useState<string | null>(null)
   const customN = Number(customDays)
   const customInvalid =
     customDays !== null && (!customDays || customN < 1 || customN > MAX_DAYS)
 
   function changeCustomDays(raw: string) {
-    // Solo dígitos y hasta 3: lo que no cabe no se alcanza a escribir.
     const v = raw.replace(/\D/g, "").slice(0, 3)
     setCustomDays(v)
     const n = Number(v)
@@ -190,7 +172,6 @@ export function RecurringLinkPicker({
             No hay movimientos para elegir.
           </p>
         ) : (
-          // Filas en tono de la hoja, como las demás.
           <ul
             className="tone-rows mt-4"
             aria-busy={busy}

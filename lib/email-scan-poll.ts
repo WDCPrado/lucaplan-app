@@ -1,13 +1,8 @@
-// Espera el escaneo inicial del correo, que puede tardar minutos. El servidor responde `pending` y
-// sigue leyendo; si el teléfono apaga la pantalla o cambia de app, la consulta se corta pero el
-// escaneo no: se vuelve a preguntar al regresar en vez de mostrar un error.
 export type ScanProgress = { read: number; total: number }
 
 const MAX_CUTS = 5
 const RETRY_MS = 3_000
 
-// Pausa entre cortes. Si la app está oculta, espera a que vuelva. Dice si estuvo oculta desde la
-// pausa anterior: ese corte lo causó el teléfono, no la falta de conexión.
 export function appVisibility() {
   let hidden = document.visibilityState !== "visible"
   let wake = () => {}
@@ -29,8 +24,6 @@ export function appVisibility() {
   }
 }
 
-// Los errores de la app traen `error` y se entregan de inmediato. Cualquier otra falla es del proxy
-// (por ejemplo, durante un despliegue) y cuenta como corte.
 async function read<T>(request: () => Promise<Response>) {
   try {
     const res = await request()

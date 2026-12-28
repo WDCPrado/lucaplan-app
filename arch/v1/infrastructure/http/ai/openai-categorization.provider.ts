@@ -1,11 +1,3 @@
-// Adapter de categorización con IA usando la API de OpenAI (Chat Completions). Implementa el port
-// `CategorizationProvider`. Best-effort: ante cualquier fallo (no configurado, red, timeout, JSON
-// inválido) devuelve un mapa vacío ⇒ los movimientos quedan sin categoría, sin lanzar.
-//
-// Clave de rendimiento: al modelo se le dan **claves cortas** (c0..cN para categorías, m0..mN para
-// movimientos) y se le pide echar solo esas claves. Así la respuesta es diminuta (no repite UUIDs de
-// 36 chars por ítem), lo que baja latencia y costo drásticamente. Luego se mapea de vuelta a los ids
-// reales y se valida contra el conjunto permitido (el caso de uso ya filtró por lado).
 import type {
   CategorizationCategory,
   CategorizationCorrectionHint,
@@ -23,7 +15,6 @@ import catalog from "./merchants-catalog.json" with { type: "json" }
 
 const TIMEOUT_MS = 45_000
 
-// Catálogo de comercios chilenos → índice de matching, construido una vez (module-level).
 const MERCHANT_INDEX = buildMerchantIndex(
   (catalog as unknown as { companies: MerchantCompany[] }).companies
 )
@@ -70,7 +61,6 @@ function buildUserPrompt(
     const base = { clave: `m${i}`, descripcion: m.description }
     return hint ? { ...base, pista: `${hint.name} · ${hint.category}` } : base
   })
-  // Correcciones con clave corta de categoría; se descartan las de categorías fuera del conjunto.
   const fixes = corrections.flatMap((c) => {
     const clave = keyById.get(c.categoryId)
     if (!clave) return []
@@ -85,8 +75,6 @@ function buildUserPrompt(
   return `CATEGORÍAS:\n${JSON.stringify(cats)}${fixesBlock}\n\nMOVIMIENTOS:\n${JSON.stringify(movs)}`
 }
 
-// Parsea el content (JSON) → mapa { claveMovimiento → claveCategoría | null }. Tolera "null"/""
-// como null y formas inesperadas → {}.
 function parseAssignments(content: unknown): Record<string, string | null> {
   if (typeof content !== "string") return {}
   let parsed: unknown
@@ -144,7 +132,6 @@ export const openaiCategorizationProvider: CategorizationProvider = {
       if (!res.ok) return {}
       const data = await res.json()
       const byKey = parseAssignments(data?.choices?.[0]?.message?.content)
-      // Mapea claves cortas → ids reales; valida que la clave de categoría exista (índice válido).
       const out: Record<string, string | null> = {}
       for (let i = 0; i < movements.length; i++) {
         const chosen = byKey[`m${i}`]
@@ -157,7 +144,7 @@ export const openaiCategorizationProvider: CategorizationProvider = {
       }
       return out
     } catch {
-      return {} // red, timeout/abort, JSON inválido → sin categoría
+      return {}
     } finally {
       clearTimeout(timer)
     }

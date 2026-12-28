@@ -45,7 +45,6 @@ async function call<T>(url: string, init: RequestInit, fallback: string): Promis
   return res.json()
 }
 
-/** GET /api/transactions/[id]/reimbursements: los vínculos del abono o del gasto. */
 export const listReimbursements = (transactionId: string, signal?: AbortSignal) =>
   call<{ links: ReimbursementLink[] }>(
     `/api/transactions/${transactionId}/reimbursements`,
@@ -60,7 +59,6 @@ export const listReimbursementCandidates = (transactionId: string, signal?: Abor
     "No se pudieron cargar los movimientos."
   )
 
-/** POST /api/transactions/[id]/reimbursements: vincula el abono a un gasto por un monto. */
 export const linkReimbursement = (transactionId: string, body: { expenseId: string; amount: number; currency: CurrencyCode }) =>
   call<{ reimbursementId: string; amount: number }>(
     `/api/transactions/${transactionId}/reimbursements`,
@@ -68,7 +66,6 @@ export const linkReimbursement = (transactionId: string, body: { expenseId: stri
     "No se pudo vincular el reembolso."
   )
 
-/** DELETE /api/transactions/[id]/reimbursements/[linkId]: deshace un vínculo. */
 export const unlinkReimbursement = (transactionId: string, linkId: string) =>
   fetch(`/api/transactions/${transactionId}/reimbursements/${linkId}`, {
     method: "DELETE",

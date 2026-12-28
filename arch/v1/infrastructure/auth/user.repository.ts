@@ -1,5 +1,3 @@
-// Adapter real del UserRepository sobre Prisma. Implementa el MISMO port que ya
-// probamos con el mock in-memory. Intercambiable.
 import { type Role } from "../../domain/authorization/authorization.domain.ts"
 import {
   type FirstAdminRepository,
@@ -42,14 +40,11 @@ export const userRepository: UserRepository = {
   },
   async setBanned(id, banned) {
     const u = await prisma.user.update({ where: { id }, data: { banned } })
-    // Banear debe cerrar las sesiones activas; si no, el usuario sigue logueado hasta expirar.
     if (banned) await prisma.session.deleteMany({ where: { userId: id } })
     return toDomain(u)
   },
 }
 
-// Una sola sentencia: el conteo y la promoción no pueden separarse. Dos altas a la vez ya están las
-// dos insertadas cuando corre, así que ninguna queda ADMIN.
 export const firstAdminRepository: FirstAdminRepository = {
   async promoteIfOnlyUser(id) {
     const updated = await prisma.$executeRaw`

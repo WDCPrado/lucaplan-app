@@ -7,7 +7,6 @@ import {
 } from "../../domain/user/user.domain.ts"
 import { authorize } from "../auth-use-cases/authorize-use-case.ts"
 
-// ADMIN banea / desbanea a un usuario. No puede banearse a sí mismo.
 export async function setUserBanned(
   repo: UserRepository,
   actor: Actor | null,

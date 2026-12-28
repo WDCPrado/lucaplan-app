@@ -1,5 +1,3 @@
-// WDC-117. Runner del plugin: puertos en memoria, sin base, HTTP ni reglas financieras duplicadas.
-// Firma acordada con el orquestador; el adapter executor conecta los casos de uso existentes.
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
@@ -24,8 +22,6 @@ type Deps = {
   executor: Executor
   hash(input: string): string
 }
-// URL dinámica permite que cada escenario muestre rojo por el módulo faltante sin inventar
-// una declaración de producto ni esconder errores de tipos del propio test.
 const runnerUrl = new URL("./plugin-tools.ts", import.meta.url)
 async function run(
   deps: Deps,
@@ -75,7 +71,6 @@ class MemoryOperations implements PluginOperationStore {
       updatedAt: new Date("2026-01-01T12:00:00Z"),
       finishedAt: null,
     }
-    // Antes del primer await: reproduce el contrato atómico de claim.
     this.records.set(keyText(input), operation)
     return { claimed: true as const, operation }
   }
@@ -153,7 +148,6 @@ function deferred() {
   return { promise, resolve }
 }
 
-// h1 — Sin pantalla.
 test("Dado un acceso autorizado, cuando el consultor consulta o modifica mis finanzas, entonces exige el permiso de esa acción y usa la identidad verificada", async () => {
   const { deps, calls, operations } = setup()
   const reader = { ...actor, scopes: ["finance:read"] }
@@ -200,7 +194,6 @@ test("Dado un acceso autorizado, cuando el consultor consulta o modifica mis fin
   assert.deepEqual(calls[1].actor, { ...actor, scopes: ["finance:write"] })
 })
 
-// h2 — Sin pantalla.
 test("Dado un chat conectado a mi cuenta, cuando pide otra identidad o una herramienta no ofrecida, entonces se rechaza antes de consultar o cambiar datos", async () => {
   const { deps, calls, operations } = setup()
   await run(deps, actor, "lucaplan_listar_categorias", {})
@@ -247,7 +240,6 @@ test("Dado un chat conectado a mi cuenta, cuando pide otra identidad o una herra
   assert.equal(operations.claims, 0)
 })
 
-// h3 — Sin pantalla; los bordes de paginación pertenecen a esta regla.
 test("Dado que busco movimientos, cuando indico filtros y tamaño de página, entonces se conservan juntos y solo se admiten páginas de 1 a 100 con desplazamiento no negativo", async () => {
   const { deps, calls } = setup({ items: [], nextOffset: null })
   await run(deps, actor, "lucaplan_buscar_movimientos", {})
@@ -286,7 +278,6 @@ test("Dado que busco movimientos, cuando indico filtros y tamaño de página, en
   assert.equal(calls.length, beforeInvalid)
 })
 
-// h5 — Sin pantalla.
 test("Dado un cambio ya completado, cuando el chat lo repite con la misma clave y datos, entonces devuelve el resultado guardado sin cambiar mis finanzas otra vez", async () => {
   const { deps, calls, operations } = setup({
     id: "categoria-mascotas",
@@ -294,7 +285,6 @@ test("Dado un cambio ya completado, cuando el chat lo repite con la misma clave 
   })
   const input = category("crear-mascotas")
   const first = await run(deps, actor, "lucaplan_crear_categoria", input)
-  // La semántica no cambia al reordenar claves o normalizar el nombre según el esquema.
   const repeated = {
     description: input.description,
     color: null,
@@ -314,7 +304,6 @@ test("Dado un cambio ya completado, cuando el chat lo repite con la misma clave 
   assert.deepEqual(receipt?.result, first)
 })
 
-// h6 — Sin pantalla.
 test("Dado una clave usada para crear Mascotas, cuando el chat cambia los datos o pide otra acción con esa clave, entonces informa el conflicto sin ejecutar el cambio", async () => {
   const { deps, calls } = setup()
   await run(deps, actor, "lucaplan_crear_categoria", category("clave-ocupada"))
@@ -333,7 +322,6 @@ test("Dado una clave usada para crear Mascotas, cuando el chat cambia los datos 
   assert.equal(calls.length, 1)
 })
 
-// h7 — Sin pantalla.
 test("Dado dos pedidos simultáneos para el mismo cambio, cuando compiten por su clave, entonces solo uno modifica mis finanzas y el otro espera una comprobación del estado", async () => {
   const { deps, operations } = setup()
   const entered = deferred()
@@ -345,7 +333,6 @@ test("Dado dos pedidos simultáneos para el mismo cambio, cuando compiten por su
     await release.promise
     return { id: "una-sola-categoria" }
   }
-  // El primer rechazo también libera el wait si aún falta el módulo.
   const first = run(
     deps,
     actor,
@@ -356,7 +343,6 @@ test("Dado dos pedidos simultáneos para el mismo cambio, cuando compiten por su
     entered.resolve()
     throw error
   })
-  // Evita rechazos sin observar mientras se comprueba el segundo pedido.
   void observed.catch(() => {})
   await entered.promise
   try {
@@ -373,7 +359,6 @@ test("Dado dos pedidos simultáneos para el mismo cambio, cuando compiten por su
   assert.equal((await operations.get(key("simultanea")))?.status, "completed")
 })
 
-// h8 — Sin pantalla.
 test("Dado un cambio pendiente, fallido o de resultado incierto, cuando vuelvo a pedirlo con la misma clave, entonces se conserva su estado y no se repite automáticamente", async () => {
   for (const status of ["pending", "uncertain", "failed"] as const) {
     const { deps, calls, operations } = setup()
@@ -393,7 +378,6 @@ test("Dado un cambio pendiente, fallido o de resultado incierto, cuando vuelvo a
   }
 })
 
-// h9 — Sin pantalla.
 test("Dado un error después de iniciar un cambio, cuando no se puede asegurar qué se guardó, entonces queda incierto y el chat no recibe secretos ni detalles internos", async () => {
   const { deps, operations } = setup()
   const privateDetail = "postgresql://usuario:clave-SECRETA@db.interna/finanzas"
@@ -429,7 +413,6 @@ test("Dado un error después de iniciar un cambio, cuando no se puede asegurar q
   assert.equal(writes, 1)
 })
 
-// h10 — Sin pantalla.
 test("Dado una operación registrada desde mi chat, cuando otro usuario o cliente usa la misma clave, entonces no ve mi resultado y su operación permanece independiente", async () => {
   const { deps, calls } = setup({ id: "categoria-privada" })
   await run(deps, actor, "lucaplan_crear_categoria", category("misma-clave"))
@@ -471,7 +454,6 @@ test("Dado una operación registrada desde mi chat, cuando otro usuario o client
   )
 })
 
-// h11 — Sin pantalla.
 test("Dado un cambio ejecutado cuyo resultado no pudo guardarse, cuando el chat reintenta, entonces se bloquea otra ejecución para no duplicar el efecto financiero", async () => {
   const { deps, calls, operations } = setup()
   operations.failFinish = true
@@ -490,7 +472,6 @@ test("Dado un cambio ejecutado cuyo resultado no pudo guardarse, cuando el chat 
   )
 })
 
-// WDC-120 — Sin pantalla.
 test("Dado un pago enganchado en la cuota equivocada, cuando el chat pide moverlo dos veces con la misma clave, entonces se mueve una sola vez y solo con permiso de escritura", async () => {
   const { deps, calls } = setup({ moved: true })
   const pedido = {
@@ -521,7 +502,6 @@ test("Dado un pago enganchado en la cuota equivocada, cuando el chat pide moverl
   })
 })
 
-// Agente financiero — Sin pantalla.
 test("Dado un cambio rechazado por una regla antes de escribir, cuando el chat lo corrige con la misma clave, entonces se ejecuta; un error tras empezar queda incierto", async () => {
   const { deps, operations } = setup({ id: "ok" })
   const { NotOwnerError } =

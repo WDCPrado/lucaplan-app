@@ -15,7 +15,6 @@ import { Input } from "@/components/ui/input"
 
 const NAME_FORM = "profile-name-form"
 
-/** Identidad y nombre de la cuenta; el acceso se verifica por correo. */
 export function ProfileSheet({
   open,
   onOpenChange,
@@ -53,7 +52,7 @@ function NameForm({
   children,
 }: {
   onClose: () => void
-  children: React.ReactNode // lo que va entre el formulario y su pie fijo
+  children: React.ReactNode
   user: { name: string; email?: string; initial: string }
 }) {
   const initialName = user.name
@@ -67,7 +66,6 @@ function NameForm({
   const dirty = name.trim() !== initialName.trim()
 
   async function save({ name }: { name: string }) {
-    // Sin red, updateUser lanza: cae al mismo mensaje que un rechazo sin texto.
     const res = await authClient.updateUser({ name }).catch(() => null)
     if (!res || res.error) {
       form.setError("root", {

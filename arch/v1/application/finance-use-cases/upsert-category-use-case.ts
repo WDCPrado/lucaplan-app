@@ -14,7 +14,6 @@ import { Money } from "../../domain/finance/money.ts"
 
 const CLP = "CLP" as const
 
-// Crea o edita una categoría GLOBAL del usuario (nombre, icono, color). El límite NO va aquí.
 export async function upsertCategory(
   deps: { categories: CategoryRepository },
   userId: string,
@@ -25,7 +24,7 @@ export async function upsertCategory(
     icon: string | null
     color: string | null
     description: string | null
-    paceEnabled?: boolean // omitido = se conserva el actual; al crear, el default de la BD
+    paceEnabled?: boolean
   }
 ): Promise<Category> {
   if (input.id) {
@@ -45,9 +44,6 @@ export async function upsertCategory(
   })
 }
 
-// Elimina la categoría: los movimientos quedan sin categoría (FK SetNull) y los ingresos
-// asignados se eliminan en cascada. Bloqueado si recurrentes o planes de cuotas la usan —
-// esas entidades exigen categoría y el cascade las borraría en silencio.
 export async function deleteCategory(
   deps: {
     categories: CategoryRepository
@@ -73,7 +69,6 @@ export async function deleteCategory(
   await deps.categories.delete(categoryId)
 }
 
-// Fija el límite de una categoría para un mes concreto (upsert por categoría+año+mes). Ownership.
 export async function setCategoryLimit(
   deps: { categories: CategoryRepository } & BudgetPeriodDeps,
   userId: string,

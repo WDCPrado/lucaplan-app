@@ -5,13 +5,6 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { ModalActions } from "@/components/ui/responsive-modal"
 
-// Paso de aprendizaje tras categorizar a mano: pregunta el "porqué" (opcional) y ofrece propagar la
-// categoría a los N movimientos con la misma descripción. La categoría YA quedó persistida por el
-// caller (PATCH); este paso solo dispara el follow-up de aprendizaje vía `onFinish`. Compartido por
-// el modal de transacción y el triage de pendientes para no duplicar la UI ni el copy.
-//
-// `learnedCategoryName`: esta descripción ya tenía OTRA categoría aprendida y no se pisó. Aquí se
-// decide qué era este cambio — la regla nueva (aplicar a los demás) o una excepción (solo este).
 export function CorrectionLearnStep({
   description,
   sameTextCount,

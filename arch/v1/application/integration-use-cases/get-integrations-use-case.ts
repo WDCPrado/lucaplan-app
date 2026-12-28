@@ -1,6 +1,3 @@
-// Ver las claves de integración (solo ADMIN): de dónde sale cada una y cómo se ve. Un secreto
-// nunca sale completo: «••••» con sus últimos 4 caracteres, o solo «••••» si es tan corto que eso
-// lo revelaría.
 import {
   INTEGRATION_KEYS,
   type IntegrationKey,
@@ -14,7 +11,6 @@ import { envValue, storedIntegration } from "./resolve-integration-use-case.ts"
 const display = (key: IntegrationKey, value: string) =>
   !INTEGRATION_KEYS[key].secret ? value : value.length <= 4 ? "••••" : `••••${value.slice(-4)}`
 
-/** Lo mismo que getIntegrations, sin el permiso: para quien ya lo revisó. */
 export async function integrationsStatusOf(deps: IntegrationDeps): Promise<IntegrationsStatus> {
   const entries = []
   for (const key of Object.keys(INTEGRATION_KEYS) as IntegrationKey[]) {

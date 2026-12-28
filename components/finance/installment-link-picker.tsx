@@ -24,19 +24,10 @@ function shortDate(iso: string): string {
     day: "numeric",
     month: "short",
     year: "numeric",
-    timeZone: "UTC", // @db.Date es medianoche UTC: en local (Chile) mostraría el día anterior
+    timeZone: "UTC",
   })
 }
 
-/**
- * Elige un movimiento YA EXISTENTE para asignarlo a una cuota. Es la pieza que faltaba: sin ella,
- * la única forma de saldar una cuota a mano era crear un movimiento, y en un crédito eso duplica el
- * gasto que el correo ya registró.
- *
- * Los candidatos llegan ordenados por cercanía al vencimiento y se filtran por lo que se sabe de
- * la cuota: la categoría del plan y el monto esperado con un umbral ajustable. Buscar por texto
- * apaga ambos filtros — quien escribe está buscando explícitamente.
- */
 export function InstallmentLinkPicker({
   open,
   onOpenChange,
@@ -52,24 +43,19 @@ export function InstallmentLinkPicker({
   open: boolean
   onOpenChange: (o: boolean) => void
   busy?: boolean
-  around: string // ISO del vencimiento de la cuota
+  around: string
   accountId?: string
-  expectedAmount?: number | null // monto de la cuota según el cronograma
-  categoryId?: string | null // categoría del plan, para filtrar candidatos
+  expectedAmount?: number | null
+  categoryId?: string | null
   categoryName?: string | null
   onPick: (transactionId: string) => void
-  // Salida de último recurso: el pago no dejó rastro en la app y hay que fabricar el movimiento.
   onCreate?: () => void
 }) {
   const [candidates, setCandidates] = useState<Candidate[] | null>(null)
   const [query, setQuery] = useState("")
-  // ±20% por defecto: más ancho que la tolerancia de matching automático (10%), porque aquí hay
-  // un humano mirando la lista y conviene errar por mostrar de más.
   const [tolerance, setTolerance] = useState(20)
   const [onlyCategory, setOnlyCategory] = useState(true)
 
-  // Efecto genuino: sincronización con un sistema externo (la API) al abrirse el selector. No hay
-  // render del servidor aquí — el modal se abre desde una interacción del cliente.
   useEffect(() => {
     if (!open) return
     const params = new URLSearchParams({ around })
@@ -86,7 +72,6 @@ export function InstallmentLinkPicker({
 
   const q = query.trim().toLowerCase()
   const filtered = (candidates ?? []).filter((c) => {
-    // El texto manda: al escribir, los filtros no esconden nada.
     if (q) return c.description.toLowerCase().includes(q)
     if (onlyCategory && categoryId && c.categoryId !== categoryId) return false
     if (expectedAmount)
@@ -121,7 +106,6 @@ export function InstallmentLinkPicker({
           />
         </div>
 
-        {/* Filtros de cercanía: se atenúan mientras hay texto porque el texto manda. */}
         {(!!categoryId || !!expectedAmount) && (
           <div
             className={cn(
@@ -203,8 +187,6 @@ export function InstallmentLinkPicker({
           </ul>
         )}
 
-        {/* Deliberadamente al final y en tono secundario: crear un movimiento cuando el gasto ya
-            existe lo contaría dos veces, así que primero hay que haber buscado. */}
         {onCreate && (
           <button
             type="button"

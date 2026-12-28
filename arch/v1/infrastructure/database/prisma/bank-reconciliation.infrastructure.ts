@@ -17,7 +17,6 @@ import { Prisma } from "./generated/client.ts"
 const json = (value: unknown) =>
   JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue
 
-/** Vínculos que la regla de corrección mira; lo comparte la búsqueda del plugin. */
 export function reconciliationLinks(m: {
   recurringTemplateId: string | null
   installmentItemId: string | null
@@ -47,7 +46,6 @@ export function reconciliationLinks(m: {
   }
 }
 
-/** Una transacción Serializable por conciliación; recuerda lo leído en `loadState` para `apply`. */
 function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
   let loaded: {
     account: { id: string }
@@ -124,8 +122,6 @@ function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
             },
           },
         }),
-        // Para proponer la categoría de un abono de ingreso: la regla aprendida por texto y, si no
-        // hay, la categoría de ingreso más usada por el usuario.
         db.categorizationCorrection.findMany({
           where: { userId, direction: "credit", category: { type: "income" } },
           select: { normalizedText: true, categoryId: true },
@@ -292,7 +288,6 @@ function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
       if (!loaded || loaded.account.id !== input.accountId)
         throw new Error("apply sin loadState de la misma cuenta")
       const { account, rows } = loaded
-      // El cronograma, sus pagos, los saldos y el recibo se guardan juntos o se deshacen juntos.
       for (const correction of plan.loanCorrections) {
         await db.installmentPlan.update({
           where: {
@@ -314,8 +309,6 @@ function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
           })
         }
       }
-      // La compra fuente ya consumió el cupo. Solo cambia la planificación pendiente;
-      // las cuotas facturadas/fuera de la app y sus movimientos conservan hasta su versión.
       for (const correction of plan.cardCorrections) {
         await db.installmentPlan.update({
           where: {
@@ -351,7 +344,6 @@ function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
         const row = rows.find((r) => r.id === c.before.id)!
         const { recurringTemplateId, periodKey } = c.after
         const link = recurringTemplateId && periodKey ? { recurringTemplateId, periodKey } : null
-        // El aviso conserva su ID y externalId. Solo se libera el compromiso sintético de ese período.
         if (link) {
           await db.transaction.deleteMany({
             where: {
@@ -425,7 +417,6 @@ function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
             reconciledAt: now.toISOString(),
           }),
         }
-        // El compromiso se convierte en el cargo real sin borrar ni duplicar el movimiento.
         const pending = a.recurringTemplateId && rows.find(
           (r) => r.recurringTemplateId === a.recurringTemplateId && r.periodKey === a.periodKey
         )
@@ -445,7 +436,6 @@ function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
           : await db.transaction.create({ data })
         addedIds.push(added.id)
       }
-      // Retenciones y cargos que un reverso anula: quedan `reversed` (no se borran), con evidencia.
       const voided = [
         ...plan.retentions.map((r) => ({ id: r.before.id, evidence: r.evidence })),
         ...plan.additions.flatMap((a, i) =>
@@ -515,7 +505,6 @@ function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
   }
 }
 
-/** Lock en memoria + advisory lock por usuario + transacción Serializable: todo el lote es atómico. */
 export const bankReconciliationStore: BankReconciliationStore = {
   withUserLock: (userId, fn) =>
     withLock(`email:${userId}`, () =>

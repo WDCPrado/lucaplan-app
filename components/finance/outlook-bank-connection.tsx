@@ -80,14 +80,11 @@ import {
 } from "./email-mailbox-options"
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-// Estado de la conexión en DOS niveles: los correos autorizados y, dentro de cada uno, los bancos
-// que alimenta. La autorización es del correo (un token, una suscripción); el snapshot y los
-// omitidos son de cada banco.
 export type OutlookBankDTO = {
-  id: string // id del vínculo correo↔banco
+  id: string
   bankProvider: string
-  bankId: string | null // null mientras el banco está en setup
-  bankName: string // nombre del catálogo + etiqueta
+  bankId: string | null
+  bankName: string
   label: string | null
   pendingSetup: boolean
   skippedCount: number
@@ -98,7 +95,7 @@ export type OutlookBankDTO = {
 
 export type OutlookMailboxDTO = {
   id: string
-  emailProvider: string // clave del proveedor; el nombre visible sale de OutlookStatus.providers
+  emailProvider: string
   emailAddress: string
   status: string
   lastSyncedAt: string | null
@@ -109,9 +106,6 @@ export type OutlookMailboxDTO = {
 }
 
 export type OutlookStatus = {
-  // Catálogo de proveedores de correo con si el servidor tiene credenciales de cada uno. Se ofrece
-  // conectar solo los configurados; la lista completa sirve además para nombrar el proveedor de un
-  // buzón ya conectado.
   providers: { key: string; name: string; configured: boolean }[]
   mailboxes: OutlookMailboxDTO[]
   availableBanks: { key: string; name: string }[]
@@ -123,13 +117,11 @@ type Scan = {
   totalMessages: number
   expenseCount: number
   internalCount: number
-  // Movimientos que el banco refiere solo como "tu cuenta principal", sin número: no producen
-  // candidato, pero sí se importan si el usuario confirma UNA cuenta corriente.
   primaryCheckingCount: number
   skippedCount: number
-  since: string // primer día del mes desde el que se escanea (ISO)
+  since: string
   bankName: string
-  debitOnly?: boolean // el banco no tiene sobregiro ni tarjetas de crédito que configurar
+  debitOnly?: boolean
 }
 export type CheckingForm = {
   ref: string
@@ -156,8 +148,6 @@ const nowLocal = () => {
   return d.toISOString().slice(0, 16)
 }
 
-// Lo que el formulario le muestra al usuario (qué se le propone, los avisos y qué le falta) vive
-// en lib/, para que se pruebe sin montar la UI.
 const formOf = (
   checking: CheckingForm | null,
   cards: CardForm[],
@@ -172,7 +162,6 @@ const formOf = (
   })),
 })
 
-// Mes en que parte la ventana escaneada, en la voz de la app: "julio de 2026". Vacío si el escaneo no lo trae.
 function scanMonthLabel(sinceIso: string): string {
   const since = new Date(sinceIso)
   if (Number.isNaN(since.getTime())) return ""
@@ -197,10 +186,6 @@ function snapshotInvalid(checking: CheckingForm | null, cards: CardForm[]) {
   )
 }
 
-// Ventana que el refresco manual vuelve a leer, además de las novedades del delta. Corta a
-// propósito: cada relectura baja los avisos del banco CON cuerpo, y un mes de compras diarias son
-// cientos de correos en cada toque del botón. Para ir más atrás, el endpoint acepta su propia
-// fecha (hasta 90 días).
 const REPROCESO_DIAS = 7
 const FULL_ACCOUNT_MIN = 5
 const FULL_ACCOUNT_MAX = 34
@@ -220,10 +205,7 @@ export function OutlookBankConnection({
   onReload: () => Promise<void>
   onImported?: () => void
   resumeLinkId?: string | null
-  // Aviso al padre de que la importación inicial está en curso (para bloquear el cierre del modal).
   onImportingChange?: (v: boolean) => void
-  // Fuera de un modal (onboarding): las acciones van en el flujo, al final del contenido, y no se
-  // listan los bancos que vienen: ahí la persona conecta el suyo y sigue.
   inline?: boolean
 }) {
   const actionsClass = inline ? INLINE_ACTIONS_CLASS : ACTIONS_CLASS
@@ -252,8 +234,6 @@ export function OutlookBankConnection({
   const invalidSnapshot = snapshotInvalid(checking, cards)
 
   const mailboxes = status?.mailboxes ?? []
-  // Solo los que el servidor puede autorizar. El nombre se busca en el catálogo completo: un buzón
-  // conectado con un proveedor que después se desconfiguró igual tiene que poder nombrarse.
   const providers = status?.providers ?? []
   const configuredProviders = providers.filter((p) => p.configured)
   const providerName = (key: string) =>
@@ -263,7 +243,6 @@ export function OutlookBankConnection({
   )
   const pending = banks.find((b) => b.pendingSetup) ?? null
 
-  // Renovar el permiso o conectar un destino no debe crear otro vínculo bancario.
   async function connect(
     provider: string,
     bank?: { bankProvider: string; label: string | null },
@@ -301,7 +280,6 @@ export function OutlookBankConnection({
     }
   }
 
-  // Agregar un banco a un correo YA autorizado: sin OAuth, el buzón conserva su autorización.
   async function addBank(
     mailboxId: string,
     bankProvider: string,
@@ -336,7 +314,6 @@ export function OutlookBankConnection({
         () =>
           fetch(
             `/api/email-connection/candidates?link=${encodeURIComponent(linkId)}`,
-            // El servidor responde a los pocos segundos: más que esto es una conexión muerta.
             { cache: "no-store", signal: AbortSignal.timeout(60_000) }
           ),
         undefined,
@@ -346,8 +323,6 @@ export function OutlookBankConnection({
         setScanError(data.error ?? "No se pudo revisar el correo")
         return
       }
-      // Los instrumentos ya reconocidos se revisan por separado. Proponerlos
-      // también para el alta impediría importar los demás.
       const candidates = data.candidates.filter(
         (_, index) => !data.conflicts?.some((c) => c.candidateIndex === index)
       )
@@ -456,9 +431,6 @@ export function OutlookBankConnection({
     }
   }
 
-  // Importación inicial con overlay de pasos: la petición /confirm corre en paralelo mientras el
-  // timeline avanza; el paso "Categorizando" espera la respuesta y recién ahí llega a "Listo". El
-  // modal queda bloqueado (onImportingChange) para que no se cierre a mitad.
   async function startInitialImport(linkId: string) {
     setImporting(true)
     setImportStepIdx(0)
@@ -490,8 +462,6 @@ export function OutlookBankConnection({
         resolved = true
       })
 
-    // El modal está bloqueado durante la importación ⇒ el componente no se desmonta y el bucle es
-    // seguro. Avanza el paso cada ~120ms hasta "Listo" (o corta ante error).
     for (;;) {
       setImportStepIdx(importStep(Date.now() - start, resolved))
       if (resolved && !result.ok) {
@@ -504,7 +474,7 @@ export function OutlookBankConnection({
       if (importStep(Date.now() - start, resolved) === 3) break
       await sleep(120)
     }
-    await sleep(800) // "Listo" visible un instante antes de cerrar
+    await sleep(800)
     setImporting(false)
     onImportingChange?.(false)
     haptic("success")
@@ -545,9 +515,6 @@ export function OutlookBankConnection({
 
   async function refresh() {
     setBusy(true)
-    // Además del delta, relee este último mes de avisos de los bancos vinculados: así vuelven los
-    // correos que pasaron por el cursor sin dejar movimiento porque su plantilla aún no se
-    // reconocía. La fecha acota el reproceso; el histórico anterior no se toca.
     const since = new Date(
       Date.now() - REPROCESO_DIAS * 86_400_000
     ).toISOString()
@@ -600,7 +567,6 @@ export function OutlookBankConnection({
     await onReload()
   }
 
-  // Importación inicial en curso: el overlay de pasos toma toda la superficie del modal (bloqueado).
   if (importing)
     return (
       <ImportProgressTimeline
@@ -624,7 +590,6 @@ export function OutlookBankConnection({
     onConnect: (provider, linkId) => connect(provider, undefined, linkId),
   }
 
-  // Banco recién agregado: escaneo del mes y snapshot antes de crear nada.
   if (pending) {
     const cancelPending = (
       <DisconnectButton
@@ -680,8 +645,6 @@ export function OutlookBankConnection({
         </div>
       )
     }
-    // Una cuenta libre propuesta por el escaneo ya se comprobó en el servidor.
-    // Para el número escrito a mano solo vale la respuesta de ese vínculo y número.
     const askAccountNumber = Boolean(
       checking &&
       checking.ref !== scan.suggestedRef &&
@@ -704,8 +667,6 @@ export function OutlookBankConnection({
             ? "Resuelve la coincidencia para poder importar."
             : "Resuelve la coincidencia o quita la cuenta para importar otras tarjetas."
           : confirmBlocker(formOf(checking, cards, scan.debitOnly))
-    // Si comprobamos la cuenta y también apareció una tarjeta del mismo vínculo,
-    // basta una confirmación junto al número recién comprobado.
     const conflicts = scan.conflicts?.filter(
       (c) =>
         !checked ||
@@ -773,9 +734,6 @@ export function OutlookBankConnection({
           cards={cards}
           setCards={setCards}
         />
-        {/* Por qué la acción está apagada: un disabled sin motivo deja al usuario probando clics.
-            El mismo motivo viaja además en el campo que lo causa (aria-describedby), que es donde
-            se arregla y donde sí lo alcanza un lector de pantalla. */}
         {blockingHint && <BlockingHint>{blockingHint}</BlockingHint>}
         {children}
         {cancelPending}
@@ -791,7 +749,6 @@ export function OutlookBankConnection({
     )
   }
 
-  // Sin correos conectados: primer OAuth, trayendo el banco elegido.
   if (mailboxes.length === 0) {
     return (
       <div className="flex flex-col gap-6">
@@ -998,16 +955,11 @@ export function OutlookBankConnection({
   )
 }
 
-// Fila de una lista agrupada (≥44 px) y la variante que es una acción en texto azul.
 const ROW = modalRow
 const ACTION_ROW = cn(modalActionRow, "font-semibold text-primary")
-// Botón de texto dentro de una fila (Desconectar): sin relleno, 44 px de alto.
 const TEXT_BUTTON =
   "press h-11 px-3 text-body font-normal hover:bg-transparent dark:hover:bg-transparent"
-// Pie de escritorio (en la hoja de móvil van al encabezado): llega a los bordes del contenedor, que
-// ya trae el margen de la hoja (ModalFooter lo compensa solo).
 const ACTIONS_CLASS = "mt-0"
-// Sin modal no hay pie que anclar: los botones quedan en el flujo, sobre el fondo de la página.
 const INLINE_ACTIONS_CLASS =
   "static mx-0 mt-0 border-0 bg-transparent px-0 py-0 pb-0 md:pb-0"
 
@@ -1023,8 +975,6 @@ function BankSwatch({ name }: { name: string }) {
   )
 }
 
-// Bancos que todavía no se pueden conectar: se nombran al pie de la lista de bancos, que es donde
-// la persona busca el suyo.
 const COMING_SOON = `Próximamente: ${new Intl.ListFormat("es", {
   type: "conjunction",
 }).format(COMING_SOON_BANKS)}.`
@@ -1123,7 +1073,6 @@ function AddBankSection({
             maxLength={connectionName.maxLength ?? undefined}
             className="h-11"
             onKeyDown={(e) => {
-              // Escribir el nombre no debe elegir un correo por la persona.
               if (e.key === "Enter") e.preventDefault()
             }}
           />
@@ -1183,8 +1132,6 @@ function AddBankSection({
   )
 }
 
-// Un correo conectado con los bancos que alimenta. El estado de la autorización es del correo y sus
-// bancos lo heredan: una sola reconexión los arregla a todos.
 function MailboxSection({
   mailbox,
   status,
@@ -1199,7 +1146,7 @@ function MailboxSection({
   status: OutlookStatus
   onDisconnect: () => void
   providerName: string
-  canReconnect: boolean // el servidor tiene credenciales del proveedor de ESTE buzón
+  canReconnect: boolean
   busy: boolean
   onReconnect: () => void
   onDisconnectBank: (bank: OutlookBankDTO) => void
@@ -1239,7 +1186,6 @@ function MailboxSection({
         >
           {statusLabel}
         </span>
-        {/* De qué proveedor es este correo: con varios conectados es lo que los distingue. */}
         <span className="shrink-0 text-callout text-muted-foreground">
           {providerName}
         </span>
@@ -1293,7 +1239,6 @@ function MailboxSection({
   )
 }
 
-// Primer correo: se eligen el banco y el proveedor, sin etiqueta ni destino previo.
 function FirstBankPicker({
   banks,
   providers,
@@ -1303,7 +1248,7 @@ function FirstBankPicker({
   onSubmit,
 }: {
   banks: { key: string; name: string }[]
-  providers: { key: string; name: string }[] // solo los configurados en el servidor
+  providers: { key: string; name: string }[]
   busy: boolean
   actionsClass: string
   showComingSoon: boolean
@@ -1350,7 +1295,6 @@ function FirstBankPicker({
   )
 }
 
-// Desconectar un banco no borra nada: deja de leer sus avisos y oculta sus cuentas.
 function DisconnectBankButton({
   busy,
   bank,
@@ -1389,7 +1333,6 @@ function DisconnectBankButton({
   )
 }
 
-// Fila roja al final del contenido que pide confirmación antes de desconectar.
 function DisconnectButton({
   busy,
   label,
@@ -1443,7 +1386,7 @@ export function SnapshotForm({
   cards,
   setCards,
 }: {
-  bankName: string // el banco que se está configurando: da nombre a cada instrumento
+  bankName: string
   debitOnly?: boolean
   accountReview?: React.ReactNode
   snapshotAt: string
@@ -1648,12 +1591,9 @@ export function SnapshotForm({
   )
 }
 
-// Controles de saldo dentro de una fila: misma máscara, monedas separadas y alineados a la derecha.
 const boxedMoneyInput = "h-12 rounded-md text-title font-semibold md:text-title"
 const primaryMoneyInput = boxedMoneyInput
 
-// Input de monto que reutiliza el formateo vigente (CLP entero agrupado, USD con coma y 2
-// decimales). `value` solo inicializa; el estado vive en useMoneyInput y se reporta por onValue.
 function MoneyField({
   currency,
   value,
@@ -1683,8 +1623,6 @@ function MoneyField({
   )
 }
 
-// Fila de monto: la etiqueta a la izquierda y el campo a la derecha, con ancho fijo para que las
-// cifras de un mismo instrumento queden alineadas.
 function MoneyRow({
   label,
   children,
@@ -1700,7 +1638,6 @@ function MoneyRow({
   )
 }
 
-// Interruptor de iOS en una fila: la etiqueta entera lo activa.
 function SwitchRow({
   checked,
   onChecked,
@@ -1721,8 +1658,6 @@ function SwitchRow({
   )
 }
 
-// Cupo de tarjeta de crédito (nacional CLP / internacional USD): interruptor del bucket y, si está
-// activo, disponible como dato principal + cupo total; el usado se deriva y solo se muestra.
 function BucketEditor({
   label,
   currency,
@@ -1779,7 +1714,6 @@ function BucketEditor({
   )
 }
 
-// Usado derivado de total − disponible (regla del snapshot); nunca se ingresa a mano.
 function DerivedUsed({
   limit,
   available,
@@ -1804,8 +1738,6 @@ function DerivedUsed({
   )
 }
 
-// Instrumento propuesto: un grupo por cuenta o tarjeta, con su referencia arriba y sus saldos como
-// filas. La persona revisa cada dato antes de confirmar la conexión.
 function CandidateCard({
   bankName,
   variant,
@@ -1835,10 +1767,6 @@ function CandidateCard({
   askAccountNumber?: boolean
   children: React.ReactNode
 }) {
-  // Un instrumento sin sus 4 dígitos no se puede crear, pero la cuenta se propone vacía a
-  // propósito: marcarla en rojo de entrada culpa al usuario de algo que todavía no hizo. El campo
-  // se marca recién cuando lo dejó incompleto, y el motivo viaja con él (aria-describedby) porque
-  // la acción deshabilitada no recibe foco y su explicación queda fuera del alcance del teclado.
   const [refTouched, setRefTouched] = useState(false)
   const refInvalid =
     refTouched &&
@@ -1891,8 +1819,6 @@ function CandidateCard({
               {plural(movementCount, "movimiento", "movimientos")}
             </span>
           ) : null}
-          {/* Fuera del título: el encabezado se lee solo con el instrumento, y cada «Quitar» dice
-              cuál quita. */}
           <button
             type="button"
             onClick={onRemove}
@@ -1918,8 +1844,6 @@ function CandidateCard({
   )
 }
 
-// Aviso en línea. Dentro de un grupo (ModalSection) es una fila más; suelto (`boxed`) es un bloque a
-// ancho completo en tono: neutro si informa, ámbar si pide una acción. Nunca una píldora.
 function Notice({
   icon: Icon,
   tone = "info",
@@ -1928,7 +1852,6 @@ function Notice({
   children,
 }: {
   icon: typeof Mail
-  // "warning" separa el aviso que pide una acción del texto informativo: mismo bloque, otro peso.
   tone?: "info" | "warning"
   role?: "alert" | "status"
   boxed?: boolean
@@ -1957,8 +1880,6 @@ function Notice({
   )
 }
 
-// La lectura inicial puede pasar del minuto por la cuota de Gmail: muestra los avisos leídos de
-// verdad. Sin avance (se están buscando, o el proveedor no lo informa) queda en el primer paso.
 export function ScanWaiting({
   bankName,
   progress,
@@ -2007,8 +1928,6 @@ export function ScanWaiting({
   )
 }
 
-// Qué se leyó y qué salió de ahí. La procedencia —cuántos correos, de qué mes— va junto al dato:
-// sin ella, una revisión que llega sin candidatos parece un error de la app.
 export function ScanSummary({
   scan,
   bankName,
@@ -2024,7 +1943,6 @@ export function ScanSummary({
   bankName: string
 }) {
   const mes = scanMonthLabel(scan.since)
-  // Con el buzón sin avisos del banco, "0 correos revisados" cuenta una lectura que no ocurrió.
   const leidos =
     scan.totalMessages === 0
       ? `Sin correos de ${bankName}`
@@ -2046,8 +1964,6 @@ export function ScanSummary({
   )
 }
 
-// Por qué la revisión llega como llega y qué tiene que hacer el usuario. El texto se decide en
-// lib/bank-setup-guidance; acá solo se pinta cuando hay algo que decir.
 export function ScanGuidance({
   scan,
   bankName,
@@ -2059,7 +1975,6 @@ export function ScanGuidance({
   checking: CheckingForm | null
   cards: CardForm[]
 }) {
-  // bankName va DESPUÉS del spread: el `scan` de producción trae el suyo y pisaría la prop.
   const aviso = scanGuidance(
     { ...scan, bankName },
     formOf(checking, cards, scan.debitOnly)

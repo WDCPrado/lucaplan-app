@@ -2,7 +2,6 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { CurrencyMismatchError, Money, type CurrencyCode } from "./money.ts"
 
-// Importe descompuesto a mano para no depender del parser de Money.
 function unidadesMinimas(unidades: number, centavos: number, moneda: CurrencyCode) {
   return BigInt(moneda === "USD" ? unidades * 100 + centavos : unidades)
 }

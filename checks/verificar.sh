@@ -39,6 +39,7 @@ case "$1" in
           node checks/auth.ts
           VERIFY_CARD_DEMO_SEED=1 INSTALLMENT_TEST_DATABASE_URL="$DATABASE_URL" node scripts/verify-card-reconciliation.ts
           node scripts/verify-bank-notices.ts
+          node scripts/verify-chat-views.ts
           ;;
         loan_correction_test)
           INSTALLMENT_TEST_DATABASE_URL="$DATABASE_URL" node scripts/verify-loan-reconciliation.ts

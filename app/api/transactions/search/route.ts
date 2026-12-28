@@ -8,10 +8,6 @@ import {
 } from "@/arch/v1/application/finance-use-cases/finance-read"
 import type { Direction } from "@/arch/v1/domain/finance/finance.domain"
 
-// Búsqueda de movimientos con filtros combinados. Query params (todos opcionales):
-// q (texto, insensible), direction (debit|credit), categoryId, bank (nombre), from, to (YYYY-MM-DD).
-// Con `page` (desde 1, y `pageSize` opcional) devuelve una TransactionPage { items, total, page,
-// pageSize }; sin `page`, el array de siempre (lo usa el buscador modal del Inicio).
 export async function GET(req: Request) {
   const sp = new URL(req.url).searchParams
   const dir = sp.get("direction")
@@ -25,7 +21,6 @@ export async function GET(req: Request) {
     to: parseDate(sp.get("to")),
     amountMin: parseNum(sp.get("amountMin")),
     amountMax: parseNum(sp.get("amountMax")),
-    // Solo movimientos sin categoría elegibles (para el triage del onboarding).
     uncategorized: sp.get("uncategorized") === "1" || undefined,
   }
   const page = sp.get("page")

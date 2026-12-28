@@ -21,7 +21,6 @@ export async function POST(
     )
     const run = () =>
       reconcileBankAccount(financeDeps, userId, { ...input, accountId: id }, previewToken)
-    // Sin previewToken es solo la previsualización: no escribe, no hay nada que seguir.
     return previewToken
       ? (await followIncome(financeDeps, userId, run, { allModes: true })).result
       : run()

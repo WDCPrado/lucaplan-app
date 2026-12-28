@@ -21,17 +21,8 @@ export type NotifyDueDeps = PushDeps & {
 
 const DAY_MS = 86_400_000
 
-// «Ahora» como día civil de Chile a medianoche UTC, igual que las fechas de cuotas y períodos: a las
-// 22:00 en Chile ya es mañana en UTC y la ventana (y el «hoy/mañana» del aviso) se corría un día.
 const civilNow = (instant: Date) => new Date(`${todayKey(instant)}T00:00:00.000Z`)
 
-/**
- * Pagos que vencen dentro de la ventana: cuotas de planes sin saldar y ejecuciones de plantillas
- * recurrentes vigentes que aún no se cobraron.
- *
- * La ventana puede cruzar de mes (lo típico: arriendo o suscripción que vence el día 1), así que
- * se miran los períodos de hoy y del último día de la ventana.
- */
 export async function collectDueItems(
   deps: NotifyDueDeps,
   userId: string,
@@ -48,11 +39,9 @@ export async function collectDueItems(
 
   const items: DueItem[] = []
 
-  // Cuotas: `dueUnsettledItems` filtra por mes calendario; aquí la ventana manda, así que se
-  // filtra por fecha directamente sobre los ítems no saldados.
   const plans = await deps.installments.listByUser(userId)
   for (const plan of plans) {
-    if (plan.projected) continue // es una simulación, no una deuda por pagar
+    if (plan.projected) continue
     for (const item of plan.items) {
       if (isSettled(item) || !inWindow(item.dueDate)) continue
       items.push({
@@ -65,12 +54,9 @@ export async function collectDueItems(
     }
   }
 
-  // Recurrentes ya cobradas: el período exacto tiene su movimiento confirmed. Por período y no
-  // por la fecha del movimiento: un cargo vinculado a mano puede tener fecha de otro mes.
   const templates = await deps.recurring.listActiveByUser(userId)
 
   for (const t of templates) {
-    // Períodos que la ventana toca: el de hoy y el de su último día (pueden ser el mismo).
     const keys = [periodKeyFor(t, now), periodKeyFor(t, end)]
     for (const key of [...new Set(keys)]) {
       const dueDate = executionDateFor(t, key)
@@ -93,7 +79,6 @@ export async function collectDueItems(
   return items
 }
 
-/** Recordatorio diario de vencimientos. Devuelve a cuántos dispositivos llegó (0 = nada que avisar). */
 export async function notifyDueSoon(
   deps: NotifyDueDeps,
   userId: string,

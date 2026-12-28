@@ -1,5 +1,3 @@
-// Camino de seguridad → lleva check. Corre con:
-//   node --test arch/v1/infrastructure/auth/dev-any-password.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { devAnyPasswordEnabled } from "./dev-any-password.ts"

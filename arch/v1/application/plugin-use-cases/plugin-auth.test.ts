@@ -1,5 +1,3 @@
-// Política pura: el adapter ya comprobó la firma JWT. Sin Next, red ni base de datos.
-// Los recorridos del Canvas requieren QA humano; aquí se prueba política y contrato.
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { PluginConnectionStore } from "../../domain/plugin/plugin-auth.domain.ts"
@@ -39,7 +37,6 @@ function authenticationError(error: unknown) {
   assert.ok(error instanceof Error)
   assert.equal(error.name, "PluginAuthenticationError")
   assert.equal(Reflect.get(error, "status"), 401)
-  // El cuerpo de error no debe reflejar claims, emails o tokens de la solicitud.
   for (const secret of ["dato-secreto", "ajeno@example.cl", "Bearer secreto"]) {
     assert.equal(error.message.includes(secret), false)
   }
@@ -171,7 +168,6 @@ test("Dada mi conexión válida, cuando el asistente actúa aunque el mensaje o 
 })
 
 test("Dada la solicitud de conexión, cuando autorizo o cancelo, entonces se envía esa decisión explícita junto con la solicitud OAuth original obligatoria.", () => {
-  // El esquema conserva la query; su firma y la decisión se aplican en el provider OAuth.
   const oauthQuery = "client_id=cliente-a&scope=openid%20finance%3Aread&sig=firma-de-prueba"
   for (const accept of [true, false]) {
     assert.deepEqual(pluginConsentSchema.parse({ accept, oauth_query: oauthQuery }), {

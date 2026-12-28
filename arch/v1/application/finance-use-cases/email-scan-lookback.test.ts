@@ -1,5 +1,3 @@
-// Primer escaneo del correo al conectar un banco: mira los últimos 3 meses (WDC-181).
-// Corre con: node --test arch/v1/application/finance-use-cases/email-scan-lookback.test.ts
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type {
@@ -43,13 +41,12 @@ const link: EmailBankLinkWithMailbox = {
   label: null,
   bankId: null,
   status: "pending_setup",
-  createdAt: new Date("2026-07-14T12:00:00Z"), // se conecta el 14 de julio
+  createdAt: new Date("2026-07-14T12:00:00Z"),
   skippedCount: 0,
   lastBalanceReconciledAt: null,
   mailbox,
 }
 
-// Buzón falso que filtra por rango y remitente como Graph.
 function scan(messages: BankEmailMessage[]) {
   const requested: Date[] = []
   const inRange = (m: BankEmailMessage, since: Date, until: Date, senders: string[]) =>
@@ -93,11 +90,11 @@ function scan(messages: BankEmailMessage[]) {
 test("la primera importación al conectar un banco trae los avisos de los últimos 3 meses: desde el 1 de abril si se conecta el 14 de julio", async () => {
   assert.equal(SCAN_LOOKBACK_MONTHS, 3)
   const s = scan([
-    message("fuera", "2026-03-31T23:59:59Z"), // justo antes del límite: no entra
-    message("borde", "2026-04-01T00:00:00Z"), // en el límite: entra
+    message("fuera", "2026-03-31T23:59:59Z"),
+    message("borde", "2026-04-01T00:00:00Z"),
     message("junio", "2026-06-10T15:00:00Z"),
     message("julio", "2026-07-14T10:00:00Z"),
-    message("despues", "2026-07-14T13:00:00Z"), // después de conectar: no es de la carga inicial
+    message("despues", "2026-07-14T13:00:00Z"),
   ])
   const result = await s.run()
   assert.equal(result.since, "2026-04-01T00:00:00.000Z")
@@ -107,13 +104,11 @@ test("la primera importación al conectar un banco trae los avisos de los últim
 })
 
 test("un banco poco usado: si los 3 meses no traen movimientos, la ventana baja al mes del último aviso, hasta 6 meses antes de conectar", async () => {
-  // Último cargo hace 4 meses (15 de marzo, conectando el 14 de julio): igual ofrece qué confirmar.
   const marzo = await scan([message("marzo", "2026-03-15T12:00:00Z")]).run()
   assert.equal(marzo.since, "2026-03-01T00:00:00.000Z")
   assert.equal(marzo.totalMessages, 1)
   assert.equal(marzo.candidates.length, 1)
 
-  // Borde: más viejo que 6 meses (antes del 1 de enero) no se va a buscar; queda la ventana de 3 meses, vacía.
   const viejo = await scan([message("diciembre", "2025-12-20T12:00:00Z")]).run()
   assert.equal(viejo.since, "2026-04-01T00:00:00.000Z")
   assert.equal(viejo.totalMessages, 0)

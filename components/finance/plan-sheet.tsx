@@ -35,12 +35,6 @@ import { IncomeProgress, SourceStatus } from "./income-sources/income-progress"
 import { IncomeSourceModal } from "./income-sources/income-source-modal"
 import { listIncomeSources, type IncomeSourceDTO } from "./income-sources/http"
 
-/**
- * Plan del mes: de dónde viene la plata (ingresos) y cuánta se puede gastar (presupuesto).
- * Vive en una superficie propia porque son DECISIONES que se toman de vez en cuando, mientras que
- * el dashboard responde la pregunta diaria ("¿cuánto me queda?"). El resumen de arriba es el
- * resultado de lo que se configura acá.
- */
 export function PlanSheet({
   children,
   closed,
@@ -72,17 +66,15 @@ export function PlanSheet({
   onOpenChange: (o: boolean) => void
   period: { year: number; month: number; mode: PeriodMode }
   cycleRange?: { start: string; end: string }
-  mode: PeriodMode // modo guardado del período: mes calendario o ciclo de la tarjeta
+  mode: PeriodMode
   closing?: { date: string; estimated: boolean; estimate?: string }
   globalLimit: number | null
-  globalLimitFollowsIncome: boolean // el tope sigue solo al ingreso del plan (no fijado a mano)
+  globalLimitFollowsIncome: boolean
   incomeCategories: CategoryDTO[]
   expenseCategories: CategoryDTO[]
   activeIncomeTotal: number
   incomeProgress?: BudgetViewDTO["incomeProgress"]
-  // Movimientos del período: separan de cada categoría lo que ya cuenta bajo un programado.
   transactions: TransactionDTO[]
-  // Gastos realizados que superaron los ingresos del período anterior, resueltos en el servidor.
   previousMonthDebt: number
   onEditBudget: () => void
   onOpenIncomeCategory: (category: CategoryDTO) => void
@@ -109,18 +101,9 @@ export function PlanSheet({
   const changed = expenseCategories.filter((c) => draftOf(c) !== c.limit)
   const assigned = expenseCategories.reduce((sum, c) => sum + draftOf(c), 0)
   const left = globalLimit === null ? null : globalLimit - assigned
-  // El total a repartir y la decisión de ofrecerlo viven en `lib/plan-total.ts`: son el mismo
-  // número visto tres veces (lo que se muestra, lo que habilita el botón y lo que se POSTea), y
-  // acá dentro no habría cómo fijarlos con tests.
-  // (Con `globalLimit === null` la deuda es 0 por construcción: el límite global hereda por
-  // carry-forward, así que un mes sin límite implica que tampoco lo hubo antes.)
   const toAllocate = planTotal(activeIncomeTotal, previousMonthDebt)
-  // Un tope que sigue al ingreso se recalcula solo; uno fijado a mano ofrece volver a seguirlo
-  // (`followIncome`), aunque ya calce con el total.
   const suggest = shouldSuggest(toAllocate, globalLimit, globalLimitFollowsIncome)
   const income = useIncomeSources(open, period, transactions)
-  // Abonos que el plan ya cuenta bajo un programado: «Otros ingresos» muestra el resto de cada
-  // categoría, así Programados + Otros = Total. `c.used` viene en CLP (USD convertido).
   const counted = new Set(income.sources.flatMap((s) => s.period.credits.map((c) => c.id)))
   const countedByCategory = new Map<string, number>()
   for (const t of transactions)
@@ -204,8 +187,6 @@ export function PlanSheet({
     }
   }
 
-  // El rango del período va junto a «Período», no en el título: el título queda corto como en
-  // los demás modales y el rango se lee donde se decide.
   const rangeLabel = cycleRange
     ? `${shortDate(cycleRange.start)} – ${shortDate(cycleRange.end)}`
     : monthName(period.month)
@@ -508,7 +489,6 @@ export function PlanSheet({
   )
 }
 
-// Al vincular un abono pueden cambiar los programados sin que cambie el total del plan.
 function useIncomeSources(
   open: boolean,
   period: { year: number; month: number },
@@ -518,7 +498,6 @@ function useIncomeSources(
   const [error, setError] = useState<string | null>(null)
   const [version, setVersion] = useState(0)
   const { year, month } = period
-  // Efecto genuino: leer de la API mientras la hoja está abierta.
   useEffect(() => {
     if (!open) return
     const controller = new AbortController()

@@ -8,10 +8,7 @@ import { financeResponseError } from "../finance/finance-form-field"
 import { ApiError } from "../finance/onboarding/http"
 import { updateIntegrations } from "../finance/integrations/http"
 
-// Llamadas de la instalación inicial (/setup) contra el contrato (lib/integration-settings-schemas.ts).
-// Un error lanza con el mensaje de la API ({ error }) y su status.
 
-// Ya hay cuentas: GET /api/setup da 404 y la pantalla muestra «Esta instalación ya está lista».
 const INSTALLED: SetupStatus = {
   needed: false,
   verified: false,
@@ -32,7 +29,6 @@ export async function getSetupStatus(): Promise<SetupStatus> {
   return setupStatus.parse(await res.json())
 }
 
-// Valida el código (204 + cookie httpOnly) y vuelve a pedir el estado, que ya trae las claves.
 export async function verifySetupCode(code: string): Promise<SetupStatus> {
   const res = await fetch("/api/setup/verify", {
     method: "POST",

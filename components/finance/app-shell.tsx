@@ -39,8 +39,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 
-// Solo rutas que existen. Presupuestos vive como sección del dashboard y Cuotas como sección de
-// Recurrentes; cuando sean páginas propias, se agregan aquí.
 export type NavKey = "inicio" | "recurrentes" | "movimientos" | "configuracion"
 
 const NAV: {
@@ -65,9 +63,6 @@ const NAV: {
   { key: "configuracion", label: "Ajustes", Icon: Settings, href: "/settings" },
 ]
 
-// Ancho relativo de cada pestaña: las etiquetas largas («Recurrentes», «Movimientos») reciben más
-// que las cortas, así a 375 px entran completas a 12 px sin cortarse. Bajo 375 px «Movimientos» pasa
-// a «Movim.» (`short`), nunca a «…».
 const TAB: Partial<Record<NavKey, { weight: number; short?: string }>> = {
   inicio: { weight: 0.8 },
   recurrentes: { weight: 1.2 },
@@ -86,17 +81,12 @@ function navKeyOf(pathname: string): NavKey | undefined {
   )?.key
 }
 
-// Huecos de la barra persistente donde cada vista deja sus acciones (el MonthNav): uno en la
-// topbar de escritorio y otro en la fila superior móvil. La vista los llena con un portal, así la
-// barra no se monta ni se desmonta al navegar.
 type Slots = { desktop: HTMLElement | null; mobile: HTMLElement | null }
 const SlotsContext = React.createContext<Slots | null>(null)
 
-// Abre la hoja del perfil, que vive una vez en el AppFrame. Fuera del marco (mocks) no hay hoja.
 const OpenProfileContext = React.createContext<(() => void) | null>(null)
 export const useOpenProfile = () => React.useContext(OpenProfileContext)
 
-// Escribiendo en un campo o con un diálogo abierto, las teclas son de ese campo o diálogo.
 function shortcutBlocked(e: KeyboardEvent) {
   const target = e.target as HTMLElement | null
   return (
@@ -109,12 +99,11 @@ type User = {
   name: string
   initial: string
   email?: string
-  deletionDate?: string | null // ISO; hay una solicitud de borrado pendiente
+  deletionDate?: string | null
 }
 
 const SEARCH_HREF = "/movements?buscar=1"
 
-// porqué: iOS solo abre el teclado si el foco ocurre en el mismo toque; este campo lo sostiene hasta que llega Movimientos.
 function holdKeyboard() {
   const bridge = document.createElement("input")
   bridge.setAttribute("aria-hidden", "true")
@@ -146,18 +135,15 @@ export function AppFrame({
   children,
 }: {
   user: User
-  // Período en curso según el modo; con él el marco llena la fila de las vistas sin selector de mes.
   currentPeriod: {
     year: number
     month: number
     cycleRange?: { start: string; end: string }
   }
-  policyNotice?: boolean // cambió la política de privacidad y esta persona aún no cierra el aviso
+  policyNotice?: boolean
   children: React.ReactNode
 }) {
   const router = useRouter()
-  // Los huecos se guardan desde su ref callback (no desde un efecto): al tenerlos, las vistas
-  // montan sus portales en el render siguiente.
   const [desktopSlot, setDesktopSlot] = React.useState<HTMLElement | null>(null)
   const [mobileSlot, setMobileSlot] = React.useState<HTMLElement | null>(null)
   const slots = React.useMemo(
@@ -169,12 +155,11 @@ export function AppFrame({
 
   async function signOut() {
     await releasePush()
-    // Mismo cierre que Ajustes: el rechazo del servidor llega en `error`, no como excepción.
     const { error } = await authClient
       .signOut()
       .catch(() => ({ error: true }))
     if (error) {
-      void claimPush() // sigue dentro: recupera sus avisos
+      void claimPush()
       return toast.error("No se pudo cerrar la sesión. Inténtalo de nuevo.")
     }
     router.push("/login")
@@ -230,14 +215,6 @@ export function AppFrame({
   )
 }
 
-// Deja en <html> hacia dónde va la próxima navegación (`data-nav-dir`, que lee la view transition
-// de AppShell en globals.css), antes de que llegue la página: en el clic de cualquier enlace interno
-// que cambia de ruta (captura, antes de su onClick: Link y la barra inferior siempre hacen
-// preventDefault y navegan ellos, así que defaultPrevented no sirve para saber si hubo navegación) y
-// en el atrás/adelante del navegador. Una pila corta de lo visitado hace que el atrás deshaga el
-// último movimiento en sentido contrario («Ver todos ›» entra desde la derecha; volver, desde la
-// izquierda). Un enlace puede forzar la suya con `data-nav`. La marca se borra cuando la ruta ya
-// cambió y la transición terminó, así un router.push posterior sin enlace no hereda una vieja.
 function useNavDirection() {
   const pathname = usePathname()
   const markId = React.useRef(0)
@@ -254,8 +231,6 @@ function useNavDirection() {
       clearTimeout(stale)
       if (!dir) return void delete root.dataset.navDir
       root.dataset.navDir = dir
-      // ponytail: si la navegación nunca llega (cancelada), la marca caduca sola; una página que
-      // tarde más que esto en llegar entra sin desplazamiento.
       stale = setTimeout(() => {
         if (markId.current === id) delete root.dataset.navDir
       }, 5000)
@@ -270,7 +245,7 @@ function useNavDirection() {
       if (!(a instanceof HTMLAnchorElement) || a.origin !== location.origin) return
       if ((a.target && a.target !== "_self") || a.hasAttribute("download")) return
       const from = location.pathname
-      if (a.pathname === from) return // misma ruta (query, #hash): no hay desplazamiento
+      if (a.pathname === from) return
       const forced = a.dataset.nav as NavDirection | undefined
       const dir = forced ?? navDirection(from, a.pathname, tabs)
       mark(dir)
@@ -298,9 +273,6 @@ function useNavDirection() {
     }
   }, [])
 
-  // Llegó la ruta nueva: la transición ya arrancó con la marca. Se borra al terminar el
-  // deslizamiento y su margen; borrarla antes cortaría la animación, que lee
-  // `data-nav-dir` mientras corre. Si otra navegación marcó entretanto, se respeta la suya.
   React.useEffect(() => {
     const root = document.documentElement
     if (!root.dataset.navDir) return
@@ -312,21 +284,16 @@ function useNavDirection() {
   }, [pathname])
 }
 
-// Dentro del AppFrame solo cuentan `actions` y `children`; lo demás es para los mocks de /design,
-// que dibujan el marco completo.
 type AppShellProps = {
   user?: User
   active?: NavKey
   onNavigate?: (key: NavKey) => void
   onSignOut?: () => void
   title?: string
-  actions?: React.ReactNode // barra superior: el selector de mes u otros
+  actions?: React.ReactNode
   children: React.ReactNode
 }
 
-// Lo que cada vista declara de su marco. Dentro del AppFrame solo aporta sus acciones, por portal a
-// los huecos de la barra persistente; usuario, título y cierre de sesión los pone el marco (el
-// título sale de la ruta). Sin marco (mocks de /design) dibuja el marco completo.
 export function AppShell({ actions, children, ...props }: AppShellProps) {
   const slots = React.useContext(SlotsContext)
   if (!slots)
@@ -337,8 +304,6 @@ export function AppShell({ actions, children, ...props }: AppShellProps) {
     )
   return (
     <>
-      {/* Cambio de pantalla: el contenido de la vista que sale y el de la que entra se deslizan
-          (clase `nav`, globals.css); dentro de la misma ruta (mes, `?tx=`, refresh) no anima. */}
       <React.ViewTransition enter="nav" exit="nav" default="none">
         {children}
       </React.ViewTransition>
@@ -348,7 +313,6 @@ export function AppShell({ actions, children, ...props }: AppShellProps) {
   )
 }
 
-// La cabecera persiste entre rutas y comparte el selector de período en ambos tamaños.
 function Chrome({
   user,
   active,
@@ -364,7 +328,7 @@ function Chrome({
   children,
 }: Omit<AppShellProps, "actions"> & {
   actions?: React.ReactNode
-  idle?: React.ReactNode // el MonthNav deshabilitado: ocupa el hueco cuando la vista no trae acciones
+  idle?: React.ReactNode
   search?: boolean
   onProfile?: () => void
   desktopSlotRef?: (el: HTMLElement | null) => void
@@ -514,9 +478,6 @@ function BottomNav({
 }) {
   const pathname = usePathname()
   const router = useRouter()
-  // Toque optimista: la pestaña tocada se marca al instante, sin esperar a que llegue la página.
-  // Dura lo que dura la navegación (su transición); al terminar —llegó, falló o se volvió atrás—
-  // manda el pathname.
   const [optimisticKey, setOptimisticKey] = React.useOptimistic(
     navKeyOf(pathname)
   )
@@ -543,7 +504,6 @@ function BottomNav({
                 window.scrollTo({ top: 0 })
                 return
               }
-              // Ctrl/⌘/Shift/Alt-clic sigue siendo del navegador (pestaña nueva, descargar).
               if (
                 e.button !== 0 ||
                 e.metaKey ||
@@ -586,8 +546,6 @@ function UserMenu({
   onSignOut?: () => void
   onProfile?: () => void
 }) {
-  // «Perfil» abre la hoja recién cuando el menú terminó de cerrarse y Radix devolvió el foco a su
-  // botón: así la hoja lo guarda como opener y, al cerrarla, el foco vuelve ahí y no a <body>.
   const pendingProfile = React.useRef(false)
 
   function openPendingProfile() {
@@ -641,7 +599,6 @@ function UserMenu({
             Perfil
           </DropdownMenuItem>
         )}
-        {/* Solo aparece si hay vía de instalación y la app no corre ya instalada */}
         <InstallAppItem />
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onSelect={() => onSignOut?.()}>

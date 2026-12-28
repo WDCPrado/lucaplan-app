@@ -1,7 +1,3 @@
-// Cambiar claves de integración (solo ADMIN). Solo las que vienen en la entrada; null borra. Una
-// clave que viene del entorno no se toca (409) y en ese caso no se escribe nada del envío. Tampoco
-// se guarda un secreto fuera de local sin BANCOCHILE_ENC_KEY en el entorno (409, nada del envío).
-// El log dice cuál y quién, nunca el valor.
 import {
   INTEGRATION_KEYS,
   updateIntegrationsInput,
@@ -28,7 +24,6 @@ export async function updateIntegrations(
   return applyIntegrationChanges(deps, userId, input)
 }
 
-/** El cambio sin el permiso, para quien ya autorizó (el asistente de /setup). `who` va al log. */
 export async function applyIntegrationChanges(
   deps: IntegrationDeps,
   who: string,
@@ -47,8 +42,6 @@ export async function applyIntegrationChanges(
   )
     throw new IntegrationEncKeyMissingError()
   try {
-    // ponytail: una escritura por clave, sin transacción; si la base cae a la mitad quedan las
-    // primeras guardadas y reintentar el envío completa el resto.
     for (const [key, value] of changes) {
       if (value === null) await deps.settings.remove(key)
       else await deps.settings.save(key, INTEGRATION_KEYS[key].secret ? deps.cipher.encrypt(value) : value)

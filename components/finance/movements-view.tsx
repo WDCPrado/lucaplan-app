@@ -37,10 +37,6 @@ import type {
 
 const NO_USAGE: CategoryDTO[] = []
 
-// Pantalla Movimientos: la cartola del mes (o ciclo) paginada por el servidor. Arriba (o a la
-// derecha en escritorio ancho) lo gastado del período, el campo que filtra la lista y sus filtros;
-// en el celular, el tipo a la vista y el resto tras «Filtros (n)». Los filtros viven en la URL: el
-// servidor lee la página con ellos, y recargar o compartir el enlace muestra lo mismo.
 export function MovementsView({
   period,
   current,
@@ -58,11 +54,10 @@ export function MovementsView({
   allMonths?: boolean
   period: { year: number; month: number }
   current: { year: number; month: number }
-  // Rango del ciclo en modo tarjeta: la etiqueta del selector dice «Ciclo …» como en el Inicio.
   cycleRange?: { start: string; end: string }
   result: TransactionPage
-  pending: TransactionDTO[] // lo por cobrar del período; vacío con filtros o pasada la primera página
-  spent: number // gastado y recibido del período completo, sin los filtros
+  pending: TransactionDTO[]
+  spent: number
   received: number
   accounts: AccountDTO[]
   categories: CategoryDTO[]
@@ -82,13 +77,8 @@ export function MovementsView({
   const searchParams = useSearchParams()
   const [detailTx, setDetailTx] = useState<TransactionDTO | null>(null)
   const [filtersOpen, setFiltersOpen] = useState(false)
-  // Mientras el servidor trae la lista filtrada, la actual se atenúa (sin esqueleto que salte).
   const [loading, startLoading] = useTransition()
 
-  // Estado local del panel (el input responde al tiro); la URL se actualiza después. Se inicializa
-  // una vez desde la URL.
-  // ponytail: atrás/adelante del navegador no resincroniza el panel; si molesta, remontarlo por
-  // `bfcacheId` del router.
   const [values, setValues] = useState<FilterValues>(() => {
     const from = fromYmd(filters.from)
     return {
@@ -106,8 +96,6 @@ export function MovementsView({
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
 
-  // Cambiar un filtro reescribe la URL y vuelve a la página 1. El texto y el slider esperan 300ms
-  // a que se deje de escribir o arrastrar; el resto va de inmediato.
   function changeFilters(next: FilterValues) {
     const typing =
       next.q !== values.q ||
@@ -131,7 +119,6 @@ export function MovementsView({
     )
   }
 
-  // El mes manda sobre las fechas elegidas: al cambiarlo se sueltan, junto con la página.
   function goPeriod(year: number, month: number) {
     const params = new URLSearchParams(searchParams.toString())
     params.set("year", String(year))
@@ -156,7 +143,6 @@ export function MovementsView({
     amountBounds,
   }
 
-  // Agrupa por día (vienen más reciente primero).
   const groups: { key: string; header: string; txs: TransactionDTO[] }[] = []
   for (const tx of result.items) {
     const key = tx.date.slice(0, 10)
@@ -171,8 +157,6 @@ export function MovementsView({
   const hasFilters = [...searchParams.keys()].some((k) => !["year", "month", "page", "buscar"].includes(k))
   const searching = searchParams.has("buscar")
 
-  // Total confirmado del día. No se muestra si sería parcial: con filtros, o en el primer y el último
-  // día de una página, que pueden seguir en la vecina.
   const dayTotal = (index: number) => {
     const cutBefore = index === 0 && result.page > 1
     const cutAfter = index === groups.length - 1 && result.page < totalPages
@@ -290,7 +274,6 @@ export function MovementsView({
                 </p>
               </div>
             ) : (
-              // Agrupada por día: el día como encabezado y sus filas debajo.
               <div className="flex flex-col gap-6">
                 {groups.map((g, i) => (
                   <MovementGroup
@@ -347,7 +330,6 @@ export function MovementsView({
         <div className="flex flex-col gap-4">
           <FilterControls {...filterProps} hideDirection />
         </div>
-        {/* Los filtros se aplican al tocarlos: sin check. La salida visible es la X de la hoja. */}
       </ResponsiveModal>
 
       <TransactionModal
@@ -361,7 +343,6 @@ export function MovementsView({
   )
 }
 
-// Un día (o lo por cobrar): su nombre, su total y sus filas.
 function MovementGroup({
   title,
   total,
@@ -401,7 +382,6 @@ function MovementGroup({
   )
 }
 
-// Botón de paginación: un link mientras haya a dónde ir; deshabilitado en el borde.
 function PageButton({
   href,
   children,

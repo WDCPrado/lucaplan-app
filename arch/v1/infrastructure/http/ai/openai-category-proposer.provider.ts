@@ -1,7 +1,3 @@
-// Propone el set de categorías del onboarding con OpenAI (Chat Completions, Structured Outputs).
-// Implementa el port `CategoryProposer`: devuelve el JSON crudo y el use-case lo valida; ante
-// cualquier fallo (red, timeout, status, JSON inválido) lanza y el use-case cae al set precreado.
-// La descripción del día a día viaja en el request y no se guarda en ninguna parte.
 import {
   CATEGORY_COLOR_VALUES,
   CATEGORY_ICON_NAMES,

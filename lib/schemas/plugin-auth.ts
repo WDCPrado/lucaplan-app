@@ -9,7 +9,6 @@ export const pluginOAuthScopeSchema = z.enum([
   "bank_notices:read",
 ])
 
-// oauth_query conserva la firma generada por Better Auth; el servidor la valida.
 export const pluginConsentSchema = z.strictObject({
   accept: z.boolean(),
   scope: z.string().max(200).optional(),

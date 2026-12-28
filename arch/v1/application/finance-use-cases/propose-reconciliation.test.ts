@@ -1,5 +1,3 @@
-// WDC-183 · ronda 3: bordes de la propuesta que la previsualización rechazaba o contaba dos veces.
-// Cada caso pasa la propuesta por planBankReconciliation: lo propuesto tiene que ser aceptable.
 import test from "node:test"
 import assert from "node:assert/strict"
 import { proposeReconciliation } from "./propose-reconciliation.ts"
@@ -113,7 +111,6 @@ test("B2/B3: retención no toca internos; sí legacy sin fila en ambos sentidos;
   assert.deepEqual(retentions.map(r => r.transactionId).sort(), ["legacy-cargo", "legacy-sueldo"])
   assert.deepEqual(plan.retentions, [])
   assert.equal(planBankReconciliation(state, { ...p.reconcileInput, retentions }, NOW).retentions.length, 2)
-  // El plan rechaza anular un interno aunque venga del correo.
   assert.throws(
     () => planBankReconciliation(state, { ...p.reconcileInput, retentions: [{ transactionId: "pago-tc", evidence: "x" }] }, NOW),
     /interno/
@@ -152,7 +149,6 @@ test("B7: movimiento del día del corte sin fila ni retención va en excludedSam
   )
   assert.deepEqual(p.reconcileInput.excludedSameDayIds, ["cartola-hoy"])
   assert.deepEqual(plan.replayedIds, ["cartola-hoy"])
-  // Sin la lista, el plan sigue pidiendo la decisión.
   assert.throws(
     () => planBankReconciliation(checking([mov("cartola-hoy", "2026-11-10", "CABIFY", 7000, { origin: "statement" })]), { ...p.reconcileInput, excludedSameDayIds: [] }, NOW),
     /día del corte/
@@ -238,7 +234,6 @@ test("B10 en el día del corte: el cargo con reembolso que no se ofrece no bloqu
   assert.deepEqual(p.reconcileInput.includedSameDayIds, ["con-reembolso"])
   assert.equal(p.reconcileInput.excludedSameDayIds, undefined)
   assert.deepEqual(plan.replayedIds, [])
-  // Y si la persona elige el alta, el plan también la acepta.
   assert.doesNotThrow(() =>
     planBankReconciliation(state, { ...p.reconcileInput, additions: [p.ambiguous[0].addition!] }, NOW)
   )
@@ -252,7 +247,6 @@ test("reverso: no anula un cargo interno ni uno que otra fila deja para decidir"
       mov("dudoso-2", "2026-11-04", "PEDIDOSYA", 12_000),
     ]),
     checkingDoc([
-      // Misma fecha y comercio, otro importe: los dos cargos quedan como candidatos de esta fila.
       row("2026-11-04", "PEDIDOSYA", 13_000),
       row("2026-11-06", "PEDIDOSYA", 12_000, { direction: "credit", kind: "reversal" }),
     ])
@@ -277,7 +271,6 @@ test("corriente: dos movimientos del día del corte sin aviso del banco que el d
   )
   assert.deepEqual(p.reconcileInput.excludedSameDayIds, ["a", "b"])
   assert.deepEqual(plan.replayedIds, ["a", "b"])
-  // 400.000 de caja menos los dos posteriores al corte.
   assert.equal(plan.projectedBuckets.find((b) => b.kind === "cash")!.available, 388_000)
 })
 

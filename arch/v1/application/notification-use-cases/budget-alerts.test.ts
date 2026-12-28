@@ -1,4 +1,3 @@
-// Corre con: node --test arch/v1/application/notification-use-cases/budget-alerts.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import {
@@ -13,7 +12,6 @@ import {
   saveBudgetAlert,
 } from "./budget-alert-use-cases.ts"
 
-// Repo en memoria que replica el invariante de la BD: `percent` único.
 function makeRepo(initial: BudgetAlert[] = []) {
   let rows = [...initial]
   let seq = initial.length
@@ -53,10 +51,8 @@ test("crear y mover umbrales", async () => {
   const { deps, rows } = makeRepo([{ id: "a1", percent: 80 }])
   const nuevo = await saveBudgetAlert(deps, "ana", { percent: 50 })
   assert.equal(nuevo.percent, 50)
-  // Mover uno existente no crea otro.
   await saveBudgetAlert(deps, "ana", { id: "a1", percent: 90 })
   assert.deepEqual(rows().map((r) => r.percent).sort((a, b) => a - b), [50, 90])
-  // Decimales se redondean: medio punto porcentual no cambia ninguna decisión.
   const redondeado = await saveBudgetAlert(deps, "ana", { percent: 70.4 })
   assert.equal(redondeado.percent, 70)
 })
@@ -70,24 +66,21 @@ test("rechaza duplicados y porcentajes fuera de rango", async () => {
     () => saveBudgetAlert(deps, "ana", { percent: 80 }),
     DuplicateBudgetAlertError
   )
-  // Mover uno sobre otro existente también es duplicado...
   await assert.rejects(
     () => saveBudgetAlert(deps, "ana", { id: "a1", percent: 100 }),
     DuplicateBudgetAlertError
   )
-  // ...pero guardar un umbral en su propio valor no lo es.
   await saveBudgetAlert(deps, "ana", { id: "a1", percent: 80 })
 
   await assert.rejects(
     () => saveBudgetAlert(deps, "ana", { percent: 0 }),
     InvalidBudgetAlertError
   )
-  // El techo es 100: sobre eso el aviso ya reporta el % real alcanzado.
   await assert.rejects(
     () => saveBudgetAlert(deps, "ana", { percent: 120 }),
     InvalidBudgetAlertError
   )
-  assert.equal(rows().length, 2) // ningún rechazo dejó basura
+  assert.equal(rows().length, 2)
 })
 
 test("eliminar un umbral lo saca de la lista", async () => {

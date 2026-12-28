@@ -1,5 +1,3 @@
-// Adapter Prisma de la anticipación del recordatorio de vencimientos: clave `due_days` de los
-// ajustes de cada persona; un valor corrupto se trata como "sin configurar".
 import type { DueReminderRepository } from "../../../domain/notifications/due-reminder.domain.ts"
 import { userSettingRepository } from "./user-settings.infrastructure.ts"
 

@@ -32,8 +32,6 @@ const RANGE_FMT = new Intl.DateTimeFormat("es-CL", {
 
 export const SEARCH_INPUT_ID = "movements-q"
 
-// Campo de filtro del sistema: etiqueta arriba (callout, tinta 2) y el control debajo a ancho
-// completo, a la altura de control (--ctl).
 const LABEL = "text-callout font-semibold text-ink-2"
 const CONTROL = "w-full min-w-0"
 
@@ -47,8 +45,8 @@ export const DIRS: { value: "all" | "debit" | "credit"; label: string }[] = [
 export type FilterValues = {
   q: string
   direction: Dir
-  categoryId: string // "all" = sin filtro
-  bank: string // "all" = sin filtro
+  categoryId: string
+  bank: string
   range: DateRange | undefined
   amount: [number, number]
 }
@@ -64,9 +62,6 @@ export function emptyFilters(bounds: AmountBoundsDTO): FilterValues {
   }
 }
 
-// Los filtros como query params del buscador (los mismos nombres que lee /api/transactions/search
-// y la página /movements). Los topes de monto solo van si el usuario acotó el slider: intacto no
-// constriñe.
 export function filtersToParams(
   v: FilterValues,
   bounds: AmountBoundsDTO
@@ -93,7 +88,6 @@ type FilterProps = {
   amountBounds: AmountBoundsDTO
 }
 
-// Cuántos filtros (fuera del texto) están puestos: el «Filtros (n)» de Movimientos en móvil.
 export function activeFilterCount(v: FilterValues, bounds: AmountBoundsDTO) {
   const amountNarrowed =
     bounds.max > bounds.min &&
@@ -143,17 +137,14 @@ export function FilterControls({
   amountBounds,
   hideDirection = false,
 }: FilterProps & {
-  /** Movimientos ya muestra el tipo junto al buscador. */
   hideDirection?: boolean
 }) {
   const { q, direction, categoryId, bank, range, amount } = value
   const id = useId()
-  // Un mes en el teléfono (dos no caben a 360 px); dos en escritorio.
   const isMobile = useIsMobile()
   const [datesOpen, setDatesOpen] = useState(false)
   const set = (patch: Partial<FilterValues>) => onChange({ ...value, ...patch })
 
-  // Slider de monto: solo si hay rango real (>1 monto distinto). El paso reparte el rango en ~100.
   const showAmount = amountBounds.max > amountBounds.min
   const amountStep = Math.max(
     1,
@@ -162,7 +153,6 @@ export function FilterControls({
   const amountNarrowed =
     showAmount && (amount[0] > amountBounds.min || amount[1] < amountBounds.max)
 
-  // Bancos únicos (deduplicados por nombre): si hay 2 "Banco de Chile", una sola opción.
   const banks = [...new Set(accounts.map((a) => a.bankName).filter(Boolean))]
 
   const hasFilters =
@@ -185,7 +175,6 @@ export function FilterControls({
         />
       )}
 
-      {/* Categoría y banco lado a lado cuando caben (hoja del teléfono); apilados en el panel angosto. */}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-x-3 gap-y-4">
         <div className="flex min-w-0 flex-col gap-2">
           <label htmlFor={`${id}-cat`} className={LABEL}>
@@ -229,8 +218,6 @@ export function FilterControls({
         </div>
       </div>
 
-      {/* Rango de fechas: popover en escritorio (dos meses, con scroll si no caben) y hoja con un
-          mes en el teléfono. */}
       <div className="flex flex-col gap-2">
         <span id={`${id}-dates`} className={LABEL}>
           Fechas
@@ -270,7 +257,6 @@ export function FilterControls({
         </ResponsivePopover>
       </div>
 
-      {/* Rango de monto */}
       {showAmount && (
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -279,7 +265,6 @@ export function FilterControls({
               {formatCLP(amount[0])} – {formatCLP(amount[1])}
             </span>
           </div>
-          {/* Margen lateral para la sombra de la perilla: sin él, los extremos tocan el borde. */}
           <div className="px-2">
             <Slider
               min={amountBounds.min}

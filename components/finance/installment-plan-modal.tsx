@@ -38,10 +38,6 @@ import { InstallmentLinkPicker } from "./installment-link-picker"
 import { InstallmentBar } from "./blocks"
 import type { InstallmentPlanDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
 
-// Edición en línea de una cuota: monto y vencimiento. Reemplaza la fila en vez de abrir otro
-// modal — es un ajuste menor, no vale apilar superficies. En `card` el total del plan no se
-// negocia: `max` acota el monto (lo demás debe alcanzar para las pendientes) y al guardar las
-// pendientes se recalculan; null = sin tope (loan, donde el cronograma es estimación).
 function ItemEditor({
   item,
   max,
@@ -62,8 +58,6 @@ function ItemEditor({
   const unchanged = !changedAmount && date === item.dueDate.slice(0, 10)
   return (
     <li className="flex flex-col gap-2 px-4 py-3">
-      {/* Fecha y monto en filas propias: el texto de la fecha ("25 de diciembre de 2026") no cabe
-          junto al monto en el ancho del drawer móvil. */}
       <div className="flex items-center gap-2">
         <span className="tabular w-6 shrink-0 text-caption text-muted-foreground">
           {item.index}
@@ -126,7 +120,6 @@ function ItemEditor({
   )
 }
 
-// Solo los estados que no se leen del ícono: el check ya dice pagada y el número, pendiente.
 const STATUS_LABEL: Record<string, string> = {
   outside_app: "Pagada fuera de la app",
   billed: "Facturada, por conciliar",
@@ -138,7 +131,7 @@ function shortDate(iso: string): string {
     day: "numeric",
     month: "short",
     year: "numeric",
-    timeZone: "UTC", // @db.Date es medianoche UTC: en local (Chile) mostraría el día anterior
+    timeZone: "UTC",
   })
 }
 
@@ -198,8 +191,6 @@ export function InstallmentPlanModal({
 
   const paidTotal = plan.projected ? 0 : plan.totalAmount - plan.outstanding
 
-  // El cronograma es suficiente para generar tanto cuotas de tarjeta como de consumo.
-  // Usar su fecha conserva el mes/ciclo de la cuota al registrar pagos anteriores.
   async function payManually(item: InstallmentPlanDTO["items"][number]) {
     return patch(
       { itemId: item.id, paid: true, amount: item.amount, date: item.dueDate },
@@ -273,8 +264,6 @@ export function InstallmentPlanModal({
               const settled =
                 item.status === "paid" || item.status === "outside_app"
               if (editingId === item.id) {
-                // Tope en card: total − cuotas saldadas (no se mueven) − $1 por cada pendiente
-                // que absorbe el resto (una cuota de $0 no es una cuota). Espejo del use-case.
                 const others = plan.items.filter((i) => i.id !== item.id)
                 const settledOthers = others.filter(
                   (i) => i.status === "paid" || i.status === "outside_app"
@@ -299,18 +288,11 @@ export function InstallmentPlanModal({
                   />
                 )
               }
-              // En card una cuota ya registrada sigue siendo editable: su movimiento es un espejo
-              // del cronograma y la edición lo sincroniza. En loan el monto/fecha reales quedan
-              // registrados en el movimiento: pagada no se toca.
               const canEdit = !settled || plan.kind === "card"
-              // Deshacer una asignación equivocada; si no, la única salida sería borrar el plan.
               const canUnlink = item.status === "paid"
               const notDueYet = item.dueDate.slice(0, 10) > todayKey()
               const status = STATUS_LABEL[item.status]
               return (
-                // Fila limpia (n.º, fecha, monto) con el menú «…» a la derecha. «Generar cuota»
-                // aparece solo en la que ya se puede generar (vencida o del día): en las futuras
-                // sería un botón muerto.
                 <li key={item.id} className="flex flex-col py-1">
                   <div className="grid min-h-11 grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-3">
                     <span
@@ -335,7 +317,6 @@ export function InstallmentPlanModal({
                     <span className="min-w-0">
                       <span className="block text-body">
                         {shortDate(item.dueDate)}
-                        {/* El estado pagada/pendiente lo dice el ícono; para el lector, en texto. */}
                         {!status && (
                           <span className="sr-only">
                             {settled ? ", pagada" : ", pendiente"}
@@ -421,7 +402,6 @@ export function InstallmentPlanModal({
           </ul>
         </section>
 
-        {/* Asignar es opcional: solo se busca cuando ya hay un movimiento. */}
         {linking && (
           <InstallmentLinkPicker
             open
@@ -447,8 +427,6 @@ export function InstallmentPlanModal({
           />
         )}
 
-        {/* La compra que dio origen al plan quedó neutralizada: dejó de contar como gasto, pero se
-            conserva para poder ver cuánto cobró el banco de una vez. */}
         {plan.sourceTransactionId && (
           <p className="px-4 pb-4 text-caption text-muted-foreground">
             La compra original de{" "}

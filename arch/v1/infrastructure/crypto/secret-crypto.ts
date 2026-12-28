@@ -1,10 +1,3 @@
-// Cifrado simétrico para secretos de conexiones (hoy: refresh token OAuth del correo). AES-256-GCM
-// con llave derivada por HKDF de una llave maestra. La maestra es: BANCOCHILE_ENC_KEY del entorno
-// (>=32 chars) si está; si no, una llave ALEATORIA generada una vez y persistida local (gitignored).
-// NUNCA una constante hardcodeada. Un dump de la DB solo no basta para descifrar (la llave no vive
-// en la DB). El nombre de la env y del archivo local son históricos: cambiarlos rompería el
-// descifrado de los secretos ya guardados.
-// ponytail: uso personal; si algún día hay servidor/multiusuario, subir a un KMS/por-usuario.
 import {
   createCipheriv,
   createDecipheriv,
@@ -15,7 +8,6 @@ import {
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 
-// Propósito de derivación: cada tipo de secreto usa SU llave (dominio separado por HKDF info).
 export const EMAIL_PURPOSE = "email-connection-v1"
 
 function masterSecret(): string {
@@ -26,7 +18,6 @@ function masterSecret(): string {
       "BANCOCHILE_ENC_KEY debe tener al menos 32 caracteres de alta entropía."
     )
   }
-  // Sin llave explícita: genera una aleatoria y guárdala local (una vez). Cero setup manual.
   const file =
     process.env.BANCOCHILE_KEY_FILE ??
     path.join(process.cwd(), ".bancochile-key")
@@ -36,8 +27,6 @@ function masterSecret(): string {
   return gen
 }
 
-// Llave AES de 32 bytes derivada por HKDF (dominio separado por `purpose`, no reutiliza el secreto
-// tal cual ni comparte llave entre tipos de secreto).
 function key(purpose: string): Buffer {
   const salt = Buffer.alloc(0)
   return Buffer.from(
@@ -45,7 +34,6 @@ function key(purpose: string): Buffer {
   )
 }
 
-// Devuelve { enc, iv } en base64. `enc` = ciphertext || authTag (16 bytes).
 export function encryptSecret(
   plain: string,
   purpose: string
@@ -77,9 +65,6 @@ export function decryptSecret(
   return Buffer.concat([decipher.update(ct), decipher.final()]).toString("utf8")
 }
 
-// Verificador derivado (HMAC-SHA256, hex) para valores que deben poder RE-derivarse en vez de
-// guardarse (ej. `clientState` del webhook de Graph o la firma del estado OAuth). Mismo secreto
-// maestro, dominio separado por `purpose`.
 export function deriveVerifier(purpose: string, data: string): string {
   return createHmac("sha256", key(`${purpose}:hmac`))
     .update(data, "utf8")

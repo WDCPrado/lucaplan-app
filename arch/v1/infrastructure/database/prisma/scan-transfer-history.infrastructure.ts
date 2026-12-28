@@ -99,7 +99,6 @@ export function makeTransferHistoryStore(
             accounts: link.bank.accounts.map((a) => ({
               ...a,
               currency: a.currency as CurrencyCode,
-              // Misma referencia persistida por setup/sync: último segmento, sin máscara.
               externalRef: (a.externalId?.split(":").pop() ?? "").replace(
                 /\D/g,
                 ""
@@ -118,7 +117,6 @@ export function makeTransferHistoryStore(
       let cursor: string | undefined
       for (;;) {
         const rows = await db.transaction.findMany({
-          // Prefiltro de eligible; el caso de uso conserva sus defensas y los cortes.
           where: {
             userId,
             accountId: { in: accountIds },
@@ -230,7 +228,6 @@ export function makeTransferHistoryStore(
               }
             : {}),
         },
-        // Selección explícita: aun un helper ampliado no puede escribir texto ni alterar el cargo.
         data: {
           destinationBank: privateFields.destinationBank,
           destinationHash: privateFields.destinationHash,

@@ -13,7 +13,6 @@ import {
   type MovementForMatch,
 } from "../../domain/finance/recurring.domain.ts"
 
-/** Solo vinculamos si la fila tiene un único período posible y ese período una única fila. */
 export function linkRecurringCharges(
   state: ReconciliationState,
   accountId: string,
@@ -35,7 +34,6 @@ export function linkRecurringCharges(
       baseAmount: Money.of(t.baseAmount, t.currency),
       startDate: new Date(t.startDate),
       endDate: t.endDate ? new Date(t.endDate) : null,
-      // Si el período se pagó en otra cuenta, tampoco está libre en esta.
       occupied: new Set(
         transactions
           .filter((tx) => !pending.has(tx.id))
@@ -69,7 +67,6 @@ export function linkRecurringCharges(
       return periodsAround(t, date)
         .filter((p) => !t.occupied.has(p.periodKey))
         .map(({ periodKey }) => {
-          // Las filas ambiguas también compiten, aunque ellas mismas no se vayan a vincular.
           const key = t.id + "|" + periodKey
           counts.set(key, (counts.get(key) ?? 0) + 1)
           return {
@@ -82,7 +79,6 @@ export function linkRecurringCharges(
     })
   }
 
-  // Contar las dos listas antes de asignar: el alta no tiene prioridad sobre el aviso corregido.
   const newCharges = additions.map(candidatesFor)
   const corrected = corrections.map((c) => candidatesFor(c.after))
   function uniqueLink(options: ReturnType<typeof candidatesFor>) {

@@ -46,9 +46,6 @@ export type OwnCredit = Pick<
   sourceBank: string
 }
 
-// Se llama en la misma transacción que el alta o la revisión del débito. Un aviso
-// entrante nunca crea otra fila. Al reconectar cambia el ID local del débito,
-// pero la identidad del aviso y el banco emisor se mantienen.
 export async function creditOwnTransfer(
   db: Prisma.TransactionClient,
   userId: string,
@@ -113,8 +110,6 @@ export async function creditOwnTransfers(
   })
   if (!credits.length) return
 
-  // La cartola puede incluir el abono antes de que llegue el comprobante del
-  // origen. Una coincidencia de día e importe no autoriza una segunda alta.
   const posted = cutoffs.some(Boolean)
     ? await db.transaction.findMany({
         where: {
@@ -171,8 +166,6 @@ export async function creditOwnTransfers(
     (c) => c.effect === "project" && ids.delete(c.externalId)
   )
   if (!projectedCredits.length) return
-  // Una caja de $0 puede esconder deuda previa o un cargo que usó la línea.
-  // Sin el saldo anterior no se puede distinguir. Al lanzar se revierte todo el lote.
   if (mode === "review" && line && Number(line.used) > 0) {
     const first = projectedCredits.reduce((a, b) =>
       a.date.getTime() === b.date.getTime()

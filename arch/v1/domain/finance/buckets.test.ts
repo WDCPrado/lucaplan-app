@@ -1,5 +1,3 @@
-// Invariantes de buckets/sobregiro. Corre con:
-//   node --test arch/v1/domain/finance/buckets.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { CurrencyMismatchError, Money, type CurrencyCode } from "./money.ts"

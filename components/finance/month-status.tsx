@@ -30,7 +30,6 @@ export function PeriodSummary({
   plan: PlanInput
 }) {
   const closed = status === "closed"
-  // El período incluye hoy. El contador indica días completos hasta el cierre.
   const left = Math.max(0, daysLeft - 1)
   const closing = left === 0 ? "Cierra hoy" : `Cierra en ${left} ${left === 1 ? "día" : "días"}`
   const usedPct = globalLimit === null ? null : usagePct(plan.spent, globalLimit)
@@ -47,7 +46,6 @@ export function PeriodSummary({
   )
 }
 
-// «23 sep», del "YYYY-MM-DD" civil sin pasar por la zona horaria.
 export function shortDate(day: string): string {
   const m = monthName(Number(day.slice(5, 7)))
     .slice(0, 3)
@@ -60,11 +58,6 @@ async function apiError(res: Response | null, fallback: string) {
   return typeof data?.error === "string" ? data.error : fallback
 }
 
-/**
- * Período del plan: mes calendario o ciclo de la tarjeta. Vive en «Ajustar plan». Optimista: el
- * segmento cambia al toque y, al terminar la transición (guardado + refresco), vuelve solo a lo que
- * diga el servidor: si falló, al modo anterior, con un toast.
- */
 export function PeriodModeControl({ mode: savedMode }: { mode: PeriodMode }) {
   const router = useRouter()
   const [mode, setOptimisticMode] = useOptimistic(savedMode)
@@ -83,7 +76,6 @@ export function PeriodModeControl({ mode: savedMode }: { mode: PeriodMode }) {
         toast.error(await apiError(res, "No se pudo cambiar el modo."))
         return
       }
-      // Al mes en curso del modo nuevo: con el modo tarjeta, el 28/09 ya es octubre.
       if (window.location.search) router.push("/dashboard")
       else router.refresh()
     })
@@ -108,11 +100,6 @@ export function PeriodModeControl({ mode: savedMode }: { mode: PeriodMode }) {
   )
 }
 
-/**
- * El cierre del mes en pantalla, como fila de Ajustes en «Ajustar plan» (solo en modo tarjeta). Se
- * estima (7.º día hábil desde el fin de mes) y se corrige con un calendario limitado a los días de
- * ese mes. Con una corrección guardada, «Usar estimado» la borra.
- */
 export function ClosingPicker({
   period,
   closing,
@@ -187,11 +174,9 @@ export function ClosingPicker({
               onSelect={(day) => {
                 if (!day) return
                 const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`
-                // El mismo día no es una corrección: cerrar sin guardar.
                 if (key !== closing.date) void save(key)
                 else setOpen(false)
               }}
-              // El mes ya lo dice el título de arriba: su encabezado solo dejaba una fila vacía.
               classNames={{ nav: "hidden", month_caption: "sr-only" }}
               className="p-0"
             />

@@ -19,7 +19,6 @@ function initialDate(value: string, min?: string, max?: string) {
   return min && date < min ? min : max && date > max ? max : date
 }
 
-/** Date-only values stay date-only: no UTC conversion or shift of the banking period. */
 export function DatePicker({
   id,
   invalid,
@@ -141,7 +140,6 @@ export function DatePicker({
   )
 }
 
-/** Split rows keep date and time usable on a 360px phone. The stored local ISO string is unchanged. */
 export function DateTimePicker({
   id,
   value,

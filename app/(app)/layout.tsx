@@ -24,8 +24,6 @@ export default async function AppLayout({
   if (!session) redirect("/login")
 
   const userId = session.user.id
-  // El período en curso, como lo calcula el Inicio: el marco lo muestra en el MonthNav deshabilitado
-  // de las vistas sin selector de mes.
   const { mode, overrides, holidays } = await getBudgetPeriod(financeDeps, userId)
   const now = periodOfDay(todayKey(), mode, overrides, holidays)
   const [{ settings, stored }, deletion, policyNotice] =
@@ -38,10 +36,6 @@ export default async function AppLayout({
   const label = session.user.name || session.user.email || "Usuario"
   return (
     <AppearanceProvider initial={settings} stored={stored}>
-      {/* Tema y preferencias heredadas del usuario sobre <html> antes de pintar la app (ver lib/appearance.ts).
-          Corre en la carga del documento; en una navegación del cliente React no ejecuta scripts
-          (queda inerte, y en desarrollo React lo avisa en consola) y ahí los aplica
-          AppearanceProvider antes de pintar. */}
       <script
         dangerouslySetInnerHTML={{ __html: appearanceScript(settings, stored) }}
       />

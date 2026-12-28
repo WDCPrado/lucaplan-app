@@ -13,12 +13,6 @@ import {
 import { followIncome } from "@/arch/v1/application/finance-use-cases/follow-income"
 import { todayKey } from "@/arch/shared/today"
 
-// Acciones sobre el plan o una de sus cuotas, según lo que traiga el cuerpo:
-//  · `categoryId` (sin itemId) → recategorizar el plan COMPLETO (plan + todos sus movimientos);
-//  · `transactionId` → asignarle a la cuota un movimiento que YA existe (no crea nada);
-//  · `unlink: true`  → soltar el movimiento asignado y dejar la cuota pendiente;
-//  · `paid: true`    → crear su movimiento, para cuando el pago no dejó rastro en la app;
-//  · resto           → editar vencimiento y monto de la cuota (en card sincroniza su movimiento).
 export async function PATCH(
   req: Request,
   ctx: { params: Promise<{ id: string }> }

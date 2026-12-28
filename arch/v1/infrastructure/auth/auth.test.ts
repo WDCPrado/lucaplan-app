@@ -8,7 +8,6 @@ process.env.RAILWAY_PUBLIC_DOMAIN = "demo.example.com"
 async function config(name: string, demo: string) {
   process.env.RAILWAY_ENVIRONMENT_NAME = name
   process.env.LUCA_DEMO = demo
-  // Cada entorno inicializa Better Auth desde cero.
   const { authOptions }: typeof import("./auth-options.ts") = await import(`./auth-options.ts?${name}-${demo}`)
   return authOptions
 }

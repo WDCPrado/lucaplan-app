@@ -1,7 +1,5 @@
 import type { ReactNode } from "react"
 
-// Textos legales de Luca Plan (borrador base alineado a la Ley 21.719 de Protección de
-// Datos Personales de Chile). Revisar con asesoría legal antes del lanzamiento comercial.
 
 function H(props: { children: ReactNode }) {
   return (

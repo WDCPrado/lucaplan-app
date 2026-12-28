@@ -92,7 +92,6 @@ function recordFirst(f: ReturnType<typeof fixture>) {
 
 test("corrige el financiamiento completo sin cambiar compra, fechas ni registrar gastos", () => {
   const f = fixture()
-  // El orden que manda es la identidad de cada cuota, no su posición en el pedido.
   f.correction.items.reverse()
   const original = structuredClone(f)
   const [change] = planCardCorrections(f.state, f.inputs)

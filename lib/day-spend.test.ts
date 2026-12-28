@@ -1,4 +1,3 @@
-// Corre con: node --test lib/day-spend.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { isDeepStrictEqual } from "node:util"
@@ -65,8 +64,7 @@ test("daysLeftIn cuenta desde hoy hasta el fin del rango, hoy incluido", () => {
   const oct = { start: "2026-09-23", end: "2026-10-22" }
   assert.equal(daysLeftIn(oct, "2026-09-28"), 25)
   assert.equal(daysLeftIn(oct, "2026-10-22"), 1)
-  assert.equal(daysLeftIn(oct, "2026-10-23"), 0) // fuera del rango
-  // Modo débito: igual que antes (30/09 − 28/09 + 1).
+  assert.equal(daysLeftIn(oct, "2026-10-23"), 0)
   assert.equal(
     daysLeftIn({ start: "2026-09-01", end: "2026-09-30" }, "2026-09-28"),
     3

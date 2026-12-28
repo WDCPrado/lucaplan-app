@@ -14,7 +14,6 @@ function Switch({
     <SwitchPrimitive.Root
       data-slot="switch"
       className={cn(
-        // 44×26 con perilla de 20; el área táctil sube a 44 px con el ::after.
         "peer relative inline-flex h-[1.625rem] w-11 shrink-0 items-center rounded-full transition-colors duration-150 outline-none after:absolute after:-inset-x-1 after:-inset-y-2 motion-reduce:transition-none",
         "data-[state=checked]:bg-primary data-[state=unchecked]:bg-surface-3",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",

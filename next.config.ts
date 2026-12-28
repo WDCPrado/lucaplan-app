@@ -2,10 +2,15 @@ import type { NextConfig } from "next"
 
 const nextConfig: NextConfig = {
   allowedDevOrigins: ["pcwilly.taild2feb2.ts.net", "100.101.76.33"],
-  // Solo /sw.js: sin caché HTTP (updateViaCache:none + no-store ⇒ nunca queda un SW viejo
-  // pegado) y CSP acotada. Sin headers globales para no afectar OAuth/assets externos.
   async headers() {
     return [
+      {
+        source: "/fonts/:file*",
+        headers: [
+          { key: "Access-Control-Allow-Origin", value: "*" },
+          { key: "Cache-Control", value: "public, max-age=2592000" },
+        ],
+      },
       {
         source: "/sw.js",
         headers: [

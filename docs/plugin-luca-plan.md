@@ -61,6 +61,36 @@ conexiones en `/plugin`; la API equivalente es `GET /api/plugin/connections`, y
 revocaciones y operaciones se agregan con una migración independiente: no reescriben las tablas
 financieras existentes.
 
+## Pantallas en el chat
+
+`lucaplan_mostrar` responde con una pantalla dentro de ChatGPT, Claude y otros chats compatibles con
+[MCP Apps](https://modelcontextprotocol.io/seps/1865-mcp-apps-interactive-user-interfaces-for-mcp). El agente elige la `vista`; Luca Plan
+calcula las cifras y decide qué piezas la componen. Un chat sin pantallas, como una consola, recibe las mismas cifras en texto.
+
+| Vista | Responde | Piezas |
+| --- | --- | --- |
+| `mes` | cómo voy | disponible y días, categorías, pagos |
+| `presupuesto` | cuál es mi tope | tope y reparto, categorías |
+| `compra` | si alcanza para un `monto` | lo libre antes y después |
+| `categoria` | cómo voy en una | lo que queda, semanas, movimientos |
+| `exceso` | en cuánto me pasé | total, categorías, movimientos de la peor |
+| `cuotas` | cómo van todas | planes, carga por mes |
+| `credito` | cuánto falta de uno | deuda y cuotas |
+| `recurrentes` | qué se cobró | pagado, por pagar y atrasado |
+| `cuenta` | cuánto tengo en una | saldo o cupo, en qué se usó |
+| `ingresos` | si llegó todo | recibido y por recibir |
+| `comparar` | en qué gasté más | categorías contra el mes anterior, hasta el mismo día si el mes sigue abierto |
+| `pagos` | qué falta pagar | todo lo del período y lo atrasado de antes |
+| `cuentas` | cuánta plata tengo | tarjetas con saldo o cupo |
+
+- [`chat-view-data.ts`](../arch/v1/infrastructure/plugin/chat-view/chat-view-data.ts) lee con los casos de uso de la app,
+  [`chat-view.ts`](../arch/v1/infrastructure/plugin/chat-view/chat-view.ts) arma las piezas y
+  [`chat-view-html.ts`](../arch/v1/infrastructure/plugin/chat-view/chat-view-html.ts) las dibuja.
+- El HTML es público y no lleva datos: llegan con el resultado de la herramienta, que exige `finance:read`. Los textos del
+  banco se insertan solo como texto.
+- Las fuentes se cargan desde `/fonts` de Luca Plan, el único origen que la pantalla declara.
+- Los chats guardan la pantalla por su dirección. Al cambiar el HTML, sube el número de `CHAT_VIEW_URI`.
+
 ## Operaciones disponibles
 
 El contrato fuente está en [`lib/schemas/plugin.ts`](../lib/schemas/plugin.ts): cada herramienta
@@ -81,6 +111,7 @@ argumento con `.describe()`. Agrupadas así:
 | Planificación | `planificar_periodo` | — |
 | Avisos del banco | `consultar_avisos_banco` | — |
 | Configuración | `ver_configuracion` | — |
+| Pantallas | `mostrar` | — |
 
 Todas llevan el prefijo `lucaplan_`. Cómo se navega: **buscar o listar → ver detalle → actuar**.
 

@@ -1,4 +1,3 @@
-// cn con la escala tipográfica de iOS. Corre con: node --test lib/utils.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { cn } from "./utils.ts"

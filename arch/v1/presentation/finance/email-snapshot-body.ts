@@ -1,6 +1,3 @@
-// Parseo del body del snapshot de saldos del método correo (confirmación inicial y "Actualizar
-// saldos"). Montos en unidad mayor (CLP entero, USD con decimales) → Money. Sin lógica de negocio:
-// solo validación de forma; las reglas viven en los use-cases.
 import { Money } from "../../domain/finance/money.ts"
 import { EmailSetupStateError } from "../../domain/finance/email-connection.domain.ts"
 import type { EmailSnapshotInput } from "../../application/finance-use-cases/email-connection-use-cases.ts"

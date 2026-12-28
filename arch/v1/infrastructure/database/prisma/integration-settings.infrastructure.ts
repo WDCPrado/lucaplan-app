@@ -1,6 +1,3 @@
-// Adapter Prisma de las claves de integración (WDC-181). Viven en la tabla global `app_setting`
-// con el prefijo `integration:` para no chocar con las otras preferencias (`due_days`, …). El
-// valor llega ya cifrado si es secreto: este adapter no sabe de secretos.
 import type { IntegrationSettingsRepository } from "../../../domain/integrations/integrations.domain.ts"
 import { integrationKey } from "../../../../../lib/integration-settings-schemas.ts"
 import { prisma } from "./client.ts"

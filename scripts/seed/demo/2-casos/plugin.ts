@@ -1,4 +1,3 @@
-// Plugin de la cuenta demo: una conexión del asistente sin tokens, para revisar permisos y revocarla.
 import type { DemoContext } from "../1-base/cuenta-demo.ts"
 
 const SCOPES = ["openid", "email", "offline_access", "finance:read", "finance:write"]

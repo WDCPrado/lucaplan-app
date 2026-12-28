@@ -1,24 +1,3 @@
-// Corre con: node --test arch/v1/application/finance-use-cases/recurring-reconcile.test.ts
-// WDC-171 · Conciliación de recurrentes con el cargo del banco (sin doble conteo), el período que
-// salda un cargo en el borde de mes y el «hoy» del usuario en Chile.
-//
-// Caso de uso PROPUESTO (no existe aún): `confirmFromMovements(deps, templates, movements)` en
-// recurring-use-cases.ts. Recibe el LOTE de cargos recién importados (lo que hoy recorre
-// `matchRecurringForImported`), cada uno con su `accountId`, y devuelve Map<movementId, plantilla>
-// con los que quedaron vinculados. Lo pide la regla «ese cargo es el único que calza con ella»: la
-// unicidad se mide dentro del lote. Se lee por el namespace para que el resto del archivo cargue y
-// cada test falle por su cuenta; cuando exista, pasar a import directo.
-//
-// Ventana supuesta: ±10 días calendario alrededor del vencimiento del período (`executionDateFor`),
-// inclusive. Reúsa los 10 días que ya usa `listRecurringCandidates` (finance-read.ts) para elegir
-// el cobro de un período.
-//
-// Regla vigente (Willy, 2026-11-06): el cargo se identifica por el texto de la recurrente; el monto
-// solo valida. La conciliación por monto con otro texto (rec-01 a rec-09 en su versión de WDC-171)
-// se retiró: vinculaba cargos ajenos (Uber Eats pagando ENTEL HOGAR).
-//
-// TZ: los tests de borde de mes y de «hoy» corren dos veces, con TZ=America/Santiago y TZ=UTC,
-// cambiando `process.env.TZ` en caliente (helper `enCadaZona`).
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { Money } from "../../domain/finance/money.ts"
@@ -47,7 +26,7 @@ const confirmFromMovements: ConfirmFromMovements = (...args) => {
   return fn(...args)
 }
 
-const d = (day: string) => new Date(`${day}T00:00:00.000Z`) // como llega un @db.Date
+const d = (day: string) => new Date(`${day}T00:00:00.000Z`)
 
 async function enCadaZona(fn: (tz: string) => Promise<void>) {
   const prev = process.env.TZ
@@ -62,20 +41,19 @@ async function enCadaZona(fn: (tz: string) => Promise<void>) {
   }
 }
 
-// --- Repo en memoria: único (plantilla, período); lo que cerró el banco no se pisa ---
 
 type Row = {
   id: string
   templateId: string
   periodKey: string
   status: "pending" | "confirmed"
-  externalId: string | null // null = comprometido o marca manual «Ya lo pagué»
-  description: string // el comprometido muestra el nombre; el cargo del banco, su texto
+  externalId: string | null
+  description: string
 }
 
 function makeRepo(templates: RecurringTemplate[]) {
   const rows: Row[] = []
-  const sueltos: string[] = [] // cargos ajenos que el vínculo soltó al triage
+  const sueltos: string[] = []
   let seq = 0
   const find = (templateId: string, periodKey: string) =>
     rows.find((r) => r.templateId === templateId && r.periodKey === periodKey)
@@ -116,7 +94,6 @@ function makeRepo(templates: RecurringTemplate[]) {
         .map((r) => ({ periodKey: r.periodKey, isManual: r.status === "confirmed" })),
     findPeriodTransaction: async (templateId, periodKey) => {
       const row = find(templateId, periodKey)
-      // Sin fecha en la fila: el cargo se lee como del vencimiento de su período.
       const template = templates.find((t) => t.id === templateId)!
       return row
         ? {
@@ -138,9 +115,8 @@ function makeRepo(templates: RecurringTemplate[]) {
     attachImportedMovement: async (transactionId, template, periodKey) => {
       const committed = find(template.id, periodKey)
       const bank = committed?.status === "confirmed" && committed.externalId !== null
-      // Lo que cerró el banco con el texto de la recurrente no se pisa; un cargo ajeno se suelta.
       if (bank && matchesTemplateText(committed.description, template)) return false
-      if (rows.some((r) => r.id === transactionId)) return false // ya es de otra plantilla
+      if (rows.some((r) => r.id === transactionId)) return false
       if (committed) rows.splice(rows.indexOf(committed), 1)
       if (bank) sueltos.push(committed!.id)
       rows.push({
@@ -154,11 +130,8 @@ function makeRepo(templates: RecurringTemplate[]) {
       return true
     },
   }
-  // Abre el comprometido del período (lo que hace el dashboard/cron).
   const abrir = (template: RecurringTemplate, periodKey: string) =>
     repo.materializePeriod(template, periodKey, executionDateFor(template, periodKey))
-  // Estado del período, en palabras: libre (no abierto), comprometido, marcado a mano o el id
-  // del cargo del banco que lo saldó.
   const estado = (templateId: string, periodKey: string): string => {
     const row = find(templateId, periodKey)
     if (!row) return "sin abrir"
@@ -168,7 +141,6 @@ function makeRepo(templates: RecurringTemplate[]) {
   return { repo, rows, sueltos, abrir, estado }
 }
 
-// --- Datos ---
 
 const arriendo: RecurringTemplate = {
   id: "arriendo",
@@ -178,7 +150,7 @@ const arriendo: RecurringTemplate = {
   label: "Arriendo depto",
   description: "ARRIENDO DEPTO",
   direction: "debit",
-  baseAmount: Money.of(350_000, "CLP"), // ±10% → 315.000 a 385.000
+  baseAmount: Money.of(350_000, "CLP"),
   currency: "CLP",
   tolerancePct: 10,
   periodicity: "monthly",
@@ -189,7 +161,6 @@ const arriendo: RecurringTemplate = {
   url: null,
 }
 
-// Vence el último día: 31 en octubre, 30 en noviembre, 28/29 en febrero.
 const arriendo31: RecurringTemplate = {
   ...arriendo,
   id: "arriendo31",
@@ -212,7 +183,6 @@ const cargo = (
   accountId,
 })
 
-// ¿Un cargo suelto concilia el arriendo de octubre (vence 5-oct, comprometido)? Repo nuevo por caso.
 async function conciliaOctubre(fecha: string, monto: number, accountId?: string) {
   const { repo, abrir, estado } = makeRepo([arriendo])
   await abrir(arriendo, "2026-10")
@@ -222,7 +192,6 @@ async function conciliaOctubre(fecha: string, monto: number, accountId?: string)
   return { claimed: claimed.get("c1")?.id ?? null, octubre: estado("arriendo", "2026-10") }
 }
 
-// --- Regla 1: el texto identifica, el monto valida ---
 
 test("rec-01 · Dado el arriendo de octubre comprometido, cuando llega un cargo con otro texto aunque la cuenta, el monto y la fecha calcen, entonces no lo concilia: sigue comprometido y el cargo va a triage", async () => {
   const { repo, rows, abrir, estado } = makeRepo([arriendo])
@@ -247,9 +216,9 @@ test("rec-02 · Un cargo con otro texto no concilia en ningún punto de la venta
 
 test("rec-03 · Con el texto de la recurrente, el monto valida: dentro de la tolerancia concilia, fuera no", async () => {
   for (const [monto, esperado] of [
-    [385_000, "arriendo"], // +10%: borde
+    [385_000, "arriendo"],
     [385_001, null],
-    [315_000, "arriendo"], // −10%: borde
+    [315_000, "arriendo"],
     [314_999, null],
   ] as const) {
     const { repo, abrir, estado } = makeRepo([arriendo])
@@ -269,7 +238,6 @@ test("rec-04 · Un cargo con otro texto en otra cuenta no concilia aunque el mon
 })
 
 test("rec-05 · Un cargo con otro texto cuyo monto calza con una sola de dos recurrentes pendientes no concilia ninguna", async () => {
-  // Gasto común 340.000 ±10% → 306.000 a 374.000, misma cuenta, mismo vencimiento.
   const gastoComun: RecurringTemplate = {
     ...arriendo,
     id: "gasto-comun",
@@ -302,8 +270,6 @@ test("rec-06 · Un cargo único del lote con otro texto tampoco concilia el arri
 })
 
 test("rec-07 · El texto idéntico concilia como siempre: gana sobre otro candidato del lote, aunque llegue 15 días tarde y aunque sea de otra cuenta", async () => {
-  // Con un cargo de texto idéntico y otro de texto distinto en el lote, el idéntico salda octubre
-  // y el otro queda libre (no hay doble conteo ni empate).
   const a = makeRepo([arriendo])
   await a.abrir(arriendo, "2026-10")
   const lote = await confirmFromMovements({ recurring: a.repo }, [arriendo], [
@@ -314,7 +280,6 @@ test("rec-07 · El texto idéntico concilia como siempre: gana sobre otro candid
   assert.equal(lote.has("c2"), false)
   assert.equal(a.estado("arriendo", "2026-10"), "c1")
 
-  // Fuera de la ventana de 10 días pero en el mismo mes: hoy concilia por texto y sigue igual.
   const b = makeRepo([arriendo])
   await b.abrir(arriendo, "2026-10")
   const tarde = await confirmFromMovements({ recurring: b.repo }, [arriendo], [
@@ -323,7 +288,6 @@ test("rec-07 · El texto idéntico concilia como siempre: gana sobre otro candid
   assert.equal(tarde.get("c1")?.id, "arriendo")
   assert.equal(b.estado("arriendo", "2026-10"), "c1")
 
-  // Supuesto: el texto idéntico no mira la cuenta (como hoy).
   const c = makeRepo([arriendo])
   await c.abrir(arriendo, "2026-10")
   const otraCuenta = await confirmFromMovements({ recurring: c.repo }, [arriendo], [
@@ -383,14 +347,13 @@ test("rec-10 · Un cargo adelantado salda el período que viene: octubre ya lo c
   assert.equal(estado("arriendo", "2026-10"), "banco-oct")
 })
 
-// --- Regla 2: el borde de mes salda el pendiente más antiguo dentro de la ventana ---
 
 test("rec-11 · Un arriendo que vence el 31-oct y se cobra el 1-nov salda octubre, no noviembre (en Chile y en UTC)", async () => {
   await enCadaZona(async (tz) => {
     for (const texto of ["ARRIENDO DEPTO"]) {
       const { repo, abrir, estado } = makeRepo([arriendo31])
-      await abrir(arriendo31, "2026-10") // vence 31-oct
-      await abrir(arriendo31, "2026-11") // vence 30-nov
+      await abrir(arriendo31, "2026-10")
+      await abrir(arriendo31, "2026-11")
       const claimed = await confirmFromMovements({ recurring: repo }, [arriendo31], [
         cargo("c1", "2026-11-01", 350_000, texto),
       ])
@@ -422,7 +385,6 @@ test("rec-12 · Febrero: un arriendo del día 31 vence el 28 (29 en bisiesto) y 
 })
 
 test("rec-13 · Con dos quincenas pendientes dentro de la ventana, el cargo salda la más antigua y el siguiente cargo la otra", async () => {
-  // Nana quincenal desde el 9-oct: vence 23-oct (Q01) y 6-nov (Q02). El 30-oct está a 7 días de ambas.
   const nana: RecurringTemplate = {
     ...arriendo,
     id: "nana",
@@ -452,9 +414,7 @@ test("rec-13 · Con dos quincenas pendientes dentro de la ventana, el cargo sald
   })
 })
 
-// --- Regla 3: «hoy» es el día civil en Chile ---
 
-// 22:00 del 31-oct en Chile (−03) = 01:00 UTC del 1-nov. 00:30 del 1-nov en Chile = 03:30 UTC.
 const NOCHE_31_OCT = new Date("2026-11-01T01:00:00.000Z")
 const ULTIMO_MINUTO_31_OCT = new Date("2026-11-01T02:59:00.000Z")
 const MADRUGADA_1_NOV = new Date("2026-11-01T03:30:00.000Z")
@@ -473,7 +433,6 @@ test("rec-14 · «Ya lo pagué» a las 22:00 de Chile del 31-oct marca octubre, 
       assert.equal(estado("arriendo", "2026-10"), "comprometido", `${at}: deshacer vuelve octubre`)
     }
 
-    // Borde: a las 00:30 del 1-nov en Chile la recurrente ya terminó.
     const { repo } = makeRepo([conFin])
     await assert.rejects(
       setRecurringPeriodPaid({ recurring: repo }, "u1", { id: "arriendo", paid: true }, MADRUGADA_1_NOV),
@@ -525,7 +484,6 @@ test("rec-16 · Un segundo NETFLIX.COM cuando octubre ya lo cobró el banco no c
   assert.equal(estado("netflix", "2026-10"), "banco-netflix")
 })
 
-// --- Casos de producción (noviembre 2026): cargos ajenos que el match por monto vinculaba ---
 
 const servicio = (id: string, description: string, monto: number, tolerancePct: number): RecurringTemplate => ({
   ...arriendo,

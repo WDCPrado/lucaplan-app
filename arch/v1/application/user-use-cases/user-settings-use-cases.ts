@@ -1,5 +1,3 @@
-// Preferencias de apariencia por usuario. Siempre devuelven el estado completo: lo que falta o
-// está corrupto en la base cae al valor por defecto.
 import {
   USER_SETTINGS_DEFAULTS,
   userSettingsPatchSchema,
@@ -10,7 +8,6 @@ import type { UserSettingRepository } from "../../domain/user/user-settings.doma
 
 export type UserSettingsDeps = { userSettings: UserSettingRepository }
 
-// Campo del esquema → clave en la base, y cómo se lee su texto.
 const KEYS = {
   glassLevel: {
     key: "glass_level",
@@ -29,8 +26,6 @@ export async function getUserSettings(
   return (await getUserSettingsState(deps, userId)).settings
 }
 
-// Lo mismo más `stored`: si el usuario guardó su apariencia alguna vez (la tabla tiene otros ajustes). Con eso el front
-// distingue «nunca guardó» (puede migrar lo que el dispositivo tenía) de «guardó los defaults».
 export async function getUserSettingsState(
   deps: UserSettingsDeps,
   userId: string
@@ -48,8 +43,6 @@ export async function getUserSettingsState(
   return { settings, stored: Object.values(KEYS).some(({ key }) => key in rows) }
 }
 
-// Valida el patch (un patch inválido lanza ZodError), guarda solo lo que vino y devuelve el
-// estado completo.
 export async function updateUserSettings(
   deps: UserSettingsDeps,
   userId: string,

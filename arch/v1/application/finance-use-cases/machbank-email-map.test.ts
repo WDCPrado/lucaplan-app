@@ -5,9 +5,6 @@ import type { BankEmailMessage } from "../../domain/finance/email-connection.dom
 import { parseMachbankEmail } from "./machbank-email-map.ts"
 import { routeEmail } from "./bank-email-registry.ts"
 
-// Plantillas reales de MACHBANK con los datos reemplazados: nombres, RUT, cuenta de destino,
-// últimos 4, identificadores y correos son inventados. Son tablas de "etiqueta | valor", así que
-// cada celda queda en su propia línea tras htmlToText.
 function message(over: Partial<BankEmailMessage> = {}): BankEmailMessage {
   return {
     id: "m-1",
@@ -35,15 +32,11 @@ const TRANSFERENCIA_HTML = `
 </table>
 <p>Te recomendamos no ingresar a tu cuenta MACHBANK desde redes p&uacute;blicas de internet.</p>`
 
-// El aviso de la plata que entra usa la MISMA maqueta que el saliente: lo único que cambia es el
-// verbo ("Acabas de recibir"). Por eso el saliente exige su frase en el cuerpo.
 const ABONO_HTML = TRANSFERENCIA_HTML.replace(
   "Acabas de hacer una transferencia desde tu <b>cuenta principal MACHBANK.</b>",
   "Acabas de recibir una transferencia de Ana P&eacute;rez <b>sin costo desde MACHBANK.</b>"
 )
 
-// La compra informa DOS montos y el pie menciona un rango en pesos: si el monto no saliera de la
-// etiqueta "Monto CLP", este correo se importaría como 1 peso.
 const COMPRA_HTML = `
 <p>Comprobante de pago</p>
 <table>
@@ -85,7 +78,6 @@ test("transferencia saliente: gasto CLP desde la cuenta principal, con destinata
   assert.equal(parsed.event.kind, "expense")
   assert.equal(parsed.event.source, "transferencia")
   assert.equal(parsed.event.amount.toString(), "1000 CLP")
-  // El correo no numera la cuenta: la refiere como la principal del vínculo.
   assert.deepEqual(parsed.event.instrument, { kind: "primary_checking" })
   assert.equal(parsed.event.description, "Transferencia a Ana Pérez")
   assert.equal(parsed.event.date.toISOString(), "2026-06-15T00:00:00.000Z")
@@ -113,9 +105,7 @@ test("compra con Visa Débito en dólares: se cobra el Monto CLP, no el monto or
   assert.ok(parsed.ok)
   assert.equal(parsed.event.kind, "expense")
   assert.equal(parsed.event.source, "cargo_cuenta")
-  // 943 CLP: ni el "$ 1 USD" de la moneda original ni el "$500" de la letra chica.
   assert.equal(parsed.event.amount.toString(), "943 CLP")
-  // Débito: la tarjeta es de la cuenta corriente, nunca una tarjeta de crédito.
   assert.deepEqual(parsed.event.instrument, { kind: "checking", ref: "4321" })
   assert.equal(parsed.event.paymentTarget, null)
   assert.equal(parsed.event.description, "RAILWAY")
@@ -137,7 +127,6 @@ test("pago directo: gasto CLP desde la cuenta principal, con los fallbacks de fe
   assert.equal(parsed.event.amount.toString(), "15750 CLP")
   assert.deepEqual(parsed.event.instrument, { kind: "primary_checking" })
   assert.equal(parsed.event.description, "Pago a ANA PEREZ")
-  // Sin fecha ni ID propios en la plantilla: recepción y Message-ID.
   assert.equal(parsed.event.date.toISOString(), "2026-06-05T00:00:00.000Z")
   assert.equal(parsed.event.externalId, "email:mid:<m-1@example.test>")
 })
@@ -181,12 +170,10 @@ test("el remitente que también manda marketing no crea movimientos con asuntos 
 })
 
 test("fail-closed: cuerpo que no confirma la plantilla, sin monto y sin tarjeta se omiten", () => {
-  // Asunto de transferencia saliente sobre el cuerpo de un abono: la maqueta es la misma.
   assert.deepEqual(parseMachbankEmail(message({ htmlBody: ABONO_HTML })), {
     ok: false,
     reason: "plantilla_desconocida",
   })
-  // El origen también se confirma: sin "cuenta principal" no se sabe de dónde salió la plata.
   assert.deepEqual(
     parseMachbankEmail(
       message({
@@ -195,7 +182,6 @@ test("fail-closed: cuerpo que no confirma la plantilla, sin monto y sin tarjeta 
     ),
     { ok: false, reason: "plantilla_desconocida" }
   )
-  // "Le pagaste" sin la forma completa "<monto> a <destinatario>" no alcanza.
   assert.deepEqual(
     parseMachbankEmail(
       message({
@@ -220,12 +206,10 @@ test("fail-closed: cuerpo que no confirma la plantilla, sin monto y sin tarjeta 
         htmlBody,
       })
     )
-  // Sin "Visa Débito" no se sabe si el cargo es de esta cuenta: la plantilla cambió.
   assert.deepEqual(compra(COMPRA_HTML.replace("Visa D&eacute;bito", "Visa")), {
     ok: false,
     reason: "plantilla_desconocida",
   })
-  // Sin "Monto CLP" solo queda el monto en moneda original, que no es lo cobrado.
   assert.deepEqual(compra(COMPRA_HTML.replace("Monto CLP", "Total")), {
     ok: false,
     reason: "sin_monto",
@@ -241,11 +225,9 @@ test("fail-closed: cuerpo que no confirma la plantilla, sin monto y sin tarjeta 
   )
 })
 
-// --- Avisos sin número de cuenta ni de tarjeta: bip!QR, giro y compra desde la app ---
 
 type Cargo = { monto: string; descripcion: string; dia: string }
 
-// Lo que siempre debe cumplir un aviso que solo dice "MACH": un gasto de la cuenta principal.
 function restriccionesCargoPrincipal(aviso: Cargo, real: ReturnType<typeof parseMachbankEmail>) {
   if (!real.ok) return [`Se omitió por ${real.reason}`]
   const { event } = real
@@ -346,6 +328,5 @@ test("Una recarga, compra o giro que no confirma su plantilla o no trae monto se
     assert.equal(motivo({ ...aviso, htmlBody: aviso.htmlBody.replace(/\$[\d.]+/, "") }), "sin_monto", aviso.subject)
   }
   assert.equal(motivo({ ...GIRO, htmlBody: GIRO.htmlBody.replace("cuenta principal", "tarjeta de crédito") }), "plantilla_desconocida")
-  // Si el aviso menciona una tarjeta, no se carga a la cuenta principal a ciegas.
   assert.equal(motivo({ ...COMPRA_APP, htmlBody: `${COMPRA_APP.htmlBody}<p>Tarjeta Visa Crédito</p>` }), "plantilla_desconocida")
 })

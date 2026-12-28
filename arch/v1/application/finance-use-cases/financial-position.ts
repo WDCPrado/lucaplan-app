@@ -8,19 +8,14 @@ const CURRENCIES: CurrencyCode[] = ["CLP", "USD"]
 
 export type CurrencyPosition = {
   currency: CurrencyCode
-  cash: number // saldo firmado de cuentas corrientes, separado de la línea
-  overdraftUsed: number // deuda de sobregiro: NO es caja
-  overdraftAvailable: number // línea disponible: capacidad de endeudarse, NO es caja
-  cardDebt: number // deuda de tarjetas de crédito en esta moneda
-  cardAvailable: number // cupo disponible de tarjetas conectadas: NO es caja
-  otherBalances: number // ahorro, billeteras e inversiones (no cuentan como caja activa)
+  cash: number
+  overdraftUsed: number
+  overdraftAvailable: number
+  cardDebt: number
+  cardAvailable: number
+  otherBalances: number
 }
 
-/**
- * Posición por moneda. Cuentas conectadas: caja, sobregiro y cupos salen de sus buckets (el saldo
- * de caja conserva su signo y no se convierte en deuda de línea). Cuentas manuales sin buckets: el saldo
- * negativo de una corriente es sobregiro usado, y el de una tarjeta, su deuda.
- */
 export function currencyPositions(
   accounts: Account[],
   buckets: BalanceBucket[]
@@ -60,7 +55,6 @@ export function currencyPositions(
           add(od.currency, "overdraftAvailable", od.available)
         }
       } else if (account.balance.isNegative) {
-        // Sin buckets la línea no se conoce: solo la deuda (el saldo negativo).
         add(account.currency, "overdraftUsed", account.balance.negate())
       } else {
         add(account.currency, "cash", account.balance)

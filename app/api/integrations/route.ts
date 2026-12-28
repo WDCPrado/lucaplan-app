@@ -1,5 +1,3 @@
-// Claves de terceros de la instalación (Ajustes → Integraciones). Solo ADMIN: el caso de uso
-// autoriza con el rol de la sesión (403 a los demás). Contrato: lib/integration-settings-schemas.ts.
 import { withActor } from "@/arch/v1/presentation/finance/finance-http"
 import { getIntegrations } from "@/arch/v1/application/integration-use-cases/get-integrations-use-case"
 import { updateIntegrations } from "@/arch/v1/application/integration-use-cases/update-integrations-use-case"

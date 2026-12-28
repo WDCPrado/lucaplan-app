@@ -3,8 +3,6 @@
 import { Button } from "@/components/ui/button"
 import { AppShell } from "@/components/finance/app-shell"
 
-// La cartola no se pudo leer (base caída, red): el marco queda y la lista cede su lugar a un aviso
-// con Reintentar, que vuelve a pedir la página sin recargar la app.
 export default function MovementsError({ retry }: { retry: () => void }) {
   return (
     <AppShell>

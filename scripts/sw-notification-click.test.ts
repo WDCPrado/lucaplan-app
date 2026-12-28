@@ -4,8 +4,6 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import vm from "node:vm"
 
-// Corre el `notificationclick` real de public/sw.js con un `self` falso y registra qué le pide al
-// navegador, en orden.
 const SW = readFileSync(join(import.meta.dirname, "../public/sw.js"), "utf8")
 const ORIGIN = "https://lucaplan.test"
 

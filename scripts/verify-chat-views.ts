@@ -1,0 +1,74 @@
+import assert from "node:assert/strict"
+import type { BudgetViewDTO, InstallmentPlanDTO } from "../arch/v1/application/finance-use-cases/finance-read.ts"
+import type { ChatView } from "../arch/v1/infrastructure/plugin/chat-view/chat-view.ts"
+import { CHAT_VIEWS, type PluginToolName } from "../lib/schemas/plugin.ts"
+import { formatCLP, currentPeriod } from "../lib/finance-format.ts"
+
+const base = new URL(process.env.DATABASE_URL ?? "http://falta")
+assert.ok(["localhost", "127.0.0.1"].includes(base.hostname), "usa una base local")
+process.env.BETTER_AUTH_URL ??= "http://localhost:3000"
+process.env.BETTER_AUTH_SECRET ??= "secreto-de-prueba-con-mas-de-32-caracteres"
+const { prisma } = await import("../arch/v1/infrastructure/database/prisma/client.ts")
+const { pluginFinanceExecutor } = await import("../arch/v1/infrastructure/plugin/finance-tools.ts")
+const { handlePluginMcp, summarize } = await import("../arch/v1/infrastructure/plugin/mcp-handler.ts")
+
+const demo = await prisma.user.findUniqueOrThrow({ where: { email: "demo@lucaplan.cl" } })
+const actor = { userId: demo.id, clientId: "verificacion", scopes: ["finance:read"] }
+const run = <T>(name: PluginToolName, args: object = {}) =>
+  pluginFinanceExecutor.execute(actor, name, args as Record<string, unknown>) as Promise<T>
+const mostrar = (args: object) => run<ChatView>("lucaplan_mostrar", args)
+const publico = async (method: string, params: object = {}) =>
+  (await (await handlePluginMcp(new Request(`${new URL(process.env.BETTER_AUTH_URL!).origin}/api/mcp`, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  }))).json())
+
+try {
+  const { year, month } = currentPeriod()
+  const { budget } = await run<{ budget: BudgetViewDTO }>("lucaplan_ver_presupuesto", { year, month })
+  const plans = await run<InstallmentPlanDTO[]>("lucaplan_listar_planes_cuotas")
+  const gastos = budget.categories.filter((c) => c.type === "expense")
+  const nombres: Record<string, string> = { categoria: gastos[0].id, credito: plans[0].id, cuenta: "crédito" }
+  for (const vista of CHAT_VIEWS) {
+    const view = await mostrar({ vista, ...(nombres[vista] && { nombre: nombres[vista] }), ...(vista === "compra" && { monto: 10_000 }) })
+    assert.ok(view.pieces.length > 0, vista)
+    assert.doesNotMatch(summarize("lucaplan_mostrar", view), /undefined|NaN|\[object|null/, vista)
+  }
+
+  const texto = async (args: object) => summarize("lucaplan_mostrar", await mostrar(args))
+  assert.ok((await texto({ vista: "mes" })).includes(formatCLP(Math.abs(budget.spendable.amount))), "el mes coincide con la app")
+  for (const c of gastos) {
+    const view = await mostrar({ vista: "categoria", nombre: c.id })
+    const hero = view.pieces[0]
+    assert.ok(hero.kind === "hero")
+    assert.equal(hero.facts.find((f) => f.label === "Gastado")?.value, formatCLP(c.used), c.name)
+    const semanas = (hero.columns ?? []).reduce((sum, s) => sum + Number(s.value.replace(/[$.]/g, "")), 0)
+    assert.equal(semanas, c.used, `las semanas de ${c.name} suman su gasto`)
+  }
+
+  const { result: lista } = await publico("tools/list")
+  const tool = lista.tools.find((t: { name: string }) => t.name === "lucaplan_mostrar")
+  const uri = tool._meta.ui.resourceUri
+  assert.equal(lista.tools.filter((t: { _meta: { ui?: object } }) => t._meta.ui).length, 1)
+  assert.equal((await publico("resources/list")).result.resources[0].uri, uri)
+  const [pagina] = (await publico("resources/read", { uri })).result.contents
+  assert.equal(pagina.mimeType, "text/html;profile=mcp-app")
+  assert.ok(!pagina.text.includes(demo.id) && !pagina.text.includes(demo.email), "la página pública no lleva datos")
+  assert.ok((await publico("resources/read", { uri: "ui://otra" })).error)
+  assert.equal((await publico("tools/call", { name: "lucaplan_mostrar", arguments: { vista: "mes" } })).error, "Conecta tu cuenta de Luca Plan")
+
+  const otra = await prisma.user.create({ data: { id: "vistas-otra", name: "Otra", email: "vistas-otra@example.test" } })
+  try {
+    const ajeno = (vista: string, nombre?: string) =>
+      pluginFinanceExecutor.execute({ ...actor, userId: otra.id }, "lucaplan_mostrar", { vista, ...(nombre && { nombre }) })
+    for (const vista of ["categoria", "credito", "cuenta"])
+      await assert.rejects(ajeno(vista, nombres[vista]), /Todavía no hay ninguna/, `${vista} ajena`)
+    for (const vista of CHAT_VIEWS.filter((v) => !nombres[v] && v !== "compra")) await ajeno(vista)
+  } finally {
+    await prisma.user.delete({ where: { id: otra.id } })
+  }
+  console.log("Pantallas del chat verificadas")
+} finally {
+  await prisma.$disconnect()
+}

@@ -1,8 +1,5 @@
 "use client"
 
-// MOCK desechable del shell desktop-first real: AppShell (shadcn sidebar colapsable, dropdown
-// de usuario, command ⌘K, toggle de tema) + layout multi-columna + TODAS las superficies de
-// creación/edición (adaptativas: dialog en escritorio, sheet en móvil). Datos en memoria.
 import { useState } from "react"
 import { ChevronLeft, ChevronRight, Eye, EyeOff } from "lucide-react"
 import { cn } from "@/lib/utils"
@@ -20,7 +17,6 @@ import type {
   TransactionDTO,
 } from "@/arch/v1/application/finance-use-cases/finance-read"
 
-// ---- datos mock ------------------------------------------------------------
 const SUMMARY = {
   activeCash: 2_450_000,
   income: 1_800_000,
@@ -258,7 +254,6 @@ const TX: TransactionDTO[] = [
   },
 ]
 
-// ---------------------------------------------------------------------------
 export default function DesktopShellMock() {
   const [active, setActive] = useState<NavKey>("inicio")
   const [month, setMonth] = useState(7)
@@ -266,7 +261,7 @@ export default function DesktopShellMock() {
   const [detail, setDetail] = useState<CategoryDTO | null>(null)
   const [editCat, setEditCat] = useState<CategoryDTO | null | undefined>(
     undefined
-  ) // undefined=cerrado, null=crear
+  )
   const { ref: cardsRef, handlers: cardsHandlers } = useDragScroll()
 
   return (
@@ -299,7 +294,6 @@ export default function DesktopShellMock() {
       }
     >
       <div className="mx-auto w-full max-w-6xl px-4 py-6 lg:px-8">
-        {/* Cuentas */}
         <section>
           <div className="mb-3 flex items-center justify-between">
             <h2 className="font-heading text-lg font-bold">Cuentas</h2>
@@ -355,7 +349,6 @@ export default function DesktopShellMock() {
           </div>
         </section>
 
-        {/* Presupuestos + Movimientos */}
         <div className="mt-8 grid gap-6 lg:grid-cols-3">
           <section className="lg:order-2 lg:col-span-1">
             <div className="mb-3 flex items-center justify-between">
@@ -422,8 +415,6 @@ export default function DesktopShellMock() {
         </div>
       </div>
 
-      {/* Superficies (adaptativas: dialog en escritorio, sheet en móvil). El "+" de ingreso y el
-          modal de tarjeta los pone el AppShell. */}
       <CategoryDetailSheet
         closed={false}
         category={detail}
@@ -463,7 +454,6 @@ function Stat({
   )
 }
 
-// Tarjeta de cuenta a ancho completo (versión de grid; la AccountCard real usa w-72 para carrusel).
 function AccountTile({
   account,
   hidden,

@@ -13,9 +13,7 @@ import type {
 
 type Ambiguous = ReconciliationProposal["ambiguous"][number]
 export type Decisions = {
-  // Candidato elegido por fila, "otro", "agregar" u "omitir".
   rows: Record<number, string>
-  // Id y fecha del aviso que se conserva, que ya no viene en la siguiente vista previa.
   kept: ReadonlyMap<string, string>
 }
 
@@ -32,7 +30,6 @@ export function firstDecisions(proposal: ReconciliationProposal): Decisions {
   }
 }
 
-// Una cuota o un pago de tarjeta van por su propio flujo: no se deciden aquí ni bloquean Aplicar.
 export const needsDecision = (a: Ambiguous) =>
   a.reason === "transfer_kind" ||
   a.reason === "reversal_without_charge" ||
@@ -46,8 +43,6 @@ type DecisionOption = {
   taken?: boolean
 }
 
-// Un abono sin elegir desde el corte se sumaría de nuevo al saldo de la cartola.
-// Solo se puede omitir si otra fila ya lo identificó o si no afecta la proyección.
 function requiresCreditDecision(
   item: Ambiguous,
   assigned: ReadonlySet<string>,
@@ -165,7 +160,6 @@ export function correctionDetail({
   return details.join(". ")
 }
 
-// La entrada propuesta (sin accountId, que va en la URL) más lo decidido en «Por decidir».
 export function withDecisions(
   proposal: ReconciliationProposal,
   decisions: Decisions
@@ -182,7 +176,6 @@ export function withDecisions(
     const pick = decisions.rows[a.rowIndex]
     const row = proposal.rows.find((r) => r.rowIndex === a.rowIndex)
     if (!row || pick === undefined || pick === "omitir") continue
-    // «Es otro movimiento» / «Agregar como reverso»: el alta viene lista del servidor.
     if (
       a.transferOptions &&
       (pick === "reimbursement" || pick === "ownTransfer" || pick === "income")
@@ -198,13 +191,11 @@ export function withDecisions(
     const c = a.candidates.find((x) => x.id === pick)
     if (!c) continue
     picked.add(c.id)
-    // Un abono existente se empareja. Solo al elegir un cargo se lo anula.
     if (row.kind === "reversal" && c.direction !== "credit" && a.addition) {
       additions.push({ ...a.addition, reversalOfId: c.id })
       excluded.delete(c.id)
       continue
     }
-    // Elegido con otro importe, moneda o fecha: se corrige con los datos de la cartola.
     if (
       c.origin === "receipt" ||
       c.amount !== row.amount ||
@@ -224,11 +215,9 @@ export function withDecisions(
           : {}),
         evidence: `Fila ${row.rowIndex + 1} de la cartola: ${row.description}`,
       })
-    // Queda con fecha del corte (par exacto o corregido a la fila): el documento ya lo incluye.
     if (row.date === cutoffDay && !includedSameDayIds.includes(c.id))
       includedSameDayIds.push(c.id)
   }
-  // Una decisión posterior puede liberar un abono que estaba elegido en otra fila.
   for (const item of proposal.ambiguous)
     if (
       decisions.rows[item.rowIndex] === "omitir" &&
@@ -238,7 +227,6 @@ export function withDecisions(
         `Revisa la fila ${item.rowIndex + 1}. Elige el abono registrado o indica que es otro movimiento.`
       )
 
-  // Candidato del día del corte que nadie eligió: el documento no lo incluye (posterior al corte).
   for (const a of proposal.ambiguous)
     for (const c of a.candidates)
       if (
@@ -247,8 +235,6 @@ export function withDecisions(
         !includedSameDayIds.includes(c.id)
       )
         excluded.add(c.id)
-  // Solo un aviso conservado del día del corte se reproyecta. Al volver a marcarlo,
-  // reconstruimos la entrada original con su evidencia, sin arrastrar la exclusión.
   const notices =
     proposal.retentionNotices?.map(({ before, evidence }) => ({
       transactionId: before.id,

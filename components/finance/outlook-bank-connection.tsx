@@ -795,8 +795,9 @@ export function OutlookBankConnection({
     return (
       <div className="flex flex-col gap-6">
         <Notice icon={Mail} boxed>
-          Luca Plan lee los avisos que tu banco te manda por correo. No pide la
-          clave del banco ni puede enviar o borrar correos.
+          El permiso es de solo lectura y abarca tu correo, pero solo se importan
+          los avisos de tus bancos. Luca Plan no pide la clave del banco ni puede
+          enviar o borrar correos.
         </Notice>
         {children}
         {configuredProviders.length === 0 ? (
@@ -827,7 +828,7 @@ export function OutlookBankConnection({
   return (
     <div className="flex min-w-0 flex-col gap-6 wrap-anywhere">
       <p className="text-body text-pretty text-ink-2">
-        Luca Plan lee los avisos que tu banco te manda por correo. Nunca te pide la clave del banco.
+        Con permiso de solo lectura, Luca Plan importa los avisos que tu banco te manda por correo. Nunca te pide la clave del banco.
       </p>
       {banks.length > 0 && (
         <ModalSection title="Mis bancos" className="divide-y divide-border">

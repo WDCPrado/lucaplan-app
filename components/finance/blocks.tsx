@@ -370,24 +370,6 @@ export function InstallmentBar({
   )
 }
 
-/** Dato suelto: etiqueta (caption, tinta 3) sobre su valor (callout semibold). Para filas de 2–3 cifras. */
-export function StatTile({
-  label,
-  value,
-  className,
-}: {
-  label: React.ReactNode
-  value: React.ReactNode
-  className?: string
-}) {
-  return (
-    <div className={cn("min-w-0", className)}>
-      <dt className="text-caption whitespace-nowrap text-ink-3">{label}</dt>
-      <dd className="truncate text-callout font-semibold whitespace-nowrap">{value}</dd>
-    </div>
-  )
-}
-
 /**
  * Chevron que gira 180° cuando su botón está abierto (aria-expanded="true" o data-state="open" en un
  * ancestro con la clase `group`). Va dentro del botón que abre.

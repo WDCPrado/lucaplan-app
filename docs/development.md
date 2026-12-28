@@ -55,8 +55,7 @@ Todo el backend (doc + código) vive en `arch/`; no hay carpeta `src/`. Dentro d
 - **La UI se construye con shadcn/ui + Radix** (`components.json`, estilo `radix-maia`),
   Tailwind v4, `lucide-react`, `next-themes`. Respeta siempre esos primitivos; no
   introduzcas otra librería de componentes. Los controles usan superficies sólidas.
-  La [rueda de fechas](design/liquid-glass.md) conserva su versión de UI SDK. La portada
-  usa GSAP para el movimiento de la billetera. La [guía de marca](design/design-system.md#marca-y-billetera)
+  La [rueda de fechas](design/liquid-glass.md) conserva su versión de UI SDK. La [guía de marca](design/design-system.md#marca-y-billetera)
   explica cómo regenerar el modelo y los iconos.
 - **Componente que no existe → instálalo con el comando**, no lo escribas a mano:
   `pnpm dlx shadcn@latest add <componente>` → cae en `components/ui/`.

@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef, useState, useTransition, type ReactNode } from "react"
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { SlidersHorizontal } from "lucide-react"
@@ -101,6 +101,7 @@ export function MovementsView({
     }
   })
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
 
   // Cambiar un filtro reescribe la URL y vuelve a la página 1. El texto y el slider esperan 300ms
   // a que se deje de escribir o arrastrar; el resto va de inmediato.

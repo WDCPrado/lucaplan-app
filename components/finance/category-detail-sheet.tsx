@@ -58,23 +58,36 @@ export function CategoryDetailSheet({
                   ? "Recibido en el período"
                   : !capped
                     ? "Gastado en el período"
-                    : amounts.free < 0
+                    : category.available < 0
                       ? "Te pasaste por"
-                      : closed
-                        ? "Quedaron"
-                        : "Te quedan",
+                      : amounts.free < 0
+                        ? "Te faltarían"
+                        : closed
+                          ? "Quedaron"
+                          : "Te quedan",
               amount: formatCLP(
-                category.type === "income" || !capped ? category.used : Math.abs(amounts.free)
+                category.type === "income" || !capped
+                  ? category.used
+                  : Math.abs(category.available < 0 ? category.available : amounts.free)
               ),
               tone:
                 category.type === "income" || !capped
                   ? "plain"
-                  : amounts.free < 0
+                  : category.available < 0
                     ? "alert"
-                    : statusTone(category.status) === "warn"
+                    : amounts.free < 0
                       ? "warn"
-                      : "remaining",
-              note: category.type !== "income" && !capped ? "Sin tope definido" : undefined,
+                      : statusTone(category.status) === "default"
+                        ? "remaining"
+                        : "warn",
+              note:
+                category.type === "income"
+                  ? undefined
+                  : !capped
+                    ? "Sin tope definido"
+                    : category.available >= 0 && amounts.free < 0
+                      ? "para cubrir lo comprometido"
+                      : undefined,
               children: category.type !== "income" && capped && (
                 <ProgressBar
                   spending

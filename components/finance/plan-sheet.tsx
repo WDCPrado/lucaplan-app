@@ -25,7 +25,7 @@ import {
 } from "@/lib/finance-format"
 import { planTotal, previousMonthLabel, shouldSuggest } from "@/lib/plan-total"
 import type { PeriodMode } from "@/arch/shared/billing-cycle"
-import { ClosingPicker, PeriodModeControl } from "./month-status"
+import { ClosingPicker, PeriodModeControl, shortDate } from "./month-status"
 import type {
   BudgetViewDTO,
   CategoryDTO,
@@ -204,10 +204,8 @@ export function PlanSheet({
 
   // El rango del período va junto a «Período», no en el título: el título queda corto como en
   // los demás modales y el rango se lee donde se decide.
-  const shortDay = (iso: string) =>
-    `${iso.slice(8, 10)} ${monthName(Number(iso.slice(5, 7))).slice(0, 3).toLowerCase()}`
   const rangeLabel = cycleRange
-    ? `${shortDay(cycleRange.start)} – ${shortDay(cycleRange.end)}`
+    ? `${shortDate(cycleRange.start)} – ${shortDate(cycleRange.end)}`
     : monthName(period.month)
   return (
     <ResponsiveModal
@@ -394,7 +392,7 @@ export function PlanSheet({
                 <span className="flex flex-wrap gap-x-3 text-caption text-ink-3">
                   <span>Día {s.dayOfMonth}</span>
                   {s.period.status === "none" && <span>Base {formatMoney(s.amount, s.currency)}</span>}
-                  {s.endsOn && <span>Hasta {shortDay(s.endsOn.slice(0, 10))}</span>}
+                  {s.endsOn && <span>Hasta {shortDate(s.endsOn.slice(0, 10))}</span>}
                 </span>
                 <SourceStatus period={s.period} currency={s.currency} closed={closed} />
               </span>

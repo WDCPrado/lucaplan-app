@@ -278,32 +278,37 @@ test("comparar meses incluye lo que no tiene categoría y pone primero lo que m�
   }
 })
 
-function restriccionesSemanas({ range, today }: { range: PeriodRange; today: string }, semanas: PeriodRange[]) {
+function restriccionesSemanas({ range }: { range: PeriodRange }, semanas: PeriodRange[]) {
   return [
     semanas[0].start !== range.start && "no parte con el período",
     semanas.some((s, i) => i > 0 && Date.parse(s.start) - Date.parse(semanas[i - 1].end) !== 86_400_000) && "deja huecos o repite días",
-    semanas.some((s) => s.start > today) && "muestra una semana que no empieza",
-    !semanas.some((s) => s.start <= today && today <= s.end) && "deja fuera el día de hoy",
-    semanas.at(-1)!.end > range.end && "se sale del período",
+    semanas.at(-1)!.end !== range.end && "no termina con el período",
   ].filter(Boolean)
 }
 
-test("Modelo · las semanas parten con el período y llegan hasta la de hoy", () => {
-  const caso = { range: { start: "2026-12-01", end: "2026-12-31" }, today: "2026-12-08" }
-  if (!isDeepStrictEqual(restriccionesSemanas(caso, [{ start: "2026-12-01", end: "2026-12-07" }, { start: "2026-12-08", end: "2026-12-14" }]), []))
-    throw new Error("dos semanas cubren hasta el 8")
-  if (!isDeepStrictEqual(restriccionesSemanas(caso, [{ start: "2026-12-01", end: "2026-12-07" }]), ["deja fuera el día de hoy"]))
-    throw new Error("el 8 cae en la segunda semana")
+test("Modelo · las semanas parten y terminan con el período", () => {
+  const caso = { range: { start: "2026-12-01", end: "2026-12-10" } }
+  if (!isDeepStrictEqual(restriccionesSemanas(caso, [{ start: "2026-12-01", end: "2026-12-07" }, { start: "2026-12-08", end: "2026-12-10" }]), []))
+    throw new Error("7 días + 3 días cubren hasta el 10")
+  if (!isDeepStrictEqual(restriccionesSemanas(caso, [{ start: "2026-12-01", end: "2026-12-07" }]), ["no termina con el período"]))
+    throw new Error("faltan del 8 al 10")
 })
 
 test("las semanas de una categoría cubren el período sin huecos ni repetir días", () => {
   for (let month = 1; month <= 12; month++) {
     const range = periodRange(2026, month, "calendar", {})
-    for (const today of [range.start, `${range.start.slice(0, 8)}07`, `${range.start.slice(0, 8)}08`, range.end]) {
-      const semanas = weeksOf({ year: 2026, month, range, today })
-      assert.deepEqual(restriccionesSemanas({ range, today }, semanas), [], today)
-    }
+    const semanas = weeksOf({ range })
+    assert.deepEqual(restriccionesSemanas({ range }, semanas), [], range.start)
   }
+})
+
+test("un gasto confirmado con fecha futura aparece en su semana; las futuras vacías no", () => {
+  const hoy = { ...diciembre, today: "2026-12-05" }
+  const gastos = [10_000, 0, 5_000, 0, 0]
+  const semanas = weeksOf(hoy).map((range, i) => ({ range, spent: gastos[i] }))
+  const columnas = () => hero(categoryView({ ...categoria("Casa", 100_000, 15_000), transactions: [] }, semanas, { name: "Noviembre", spent: 0 }, hoy))
+    .columns!.map((c) => `${c.label}: ${c.value}`).join(" · ")
+  assert.equal(columnas(), "1–7: $10.000 · 15–21: $5.000")
 })
 
 test("encuentra por id, por nombre sin tildes o por parte del nombre, y pregunta si hay más de una", () => {

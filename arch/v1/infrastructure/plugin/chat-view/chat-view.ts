@@ -613,15 +613,14 @@ export function purchaseView(
   }
 }
 
-export function weeksOf(period: ChatPeriod): PeriodRange[] {
+export function weeksOf(period: Pick<ChatPeriod, "range">): PeriodRange[] {
   const days = daysOf(period.range)
   const weeks: PeriodRange[] = []
   for (let i = 0; i < days.length; i += 7)
-    if (days[i] <= period.today)
-      weeks.push({
-        start: days[i],
-        end: days[Math.min(i + 6, days.length - 1)],
-      })
+    weeks.push({
+      start: days[i],
+      end: days[Math.min(i + 6, days.length - 1)],
+    })
   return weeks
 }
 
@@ -700,13 +699,17 @@ export function categoryView(
               ] satisfies Segment[]),
         }),
         columns: columnsOf(
-          weeks.map(({ range, spent }) => ({
-            label:
-              range.start === range.end
-                ? shortDay(range.start)
-                : `${Number(range.start.slice(8))}–${Number(range.end.slice(8))}`,
-            value: spent,
-          }))
+          weeks
+            .filter(
+              ({ range, spent }) => range.start <= period.today || spent !== 0
+            )
+            .map(({ range, spent }) => ({
+              label:
+                range.start === range.end
+                  ? shortDay(range.start)
+                  : `${Number(range.start.slice(8))}–${Number(range.end.slice(8))}`,
+              value: spent,
+            }))
         ),
         facts: [
           {

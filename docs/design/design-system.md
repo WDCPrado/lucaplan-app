@@ -14,8 +14,9 @@ para consultar la caja actual. Mantén los tres conceptos separados aun cuando l
   Las [reglas](../../lib/month-bars.ts) dejan fuera los pagos que saldan recurrentes o cuotas, los gastos sin categoría y las categorías
   con el ritmo apagado. La cifra lo aclara con «dentro del ritmo». Una
   compra fuera de lo común se corta con una marca y su monto exacto aparece al elegir el día.
-- Las barras de tope y de cuotas son rectas e inclinadas, como la marca. En un tope, lo gastado va en tinta y lo
-  comprometido lo sigue en naranjo; pasado el tope se vuelve roja. En las cuotas hay un tramo por cuota: pagadas en
+- Las barras de tope y de cuotas son rectas e inclinadas, como la marca. En un tope, lo gastado
+  parte a la izquierda en verde, amarillo o rojo según el tercio del tope que lleva; lo libre queda al medio y lo
+  comprometido, en naranjo, al final. En las cuotas hay un tramo por cuota: pagadas en
   tinta y las que toca pagar en naranjo.
 - La barra superior lleva la marca, el período, Buscar y el cambio de tema. En escritorio suma las secciones y la
   cuenta. En el teléfono las secciones flotan abajo y la cuenta está en Ajustes.
@@ -45,8 +46,9 @@ Buscar lleva a Movimientos con el campo activo y revisa todos los meses. Al entr
 navegación, Movimientos abre con lo gastado y lo recibido del período. Cada día lleva su total, salvo cuando
 continúa en otra página o hay filtros. Lo por cobrar encabeza la primera página sin filtros.
 Las filas quitan el prefijo «Pago:» del banco. El detalle conserva la glosa original.
-Ajustar plan abre con lo que falta por repartir, que cambia mientras se escriben los topes. Los topes se
-guardan juntos. Después van el tope de gasto, los ingresos plegados y el período. En el cronograma de cuotas, la fecha pasa encima del monto en teléfonos angostos.
+Ajustar plan abre con lo que falta por repartir, que cambia mientras se escriben los topes. Arriba van los
+ingresos plegados, que abren desplegados al llegar desde los ingresos de Inicio. Después vienen los topes, que se
+guardan juntos, el tope de gasto y el período. En el cronograma de cuotas, la fecha pasa encima del monto en teléfonos angostos.
 
 En un diálogo, usa una lista de definición para etiquetas e importes. Agrupa las acciones
 relacionadas en una sola superficie con `ModalSection`. Para una lista de campos usa

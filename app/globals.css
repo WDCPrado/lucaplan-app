@@ -27,6 +27,7 @@
     --color-success: var(--success);
     --color-success-foreground: var(--success-foreground);
     --color-committed: var(--committed);
+    --color-committed-bar: var(--committed-bar);
     --color-committed-soft: var(--committed-soft);
     --color-spent-high: var(--spent-high);
     --color-warning: var(--warning);
@@ -167,13 +168,14 @@
     --destructive-bar: #C33441;
     --success: #08704F;               /* positivo (ingresos, montos +) */
     --success-foreground: #FFFFFF;
-    --committed: #A9460C; /* reserva opaca: mismo naranjo en barra y leyenda */
+    --committed: #A9460C;
+    --committed-bar: #EE6C10;
     --committed-soft: #FFF0E4;
-    --spent-high: #B91C1C;
+    --spent-high: #D3273A;
     --warning: #8D5200;               /* ámbar: cerca del límite */
     --warning-foreground: #FFFFFF;
     --warning-soft: #F4E6C6;
-    --warning-bar: #B7841F;
+    --warning-bar: #E0A000;
     --border: #DCE2EF;                /* filete (solo donde un control lo necesita) */
     --rule-strong: #B4BED0;
     --input: #B4BED0;
@@ -252,12 +254,13 @@
     --success: #68DFB2;
     --success-foreground: #09142C;
     --committed: #FB923C;
+    --committed-bar: #FB923C;
     --committed-soft: #3D2819;
     --spent-high: #F87171;
     --warning: #E5BC6A;
     --warning-foreground: #1A1305;
     --warning-soft: #382C14;
-    --warning-bar: #D9A94A;
+    --warning-bar: #F2CB57;
     --border: #293753;
     --rule-strong: #465978;
     --input: #465978;
@@ -307,10 +310,12 @@
   --success: #68DFB2;
   --bar: #FFFFFF;
   --track: #17319C;
-  --committed: #FFC48A;
+  --committed: #FF9F4A;
+  --committed-bar: #FF9F4A;
+  --spent-high: #FF7583;
   --destructive-bar: #FFB3B8;
   --warning: #FFDDA8;
-  --warning-bar: #FFDDA8;
+  --warning-bar: #FFE27A;
   --remaining: #68DFB2;
   --day-spent: #96B5FF;
   --pace: #FFC48A;

@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import { ChevronDown } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { ProgressBar } from "./blocks"
+import { spendingColors } from "@/lib/spending-colors"
 import { formatCLP } from "@/lib/finance-format"
 import { closingDeficit } from "@/arch/v1/domain/finance/budget-period.domain"
 import { IncomeProgress } from "./income-sources/income-progress"
@@ -107,7 +108,7 @@ export function PlanSummary({
                   aria-hidden
                   className={cn(
                     "size-2",
-                    spent > limit ? "bg-destructive-bar" : "bg-bar"
+                    spendingColors(spent, limit).bar
                   )}
                 />
               )}
@@ -123,7 +124,7 @@ export function PlanSummary({
               {!closed && limit !== null && (
                 <span
                   aria-hidden
-                  className="size-2 bg-committed"
+                  className="size-2 bg-committed-bar"
                 />
               )}
             </dt>

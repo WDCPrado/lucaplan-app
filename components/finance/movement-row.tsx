@@ -2,8 +2,7 @@ import type { TransactionDTO } from "@/arch/v1/application/finance-use-cases/fin
 import type { CurrencyCode } from "@/arch/v1/domain/finance/money"
 import { formatCLP, formatMoney, movementTitle } from "@/lib/finance-format"
 import { cn } from "@/lib/utils"
-import { IconTile } from "./blocks"
-import { CategoryIcon } from "./category-icons"
+import { MovementIcon } from "./movement-icon"
 
 // Fila de movimiento: cuadro de categoría de 36, descripción en
 // semibold, debajo la categoría y sus etiquetas de estado, y el monto con signo a la derecha en
@@ -46,11 +45,7 @@ export function MovementRow({
     tx.isInternal && "Ajuste de saldo",
   ].filter((label): label is string => typeof label === "string" && label.length > 0)
 
-  const tile = (
-    <IconTile color={tx.categoryColor ?? undefined}>
-      <CategoryIcon icon={tx.categoryIcon} size={18} />
-    </IconTile>
-  )
+  const tile = <MovementIcon tx={tx} />
 
   return (
     <div
@@ -63,9 +58,9 @@ export function MovementRow({
         <button
           type="button"
           onClick={() => onOpenCategory(tx.categoryId!)}
-          aria-label={`Ver categoría ${tx.categoryName ?? ""}`.trim()}
           className="press grid h-12 w-11 shrink-0 place-items-center hover:bg-surface-3"
         >
+          <span className="sr-only">{`Ver categoría ${tx.categoryName ?? ""}`.trim()}. </span>
           {tile}
         </button>
       ) : (

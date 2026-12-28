@@ -121,6 +121,9 @@ se ejecutan al cambiar el arte, fuera del build de Next.
   alto al cambiar de cuenta. Al abrir el detalle, la
   [tarjeta de adelante viaja](../../components/finance/flying-account-card.tsx) hasta su lugar en la
   hoja o el diálogo y vuelve al cerrar. Con movimiento reducido el detalle abre sin ese viaje.
+- El [ícono de un movimiento](../../components/finance/movement-icon.tsx) lleva alrededor el uso del tope de su
+  categoría en el período, con los colores de las barras, y una miniatura de la tarjeta con su color y la letra del
+  banco. `MovementLookupProvider` entrega cuentas y categorías a la lista y a sus modales. Sin tope no hay borde.
 - Mantén foco visible, nombres accesibles y alternativas de teclado a los gestos.
   Prueba con teclado, movimiento reducido y ambos temas. Las [reglas de componentes](../development.md#ui--frontend)
   definen tamaños táctiles y comportamiento de las hojas. La [rueda de fechas](liquid-glass.md)

@@ -30,9 +30,10 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
 import { haptic } from "@/lib/haptics"
-import { currentPeriod, formatCLP } from "@/lib/finance-format"
+import { formatCLP } from "@/lib/finance-format"
 import { installmentsDue } from "@/lib/plan-bars"
 import { todayKey } from "@/arch/shared/today"
+import type { PeriodRange } from "@/arch/shared/billing-cycle"
 import { DatePicker } from "./transaction-modal"
 import { InstallmentLinkPicker } from "./installment-link-picker"
 import { InstallmentBar } from "./blocks"
@@ -128,6 +129,7 @@ function ItemEditor({
 // Solo los estados que no se leen del ícono: el check ya dice pagada y el número, pendiente.
 const STATUS_LABEL: Record<string, string> = {
   outside_app: "Pagada fuera de la app",
+  billed: "Facturada, por conciliar",
   overdue: "Vencida",
 }
 
@@ -144,10 +146,12 @@ export function InstallmentPlanModal({
   open,
   onOpenChange,
   plan,
+  range,
 }: {
   open: boolean
   onOpenChange: (o: boolean) => void
   plan: InstallmentPlanDTO
+  range: PeriodRange
 }) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
@@ -234,7 +238,7 @@ export function InstallmentPlanModal({
           <div className="flex items-center gap-3">
             <InstallmentBar
               paid={plan.settledCount}
-              due={installmentsDue(plan, currentPeriod())}
+              due={installmentsDue(plan, range)}
               total={plan.installmentsCount}
               className="flex-1"
             />
@@ -317,7 +321,7 @@ export function InstallmentPlanModal({
                           "bg-secondary text-muted-foreground",
                         item.status === "overdue" &&
                           "bg-destructive-soft text-destructive",
-                        item.status === "upcoming" &&
+                        (item.status === "upcoming" || item.status === "billed") &&
                           "bg-secondary text-muted-foreground"
                       )}
                       aria-hidden

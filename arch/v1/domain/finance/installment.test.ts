@@ -1190,19 +1190,21 @@ test("el estado de una cuota distingue registrada, fuera de la app, vencida y po
   assert.equal(
     itemStatus(
       makeItem(1, day(2026, 8, 5), clp(1), { transactionId: "t" }),
-      hoy
+      hoy,
+      plan
     ),
     "paid"
   )
   assert.equal(
     itemStatus(
       makeItem(1, day(2026, 8, 5), clp(1), { paidOutsideApp: true }),
-      hoy
+      hoy,
+      plan
     ),
     "outside_app"
   )
-  assert.equal(itemStatus(plan.items[0], hoy), "overdue")
-  assert.equal(itemStatus(plan.items[2], hoy), "upcoming")
+  assert.equal(itemStatus(plan.items[0], hoy, plan), "overdue")
+  assert.equal(itemStatus(plan.items[2], hoy, plan), "upcoming")
 })
 
 test("el avance cuenta las cuotas saldadas por cualquier vía", () => {

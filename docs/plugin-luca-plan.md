@@ -93,7 +93,8 @@ Todas llevan el prefijo `lucaplan_`. Cómo se navega: **buscar o listar → ver 
 - `planificar_periodo` es solo lectura: posición de hoy por moneda (caja, sobregiro usado y
   disponible, deuda y cupo de tarjetas, desde los buckets en cuentas conectadas), ingresos del
   período (programados más abonos de ingreso sueltos), recurrentes esperadas vs pagadas, cuotas que vencen, movimientos
-  confirmados con fecha futura y el presupuesto como tope. Lo ya pagado por un movimiento no se
+  confirmados con fecha futura y el presupuesto como tope. En cuotas, `expected` suma el valor de
+  cada cuota y `done` lo efectivamente pagado (`paidAmount`). Lo ya pagado por un movimiento no se
   cuenta dos veces y el presupuesto no se suma como gasto.
 - Eliminar una cuenta manual va en dos pasos. `previsualizar_eliminar_cuenta` calcula el impacto
   (incluidas las relaciones cruzadas en ambos sentidos) y entrega un `confirmationToken` firmado con

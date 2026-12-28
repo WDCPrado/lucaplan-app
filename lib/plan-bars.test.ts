@@ -32,12 +32,12 @@ test("Una categoría pasada del tope se ve roja aunque tenga pagos comprometidos
         assert.deepEqual(restriccionesTope({ gastado, comprometido, tope }, limitShares(gastado, comprometido, tope)), [], JSON.stringify({ gastado, comprometido, tope }))
 })
 
-type Cuota = { status: "paid" | "outside_app" | "overdue" | "upcoming"; dueDate: string }
+type Cuota = { status: "paid" | "outside_app" | "billed" | "overdue" | "upcoming"; dueDate: string }
 
 function restriccionesCuotas(cuotas: Cuota[], proyectado: boolean, porPagar: number): string[] {
   let espera = 0
   for (const { status, dueDate } of cuotas) {
-    if (status === "overdue") espera++
+    if (status === "overdue" || status === "billed") espera++
     if (status === "upcoming" && dueDate.slice(0, 7) === "2026-12") espera++
   }
   return porPagar === (proyectado ? 0 : espera) ? [] : ["toca pagar las atrasadas y la de este mes"]
@@ -52,7 +52,7 @@ test("Modelo · toca pagar las cuotas atrasadas y la pendiente de este mes", () 
 })
 
 test("Las cuotas naranjas son las atrasadas más la de este mes y ninguna futura", () => {
-  const periodo = { year: 2026, month: 12 }
+  const periodo = { start: "2026-12-01", end: "2026-12-31" }
   const atrasadaConMesPagado = [cuota("overdue", "2026-11"), cuota("paid", "2026-12"), cuota("upcoming", "2027-01")]
   assert.deepEqual(restriccionesCuotas(atrasadaConMesPagado, false, installmentsDue({ projected: false, items: atrasadaConMesPagado }, periodo)), [])
   const parteEnEnero = [cuota("upcoming", "2027-01"), cuota("upcoming", "2027-02")]
@@ -60,4 +60,8 @@ test("Las cuotas naranjas son las atrasadas más la de este mes y ninguna futura
   const ambas = [cuota("overdue", "2026-11"), cuota("upcoming", "2026-12")]
   assert.equal(installmentsDue({ projected: false, items: ambas }, periodo), 2)
   assert.equal(installmentsDue({ projected: true, items: ambas }, periodo), 0)
+  const facturada = [cuota("billed", "2026-11"), cuota("upcoming", "2026-12")]
+  assert.equal(installmentsDue({ projected: false, items: facturada }, periodo), 2)
+  const cicloEnero = { start: "2026-12-23", end: "2027-01-21" }
+  assert.equal(installmentsDue({ projected: false, items: parteEnEnero }, cicloEnero), 1)
 })

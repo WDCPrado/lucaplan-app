@@ -28,7 +28,7 @@ import {
   type EmailSetupStore,
   type EmailStoredAccount,
 } from "../finance-use-cases/email-connection-use-cases.ts"
-import { identity, sourceForEvent, sourceInstruments } from "../finance-use-cases/email-source.ts"
+import { identity, last4Of, sourceForEvent, sourceInstruments } from "../finance-use-cases/email-source.ts"
 import { PluginRejection } from "./plugin-tools.ts"
 import {
   BANK_NOTICE_HISTORY_DAYS,
@@ -278,6 +278,3 @@ export async function listBankNotices(
     unavailableBanks: [...unavailable],
   }
 }
-
-const last4Of = (account: EmailStoredAccount) =>
-  account.cardLast4 ?? (account.externalRef.length >= 4 ? account.externalRef.slice(-4) : null)

@@ -1,6 +1,4 @@
-// Arte de tarjeta: NO usamos logos de terceros (son marca registrada). Estilo propio:
-// el color de la tarjeta real de cada banco + el monograma del banco como marca de agua de
-// fondo. Mismo criterio que la landing (monogramas, no logos).
+// porqué: los logos de los bancos son marca registrada de terceros; se usa solo el color de su tarjeta.
 
 export type CardVariant = "debito" | "credito"
 
@@ -73,38 +71,10 @@ export function cardBackground(bankName: string, accountType: string): string {
   return `linear-gradient(135deg, ${from} 0%, ${middle} 55%, ${to} 100%)`
 }
 
-// Monograma propio por banco (sin logos de terceros). Fallback: iniciales del nombre.
-const BANK_MONOGRAMS: Record<string, string> = {
-  chile: "Ch",
-  bice: "Bi",
-  mach: "Mh",
-  estado: "BE",
-  santander: "S",
-  bci: "Bci",
-  scotiabank: "Sc",
-  itau: "It",
-  falabella: "Fa",
-}
-
 // Variante de tarjeta según el tipo de cuenta: checking = débito, credit_card = crédito.
 // Los demás tipos (ahorro, billetera, …) no tienen tarjeta → null.
 export function variantForType(accountType: string): CardVariant | null {
   if (accountType === "checking") return "debito"
   if (accountType === "credit_card") return "credito"
   return null
-}
-
-function monogramFor(bankName: string): string {
-  return BANK_MONOGRAMS[bankKey(bankName) ?? ""] ?? bankName.slice(0, 2)
-}
-
-// Arte de la tarjeta: variante + monograma del banco (marca de fondo).
-// null si el tipo no tiene tarjeta → la tarjeta cae a color plano.
-export function resolveCardArt(
-  bankName: string,
-  accountType: string
-): { variant: CardVariant; monogram: string } | null {
-  const variant = variantForType(accountType)
-  if (!variant) return null
-  return { variant, monogram: monogramFor(bankName) }
 }

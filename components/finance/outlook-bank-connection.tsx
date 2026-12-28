@@ -50,6 +50,7 @@ import type { EmailSourceChange } from "@/arch/v1/domain/finance/email-connectio
 import type { CurrencyCode } from "@/arch/v1/domain/finance/money"
 import { useMoneyInput } from "@/hooks/use-money-input"
 import { cardBackground, type CardVariant } from "@/lib/bank-cards"
+import { CardFace, CardLogo } from "./account-card"
 import {
   confirmBlocker,
   DISCONNECT_BANK,
@@ -69,7 +70,6 @@ import { COMING_SOON_BANKS } from "@/lib/coming-soon-banks"
 import {
   ChangeSource,
   ConflictRows,
-  InstrumentList,
   mailboxLabel,
   OptionRows,
   ProviderPicker,
@@ -91,8 +91,8 @@ export type OutlookBankDTO = {
   label: string | null
   pendingSetup: boolean
   skippedCount: number
-  lastBalanceReconciledAt: string | null
   instruments?: Instrument[]
+  cards?: { id: string; accountType: string; last4: string | null; digitsKind: "card" | "account"; confirmedAt: string | null }[]
   suggestedMailboxId?: string | null
 }
 
@@ -831,16 +831,31 @@ export function OutlookBankConnection({
         Con permiso de solo lectura, Luca Plan importa los avisos que tu banco te manda por correo. Nunca te pide la clave del banco.
       </p>
       {banks.length > 0 && (
-        <ModalSection title="Mis bancos" className="divide-y divide-border">
+        <ModalSection
+          title="Mis bancos"
+          className="divide-y divide-border"
+          footer="Confirmado: el saldo que ingresaste al conectar o el de tu última cartola conciliada. Estimado: se calcula con los avisos del banco y puede variar."
+        >
           {banks.map((bank) => (
             <div key={bank.id} className="px-4 pt-3.5 pb-1">
+              {bank.cards?.length ? (
+                <ul className="mb-3 flex flex-col gap-3">
+                  {bank.cards.map((card) => (
+                    <li key={card.id} className="flex flex-col gap-1">
+                      <CardFace bankName={bank.bankName} accountType={card.accountType} last4={card.last4} digitsKind={card.digitsKind} />
+                      <span className="text-caption text-ink-2">
+                        {card.confirmedAt
+                          ? `Saldo confirmado al ${new Date(card.confirmedAt).toLocaleDateString("es-CL", { day: "numeric", month: "long", year: "numeric" })}. Desde entonces, estimado.`
+                          : "Saldo estimado, aún sin confirmar."}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-title font-semibold">{bank.bankName}</p>
+              )}
               <div className="flex items-start gap-3">
-                <BankSwatch name={bank.bankName} />
-                <div className="min-w-0 flex-1">
-                  <p className="text-title font-semibold">{bank.bankName}</p>
-                  <InstrumentList bank={bank} />
-                  <p className="text-callout text-ink-2">{mailboxLabel(bank.mailbox, status)}</p>
-                </div>
+                <p className="min-w-0 flex-1 text-callout text-ink-2">{mailboxLabel(bank.mailbox, status)}</p>
                 {bank.mailbox.status === "active" && !bank.mailbox.lastError && !bank.pendingSetup && (
                   <Check aria-label="Conectado" className="size-5 shrink-0 text-success" />
                 )}
@@ -995,13 +1010,15 @@ const ACTIONS_CLASS = "mt-0"
 const INLINE_ACTIONS_CLASS =
   "static mx-0 mt-0 border-0 bg-transparent px-0 py-0 pb-0 md:pb-0"
 
-function BankSwatch({ name, variant = "debito" }: { name: string; variant?: CardVariant }) {
+function BankSwatch({ name }: { name: string }) {
   return (
     <span
       aria-hidden
-      className="block h-7 w-11 shrink-0 rounded-sm"
-      style={{ background: cardBackground(name, variant === "credito" ? "credit_card" : "checking") }}
-    />
+      className="relative block h-7 w-11 shrink-0 overflow-hidden rounded-sm"
+      style={{ background: cardBackground(name, "checking") }}
+    >
+      <CardLogo className="-right-1 -bottom-1 size-6 text-white/25" />
+    </span>
   )
 }
 
@@ -1252,17 +1269,7 @@ function MailboxSection({
             <span className="font-semibold wrap-anywhere">{bank.bankName}</span>
           </div>
           <p className="text-caption text-ink-3">
-            Saldo estimado desde{" "}
-            {bank.lastBalanceReconciledAt
-              ? new Date(bank.lastBalanceReconciledAt).toLocaleString("es-CL")
-              : "sin fecha"}{" "}
-            <span className="ml-3 inline-block">
-              {plural(
-                bank.skippedCount,
-                "mensaje omitido",
-                "mensajes omitidos"
-              )}
-            </span>
+            {plural(bank.skippedCount, "mensaje omitido", "mensajes omitidos")}
           </p>
           <div className="-mx-3 flex flex-wrap">
             <DisconnectBankButton
@@ -1459,6 +1466,7 @@ export function SnapshotForm({
           bankName={bankName}
           variant="debito"
           typeLabel="Débito"
+          digitsKind={debitOnly && !askAccountNumber ? "card" : "account"}
           movementCount={checking.movementCount}
           onRemove={() => setChecking(null)}
           refValue={checking.ref}
@@ -1620,7 +1628,7 @@ export function SnapshotForm({
       )}
       <ModalSection
         title="¿De cuándo son estos saldos?"
-        footer="Lo anterior a esa hora se importa sin volver a descontarse."
+        footer="Es tu saldo confirmado. Lo anterior a esa hora se importa sin volver a descontarse; lo posterior llega con los avisos y deja un saldo estimado."
       >
         <div className="min-w-0 px-4 py-2">
           <label htmlFor={dateId} className="sr-only">
@@ -1807,9 +1815,11 @@ function CandidateCard({
   refLabel,
   refMaxLength,
   askAccountNumber,
+  digitsKind = "card",
   children,
 }: {
   bankName: string
+  digitsKind?: "card" | "account"
   variant: CardVariant
   typeLabel: string
   movementCount?: number
@@ -1836,10 +1846,16 @@ function CandidateCard({
   return (
     <ModalSection
       title={
-        <span className="flex items-center gap-3">
-          <BankSwatch name={bankName} variant={variant} />
-          {typeLabel} de {bankName}
-        </span>
+        <>
+          <span className="sr-only">{typeLabel} de {bankName}</span>
+          <CardFace
+            aria-hidden
+            bankName={bankName}
+            accountType={variant === "credito" ? "credit_card" : "checking"}
+            last4={refValue}
+            digitsKind={digitsKind}
+          />
+        </>
       }
     >
       <div>

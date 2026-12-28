@@ -10,7 +10,7 @@
 //
 // Qué es de quién: la autorización, el delta y la suscripción son del BUZÓN; el snapshot, los
 // instrumentos y los mensajes omitidos son del VÍNCULO con cada banco.
-import { accountIdentities, findConflicts, sourceForEvent, sourceInstruments } from "./email-source.ts"
+import { accountIdentities, digitsKind, type DigitsKind, findConflicts, last4Of, sourceForEvent, sourceInstruments } from "./email-source.ts"
 import { compareInstrument, possibleCopy, type PriorNotice } from "../../domain/finance/email-source.ts"
 import { Money, type CurrencyCode } from "../../domain/finance/money.ts"
 import { LockBusyError } from "../../../shared/mutex.ts"
@@ -1752,7 +1752,7 @@ export type EmailBankLinkDTO = {
   label: string | null
   pendingSetup: boolean
   skippedCount: number
-  lastBalanceReconciledAt: string | null
+  cards: { id: string; accountType: string; last4: string | null; digitsKind: DigitsKind; confirmedAt: string | null }[]
 }
 
 export type EmailMailboxDTO = {
@@ -1785,9 +1785,23 @@ export async function getEmailConnectionView(
     deps.links.listByUser(userId),
   ])
   const registry = registryOf(deps)
-  const instruments = new Map(await Promise.all(links.map(async link => {
-    const refs = await sourceInstruments(deps.store, link)
-    return [link.id, refs.map(({kind, ref}) => ({kind, last4: ref.slice(-4)}))] as const
+  const stored = new Map(await Promise.all(links.map(async link => {
+    const { accounts, buckets } = link.bankId
+      ? await deps.store.listInstruments(link.bankId)
+      : { accounts: [], buckets: [] }
+    return [link.id, {
+      instruments: accountIdentities(accounts).map(({kind, ref}) => ({kind, last4: ref.slice(-4)})),
+      cards: accounts.map(a => ({
+        id: a.id,
+        accountType: a.accountType,
+        last4: last4Of(a),
+        digitsKind: digitsKind({ ...a, provider: link.bankProvider }),
+        confirmedAt: buckets
+          .filter(b => b.accountId === a.id)
+          .flatMap(b => (b.reconciledAt ?? link.lastBalanceReconciledAt)?.toISOString() ?? [])
+          .sort()[0] ?? null,
+      })).sort((a, b) => a.accountType.localeCompare(b.accountType) || (a.last4 ?? "").localeCompare(b.last4 ?? "")),
+    }] as const
   })))
   const now = Date.now()
   return {
@@ -1810,7 +1824,8 @@ export async function getEmailConnectionView(
           const bank = registry.find((b) => b.key === l.bankProvider)
           return {
             id: l.id,
-            instruments: instruments.get(l.id) ?? [],
+            instruments: stored.get(l.id)?.instruments ?? [],
+            cards: stored.get(l.id)?.cards ?? [],
             suggestedMailboxId: mailboxes.find(other => other.id === l.suggestedMailboxId)?.id ?? null,
             bankProvider: l.bankProvider,
             bankId: l.bankId,
@@ -1818,8 +1833,6 @@ export async function getEmailConnectionView(
             label: l.label,
             pendingSetup: !l.bankId,
             skippedCount: l.skippedCount,
-            lastBalanceReconciledAt:
-              l.lastBalanceReconciledAt?.toISOString() ?? null,
           }
         }),
     })),

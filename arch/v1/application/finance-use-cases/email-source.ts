@@ -4,6 +4,7 @@ import {
   matchSource,
   type Instrument,
 } from "../../domain/finance/email-source.ts"
+import { BANK_EMAIL_REGISTRY } from "./bank-email-registry.ts"
 import type { EmailSetupStore, EmailStoredAccount } from "./email-connection-use-cases.ts"
 import type { EmailEvent, EmailInstrumentRef } from "./bank-email-map.ts"
 import type { InstrumentCandidate } from "./bancochile-email-candidates.ts"
@@ -61,6 +62,25 @@ export async function sourceInstruments(
   if (!link.bankId) return []
   const { accounts } = await store.listInstruments(link.bankId)
   return accountIdentities(accounts)
+}
+
+export const last4Of = (account: Pick<EmailStoredAccount, "cardLast4" | "externalRef">) =>
+  account.cardLast4 ?? (account.externalRef.length >= 4 ? account.externalRef.slice(-4) : null)
+
+export type DigitsKind = "card" | "account"
+
+export function digitsKind(account: {
+  accountType: string
+  cardLast4: string | null
+  externalRef: string
+  provider: string
+}): DigitsKind {
+  if (account.accountType === "credit_card") return "card"
+  if (account.accountType !== "checking") return "account"
+  const typedCard = BANK_EMAIL_REGISTRY.find((bank) => bank.key === account.provider)?.debitOnly && account.externalRef.length === 4
+  const fromAccount = account.externalRef !== "" &&
+    (account.cardLast4 === null || account.externalRef.endsWith(account.cardLast4))
+  return fromAccount && !typedCard ? "account" : "card"
 }
 
 export function accountIdentities(accounts: EmailStoredAccount[]) {

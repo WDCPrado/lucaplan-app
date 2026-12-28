@@ -14,6 +14,7 @@ export function DayBars({
   label,
   onPreview,
   onSelect,
+  onFocus,
 }: {
   days: string[]
   bars: { spent: boolean; amount: number }[]
@@ -25,6 +26,7 @@ export function DayBars({
   label: string
   onPreview: (index: number | null) => void
   onSelect: (index: number) => void
+  onFocus?: () => void
 }) {
   const active = lastIndex >= 0
   const position = ((Math.max(index, 0) + 0.5) / days.length) * 100
@@ -56,8 +58,9 @@ export function DayBars({
       aria-label={label}
       aria-valuemin={1}
       aria-valuemax={lastIndex + 1}
-      aria-valuenow={index + 1}
+      aria-valuenow={Math.max(index, 0) + 1}
       aria-valuetext={tip}
+      onFocus={onFocus}
       onKeyDown={onKeyDown}
       onPointerMove={(event) => active && onPreview(indexAt(event))}
       onPointerDown={(event) => active && onPreview(indexAt(event))}

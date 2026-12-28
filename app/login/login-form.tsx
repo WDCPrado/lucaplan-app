@@ -118,7 +118,7 @@ export function LoginForm({
     <main className="cobalt relative flex min-h-dvh flex-col overflow-hidden bg-background px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-10 text-foreground md:px-[9vw]">
       <ThemeToggle />
 
-      <BrandBars className="absolute right-[12%] bottom-0 h-40 w-60 md:right-[17%] md:h-[74%] md:w-[32%] [@media(max-height:46rem)]:max-md:hidden" />
+      <BrandBars className="absolute right-[12%] bottom-0 h-40 w-60 md:max-lg:hidden lg:right-[17%] lg:h-[74%] lg:w-[32%] [@media(max-height:46rem)]:max-md:hidden" />
       <div className="flex min-h-11 items-center gap-2.5 text-title font-semibold tracking-tight">
         <LogoMark />
         Luca Plan

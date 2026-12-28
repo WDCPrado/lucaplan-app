@@ -86,9 +86,9 @@ node --test scripts/check-pwa.test.ts
 ```
 
 El [modelo](../../scripts/design/wallet.py) usa Cycles, Blender 5.3 y Liberation Sans Bold
-en `/usr/share/fonts/liberation/LiberationSans-Bold.ttf`. Para rehacer solo la portada,
-antepón `FIRST=0 LAST=0` al primer comando. La imagen inicial mide 1320 × 1200 y los
-otros 24 fotogramas 880 × 800. El generador de iconos usa librsvg e ImageMagick y toma
+en `/usr/share/fonts/liberation/LiberationSans-Bold.ttf`. Hoy solo se usa la
+primera imagen, de 1320 × 1200; para rehacerla, antepón `FIRST=0 LAST=0` al primer comando.
+Los otros 24 fotogramas son de la portada anterior. El generador de iconos usa librsvg e ImageMagick y toma
 la primera imagen para la tarjeta de vista previa al compartir. Los comandos de generación
 se ejecutan al cambiar el arte, fuera del build de Next.
 

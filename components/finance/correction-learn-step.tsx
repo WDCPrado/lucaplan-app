@@ -75,6 +75,7 @@ export function CorrectionLearnStep({
         cancel={learns ? {
           label: "Solo este",
           onClick: () => finish(false),
+          busy: saving && chosen === false,
           disabled: saving,
         } : undefined}
         primary={learns ? {

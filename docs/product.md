@@ -70,6 +70,8 @@ Reglas de dominio — no son detalles de UI; romper una rompe los números:
 - En Recurrentes, los totales usan el mismo [período en curso](../arch/v1/application/finance-use-cases/plan-period-use-case.ts)
   que la cabecera y `planificar_periodo`. Una cuota pertenece al período de su vencimiento (en
   tarjeta, su cierre) y, ya pagada, cuenta por lo pagado. Lo proyectado se identifica y no es deuda.
+- Cada recurrente muestra el estado de sus cobros en ese mismo período: cobrado, pendiente o sin cobro.
+  Un cobro del ciclo anterior no cuenta para este, aunque sea del mismo mes calendario.
 - Una cuota de tarjeta que pasó su cierre sin conciliar está facturada, no atrasada: la app no
   conoce el vencimiento ni el pago de la factura. Un préstamo sí se atrasa al pasar su vencimiento.
   Lo pendiente de períodos anteriores se muestra aparte y no suma al período en curso.

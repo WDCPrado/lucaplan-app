@@ -94,6 +94,7 @@ export function RecurringModal({
   categories,
   template,
   preset,
+  periodNote,
 }: {
   open: boolean
   onOpenChange: (o: boolean) => void
@@ -102,6 +103,7 @@ export function RecurringModal({
   categories: CategoryDTO[]
   template?: RecurringDTO | null // null/undefined = crear
   preset?: RecurringPreset | null // precarga al crear desde un movimiento
+  periodNote?: string
 }) {
   const router = useRouter()
   // Id por instancia: el botón del pie envía este formulario con `form=`, y un modal anidado
@@ -432,11 +434,12 @@ export function RecurringModal({
                 ? "Finalizada"
                 : !template.isActive
                   ? "Pausada: no se descuenta de tu plan"
-                  : template.currentPeriodPaid
-                    ? "Pagado este período"
-                    : template.possiblePayment
-                      ? "Revisa el pago con otra descripción antes de confirmar."
-                      : "Cobro pendiente este período",
+                  : template.possiblePayment
+                    ? "Revisa el pago con otra descripción antes de confirmar."
+                    : periodNote ??
+                      (template.currentPeriodPaid
+                        ? "Pagado este período"
+                        : "Cobro pendiente este período"),
               children: template.isActive &&
                 !template.hasEnded &&
                 (!template.currentPeriodPaid || template.currentPeriodPaidManually) && (

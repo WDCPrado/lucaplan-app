@@ -566,7 +566,12 @@ export function ResponsivePopover({
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent align={align} className={className} onCloseAutoFocus={onCloseAutoFocus}>
+      <PopoverContent
+        align={align}
+        aria-label={typeof title === "string" ? title : undefined}
+        className={className}
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
         {children}
       </PopoverContent>
     </Popover>

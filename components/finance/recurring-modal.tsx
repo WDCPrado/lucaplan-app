@@ -3,7 +3,7 @@
 import { cn } from "@/lib/utils"
 import { useId, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
-import { ArrowUpRight, Check, Loader } from "lucide-react"
+import { ArrowUpRight, Loader } from "lucide-react"
 import { toast } from "sonner"
 
 import {
@@ -423,6 +423,52 @@ export function RecurringModal({
       open={open}
       onOpenChange={onOpenChange}
       title={template ? "Editar recurrente" : "Nueva recurrente"}
+      hero={
+        template
+          ? {
+              label: template.label,
+              amount: formatMoney(template.baseAmount, template.currency as CurrencyCode),
+              note: template.hasEnded
+                ? "Finalizada"
+                : !template.isActive
+                  ? "Pausada: no se descuenta de tu plan"
+                  : template.currentPeriodPaid
+                    ? "Pagado este período"
+                    : template.possiblePayment
+                      ? "Revisa el pago con otra descripción antes de confirmar."
+                      : "Cobro pendiente este período",
+              children: template.isActive &&
+                !template.hasEnded &&
+                (!template.currentPeriodPaid || template.currentPeriodPaidManually) && (
+                  <div className="flex flex-wrap gap-2">
+                    {!template.currentPeriodPaid && (
+                      <Button
+                        type="button"
+                        className="min-h-11"
+                        onClick={markPaid}
+                        disabled={saving}
+                        aria-busy={busy === "paid" || undefined}
+                      >
+                        Ya lo pagué
+                        {busy === "paid" && <BusySpinner />}
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="min-h-11"
+                      onClick={openPicker}
+                      disabled={saving}
+                      aria-busy={busy === "pick" || undefined}
+                    >
+                      {template.possiblePayment ? "Revisar posible pago" : "Elegir movimiento"}
+                      {busy === "pick" && <BusySpinner />}
+                    </Button>
+                  </div>
+                ),
+            }
+          : undefined
+      }
       cancel={
         accounts.length === 0
           ? undefined
@@ -449,56 +495,6 @@ export function RecurringModal({
         </p>
       ) : (
         <div className="flex flex-col gap-6">
-          {template && template.isActive && !template.hasEnded && (
-            <div className="flex flex-col gap-2">
-              <p className="flex items-center gap-2 text-callout font-semibold">
-                {template.currentPeriodPaid ? (
-                  <>
-                    <Check aria-hidden className="size-4 text-success" />
-                    Pagado este período
-                  </>
-                ) : template.possiblePayment ? (
-                  "Revisa el pago con otra descripción antes de confirmar."
-                ) : (
-                  "Cobro pendiente este período"
-                )}
-              </p>
-              <div className="flex flex-wrap gap-2 empty:hidden">
-                {!template.currentPeriodPaid && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    className="min-h-11"
-                    onClick={markPaid}
-                    disabled={saving}
-                    aria-busy={busy === "paid" || undefined}
-                  >
-                    Ya lo pagué
-                    {busy === "paid" && <BusySpinner />}
-                  </Button>
-                )}
-                {(!template.currentPeriodPaid ||
-                  template.currentPeriodPaidManually) && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="link"
-                    className="min-h-11"
-                    onClick={openPicker}
-                    disabled={saving}
-                    aria-busy={busy === "pick" || undefined}
-                  >
-                    {template.possiblePayment
-                      ? "Revisar posible pago"
-                      : "Elegir movimiento"}
-                    {busy === "pick" && <BusySpinner />}
-                  </Button>
-                )}
-              </div>
-            </div>
-          )}
-
           {template?.url && (
             <a
               href={template.url}

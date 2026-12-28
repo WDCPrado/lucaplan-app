@@ -11,6 +11,7 @@ import { closingDeficit } from "@/arch/v1/domain/finance/budget-period.domain"
 import type { BudgetViewDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
 import { DayBars, Legend } from "./day-bars"
 import { shortDate } from "./month-status"
+import { ProgressBar } from "./blocks"
 
 type Period = { year: number; month: number }
 
@@ -70,8 +71,6 @@ export function MonthHero({
         ? `y quedan ${plural(daysLeft)}`
         : `para gastar en ${plural(daysLeft)}`
 
-  const share = (value: number) =>
-    budget.globalLimit ? Math.min(100, Math.max(0, (value / budget.globalLimit) * 100)) : 100
   const isToday = status === "current" && index === lastIndex
   const dayName = index >= 0 ? (isToday ? "Hoy" : shortDate(days[index])) : ""
   const spentThatDay = index >= 0 ? bars[index].amount : 0
@@ -113,14 +112,14 @@ export function MonthHero({
             <p className="mt-2 text-callout text-ink-2">USD excluidos por falta de tipo de cambio.</p>
           )}
           {budget.globalLimit !== null && (
-            <div
-              role="img"
-              aria-label={`Gastado ${formatCLP(budget.spent)} y ${closed ? "por conciliar" : "comprometido"} ${formatCLP(budget.committed)} de un tope de ${formatCLP(budget.globalLimit)}`}
-              className="mx-0.5 mt-5 flex h-2.5 max-w-md -skew-x-[14deg] overflow-hidden bg-secondary"
-            >
-              <i className="bg-foreground" style={{ width: `${share(budget.spent)}%` }} />
-              <i className="bg-pace" style={{ width: `${closed ? 0 : Math.min(share(budget.committed), 100 - share(budget.spent))}%` }} />
-            </div>
+            <ProgressBar
+              spending
+              value={budget.spent}
+              committed={closed ? 0 : budget.committed}
+              max={budget.globalLimit}
+              label={`Gastado ${formatCLP(budget.spent)} y ${closed ? "por conciliar" : "comprometido"} ${formatCLP(budget.committed)} de un tope de ${formatCLP(budget.globalLimit)}`}
+              className="mt-5 max-w-md"
+            />
           )}
           <dl className="mt-3 flex max-w-md flex-wrap justify-between gap-x-4 gap-y-2">
             {[

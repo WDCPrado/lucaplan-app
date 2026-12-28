@@ -186,8 +186,6 @@ export function SettingsView({
   )
 }
 
-// Cerrar sesión al final, en óxido, con su confirmación. Solo móvil: en escritorio la cuenta vive
-// en el pie del sidebar.
 function SignOutRow() {
   const router = useRouter()
   const [pending, setPending] = useState(false)

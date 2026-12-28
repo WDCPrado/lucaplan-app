@@ -49,7 +49,7 @@ import { DateTimePicker } from "./date-picker"
 import type { EmailSourceChange } from "@/arch/v1/domain/finance/email-connection.domain"
 import type { CurrencyCode } from "@/arch/v1/domain/finance/money"
 import { useMoneyInput } from "@/hooks/use-money-input"
-import type { CardVariant } from "@/lib/bank-cards"
+import { cardBackground, type CardVariant } from "@/lib/bank-cards"
 import {
   confirmBlocker,
   DISCONNECT_BANK,
@@ -780,8 +780,7 @@ export function OutlookBankConnection({
         {cancelPending}
         <ModalActions
           primary={{
-            label: "Importar",
-            plain: true,
+            label: "Agregar a mi billetera",
             onClick: () => startInitialImport(pending.id),
             disabled: busy || invalidSnapshot || Boolean(blockingHint),
           }}
@@ -796,8 +795,9 @@ export function OutlookBankConnection({
     return (
       <div className="flex flex-col gap-6">
         <Notice icon={Mail} boxed>
-          Luca Plan necesita acceso de solo lectura a tu correo para importar
-          los avisos del banco. No puede enviar ni borrar correos.
+          El permiso es de solo lectura y abarca tu correo, pero solo se importan
+          los avisos de tus bancos. Luca Plan no pide la clave del banco ni puede
+          enviar o borrar correos.
         </Notice>
         {children}
         {configuredProviders.length === 0 ? (
@@ -826,16 +826,25 @@ export function OutlookBankConnection({
     (m) => m.status !== "active" || m.lastError
   )
   return (
-    <div className="flex min-w-0 flex-col gap-5 wrap-anywhere">
+    <div className="flex min-w-0 flex-col gap-6 wrap-anywhere">
+      <p className="text-body text-pretty text-ink-2">
+        Con permiso de solo lectura, Luca Plan importa los avisos que tu banco te manda por correo. Nunca te pide la clave del banco.
+      </p>
       {banks.length > 0 && (
         <ModalSection title="Mis bancos" className="divide-y divide-border">
           {banks.map((bank) => (
-            <div key={bank.id} className="px-4 pt-3 pb-1">
-              <p className="font-semibold">{bank.bankName}</p>
-              <InstrumentList bank={bank} />
-              <p className="mt-1 text-callout">
-                Avisos en {mailboxLabel(bank.mailbox, status)}
-              </p>
+            <div key={bank.id} className="px-4 pt-3.5 pb-1">
+              <div className="flex items-start gap-3">
+                <BankSwatch name={bank.bankName} />
+                <div className="min-w-0 flex-1">
+                  <p className="text-title font-semibold">{bank.bankName}</p>
+                  <InstrumentList bank={bank} />
+                  <p className="text-callout text-ink-2">{mailboxLabel(bank.mailbox, status)}</p>
+                </div>
+                {bank.mailbox.status === "active" && !bank.mailbox.lastError && !bank.pendingSetup && (
+                  <Check aria-label="Conectado" className="size-5 shrink-0 text-success" />
+                )}
+              </div>
               {bank.mailbox.status !== "active" && (
                 <p className="text-caption text-warning">
                   Revisa este correo en «Correos y permisos».
@@ -884,7 +893,9 @@ export function OutlookBankConnection({
               disabled={busy}
               onClick={() => setAddingBank(bank.key)}
             >
-              <Plus aria-hidden /> {bank.name}
+              <BankSwatch name={bank.name} />
+              <span className="min-w-0 flex-1 text-foreground">{bank.name}</span>
+              <ChevronRight aria-hidden />
             </button>
           ))}
         </ModalSection>
@@ -983,6 +994,16 @@ const ACTIONS_CLASS = "mt-0"
 // Sin modal no hay pie que anclar: los botones quedan en el flujo, sobre el fondo de la página.
 const INLINE_ACTIONS_CLASS =
   "static mx-0 mt-0 border-0 bg-transparent px-0 py-0 pb-0 md:pb-0"
+
+function BankSwatch({ name, variant = "debito" }: { name: string; variant?: CardVariant }) {
+  return (
+    <span
+      aria-hidden
+      className="block h-7 w-11 shrink-0 rounded-sm"
+      style={{ background: cardBackground(name, variant === "credito" ? "credit_card" : "checking") }}
+    />
+  )
+}
 
 // Bancos que todavía no se pueden conectar: se nombran al pie de la lista de bancos, que es donde
 // la persona busca el suyo.
@@ -1287,7 +1308,7 @@ function FirstBankPicker({
     <>
       {banks.length > 1 ? (
         <ModalSection
-          title="Banco"
+          title="¿Cuál es tu banco?"
           footer={showComingSoon ? COMING_SOON : undefined}
         >
           <OptionRows
@@ -1311,7 +1332,6 @@ function FirstBankPicker({
       <ModalActions
         primary={{
           label: `Continuar con ${providers.find((p) => p.key === provider)?.name ?? "el proveedor"}`,
-          plain: true,
           busy,
           onClick: () => onSubmit(selected, provider),
           disabled: busy || !selected || !provider,
@@ -1431,21 +1451,9 @@ export function SnapshotForm({
     )
   return (
     <div className="flex flex-col gap-6">
-      <ModalSection
-        title="Fecha y hora del saldo"
-        footer="Los movimientos previos a este saldo se importan, pero no vuelven a descontarse. CLP y USD se mantienen separados."
-      >
-        <div className="min-w-0 px-4 py-2">
-          <label htmlFor={dateId} className="sr-only">
-            Fecha y hora del saldo
-          </label>
-          <DateTimePicker
-            id={dateId}
-            value={snapshotAt}
-            onChange={setSnapshotAt}
-          />
-        </div>
-      </ModalSection>
+      <p className="text-body text-pretty text-ink-2">
+        Copia los montos desde la app de tu banco. Desde ahí, Luca Plan sigue con cada aviso.
+      </p>
       {checking && (
         <CandidateCard
           bankName={bankName}
@@ -1610,14 +1618,28 @@ export function SnapshotForm({
           )}
         </ModalSection>
       )}
+      <ModalSection
+        title="¿De cuándo son estos saldos?"
+        footer="Lo anterior a esa hora se importa sin volver a descontarse."
+      >
+        <div className="min-w-0 px-4 py-2">
+          <label htmlFor={dateId} className="sr-only">
+            Fecha y hora del saldo
+          </label>
+          <DateTimePicker
+            id={dateId}
+            value={snapshotAt}
+            onChange={setSnapshotAt}
+          />
+        </div>
+      </ModalSection>
     </div>
   )
 }
 
 // Controles de saldo dentro de una fila: misma máscara, monedas separadas y alineados a la derecha.
-const boxedMoneyInput = "h-11 rounded-md text-right text-body"
-const primaryMoneyInput =
-  "h-11 rounded-md text-right text-title font-semibold md:text-title"
+const boxedMoneyInput = "h-12 rounded-md text-title font-semibold md:text-title"
+const primaryMoneyInput = boxedMoneyInput
 
 // Input de monto que reutiliza el formateo vigente (CLP entero agrupado, USD con coma y 2
 // decimales). `value` solo inicializa; el estado vive en useMoneyInput y se reporta por onValue.
@@ -1660,9 +1682,9 @@ function MoneyRow({
   children: React.ReactNode
 }) {
   return (
-    <label className="flex min-h-11 items-center justify-between gap-3 px-4 py-1.5">
-      <span className="min-w-0 text-body">{label}</span>
-      <span className="w-40 shrink-0">{children}</span>
+    <label className="flex min-w-0 flex-1 flex-col gap-1.5 px-4 py-2">
+      <span className="text-callout text-ink-2">{label}</span>
+      {children}
     </label>
   )
 }
@@ -1716,23 +1738,25 @@ function BucketEditor({
       </SwitchRow>
       {enabled && (
         <>
-          <MoneyRow label="Disponible">
-            <MoneyField
-              currency={currency}
-              value={available}
-              onValue={onAvailable}
-              ariaLabel={`Disponible de ${label}`}
-              kind="primary"
-            />
-          </MoneyRow>
-          <MoneyRow label="Cupo total">
-            <MoneyField
-              currency={currency}
-              value={limit}
-              onValue={onLimit}
-              ariaLabel={`Cupo total de ${label}`}
-            />
-          </MoneyRow>
+          <div className="flex [&>label]:first:pr-1.5 [&>label]:last:pl-1.5">
+            <MoneyRow label="Disponible">
+              <MoneyField
+                currency={currency}
+                value={available}
+                onValue={onAvailable}
+                ariaLabel={`Disponible de ${label}`}
+                kind="primary"
+              />
+            </MoneyRow>
+            <MoneyRow label="Cupo total">
+              <MoneyField
+                currency={currency}
+                value={limit}
+                onValue={onLimit}
+                ariaLabel={`Cupo total de ${label}`}
+              />
+            </MoneyRow>
+          </div>
           <DerivedUsed
             limit={limit}
             available={available}
@@ -1773,6 +1797,7 @@ function DerivedUsed({
 // filas. La persona revisa cada dato antes de confirmar la conexión.
 function CandidateCard({
   bankName,
+  variant,
   typeLabel,
   movementCount,
   onRemove,
@@ -1809,7 +1834,14 @@ function CandidateCard({
       : !refComplete(refValue))
   const refErrorId = useId()
   return (
-    <ModalSection title={`${typeLabel} de ${bankName}`}>
+    <ModalSection
+      title={
+        <span className="flex items-center gap-3">
+          <BankSwatch name={bankName} variant={variant} />
+          {typeLabel} de {bankName}
+        </span>
+      }
+    >
       <div>
         <div className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 px-4 py-1.5">
           {!askAccountNumber && (
@@ -1936,10 +1968,10 @@ export function ScanWaiting({
             aria-valuemax={reading.total}
             aria-valuenow={reading.read}
             aria-valuetext={`${reading.read} de ${reading.total}`}
-            className="h-1 overflow-hidden rounded-full bg-track"
+            className="mx-0.5 h-2.5 -skew-x-[14deg] overflow-hidden bg-track"
           >
             <span
-              className="block h-full origin-left rounded-full bg-primary transition-transform duration-240 ease-(--ease-out) motion-reduce:transition-none"
+              className="block h-full origin-left bg-primary transition-transform duration-240 ease-(--ease-out) motion-reduce:transition-none"
               style={{ transform: `scaleX(${reading.read / reading.total})` }}
             />
           </div>

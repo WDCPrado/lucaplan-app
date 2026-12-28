@@ -9,6 +9,7 @@ import { FlowSection } from "@/components/landing/flow-section"
 import { Hero } from "@/components/landing/hero"
 import { LandingFooter } from "@/components/landing/landing-footer"
 import { LandingNav } from "@/components/landing/landing-nav"
+import { NotificationsSection } from "@/components/landing/notifications-section"
 import { OpenSource } from "@/components/landing/open-source"
 import { RevealObserver } from "@/components/landing/reveal-observer"
 import { ShowcaseSection } from "@/components/landing/showcase-section"
@@ -41,6 +42,7 @@ export default async function Home() {
         <FlowSection />
         <ShowcaseSection />
         <AgentSection origin={origin} />
+        <NotificationsSection />
         <ConnectSection />
         <Steps signupOpen={signupOpen} />
         <OpenSource />

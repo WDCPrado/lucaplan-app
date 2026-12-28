@@ -1,7 +1,7 @@
 # Diseño de Luca Plan
 
 La pregunta de la portada es «¿Cuánto te queda para gastar?». Inicio responde con el disponible
-o el exceso del plan y la curva de gasto. La billetera reúne las cuentas con su saldo o cupo
+o el exceso del plan y el gasto de cada día. La billetera reúne las cuentas con su saldo o cupo
 en la moneda original. El saldo neto de hoy permanece en Cuentas al cambiar de mes.
 
 El [sistema de diseño](docs/design/design-system.md) explica cómo usar la marca de tres barras,

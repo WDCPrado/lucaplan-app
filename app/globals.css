@@ -305,12 +305,19 @@
   --card-foreground: #FFFFFF;
   --input: #96B5FF;
   --success: #68DFB2;
+  --bar: #FFFFFF;
+  --track: #17319C;
+  --committed: #FFC48A;
+  --destructive-bar: #FFB3B8;
+  --warning: #FFDDA8;
+  --warning-bar: #FFDDA8;
   --remaining: #68DFB2;
   --day-spent: #96B5FF;
   --pace: #FFC48A;
   --hero-ink: #101A32;
 }
 .dark .cobalt {
+  --track: #101F40;
   --secondary: #14264C;
   --muted: #14264C;
   --accent: #14264C;
@@ -339,6 +346,12 @@
 }
 @keyframes landing-row {
   from { opacity: 0; transform: translateY(-1rem); background-color: var(--primary-soft); }
+}
+.landing-notice {
+  animation: landing-notice 620ms cubic-bezier(0.22, 1.2, 0.36, 1);
+}
+@keyframes landing-notice {
+  from { opacity: 0; transform: translateY(-2.5rem) scale(0.9); }
 }
 .landing-screen {
   animation: landing-screen 380ms var(--ease-out);
@@ -372,7 +385,7 @@
   transition: left 160ms var(--ease-out), transform 160ms var(--ease-out);
 }
 @media (prefers-reduced-motion: reduce) {
-  .landing-row, .landing-screen, .landing-bubble { animation: none; }
+  .landing-notice, .landing-row, .landing-screen, .landing-bubble { animation: none; }
   .day-bar, .brand-bar, .bar-grow { animation: none; transition: none; }
   .hero-tip { transition: none; }
 }
@@ -696,7 +709,7 @@
   .sheet-group,
   .tone-rows {
     background-color: color-mix(in srgb, var(--secondary) 65%, var(--card));
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-lg);
   }
   .tone-rows {
     display: flex;

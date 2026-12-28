@@ -32,6 +32,7 @@ import {
   ModalSection,
   ResponsiveModal,
   modalActionRow,
+  type ModalHero,
 } from "@/components/ui/responsive-modal"
 import {
   AlertDialog,
@@ -61,6 +62,7 @@ import {
   categoryUsageLine,
   formatCLP,
   formatMoney,
+  movementTitle,
 } from "@/lib/finance-format"
 import type { CurrencyCode } from "@/arch/v1/domain/finance/money"
 import type { Direction } from "@/arch/v1/domain/finance/finance.domain"
@@ -161,6 +163,36 @@ function CategoryBudgetLine({
   )
 }
 
+function movementHero(tx: TransactionDTO, account: AccountDTO | undefined): ModalHero {
+  const income = tx.direction === "credit"
+  const status =
+    tx.status === "pending" && (tx.recurringTemplateId || tx.installmentForecast)
+      ? "committed"
+      : tx.status
+  const amount =
+    tx.currency === "CLP"
+      ? formatCLP(Math.abs(tx.amount))
+      : formatMoney(Math.abs(tx.amount), tx.currency as CurrencyCode)
+  return {
+    label: movementTitle(tx.description),
+    amount: `${income ? "+" : "−"}${amount}`,
+    tone: income ? "remaining" : "plain",
+    note: (
+      <>
+        {tx.amountClp != null && (
+          <span className="block">≈ {formatCLP(Math.abs(tx.amountClp))} al dólar del día</span>
+        )}
+        <span className="block first-letter:uppercase">{fullDate(tx.date)}</span>
+        {account && <span className="block">{accountLabel(account)}</span>}
+        <span className="mt-1 flex flex-wrap gap-x-3 font-semibold text-foreground">
+          {status !== "confirmed" && <span>{STATUS_LABEL[status] ?? tx.status}</span>}
+          {tx.isInternal && <span>Ajuste de saldo</span>}
+        </span>
+      </>
+    ),
+  }
+}
+
 // "Pago cuota 3 de crédito de consumo" → 3. Mismo patrón que usa el import (run-installments):
 // la descripción la escribe el parser del banco, no el usuario, así que es estable.
 function parseInstallmentNumber(description: string): number | null {
@@ -207,6 +239,7 @@ export function TransactionModal({
       open={tx !== null}
       onOpenChange={onOpenChange}
       title={activeTx?.editable ? "Editar movimiento" : "Movimiento del banco"}
+      hero={activeTx ? movementHero(activeTx, account) : undefined}
     >
       {activeTx && (activeTx.editable ? (
         <EditForm key={activeTx.id} tx={activeTx} account={account} accounts={accounts} categories={categories} links={links} onClose={() => onOpenChange(false)} />
@@ -373,11 +406,6 @@ function EditForm({
       )}
 
       <ModalSection plain>
-        {account && (
-          <dl>
-            <ModalDataRow label="Cuenta" value={accountLabel(account)} />
-          </dl>
-        )}
         <div className="flex flex-col gap-4">
           <FinanceField
             id={`transaction-description-${tx.id}-${instanceId}`}
@@ -899,10 +927,6 @@ function ConnectedDetail({
     )
   }
 
-  const statusKey =
-    tx.status === "pending" && (tx.recurringTemplateId || tx.installmentForecast)
-      ? "committed"
-      : tx.status
   const hasActions =
     !!tx.recurringTemplateId ||
     showConversions ||
@@ -912,47 +936,8 @@ function ConnectedDetail({
 
   return (
     <div className="flex flex-col gap-6">
-      {/* La cifra del movimiento, con signo (y en verde si es ingreso), y debajo qué fue. */}
-      <div className="flex flex-col gap-1">
-        <p
-          className={cn(
-            "tabular text-screen-title font-semibold wrap-anywhere",
-            income && "text-success"
-          )}
-        >
-          {income ? "+" : "−"}
-          {tx.currency === "CLP"
-            ? formatCLP(Math.abs(tx.amount))
-            : formatMoney(Math.abs(tx.amount), tx.currency as CurrencyCode)}
-        </p>
-        {tx.amountClp != null && (
-          <p className="tabular text-callout text-ink-2">
-            ≈ {formatCLP(Math.abs(tx.amountClp))} al dólar del día
-          </p>
-        )}
-        <p className="text-body wrap-anywhere">{tx.description}</p>
-        <p className="flex flex-wrap gap-x-3 text-callout text-ink-2">
-          <span>{income ? "Ingreso" : "Gasto"}</span>
-          <span
-            className={cn(
-              statusKey === "committed" && "text-committed",
-              statusKey === "pending" && "text-warning"
-            )}
-          >
-            {STATUS_LABEL[statusKey] ?? tx.status}
-          </span>
-          {tx.isInternal && <span>Ajuste de saldo</span>}
-        </p>
-      </div>
-
-      <dl>
-        {account && (
-          <ModalDataRow
-            label={account.cardLast4 ? "Tarjeta" : "Cuenta"}
-            value={accountLabel(account)}
-          />
-        )}
-        <ModalDataRow label="Fecha" value={fullDate(tx.date)} />
+      <dl className="empty:hidden">
+        <ModalDataRow label={tx.status === "pending" && (tx.recurringTemplateId || tx.installmentForecast) ? "Descripción" : "Aviso del banco"} value={tx.description} />
         {tx.recurringTemplateId && (
           <ModalDataRow
             label="Recurrencia"
@@ -1152,7 +1137,6 @@ function ConnectedDetail({
         </ModalSection>
       )}
       <ModalActions
-        cancel={{ label: "Cerrar", onClick: onClose, disabled: saving }}
         primary={{
           label: "Guardar categoría",
           onClick: saveCategory,
@@ -1342,10 +1326,10 @@ export function Chip({
       disabled={disabled}
       aria-pressed={active}
       className={cn(
-        "press flex min-h-(--ctl) max-w-full shrink-0 items-center gap-2 rounded-sm px-2 py-1.5 text-left text-callout wrap-anywhere transition-colors disabled:opacity-45 pointer-coarse:min-h-11 [&_svg]:shrink-0",
+        "press flex min-h-11 max-w-full shrink-0 items-center gap-2 rounded-lg px-3 py-1.5 text-left text-callout font-semibold wrap-anywhere transition-colors disabled:opacity-45 [&_svg]:shrink-0",
         active
-          ? "bg-primary-soft font-semibold text-primary ring-1 ring-primary ring-inset"
-          : "text-ink-2 hover:bg-secondary hover:text-foreground"
+          ? "bg-primary text-primary-foreground [&_svg]:stroke-current!"
+          : "bg-secondary text-foreground hover:bg-surface-3"
       )}
     >
       {children}

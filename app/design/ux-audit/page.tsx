@@ -92,7 +92,7 @@ export default function UxAuditMock() {
   return (
     <div className="min-h-dvh bg-background">
       {/* Escritorio: sidebar fija. La navegación no se esconde detrás de un menú. */}
-      <aside className="fixed inset-y-0 left-0 hidden w-60 flex-col border-r border-border/60 bg-sidebar px-3 py-4 lg:flex">
+      <aside className="fixed inset-y-0 left-0 hidden w-60 flex-col border-r border-border/60 bg-card px-3 py-4 lg:flex">
         <div className="flex items-center gap-2 px-2 pb-6">
           <span className="grid size-8 place-items-center rounded-lg bg-primary font-heading font-bold text-primary-foreground">
             L
@@ -108,8 +108,8 @@ export default function UxAuditMock() {
               className={cn(
                 "flex h-10 items-center gap-2.5 rounded-lg px-3 text-sm transition-colors",
                 view === key
-                  ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-                  : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
+                  ? "bg-secondary font-medium text-foreground"
+                  : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
               )}
             >
               <Icon className="size-4" />

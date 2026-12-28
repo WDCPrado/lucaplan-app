@@ -226,33 +226,28 @@ export function InstallmentPlanModal({
       open={open}
       onOpenChange={onOpenChange}
       title={plan.projected ? `${plan.description} · Proyectada` : plan.description}
+      hero={{
+        label: plan.projected ? "Proyectado" : "Por pagar",
+        amount: formatCLP(plan.projected ? plan.projectedOutstanding ?? plan.totalAmount : plan.outstanding),
+        note: `de ${formatCLP(plan.totalAmount)} en total`,
+        children: plan.installmentsCount > 0 && (
+          <div className="flex items-center gap-3">
+            <InstallmentBar
+              paid={plan.settledCount}
+              due={installmentsDue(plan, currentPeriod())}
+              total={plan.installmentsCount}
+              className="flex-1"
+            />
+            <span className="shrink-0 font-semibold">
+              <span className="sr-only">Cuotas pagadas </span>
+              {plan.settledCount} de {plan.installmentsCount}
+            </span>
+          </div>
+        ),
+      }}
     >
       <div className="flex flex-col">
-        {/* Dato hero: lo que falta (deuda). El avance va debajo, como contexto. */}
-        <section className="@container flex flex-col gap-3 pb-5">
-          <p>
-            <span className="block text-display leading-tight font-semibold whitespace-nowrap" style={{ fontSize: "min(10cqi, 2.5rem)" }}>
-              {formatCLP(plan.projected ? plan.projectedOutstanding ?? plan.totalAmount : plan.outstanding)}
-            </span>
-            <span className="block text-callout text-ink-2">
-              {plan.projected ? "Proyectado de " : "por pagar de "}
-              <span className="whitespace-nowrap">{formatCLP(plan.totalAmount)}</span>
-            </span>
-          </p>
-          {plan.installmentsCount > 0 && (
-            <div className="flex items-center gap-3">
-              <InstallmentBar
-                paid={plan.settledCount}
-                due={installmentsDue(plan, currentPeriod())}
-                total={plan.installmentsCount}
-                className="flex-1"
-              />
-              <span className="shrink-0 text-callout font-semibold">
-                <span className="sr-only">Cuotas pagadas </span>
-                {plan.settledCount}/{plan.installmentsCount}
-              </span>
-            </div>
-          )}
+        <section className="flex flex-col gap-3 pb-5">
           <dl className="tabular-nums">
             <div className="flex items-baseline justify-between gap-4 py-2.5">
               <dt className="text-caption text-ink-3">Pagado</dt>

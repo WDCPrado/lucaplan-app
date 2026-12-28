@@ -8,6 +8,7 @@ const product = [
   ["#como-funciona", "Cómo funciona"],
   ["#plan", "La app por dentro"],
   ["#asistente", "Tu asistente por MCP"],
+  ["#avisos", "Notificaciones"],
   ["#conecta", "Conexión por correo"],
   ["#empieza", "Cómo empiezas"],
   ["#open-source", "Código abierto"],

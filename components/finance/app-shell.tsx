@@ -62,12 +62,9 @@ const NAV: {
     Icon: List,
     href: "/movements",
   },
-  // Un solo nombre por sección: el mismo en la barra lateral, la inferior y el título.
   { key: "configuracion", label: "Ajustes", Icon: Settings, href: "/settings" },
 ]
 
-// El perfil no es una ruta: es una hoja (ProfileSheet) que se abre desde la fila de la cuenta en
-// Ajustes (móvil) y desde el menú de la cuenta del sidebar (escritorio).
 // Ancho relativo de cada pestaña: las etiquetas largas («Recurrentes», «Movimientos») reciben más
 // que las cortas, así a 375 px entran completas a 12 px sin cortarse. Bajo 375 px «Movimientos» pasa
 // a «Movim.» (`short`), nunca a «…».

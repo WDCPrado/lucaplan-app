@@ -1017,6 +1017,28 @@ export async function getBudgetView(
   }
 }
 
+export async function getSpendByRange(
+  deps: ReadDeps,
+  userId: string,
+  period: PeriodRange,
+  parts: PeriodRange[] = [period]
+): Promise<{ total: number; byCategory: Record<string, number> }[]> {
+  const txs = await deps.transactions.listByUserPeriod(userId, period)
+  const { clpTxs } = await clpView(deps.exchangeRates, await netBudgetTransactions(deps, userId, txs))
+  const categoryIds = [...new Set(clpTxs.flatMap((t) => t.categoryId ?? []))]
+  return parts.map((range) => ({
+    total: clpTxs
+      .filter((t) =>
+        t.direction === "debit" && t.status === "confirmed" && !t.isInternal &&
+        t.amount.currency === CLP && inRange(t.date, range))
+      .reduce((sum, t) => sum.add(t.amount), Money.zero(CLP))
+      .toMajor(),
+    byCategory: Object.fromEntries(categoryIds.map((id) => [
+      id, computeCategoryUsage(id, Money.zero(CLP), clpTxs, range).used.toMajor(),
+    ])),
+  }))
+}
+
 export async function getPreviousMonthDebt(
   deps: ReadDeps,
   userId: string,

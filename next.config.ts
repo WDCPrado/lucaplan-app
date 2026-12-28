@@ -5,6 +5,13 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
+        source: "/fonts/:file*",
+        headers: [
+          { key: "Access-Control-Allow-Origin", value: "*" },
+          { key: "Cache-Control", value: "public, max-age=2592000" },
+        ],
+      },
+      {
         source: "/sw.js",
         headers: [
           {

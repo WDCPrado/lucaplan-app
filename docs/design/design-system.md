@@ -78,7 +78,7 @@ Si existe un equivalente estimado en pesos, se muestra debajo del importe origin
 
 ## Tipografía
 
-[Las fuentes locales](../../app/fonts/README.md) se cargan en el layout. Bricolage Grotesque
+[Las fuentes locales](../../app/fonts/README.md) se cargan en el layout y en las [pantallas del chat](../plugin-luca-plan.md#pantallas-en-el-chat), que repiten los tokens de la app. Bricolage Grotesque
 da forma a titulares y cifras destacadas, Plus Jakarta Sans a listas, controles y explicaciones,
 y Geist Mono a código. Las cifras tabulares mantienen columnas estables. Para la app, usa
 `text-display`, `text-screen-title`, `text-title`, `text-body`, `text-callout` y `text-caption`.

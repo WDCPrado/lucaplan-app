@@ -1,4 +1,3 @@
-// Estado del onboarding: si la persona ya lo terminó (u omitió) y qué ofrece el servidor.
 import type { OnboardingStatus } from "../../../../lib/onboarding-schemas.ts"
 import {
   OnboardingCompletedError,
@@ -26,8 +25,6 @@ export async function getOnboardingStatus(
   }
 }
 
-// Con el onboarding terminado no se propone ni se reemplaza el set de categorías: 409. `onboarding` lo pasa siempre el wiring
-// (onboarding-deps.ts); sin él (y sin `userId`) no se revisa.
 export async function assertOnboardingOpen(
   deps: { onboarding?: Pick<OnboardingRepository, "completedAt"> },
   userId?: string

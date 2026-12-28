@@ -148,8 +148,6 @@ export async function scanTransferHistory(
       const movements = (await deps.store.listMovements(userId, scope)).filter(
         (m) => eligible(scope, m)
       )
-      // Solo los meses donde hay cargos existentes. El proveedor pagina dentro de cada ventana;
-      // si alcanza su límite debe lanzar: una lectura parcial nunca confirma un destino.
       const windows = new Map<
         string,
         { since: Date; until: Date; movements: TransferHistoryMovement[] }
@@ -159,8 +157,6 @@ export async function scanTransferHistory(
         const since = new Date(
           Date.UTC(received.getUTCFullYear(), received.getUTCMonth(), 1)
         )
-        // Sin recepción histórica solo conocemos el día chileno; su noche puede caer en UTC
-        // el primer día del mes siguiente. La ventana sigue acotada a un mes y ese margen.
         const until = new Date(
           Date.UTC(
             received.getUTCFullYear(),
@@ -216,7 +212,6 @@ export async function scanTransferHistory(
       }
     }
   } catch {
-    // Sin cause, mensaje externo ni logs: proveedores y DB pueden incluir PII o credenciales.
     throw new TransferHistoryError()
   }
 }

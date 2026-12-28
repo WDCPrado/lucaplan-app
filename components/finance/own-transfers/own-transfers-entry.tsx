@@ -98,7 +98,6 @@ export function OwnTransfersEntry({
     setLoadError(null)
     setNotice(null)
     try {
-      // Cada lote respeta el límite del contrato, incluso con más de 500 gastos históricos.
       const actions: OwnTransferAction[] =
         action.action === "review"
           ? Array.from(
@@ -343,7 +342,6 @@ export function OwnTransfersEntry({
   )
 }
 
-// Cada acción pertenece a su sección. El pie fijo del modal taparía las filas siguientes.
 const sectionActions = "static mx-0 mt-3 bg-transparent px-0 py-0 md:pb-0"
 
 function TransferSection({
@@ -377,7 +375,6 @@ function TransferSection({
           className="size-4 shrink-0 text-ink-2 group-data-[state=open]:rotate-180"
         />
       </CollapsibleTrigger>
-      {/* Mantener el formulario montado conserva lo escrito al consultar otra sección. */}
       <CollapsibleContent
         forceMount
         className="flex min-w-0 flex-col gap-3 border-t border-rule-strong p-4 text-callout data-[state=closed]:hidden"

@@ -22,7 +22,6 @@ test("deriva el usado como total − disponible, con precisión USD de dos decim
   assert.equal(input.checking?.overdraft?.limit.toDecimalString(), "1000000")
   assert.equal(input.checking?.overdraft?.used.toDecimalString(), "113547")
   assert.equal(input.cards[0].national?.used.toDecimalString(), "2279274")
-  // 2100 − 1694.62 en float da 405.38000000000005; Money debe conservar 405.38 exacto.
   assert.equal(input.cards[0].international?.used.toDecimalString(), "405.38")
   assert.equal(input.cards[0].international?.limit.toDecimalString(), "2100.00")
 })

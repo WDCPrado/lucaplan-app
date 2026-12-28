@@ -1,4 +1,3 @@
-// Corre con: node --test arch/v1/application/finance-use-cases/reimbursement-candidates.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { rankReimbursementCandidates, type CandidateRow } from "./reimbursement-candidates.ts"

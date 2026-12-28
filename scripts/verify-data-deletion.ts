@@ -1,5 +1,3 @@
-// Desconectar, volver a conectar y borrar la cuenta contra PostgreSQL real.
-// Base local desechable y explícita; nunca acepta DATABASE_URL.
 import assert from "node:assert/strict"
 const url = new URL(process.env.DATA_DELETION_TEST_DATABASE_URL ?? "http://missing")
 if (!["localhost", "127.0.0.1"].includes(url.hostname) || url.pathname !== "/data_deletion_test")
@@ -53,9 +51,8 @@ const descripciones = async (userId: string) =>
 try {
   assert.equal(await prisma.user.count(), 0, "usa una base desechable y vacía")
   const ana = await persona("ana")
-  const luis = await persona("mariana") // su correo contiene el de ana: borrar a una no puede tocar a la otra
+  const luis = await persona("mariana")
 
-  // --- Desconectar oculta sin borrar ---
   const primera = await conectar(ana, "4321", [["a1", "2026-11-10", 1000], ["a2", "2026-11-20", 2000]], 50000, "2026-11-21T12:00:00Z")
   await conectar(luis, "4321", [["l1", "2026-11-10", 700]], 9000, "2026-11-21T12:00:00Z")
   const [cuenta] = await accountRepository.listByUser(ana)
@@ -65,17 +62,14 @@ try {
     userId: ana, accountId: cuenta.id, categoryId: categoria.id, description: "plan", label: "Plan", direction: "debit",
     baseAmount: 1000, currency: "CLP", periodicity: "monthly", dayOfMonth: 5, startDate: dia("2026-11-01"),
   } })
-  // Una cartola conciliada hasta el 25-11 dejó un cargo que el correo también avisó.
   await prisma.transaction.create({ data: {
     userId: ana, accountId: cuenta.id, transactionDate: dia("2026-11-24"), description: "cartola", amount: 3000,
     currency: "CLP", direction: "debit", status: "confirmed", origin: "statement", reconciliation: { token: "x" },
   } })
-  // El mismo día del corte: el aviso llegó después, así que solo lo distingue el movimiento mismo.
   await prisma.transaction.create({ data: {
     userId: ana, accountId: cuenta.id, transactionDate: dia("2026-11-25"), description: "tarde", amount: 5500,
     currency: "CLP", direction: "debit", status: "confirmed", origin: "statement", reconciliation: { token: "x" },
   } })
-  // Una cuenta manual en el mismo banco no se oculta con la conexión.
   await prisma.financialAccount.create({ data: { userId: ana, bankId: cuenta.bankId, name: "Efectivo", accountType: "wallet", currency: "CLP" } })
   await prisma.ownTransferTarget.create({ data: { userId: ana, bankKey: "machbank", numberHash: "hash", last4: "4321", accountId: cuenta.id } })
   await prisma.financialAccount.update({ where: { id: cuenta.id }, data: { reconciledUntil: new Date("2026-11-25T12:00:00Z") } })
@@ -84,7 +78,6 @@ try {
   await emailSetupStore.disconnectLink(ana, primera.link.id, primera.mailbox.id)
   await prisma.emailMailbox.delete({ where: { id: primera.mailbox.id } })
   assert.deepEqual((await listAccounts(reads, ana)).map((a) => a.name), ["Efectivo"], "solo se oculta la cuenta desconectada")
-  // Un banco que numera su cuenta la reconoce sin que nadie la haya registrado como propia.
   const chile = await prisma.bank.create({ data: { userId: ana, name: "Banco de Chile", provider: "bancochile", connectionMethod: "email" } })
   await prisma.financialAccount.create({ data: { userId: ana, bankId: chile.id, name: "Corriente", accountType: "checking", currency: "CLP", provider: "bancochile", externalId: "email:bancochile:acct:12345001" } })
   const aChile = async () => {
@@ -103,12 +96,11 @@ try {
   assert.deepEqual(await descripciones(ana), ["a1", "a2", "cartola", "tarde"], "los movimientos se conservan")
   assert.equal((await listAccounts(reads, luis)).length, 1)
 
-  // --- Volver a conectar recupera la historia sin duplicar ---
   await conectar(ana, "4321", [
-    ["a1", "2026-11-10", 1000], // ya estaba
-    ["a3", "2026-11-24", 3000], // lo cubrió la cartola
-    ["tarde", "2026-11-25", 5500], // la cartola ya lo trajo: se enlaza
-    ["a4", "2026-12-02", 4000], // llegó mientras estaba desconectada
+    ["a1", "2026-11-10", 1000],
+    ["a3", "2026-11-24", 3000],
+    ["tarde", "2026-11-25", 5500],
+    ["a4", "2026-12-02", 4000],
   ], 40000, "2026-12-03T12:00:00Z")
   assert.deepEqual(await descripciones(ana), ["a1", "a2", "a4", "cartola", "tarde"])
   const vuelta = (await listAccounts(reads, ana)).find((a) => a.name !== "Efectivo")!
@@ -119,7 +111,6 @@ try {
   const a1 = await prisma.transaction.findFirstOrThrow({ where: { userId: ana, description: "a1" } })
   assert.equal(a1.categoryId, categoria.id, "conserva la categoría elegida")
 
-  // --- Borrar la cuenta ---
   const pedido = new Date("2026-12-26T02:30:00Z")
   const [una, dos] = await Promise.all([1, 2].map(() => deletions.request(ana, pedido, deletionDate(pedido))))
   assert.equal(una.id, dos.id, "dos toques a la vez dejan una sola solicitud")
@@ -132,7 +123,6 @@ try {
   assert.equal(await deletions.erase(solicitud, antes), false)
   assert.equal((await listAccounts(reads, ana)).length, 2)
 
-  // Dos administran y ambas piden borrarse: la segunda no puede dejar la instalación sola.
   await prisma.user.updateMany({ data: { role: "ADMIN" } })
   assert.equal(await deletions.isLastAdmin(luis), true, "quien ya se va no cuenta como reemplazo")
   await prisma.user.update({ where: { id: luis }, data: { role: "USER" } })
@@ -140,7 +130,6 @@ try {
   assert.equal((await listAccounts(reads, ana)).length, 2, "si no procede, no se borra nada")
   await prisma.user.update({ where: { id: luis }, data: { role: "ADMIN" } })
 
-  // Lo que no nace con la conexión: sesión, código de acceso, avisos, plan y plugin.
   await prisma.session.create({ data: { id: "s1", token: "t1", userId: ana, expiresAt: vencida } })
   for (const nombre of ["ana", "mariana"])
     await prisma.verification.create({ data: { id: nombre, identifier: `sign-in-otp-${nombre}@example.test`, value: "x", expiresAt: vencida } })
@@ -155,7 +144,6 @@ try {
   assert.equal(await deletions.erase(solicitud, vencida), true)
   assert.equal(await deletions.erase(solicitud, vencida), false, "no se ejecuta dos veces")
 
-  // Toda tabla con userId, también las que se agreguen después: ninguna conserva filas suyas.
   const tablas = await prisma.$queryRaw<{ table_name: string }[]>`
     SELECT table_name FROM information_schema.columns
     WHERE table_schema = 'public' AND column_name = 'userId' AND table_name <> 'data_deletion_request'`

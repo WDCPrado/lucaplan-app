@@ -1,6 +1,3 @@
-// Aprendizaje de categorización: normalización, selección exacta/parecida con tope, inyección al
-// provider, registro best-effort al categorizar a mano y follow-up (nota + propagación).
-// Corre con: node --test arch/v1/application/finance-use-cases/categorization-learning.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { Money } from "../../domain/finance/money.ts"
@@ -23,7 +20,6 @@ import { categorizeMovements } from "./categorize-movements-use-case.ts"
 import { categorizeTransaction } from "./categorize-transaction-use-case.ts"
 import { annotateCorrection } from "./annotate-correction-use-case.ts"
 
-// --- helpers ---
 
 const cat = (id: string, type: "income" | "expense"): Category => ({
   id,
@@ -68,7 +64,6 @@ const correction = (
   note,
 })
 
-// Repos mínimos para los use-cases (solo lo que cada test usa).
 function fakeTransactions(byId: Record<string, Transaction>) {
   return {
     async listByUserPeriod() {
@@ -142,7 +137,7 @@ function fakeCorrections(overrides: Partial<CorrectionRepository> = {}) {
       } as unknown as CategorizationCorrection
     },
     async findByText() {
-      return null // sin regla previa, salvo que el test la inyecte por override
+      return null
     },
     async listByUserDirection() {
       return []
@@ -167,7 +162,6 @@ function fakeCorrections(overrides: Partial<CorrectionRepository> = {}) {
   return { repo, calls }
 }
 
-// --- normalización ---
 
 test("normalizeMovementText: dos operaciones del mismo comercio normalizan igual", () => {
   const a = normalizeMovementText("Compra Café Altura 12/07 N°123456 $15.990")
@@ -186,7 +180,6 @@ test("normalizeMovementText: conserva lo distintivo del comercio, sin puntuació
 })
 
 test("normalizeMovementText: agrupa variantes de pasarela del mismo comercio (Cabify)", () => {
-  // Casos reales: mismo Cabify, distinto código de pasarela pegado. Deben normalizar igual.
   const variantes = [
     "MERPAGO*CABIFY262",
     "MERPAGO*CABIFY2627VUV4X00",
@@ -194,15 +187,13 @@ test("normalizeMovementText: agrupa variantes de pasarela del mismo comercio (Ca
     "MERPAGO*CABIFY2629BV7CDHP",
   ].map(normalizeMovementText)
   assert.deepEqual(new Set(variantes), new Set(["MERPAGO CABIFY"]))
-  // El "*" ya no separa comercios distintos.
   assert.equal(normalizeMovementText("SumUp * WOKAHOLIC"), "SUMUP WOKAHOLIC")
 })
 
-// --- selección exacta/parecida ---
 
 test("selectCorrectionsForBatch: exacta siempre entra y va primero; la no relacionada queda fuera", () => {
   const exact = correction("PAGO:PAYU *UBER EATS", "comida")
-  const similar = correction("PAYU *UBEREATS SANTIAGO CENTRO", "comida") // compartirá tokens
+  const similar = correction("PAYU *UBEREATS SANTIAGO CENTRO", "comida")
   const unrelated = correction("COPEC ESTACION SERVICIO", "transporte")
   const out = selectCorrectionsForBatch(
     ["Pago:payu *uber eats 4455"],
@@ -228,7 +219,6 @@ test("selectCorrectionsForBatch: respeta el tope con las exactas primero", () =>
   assert.deepEqual(out, [exacts[0], exacts[1]])
 })
 
-// --- inyección en categorizeMovements ---
 
 test("categorizeMovements: inyecta al provider solo correcciones del lado y de categorías permitidas", async () => {
   let received: CategorizationCorrectionHint[] | undefined
@@ -243,7 +233,7 @@ test("categorizeMovements: inyecta al provider solo correcciones del lado y de c
       ...correction("JUMBO COSTANERA", "gasto1", "supermercado de la semana"),
       sampleText: "Jumbo Costanera 12/07",
     },
-    correction("SUELDO EMPRESA", "ingreso1"), // categoría del otro lado: se filtra
+    correction("SUELDO EMPRESA", "ingreso1"),
   ]
   const deps = {
     transactions: fakeTransactions({}),
@@ -291,11 +281,10 @@ test("categorizeMovements: retrieval caído degrada a categorizar sin correccion
     }).repo,
   }
   const assigned = await categorizeMovements(deps, "u1", [mov("d", "debit")])
-  assert.equal(assigned, 1) // la pasada sigue
+  assert.equal(assigned, 1)
   assert.deepEqual(received, [])
 })
 
-// --- registro al categorizar a mano ---
 
 test("categorizeTransaction: registra la corrección con texto normalizado y devuelve sameTextCount", async () => {
   const tx = mov("t1", "debit", "Jumbo Costanera 12/07 N°123456")
@@ -361,9 +350,7 @@ test("categorizeTransaction: asignar null no registra corrección", async () => 
   assert.equal(calls.upserts.length, 0)
 })
 
-// --- excepción puntual: no pisar la regla ya aprendida ---
 
-// Corrección vigente del texto, para simular "este comercio ya tiene regla".
 const learnedFor = (text: string, categoryId: string) =>
   ({
     id: "prev",
@@ -395,9 +382,9 @@ test("categorizeTransaction: recategorizar puntual NO pisa la regla aprendida", 
     "t1",
     "gasto2"
   )
-  assert.equal(out.transaction.categoryId, "gasto2") // el movimiento sí cambia
-  assert.equal(calls.upserts.length, 0) // la memoria no
-  assert.equal(out.learnedCategoryId, "gasto1") // y la UI se entera
+  assert.equal(out.transaction.categoryId, "gasto2")
+  assert.equal(calls.upserts.length, 0)
+  assert.equal(out.learnedCategoryId, "gasto1")
 })
 
 test("categorizeTransaction: sin regla previa aprende al toque", async () => {
@@ -460,10 +447,9 @@ test("annotateCorrection: «solo este» deja intactas la regla y su nota", async
   )
   assert.equal(out.applied, 0)
   assert.equal(calls.upserts.length, 0)
-  assert.deepEqual(calls.notes, []) // la nota describe la excepción, no la regla
+  assert.deepEqual(calls.notes, [])
 })
 
-// --- follow-up: nota + propagación ---
 
 test("annotateCorrection: guarda la nota y propaga a los mismos textos", async () => {
   const tx = {
@@ -488,7 +474,7 @@ test("annotateCorrection: guarda la nota y propaga a los mismos textos", async (
 })
 
 test("annotateCorrection: sin categoría no anota ni propaga", async () => {
-  const tx = mov("t1", "debit") // categoryId null
+  const tx = mov("t1", "debit")
   const { repo, calls } = fakeCorrections()
   const out = await annotateCorrection(
     { transactions: fakeTransactions({ t1: tx }), corrections: repo },
@@ -501,7 +487,6 @@ test("annotateCorrection: sin categoría no anota ni propaga", async () => {
   assert.equal(calls.applies.length, 0)
 })
 
-// --- la categoría de un recurrente no se puede vaciar ---
 
 test("categorizeTransaction: un movimiento recurrente no puede quedar sin categoría", async () => {
   const tx = { ...mov("t1", "debit"), recurringTemplateId: "plantilla1" }

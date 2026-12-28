@@ -30,8 +30,6 @@ export function ConsentForm({
     defaultValues: { accept: true, oauth_query: oauthQuery },
   })
   const pending = form.formState.isSubmitting
-  // Leer avisos del correo es otra finalidad: va apagado y se acepta aparte. Sin marcarlo, la
-  // conexión se crea con los demás permisos.
   const asksNotices = scopes.includes(NOTICES)
   const [notices, setNotices] = useState(false)
   async function submit(values: PluginConsentInput) {
@@ -50,7 +48,6 @@ export function ConsentForm({
         })
         return
       }
-      // El destino proviene de la respuesta validada por el proveedor, nunca del query del navegador.
       window.location.assign(result.data.url)
     } catch {
       form.setError("root", {

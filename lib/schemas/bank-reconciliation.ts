@@ -254,8 +254,6 @@ export const bankReconciliationSchema = z.strictObject({
 })
 export type BankReconciliationInput = z.infer<typeof bankReconciliationSchema>
 
-// Dirección que fija cada tipo de fila; los que no están aquí van en ambos sentidos según la cuenta
-// (un pago de tarjeta es cargo en la corriente y abono en la tarjeta).
 const ROW_DIRECTION: Partial<
   Record<(typeof STATEMENT_ROW_KINDS)[number], "debit" | "credit">
 > = {
@@ -279,7 +277,6 @@ const statementRow = z.strictObject({
   kind: z.enum(STATEMENT_ROW_KINDS).describe(
     "Distingue ingreso, devolución de un tercero (reimbursement) y anulación (reversal). Transferencia recibida de origen incierto: transfer. Usa own_transfer solo con evidencia de cuentas propias. Separa comisión o interés (fee), pago de tarjeta (card_payment) y cuota facturada (installment)."
   ),
-  // ponytail: nullish para aceptar el null del json_schema strict de OpenAI y la omisión del MCP.
   installment: z
     .strictObject({
       n: z.int().positive(),
@@ -294,7 +291,6 @@ const statementRow = z.strictObject({
     .describe("Importe y moneda de origen solo si figuran en el documento. No lo registres como otra compra."),
 })
 
-/** La cartola tal como la lee la extracción (OpenAI o el agente del usuario). El archivo no se guarda. */
 export const statementDocumentSchema = z.strictObject({
   snapshotAt: bankReconciliationSchema.shape.snapshotAt,
   source: bankReconciliationSchema.shape.source,
@@ -316,8 +312,6 @@ export type StatementDocument = z.infer<typeof statementDocumentSchema>
 
 const addition = bankReconciliationSchema.shape.additions.element
 
-// Movimiento de la app tal como lo devuelven la propuesta y la previsualización. Sin `strict`: la
-// salida trae además vínculos internos (linked, recurringOnly…) que el cliente no necesita.
 const movementOut = z.object({
   id,
   date: z.iso.date(),
@@ -342,11 +336,8 @@ export const reconciliationSkippedSchema = z.strictObject({
 })
 export type ReconciliationSkipped = z.infer<typeof reconciliationSkippedSchema>
 
-/** Salida de proponerConciliacion: `reconcileInput` va tal cual a previsualizar. */
 export const reconciliationProposalSchema = z.strictObject({
   reconcileInput: bankReconciliationSchema,
-  // Filas del documento que siguen tras descartar las anteriores al corte, con su índice original
-  // (al que apuntan matched y ambiguous): la UI no tiene el documento cuando la extracción es del servidor.
   rows: z.array(statementRow.extend({ rowIndex: z.int().nonnegative() })),
   matched: z.array(
     z.strictObject({ rowIndex: z.int().nonnegative(), transactionId: id })
@@ -354,9 +345,6 @@ export const reconciliationProposalSchema = z.strictObject({
   ambiguous: z.array(
     z.strictObject({
       rowIndex: z.int().nonnegative(),
-      // installment: se salda con pagar_cuota · reversal_without_charge: no hay cargo que anular
-      // (se puede dar de alta igual) · multiple_candidates: más de un movimiento podría ser su par ·
-      // card_payment: pago de tarjeta sin par, va por su flujo (sin alta).
       reason: z.enum([
         "installment",
         "card_payment",
@@ -364,7 +352,6 @@ export const reconciliationProposalSchema = z.strictObject({
         "multiple_candidates",
         "transfer_kind",
       ]),
-      // Movimientos de la app que podrían ser su par (vacío en installment y sin cargo que anular).
       candidates: z.array(
         movementOut.pick({
           id: true,
@@ -378,12 +365,9 @@ export const reconciliationProposalSchema = z.strictObject({
           internalKind: true,
         }).extend({
           recurringOnly: z.boolean().optional(),
-          // En un reverso distingue el abono ya registrado del cargo a anular.
           direction: z.enum(["debit", "credit"]).optional(),
         })
       ),
-      // El alta lista para cuando la persona dice «es otro movimiento»: con categoría, tipo y
-      // distinctFrom hacia todos los candidatos. null en installment (se salda con pagar_cuota).
       addition: addition.nullable(),
       transferOptions: z.strictObject({
         reimbursement: addition,
@@ -394,16 +378,12 @@ export const reconciliationProposalSchema = z.strictObject({
   ),
   retentionNotices: z.array(z.object({ before: movementOut, evidence: z.string() })).optional(),
   skippedBeforeCutoff: z.int().nonnegative(),
-  // Lo que no se puede conciliar en esta cuenta y queda fuera de reconcileInput (no bloquea aplicar):
-  // currency_without_bucket: fila en una moneda sin cupo en la cuenta (USD en una corriente CLP) ·
-  // bucket_not_in_account: saldo del documento para un cupo que la cuenta no tiene.
   skipped: z.array(reconciliationSkippedSchema),
 })
 export type ReconciliationProposal = z.infer<
   typeof reconciliationProposalSchema
 >
 
-/** Salida de previsualizar (dryRun true, con previewToken) y aplicar (dryRun false, con addedIds). */
 export const reconciliationPreviewSchema = z.object({
   dryRun: z.boolean(),
   previewToken: z.string().length(64).optional(),
@@ -436,7 +416,6 @@ export const reconciliationPreviewSchema = z.object({
   inferredCash: z.array(movementOut.pick({
     id: true, description: true, date: true, amount: true, currency: true, direction: true,
   })).optional(),
-  // Solo en tarjeta: cuotas card que vencen hasta el corte, para saldar con pagar_cuota.
   cuotasPendientes: z
     .array(
       z.object({

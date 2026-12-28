@@ -1,4 +1,3 @@
-// Corre con: node --test scripts/seed/orden.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"

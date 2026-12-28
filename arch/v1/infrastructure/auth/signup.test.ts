@@ -1,5 +1,3 @@
-// Registro abierto con código por correo (WDC-181). Plugin real de better-auth con memory adapter.
-// Corre con: node --test arch/v1/infrastructure/auth/signup.test.ts
 import assert from "node:assert/strict"
 import test from "node:test"
 import { betterAuth } from "better-auth"
@@ -14,7 +12,6 @@ import type {
 
 type Env = Record<string, string | undefined>
 
-// Cuenta existente: la demo. El hook de creación replica el de auth.ts (siembra del set precreado).
 function fixture(env: Env) {
   const now = new Date()
   const sent: { email: string; code: string }[] = []
@@ -72,7 +69,7 @@ function fixture(env: Env) {
     )
   const send = async (email: string) => {
     const res = await post("/email-otp/send-verification-otp", { email, type: "sign-in" })
-    await new Promise((r) => setImmediate(r)) // el envío corre fuera de la respuesta
+    await new Promise((r) => setImmediate(r))
     return res
   }
   const verify = (email: string, otp: string) => post("/sign-in/email-otp", { email, otp })
@@ -82,13 +79,13 @@ function fixture(env: Env) {
 test("registro abierto: un correo nuevo pide su código, entra y su cuenta parte con el set precreado (SIGNUP_OPEN=true en producción, o en desarrollo)", async () => {
   for (const env of [
     { NODE_ENV: "production", SIGNUP_OPEN: "true" },
-    { NODE_ENV: "development" }, // en local siempre abierto, sin la variable
+    { NODE_ENV: "development" },
   ] as Env[]) {
     const f = fixture(env)
     assert.equal((await f.send("nueva@example.com")).status, 200)
     assert.equal(f.sent.length, 1, JSON.stringify(env))
     assert.match(f.sent[0].code, /^\d{6}$/)
-    assert.notEqual(f.sent[0].code, "000000") // el código fijo es solo de la demo
+    assert.notEqual(f.sent[0].code, "000000")
     const res = await f.verify("nueva@example.com", f.sent[0].code)
     assert.equal(res.status, 200, JSON.stringify(env))
     const user = f.db.user.find((u) => u.email === "nueva@example.com")
@@ -98,7 +95,6 @@ test("registro abierto: un correo nuevo pide su código, entra y su cuenta parte
 })
 
 test("registro cerrado en producción: un correo nuevo recibe la misma respuesta que uno existente, sin código ni cuenta", async () => {
-  // Borde: solo "true" exacto abre; ausente, "false", "1" o "TRUE" lo dejan cerrado.
   for (const env of [
     { NODE_ENV: "production" },
     { NODE_ENV: "production", SIGNUP_OPEN: "false" },
@@ -119,9 +115,8 @@ test("registro cerrado en producción: un correo nuevo recibe la misma respuesta
 test("la cuenta demo sigue entrando con 000000 en local aunque el registro esté abierto", async () => {
   const f = fixture({ NODE_ENV: "development", SIGNUP_OPEN: "true" })
   await f.send("demo@lucaplan.cl")
-  assert.equal(f.sent.length, 0) // la demo no recibe correo
+  assert.equal(f.sent.length, 0)
   assert.equal((await f.verify("demo@lucaplan.cl", "000000")).status, 200)
-  // En producción, aunque el registro esté abierto, 000000 no sirve para nadie.
   const prod = fixture({ NODE_ENV: "production", SIGNUP_OPEN: "true" })
   await prod.send("demo@lucaplan.cl")
   assert.equal(prod.sent.length, 1)
@@ -140,14 +135,12 @@ test("en desarrollo sin RESEND_API_KEY el código se imprime en la consola del s
   await createResendLoginCodeMailer(devNoKey).send("nueva@example.com", "482913")
   assert.ok(printed.some((l) => l.includes("482913") && l.includes("nueva@example.com")))
 
-  // Borde: en desarrollo CON clave se manda por Resend y el código no va a la consola.
   printed.length = 0
   const devKey = { apiKey: "re_test", from: undefined, transport, env: { NODE_ENV: "development" } }
   await createResendLoginCodeMailer(devKey).send("nueva@example.com", "777111")
   assert.equal(transport.mock.callCount(), 1)
   assert.ok(!printed.some((l) => l.includes("777111")))
 
-  // Borde: en producción sin clave el código nunca se imprime.
   printed.length = 0
   const prodNoKey = { apiKey: undefined, from: undefined, env: { NODE_ENV: "production" } }
   await assert.rejects(createResendLoginCodeMailer(prodNoKey).send("nueva@example.com", "555444"))

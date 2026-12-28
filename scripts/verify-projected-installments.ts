@@ -1,4 +1,3 @@
-// Verifica el MCP contra Postgres real exclusivamente en una base local aislada.
 import assert from "node:assert/strict"
 const url = new URL(process.env.PROJECTED_INSTALLMENT_TEST_DATABASE_URL ?? "http://missing")
 if (!["postgres:", "postgresql:"].includes(url.protocol) ||
@@ -48,7 +47,6 @@ try {
   assert.equal(jan.budgetCLP.committed, 40000)
   const before = await prisma.balanceBucket.findUniqueOrThrow({ where: { id: bucket.id } })
   assert.equal(Number(before.used), 0)
-  // Simula la importación real de ese mismo cobro recurrente, no una transacción de proyección.
   await prisma.transaction.update({ where: { id: pending.id }, data: { status: "confirmed", origin: "email",
     amount: 126000, bucketId: bucket.id, externalId: `bank-${userId}` } })
   await prisma.balanceBucket.update({ where: { id: bucket.id }, data: { used: 126000, available: 374000 } })

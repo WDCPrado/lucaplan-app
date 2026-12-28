@@ -1,5 +1,3 @@
-// Adapters Postgres del dominio finance. Implementan los ports mapeando Prisma Decimal ↔ Money.
-// El dominio nunca ve tipos de Prisma. Los presupuestos/categorías se asumen en CLP (base).
 import { prisma } from "./client.ts"
 import { Prisma } from "./generated/client.ts"
 import type { PeriodRange } from "../../../../shared/billing-cycle.ts"
@@ -55,7 +53,6 @@ function toAccount(row: any): Account {
     provider: (row.provider ?? "manual") as Provider,
     externalId: row.externalId ?? null,
     reconciledUntil: row.reconciledUntil ?? null,
-    // Una cuenta manual no depende de la conexión que se desconectó.
     hidden: row.bank?.isActive === false && row.provider !== "manual",
   }
 }
@@ -138,7 +135,6 @@ export const bankRepository: BankRepository = {
     return row ? toBank(row) : null
   },
   async delete(bankId) {
-    // FK ON DELETE CASCADE: borrar el banco elimina sus cuentas y, con ellas, sus movimientos.
     await prisma.bank.delete({ where: { id: bankId } })
   },
 }
@@ -245,7 +241,6 @@ export const categoryRepository: CategoryRepository = {
       icon: input.icon,
       color: input.color,
       description: input.description,
-      // Omitido (seed, creación desde otra vista): lo resuelve el default de la BD.
       ...(input.paceEnabled === undefined
         ? {}
         : { paceEnabled: input.paceEnabled }),
@@ -268,8 +263,6 @@ export const categoryRepository: CategoryRepository = {
       skipDuplicates: true,
     })
   },
-  // FK: Transaction.categoryId SetNull (movimientos quedan sin categoría); Income, CategoryLimit
-  // y correcciones de IA se van en cascada.
   async delete(categoryId) {
     if (await prisma.reimbursementBudgetEffect.count({ where: { categoryId } }))
       throw new InvalidMonthlyBudgetError("La categoría tiene reembolsos presupuestados; revisa esos vínculos antes de eliminarla")
@@ -350,13 +343,11 @@ export const monthlyBudgetRepository: MonthlyBudgetRepository = {
   async setFollowingIncome(input) {
     const key = { userId: input.userId, mode: input.mode, year: input.year, month: input.month }
     const globalLimit = input.globalLimit.toDecimalString()
-    // Condicional en la base: si en medio llegó un tope manual (marca false), no se toca.
     const { count } = await prisma.monthlyBudget.updateMany({
       where: { ...key, followsIncome: true },
       data: { globalLimit },
     })
     if (count > 0) return true
-    // Sin fila del mes: se crea; si otra escritura la creó en medio, skipDuplicates no la pisa.
     const created = await prisma.monthlyBudget.createMany({
       data: [{ ...key, globalLimit, followsIncome: true }],
       skipDuplicates: true,
@@ -380,9 +371,6 @@ export const transactionRepository: TransactionRepository = {
     })
     return rows.map(toTransaction)
   },
-  // Búsqueda con filtros combinados (AND). El texto matchea descripción o nombre de categoría,
-  // case-insensitive. Devuelve los más recientes primero (desempate por id: páginas estables),
-  // acotado por `limit` y desde `offset`.
   async searchByUser(userId, f) {
     const rows = await prisma.transaction.findMany({
       where: searchWhere(userId, f),
@@ -400,7 +388,6 @@ export const transactionRepository: TransactionRepository = {
     return prisma.transaction.count({ where: searchWhere(userId, f) })
   },
   async amountBounds(userId) {
-    // Magnitudes (columna positiva) excluyendo ruido; {0,0} si el usuario no tiene movimientos.
     const r = await prisma.transaction.aggregate({
       where: { userId, status: { notIn: ["reversed", "duplicated"] } },
       _min: { amount: true },
@@ -412,8 +399,6 @@ export const transactionRepository: TransactionRepository = {
     const row = await prisma.transaction.findUnique({ where: { id } })
     return row ? toTransaction(row) : null
   },
-  // Edita un movimiento manual reajustando el saldo por la diferencia (nuevo − viejo), atómico.
-  // Solo un confirmado mueve la caja (ver cashDelta).
   async update(input: UpdateTransaction) {
     const row = await prisma.$transaction(async (db) => {
       const old = await db.transaction.findUniqueOrThrow({
@@ -427,9 +412,6 @@ export const transactionRepository: TransactionRepository = {
         old.amount.toString(),
         old.currency as CurrencyCode
       )
-      // Editar no cambia el estado: un pendiente sigue sin tocar la caja (cashDelta = 0). Uno en
-      // otra moneda (USD conciliado en una tarjeta CLP) no está en el saldo de la cuenta, ni
-      // antes ni después de editarlo.
       const delta = (direction: Direction, money: Money) =>
         money.currency === currency
           ? cashDelta(old.status, direction, money)
@@ -448,8 +430,6 @@ export const transactionRepository: TransactionRepository = {
       return db.transaction.update({
         where: { id: input.id },
         data: {
-          // Editado por la persona deja de ser «la cuota que generó la app»: el correo del banco
-          // ya no lo reemplaza (lo que ella escribió no se borra).
           generatedFromInstallment: false,
           categoryId: input.categoryId,
           transactionDate: input.date,
@@ -457,7 +437,7 @@ export const transactionRepository: TransactionRepository = {
           amount: input.amount.toDecimalString(),
           currency: input.amount.currency,
           direction: input.direction,
-          reviewed: true, // edición del usuario: decidió la categoría (o su ausencia)
+          reviewed: true,
           ...(input.clearReconciliation
             ? { reconciliation: Prisma.DbNull }
             : {}),
@@ -466,18 +446,14 @@ export const transactionRepository: TransactionRepository = {
     })
     return toTransaction(row)
   },
-  // Asigna/cambia solo la categoría (no toca el saldo; sirve para movimientos conectados).
   async setCategory(transactionId: string, categoryId: string | null) {
     return toTransaction(
       await prisma.transaction.update({
         where: { id: transactionId },
-        // reviewed: el usuario decidió (incluye "Sin categoría" = categoryId null) → fuera del triage
         data: { categoryId, reviewed: true },
       })
     )
   },
-  // IA: escritura condicional atómica — el WHERE exige `categoryId IS NULL`, así la elección
-  // manual concurrente del usuario nunca se sobrescribe.
   async setCategoryIfUncategorized(transactionId: string, categoryId: string) {
     const res = await prisma.transaction.updateMany({
       where: { id: transactionId, categoryId: null },
@@ -485,8 +461,6 @@ export const transactionRepository: TransactionRepository = {
     })
     return res.count > 0
   },
-  // Corrige el tipo de un abono (no toca el saldo). El where repite la regla del caso de uso: solo un
-  // abono propio, no interno, de ingreso o reembolso (un reverso o un cargo no se reclasifican).
   async setCreditKind(transactionId: string, creditKind: CreditKind, userId: string) {
     return toTransaction(
       await prisma.transaction.update({
@@ -497,12 +471,10 @@ export const transactionRepository: TransactionRepository = {
           isInternal: false,
           creditKind: { in: ["income", "reimbursement"] },
         },
-        // Un reembolso no corresponde a un ingreso programado: el vínculo solo vive en abonos income.
         data: creditKind === "income" ? { creditKind } : { creditKind, incomeSourceId: null },
       })
     )
   },
-  // Borra un movimiento manual revirtiendo su efecto en el saldo, atómico.
   async delete(transactionId: string) {
     await prisma.$transaction(async (db) => {
       const old = await db.transaction.findUniqueOrThrow({
@@ -516,7 +488,6 @@ export const transactionRepository: TransactionRepository = {
         old.amount.toString(),
         old.currency as CurrencyCode
       )
-      // Un pendiente nunca movió la caja: borrarlo tampoco la mueve.
       const oldDelta = cashDelta(
         old.status,
         old.direction as Direction,
@@ -536,30 +507,23 @@ export const transactionRepository: TransactionRepository = {
   },
 }
 
-// Filtro [inicio del rango, día siguiente a su fin) sobre transactionDate (DATE, medianoche UTC).
-// Where de la búsqueda de movimientos: lo comparten `searchByUser` y `countByUser` para que el
-// total de la paginación cuente exactamente lo mismo que se lista.
 function searchWhere(userId: string, f: TransactionSearchFilters) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const where: any = { userId }
   if (f.direction) where.direction = f.direction
   if (f.categoryId) where.categoryId = f.categoryId
-  // Filtra por banco (nombre): todas las cuentas de bancos con ese nombre, aunque haya varios.
   if (f.bankName) where.account = { bank: { name: f.bankName } }
   if (f.from || f.to)
     where.transactionDate = {
       ...(f.from ? { gte: f.from } : {}),
       ...(f.to ? { lte: f.to } : {}),
     }
-  // Rango del slider: compara contra la magnitud (columna positiva). AND con el resto.
   if (f.amountMin != null || f.amountMax != null)
     where.amount = {
       ...(f.amountMin != null ? { gte: f.amountMin } : {}),
       ...(f.amountMax != null ? { lte: f.amountMax } : {}),
     }
   if (f.query) {
-    // Match textual O por monto: si la query tiene dígitos, además matchea montos cuyo entero
-    // EMPIEZA con esos dígitos (prefijo). Ambas alternativas conviven en el mismo campo.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const or: any[] = [
       { description: { contains: f.query, mode: "insensitive" } },
@@ -569,16 +533,12 @@ function searchWhere(userId: string, f: TransactionSearchFilters) {
       or.push({ amount: { gte: r.gte, lt: r.lt } })
     where.OR = or
   }
-  // Triage: el flag mete el criterio de elegibilidad COMPLETO al where (no post-filtrado),
-  // para que el `take` no se consuma con filas inelegibles.
   if (f.uncategorized) {
     where.categoryId = null
     where.status = { notIn: ["reversed", "duplicated"] }
     where.isInternal = false
-    where.reviewed = false // el usuario ya decidió (aunque sea dejarla vacía) no vuelve al triage
+    where.reviewed = false
   }
-  // Buscador: fuera el ruido y las recurrentes por cobrar. Un pending SIN plantilla sí queda:
-  // es un cargo real que el banco todavía no confirma, y el usuario lo busca igual.
   if (f.settledOnly) {
     where.status = { notIn: ["reversed", "duplicated"] }
     where.NOT = {
@@ -586,13 +546,12 @@ function searchWhere(userId: string, f: TransactionSearchFilters) {
     }
   }
   if (f.currency) where.currency = f.currency
-  // Va después de `settledOnly`: pisa su `status` con uno más estricto.
   if (f.recurringCandidates) {
     where.status = "confirmed"
     where.isInternal = false
     where.recurringTemplateId = null
     where.installmentItemId = null
-    where.origin = { in: [...BANK_ORIGINS] } // una fila de cartola puede venir sin externalId
+    where.origin = { in: [...BANK_ORIGINS] }
   }
   return where
 }

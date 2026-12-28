@@ -28,7 +28,7 @@ export function SyncBancoChileButton({
   const [outlookStatus, setOutlookStatus] = useState<OutlookStatus | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [resumeLinkId, setResumeLinkId] = useState<string | null>(null)
-  const [locked, setLocked] = useState(false) // importación inicial en curso: no cerrar el modal
+  const [locked, setLocked] = useState(false)
   const callbackHandled = useRef(false)
   const latestRequest = useRef(0)
 
@@ -57,12 +57,9 @@ export function SyncBancoChileButton({
     void loadStatus()
   }
 
-  // El callback OAuth es un sistema externo a React: al volver, abre una sola vez el paso correcto
-  // y limpia los parámetros para que un refresh posterior no reabra el modal.
   useEffect(() => {
     if (!outlookResult || callbackHandled.current) return
     callbackHandled.current = true
-    // Solo se retoma el selector. Autorizar un correo nunca confirma el cambio.
     let linkId = null
     try {
       linkId = sessionStorage.getItem(SOURCE_LINK_KEY)
@@ -119,7 +116,6 @@ export function SyncBancoChileButton({
             onReload={reloadOutlook}
             onImportingChange={setLocked}
           >
-            {/* Conserva el diálogo abierto cuando el escaneo cambia el orden de las filas. */}
             <OwnTransfersEntry key="own-transfers" pending={pendingTransfers} />
           </OutlookBankConnection>
         )}

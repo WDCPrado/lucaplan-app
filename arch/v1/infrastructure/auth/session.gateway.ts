@@ -1,4 +1,3 @@
-// Adapter del SessionPort: traduce la sesión de Better Auth al Actor del dominio.
 import {
   type Actor,
   type Role,

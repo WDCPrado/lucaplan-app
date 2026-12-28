@@ -1,7 +1,3 @@
-// Adapter Postgres del port InstallmentPlanRepository. Mapea Prisma Decimal ↔ Money; el dominio no
-// ve Prisma. La idempotencia de una cuota la impone el índice único `Transaction.installmentItemId`
-// —no una comprobación previa sujeta a carrera—: por eso escribir sobre un ítem ya saldado devuelve
-// `false` en vez de crear un segundo movimiento.
 import { parseLoanPayment } from "../../../domain/finance/bank-text.ts"
 import { prisma } from "./client.ts"
 import { Prisma } from "./generated/client.ts"
@@ -60,7 +56,6 @@ const withItems = {
   },
 } as const
 
-/** Datos leídos por la edición: también detecta repartos distintos con el mismo total. */
 function samePlanForEdit(current: InstallmentPlan, expected: InstallmentPlan): boolean {
   return (
     current.id === expected.id &&
@@ -184,10 +179,6 @@ export const installmentPlanRepository: InstallmentPlanRepository = {
     )
   },
   async delete(id, restoreSourceTransactionId = null) {
-    // Los movimientos de las cuotas ya ocurrieron: se conservan, solo pierden el vínculo. Borrar el
-    // plan no puede borrar gasto real del historial. La compra origen se des-neutraliza solo cuando
-    // el use-case lo pide (plan card sin cuotas registradas): si no, ese gasto desaparecería de los
-    // cálculos para siempre.
     await prisma.$transaction(async (db) => {
       if (restoreSourceTransactionId)
         await db.transaction.update({
@@ -204,9 +195,6 @@ export const installmentPlanRepository: InstallmentPlanRepository = {
       include: { transaction: { select: { id: true } } },
     })
     if (!item || item.transaction || item.paidOutsideApp) return false
-    // Cuota de tarjeta: queda en el cupo de su moneda (nacional CLP, internacional USD), como los
-    // cargos del banco. No lo vuelve a consumir: la compra en cuotas ya lo consumió entero, y la
-    // conciliación salta estas cuotas al reproyectar (`cardInstallment`).
     const bucket =
       plan.kind === "card"
         ? await prisma.balanceBucket.findFirst({
@@ -233,14 +221,13 @@ export const installmentPlanRepository: InstallmentPlanRepository = {
           currency: amount.currency,
           direction: "debit",
           status: "confirmed",
-          reviewed: true, // ya tiene la categoría del plan: fuera del triage y de la IA
-          generatedFromInstallment: true, // sustituto: el correo de este pago lo reemplaza
+          reviewed: true,
+          generatedFromInstallment: true,
           origin: "system",
         },
       })
       return true
     } catch {
-      // Carrera: el único de BD ya registró esta cuota. No se crea una segunda.
       return false
     }
   },
@@ -255,11 +242,6 @@ export const installmentPlanRepository: InstallmentPlanRepository = {
         })
         if (!item || item.paidOutsideApp) return false
         if (item.transaction) {
-          // Saldada por el banco: dos cargos reales no se pisan. Saldada con «Generar cuota»: solo la
-          // reemplaza un movimiento que trae el banco, y el generado se borra —conservar los dos
-          // contaría dos veces el gasto—. Se borra directo, sin tocar el saldo:
-          // `registerItemTransaction` tampoco lo movió. Un movimiento que la persona escribió y
-          // asignó con «Asignar» no lleva la marca y nunca se borra aquí.
           if (item.transaction.externalId !== null || !item.transaction.generatedFromInstallment)
             return false
           const incoming = await db.transaction.findUnique({
@@ -268,9 +250,6 @@ export const installmentPlanRepository: InstallmentPlanRepository = {
           })
           if (!incoming || incoming.externalId === null || incoming.installmentItemId !== null)
             return false
-          // deleteMany: si otro correo ya lo reemplazó en paralelo, no hay fila y este no adopta.
-          // Solo se borra el generado intacto: con reembolsos (se irían en cascada) o vinculado a una
-          // recurrente, la persona lo trabajó y no se toca; el correo queda suelto.
           const removed = await db.transaction.deleteMany({
             where: {
               id: item.transaction.id,
@@ -283,8 +262,6 @@ export const installmentPlanRepository: InstallmentPlanRepository = {
           })
           if (removed.count === 0) throw new NotAdopted()
         }
-        // El movimiento conserva su monto, fecha y externalId reales —el correo es el hecho— y solo
-        // adopta el vínculo y la categoría del plan.
         const { count } = await db.transaction.updateMany({
           where: { id: transactionId, installmentItemId: null, recurringTemplateId: null },
           data: {
@@ -293,7 +270,6 @@ export const installmentPlanRepository: InstallmentPlanRepository = {
             reviewed: true,
           },
         })
-        // Sin adoptar, el borrado del manual se revierte con la transacción.
         if (count === 0) throw new NotAdopted()
         return true
       })
@@ -309,14 +285,10 @@ export const installmentPlanRepository: InstallmentPlanRepository = {
     })
   },
   async updateItems(updates, expectedPlan) {
-    // La cuota y su movimiento son la misma verdad: si ya está registrada, la edición viaja a las
-    // dos filas. Todo el lote (cuota editada + pendientes redistribuidas) en una sola transacción.
     await prisma.$transaction(async (db) => {
       const changed = () => new InvalidInstallmentPlanError(
         "El plan cambió; vuelve a consultar sus cuotas antes de editar"
       )
-      // UPDATE real antes de leer/tocar hijos: toma el lock del padre en el mismo orden que
-      // cardCorrections. data:{} no sirve: Prisma lo convierte en SELECT sin bloqueo.
       const { count } = await db.installmentPlan.updateMany({
         where: {
           id: expectedPlan.id,
@@ -351,7 +323,6 @@ export const installmentPlanRepository: InstallmentPlanRepository = {
         })
         const tx = item.transaction
         if (tx) {
-          // Otro importe o día ya no es lo que concilió la cartola: se borra la conciliación.
           const day = (d: Date) => d.toISOString().slice(0, 10)
           const changed =
             !tx.amount.equals(u.amount.toDecimalString()) ||
@@ -369,8 +340,6 @@ export const installmentPlanRepository: InstallmentPlanRepository = {
     })
   },
   async setCategory(planId, categoryId) {
-    // La categoría es del PLAN: recategorizarlo arrastra todos sus movimientos —cuotas registradas
-    // y compra origen— para que no queden dos verdades.
     await prisma.$transaction([
       prisma.installmentPlan.update({
         where: { id: planId },
@@ -402,7 +371,6 @@ export const installmentPlanRepository: InstallmentPlanRepository = {
   async confirmProjection(plan, transactionId, sourceAmount, total, amounts) {
     await prisma.$transaction(async db => {
       const changed = () => new InvalidInstallmentPlanError("La proyección o el cargo cambió; vuelve a revisar")
-      // Bloquea el plan antes de comparar el cronograma (también usado por la edición de cuotas).
       const lock = await db.installmentPlan.updateMany({
         where: { id: plan.id, userId: plan.userId, projected: true, sourceTransactionId: null },
         data: { totalAmount: plan.totalAmount.toDecimalString() },
@@ -429,8 +397,6 @@ export const installmentPlanRepository: InstallmentPlanRepository = {
   },
   async neutralizeSourceTransaction(planId, transactionId) {
     await prisma.$transaction(async (db) => {
-      // isInternal ya excluye del presupuesto y de la caja: el total deja de contar sin lógica
-      // nueva. Se conserva para ver cuánto cobró el banco.
       await db.transaction.update({
         where: { id: transactionId },
         data: { isInternal: true, reviewed: true },
@@ -442,7 +408,6 @@ export const installmentPlanRepository: InstallmentPlanRepository = {
     })
   },
   async listLinkCandidates(userId, around, accountId) {
-    // Ventana de ±45 días: un pago se busca por cercanía al vencimiento, no revisando el año.
     const window = 45 * 86_400_000
     const rows = await prisma.transaction.findMany({
       where: {
@@ -484,16 +449,13 @@ export const installmentPlanRepository: InstallmentPlanRepository = {
       )
   },
   async unlinkTransaction(transactionId) {
-    // Solo se suelta el vínculo: el movimiento es un gasto real y se conserva tal cual.
     await prisma.transaction.update({
       where: { id: transactionId },
-      // Suelto ya no es la cuota generada: si después se asigna a mano, el correo no lo borra.
       data: { installmentItemId: null, generatedFromInstallment: false },
     })
   },
   async moveItemTransaction(transactionId, to, from) {
     await prisma.$transaction(async (db) => {
-      // Soltar condicionado a la cuota origen: si otro proceso ya lo movió, no se pisa.
       const { count } = await db.transaction.updateMany({
         where: { id: transactionId, installmentItemId: from.itemId },
         data: { installmentItemId: null },
@@ -510,7 +472,6 @@ export const installmentPlanRepository: InstallmentPlanRepository = {
         where: { id: to.itemId },
         include: { transaction: { select: { id: true } } },
       })
-      // Se revisa dentro de la transacción: si otro proceso saldó el destino, se deshace todo.
       if (!item || item.transaction || item.paidOutsideApp)
         throw new InstallmentItemAlreadySettledError()
       await db.transaction.update({

@@ -1,6 +1,3 @@
-// Categorización IA best-effort de los movimientos pendientes de un usuario: solo confirmados,
-// sin categoría y NO internos (abonos/pagos internos jamás se categorizan). Una falla del
-// proveedor deja los movimientos sin categoría.
 import { prisma } from "./client.ts"
 import { Money, type CurrencyCode } from "../../../domain/finance/money.ts"
 import type {
@@ -16,9 +13,6 @@ import { openaiCategorizationProvider } from "../../http/ai/openai-categorizatio
 import { correctionRepository } from "./categorization-correction.infrastructure.ts"
 import { pendingCategorizationFilter } from "./categorize-pending-filter.ts"
 
-// Por páginas de 500, hasta `maxPages` o hasta vaciar: la carga inicial del correo trae 3 meses y
-// puede pasar de 500. Avanza por id, así lo que la IA deja sin categoría no se vuelve a pedir en la
-// misma pasada.
 const PAGE = 500
 
 export async function categorizePendingMovements(

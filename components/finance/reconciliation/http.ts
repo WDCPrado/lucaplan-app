@@ -11,13 +11,10 @@ import { ApiError } from "../onboarding/http"
 export { ApiError }
 export type { ReconciliationPreview, ReconciliationProposal }
 
-/** El servidor rechaza aplicar con un token que ya no calza con los datos (409): hay que previsualizar de nuevo. */
 export const isStalePreview = (e: unknown) =>
   e instanceof ApiError && e.status === 409
 
-// Conciliar cartola (WDC-183): leer el archivo → propuesta (3.1), previsualizar y aplicar (3.2).
 
-/** La entrada que va a la ruta: el id de la cuenta viaja en la URL, no en el cuerpo. */
 export type ReconcileInput = Omit<BankReconciliationInput, "accountId">
 
 async function post(url: string, init: RequestInit) {
@@ -37,7 +34,6 @@ const json = (body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 })
 
-/** POST /api/accounts/[id]/statement (multipart `file`) → propuesta. */
 export async function readStatement(
   accountId: string,
   file: File
@@ -52,7 +48,6 @@ export async function readStatement(
   )
 }
 
-/** POST /api/accounts/[id]/reconciliation sin previewToken: previsualiza. */
 export async function previewReconciliation(
   accountId: string,
   input: ReconcileInput
@@ -62,7 +57,6 @@ export async function previewReconciliation(
   )
 }
 
-/** POST /api/accounts/[id]/reconciliation con previewToken: aplica. */
 export async function applyReconciliation(
   accountId: string,
   input: ReconcileInput,

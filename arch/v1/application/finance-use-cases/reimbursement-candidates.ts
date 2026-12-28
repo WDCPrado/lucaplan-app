@@ -4,7 +4,7 @@ export const MAX_CANDIDATES = 50
 
 export type CandidateRow = {
   id: string
-  date: string // YYYY-MM-DD
+  date: string
   description: string
   amount: number
   linked: number

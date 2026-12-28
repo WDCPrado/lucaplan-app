@@ -9,8 +9,6 @@ function formulaPesos(
   tasaEnCentesimas: number
 ) {
   if (moneda === "CLP") return unidades
-  // El producto entero está en diezmilésimas de peso. Sumar medio peso
-  // antes de tomar el piso resuelve los empates hacia +∞, incluso en negativos.
   return Math.floor((unidades * tasaEnCentesimas + 5_000) / 10_000)
 }
 
@@ -87,7 +85,6 @@ test("Un monto en CLP conserva su moneda y sus pesos sin aplicar la tasa", () =>
 })
 
 test("La conversión al peso respeta los centavos y los empates en ambos sentidos", () => {
-  // A 950 CLP cada monto impar en centavos da un empate exacto.
   for (const tasa of [89_631, 95_000, 95_125, 99_375, 100_001]) {
     for (let centavos = -1000; centavos <= 1000; centavos++) {
       const esperado = formulaPesos(centavos, "USD", tasa)

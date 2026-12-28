@@ -1,7 +1,3 @@
-// Desconexión en dos niveles. Con `linkId` (o `bankId`, que la UI de una cuenta sí conoce)
-// desconecta UN banco: deja de leer sus avisos y oculta sus cuentas, sin borrar movimientos; los
-// demás bancos del mismo correo siguen vivos, y si era el último se va también el buzón con su
-// suscripción y sus tokens. Con `mailboxId` desconecta el correo completo.
 import { withUser } from "@/arch/v1/presentation/finance/finance-http"
 import { EmailSetupStateError } from "@/arch/v1/domain/finance/email-connection.domain"
 import {
@@ -24,8 +20,6 @@ export async function POST(req: Request) {
     else if (body.bankId) await disconnectBankById(deps, userId, body.bankId)
     else if (body.mailboxId)
       await disconnectMailbox(deps, userId, body.mailboxId)
-    // Sin identificador NO se desconecta nada, así que tampoco puede responder 200: un cliente que
-    // solo mire el status cerraría su diálogo como si hubiera funcionado.
     else
       throw new EmailSetupStateError(
         "Indica el banco o el correo a desconectar"

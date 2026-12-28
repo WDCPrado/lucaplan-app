@@ -1,4 +1,3 @@
-// Preferencias por usuario con un repo in-memory inyectado.
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { UserSettingRepository } from "../../domain/user/user-settings.domain.ts"
@@ -8,7 +7,6 @@ import {
   updateUserSettings,
 } from "./user-settings-use-cases.ts"
 
-// Filas por usuario: userId → (clave → valor), igual que la tabla user_setting.
 function memoryRepo(seed: Record<string, Record<string, string>> = {}) {
   const rows = new Map(Object.entries(seed).map(([u, kv]) => [u, { ...kv }]))
   const repo: UserSettingRepository = {

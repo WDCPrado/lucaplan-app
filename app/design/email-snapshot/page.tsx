@@ -17,16 +17,6 @@ import {
   type ScanCandidate,
 } from "@/lib/bank-setup-guidance"
 
-// Mock funcional del paso "revisar candidatos + snapshot" de la conexión Outlook: mismas tarjetas,
-// mismos avisos y misma validación que el flujo real, con datos en memoria (sin API ni buzón).
-//
-// Los tres escenarios existen porque el flujo real NO se puede mirar en el entorno de PR: el
-// escaneo consulta Microsoft Graph con el token del buzón, que ahí no existe. Este mock es dónde se
-// revisa cómo se ve cada resultado del escaneo, incluido el que llega sin nada que proponer.
-//
-// Cada escenario declara lo que DEVUELVE EL ESCANEO, no el formulario resultante: la cuenta sale de
-// proposedChecking igual que en producción, así que lo que se mira acá ejercita ese camino en vez
-// de imitar su salida.
 
 type Escenario = {
   slug: string
@@ -120,8 +110,6 @@ const ESCENARIOS: Escenario[] = [
   },
 ]
 
-// El mismo armado que hace `detect()` con la respuesta del escaneo: la cuenta la decide
-// proposedChecking y las tarjetas salen de los candidatos de crédito.
 function formularioDe(escenario: Escenario): {
   checking: CheckingForm | null
   cards: CardForm[]
@@ -154,7 +142,7 @@ function formularioDe(escenario: Escenario): {
   }
 }
 
-const INICIAL = ESCENARIOS[1] // el caso de la tarjeta: la revisión que llegaba vacía
+const INICIAL = ESCENARIOS[1]
 
 export default function EmailSnapshotMock() {
   const [open, setOpen] = useState(true)

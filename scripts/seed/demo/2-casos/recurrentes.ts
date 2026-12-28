@@ -1,9 +1,5 @@
-// Recurrentes de la cuenta demo en sus tres estados del mes: Netflix sin cobro (se puede marcar
-// «Ya lo pagué»), Spotify marcado a mano (se puede deshacer) e Internet hogar cobrado por el banco
-// (no ofrece nada). El arriendo por cobrar de Vivienda lo siembra presupuesto.ts.
 import type { DemoContext } from "../1-base/cuenta-demo.ts"
 
-// [label, externalId del movimiento del período]; null = lo marcó el usuario a mano.
 const PERIODO: [string, string | null][] = [
   ["Spotify", null],
   ["Internet hogar", "demo-internet-hogar"],
@@ -32,7 +28,6 @@ export async function seed({ prisma, userId }: DemoContext) {
         status: "confirmed",
         reviewed: true,
         externalId,
-        // Sin aviso del banco = la marca «Ya lo pagué» sobre el comprometido que generó la app.
         origin: externalId ? "email" : "system",
       },
     })

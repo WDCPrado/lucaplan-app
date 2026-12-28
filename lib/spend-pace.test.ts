@@ -1,10 +1,8 @@
-// Corre con: node --test lib/spend-pace.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { isDeepStrictEqual } from "node:util"
 import { spendPace } from "./spend-pace.ts"
 
-// En pesos enteros, la desviación se redondea una sola vez al final.
 function diferenciaCLP(gastado: number, meta: number, dias: number, transcurridos: number) {
   const diferencia = gastado * dias - meta * transcurridos
   return Math.floor((2 * diferencia + dias) / (2 * dias))
@@ -23,7 +21,6 @@ test("Fórmula · el ritmo compara el acumulado con la fracción del plan hasta 
 
 test("Al quedar a medio peso del ritmo ideal se redondea hacia el peso mayor", () => {
   const meta = 100_001
-  // En CLP el cero de Math.round(−0,5) y el cero positivo son el mismo saldo.
   const diferenciaHoy = (gasto: number) => spendPace([gasto, 0], meta, 0).diff + 0
   for (const gasto of [49_999, 50_000, 50_001, 50_002]) {
     const esperado = diferenciaCLP(gasto, meta, 2, 1)
@@ -33,11 +30,10 @@ test("Al quedar a medio peso del ritmo ideal se redondea hacia el peso mayor", (
 })
 
 test("acumula hasta hoy y compara contra el ideal lineal del mismo día", () => {
-  // 10 días, $100.000: el ideal sube $10.000 por día.
   const spend = [5000, 0, 20000, 0, 0, 99999, 0, 0, 0, 0]
   const esperado = diferenciaCLP(5_000 + 20_000, 100_000, 10, 3)
-  const real = spendPace(spend, 100000, 2) // hoy = día 3
-  assert.deepEqual(real.cumulative, [0, 5000, 5000, 25000]) // los días futuros no cuentan
+  const real = spendPace(spend, 100000, 2)
+  assert.deepEqual(real.cumulative, [0, 5000, 5000, 25000])
   assert.equal(real.ideal[0], 0)
   assert.equal(real.ideal[10], 100000)
   assert.equal(real.diff, esperado)
@@ -68,7 +64,6 @@ function restriccionesCurva(
   const errores: string[] = []
   if (ideal.length !== dias + 1 || ideal[0] !== 0 || ideal[dias] !== meta)
     errores.push("La meta debe ir desde cero hasta el presupuesto")
-  // La línea ideal aún no se redondea a pesos. Cada punto conserva la proporción del mes.
   if (ideal.some((punto, i) => !(Math.abs(punto * dias - meta * i) < 0.000001)))
     errores.push("La meta diaria perdió la proporción del período")
   if (cumulative.length !== hoy + 2 || cumulative[0] !== 0)

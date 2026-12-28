@@ -8,7 +8,6 @@ import {
 
 export type DueReminderDeps = { dueReminder: DueReminderRepository }
 
-/** Días de anticipación configurados; sin configurar, el valor por defecto. */
 export async function getDueDays(deps: DueReminderDeps, userId: string): Promise<number> {
   return (await deps.dueReminder.getDays(userId)) ?? DEFAULT_DUE_DAYS
 }

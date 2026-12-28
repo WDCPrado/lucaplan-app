@@ -1,4 +1,3 @@
-/** Semáforo del período: ingresos planificados contra gastos del plan, sin doble conteo. */
 export type FinancialHealthStatus = "sano" | "al_limite" | "en_deficit"
 
 export function calculateFinancialHealth(input: {
@@ -20,7 +19,6 @@ export function calculateFinancialHealth(input: {
     income > 0 ? (projectedSpent / income) * 100 : projectedSpent > 0 ? null : 0
 
   function status(amount: number): FinancialHealthStatus {
-    // Sin ingresos ni gastos no hay nada que cubrir: el plan está sano, no al límite.
     if (income <= 0) return amount > 0 ? "en_deficit" : "sano"
     if (amount > income) return "en_deficit"
     if (amount >= income * 0.9) return "al_limite"
@@ -44,7 +42,6 @@ export function calculateFinancialHealth(input: {
 }
 
 
-/** Plan del período + liquidez registrada; nunca suma cupos ni descuenta deuda al plan otra vez. */
 export function calculateFinancialOverview(input: Parameters<typeof calculateFinancialHealth>[0] & {
   cash: number
   overdraftDebt: number

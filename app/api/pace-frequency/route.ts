@@ -1,5 +1,3 @@
-// Frecuencia del ritmo de gasto (Configuración → Ritmo de gasto): diario o semanal.
-// Cada persona ve y cambia solo la suya.
 import { withUser } from "@/arch/v1/presentation/finance/finance-http"
 import {
   getPaceFrequency,

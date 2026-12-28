@@ -55,11 +55,9 @@ export async function handleGmailPush(req: Request, config: PushConfig) {
     return new Response(null, { status: 400 })
   }
   try {
-    // El aviso solo despierta la sincronización. Su historyId podría saltar avisos anteriores.
     await config.sync(address)
     return new Response(null, { status: 204 })
   } catch {
-    // Pub/Sub reintenta si la lectura no llegó a guardar el cursor.
     return new Response(null, { status: 503 })
   }
 }

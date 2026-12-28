@@ -1,5 +1,3 @@
-// Modo del período del presupuesto (switch del Inicio): mes calendario o ciclo de la tarjeta.
-// Preferencia de cada persona, igual que el ritmo. Un modo inválido responde 422 con su `error`.
 import {
   withUser,
   financeDeps,

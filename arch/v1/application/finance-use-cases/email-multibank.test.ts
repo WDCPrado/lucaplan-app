@@ -1,6 +1,3 @@
-// Multi-buzón y multi-banco: un correo alimenta N bancos y un banco puede venir de N correos.
-// El catálogo se inyecta, así que estos tests registran un banco de prueba sin esperar a que exista
-// un segundo banco real.
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { Money } from "../../domain/finance/money.ts"
@@ -19,7 +16,6 @@ import {
   type ResolvedEmailMovement,
 } from "./email-connection-use-cases.ts"
 
-// Banco de prueba: mismos efectos que uno real, plantilla mínima ("Cargo por $ N en CUENTA 2345").
 const BANCO_PRUEBA = {
   key: "bancoprueba",
   name: "Banco Prueba",
@@ -118,7 +114,6 @@ const bucket = (accountId: string, id: string): EmailStoredBucket => ({
   available: Money.of(100000, "CLP"),
 })
 
-// Deps con un store que registra a qué banco fue cada movimiento y qué se escribió en cada fila.
 function depsFor(
   links: EmailBankLinkWithMailbox[],
   messages: BankEmailMessage[],
@@ -177,7 +172,6 @@ function depsFor(
     },
     mail: {
       listMessagesSince: async () => messages,
-      // Como el proveedor real: la fecha del último correo de esos remitentes, sin cuerpos.
       lastMessageDate: async (
         _id: string,
         senders: string[],
@@ -270,7 +264,6 @@ test("el correo de otro banco del mismo buzón no cuenta como omitido", async ()
   })
 
   assert.equal(res.skipped, 0)
-  // Ningún vínculo sumó omitidos por el correo del otro banco.
   for (const patch of captured.linkPatches)
     assert.equal(patch.skippedCount ?? 0, 0)
 })
@@ -294,13 +287,11 @@ test("el correo que ningún banco reclama se descarta en el buzón, no en un ban
     now: new Date("2026-07-14T12:00:00Z"),
   })
 
-  // El del newsletter y el del banco sin vínculo en este buzón: descartados del buzón.
   assert.equal(res.discarded, 2)
   assert.equal(res.skipped, 0)
   assert.equal(captured.mailboxPatches.at(-1)?.discardedCount, 2)
 })
 
-// --- Alta de vínculos ---
 
 function linkDeps(existing: EmailBankLinkWithMailbox[]) {
   const created: {

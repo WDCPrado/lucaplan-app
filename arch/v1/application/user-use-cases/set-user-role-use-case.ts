@@ -10,7 +10,6 @@ import {
 } from "../../domain/user/user.domain.ts"
 import { authorize } from "../auth-use-cases/authorize-use-case.ts"
 
-// ADMIN asigna un rol a otro usuario. No puede cambiar el suyo (evita auto-lockout).
 export async function setUserRole(
   repo: UserRepository,
   actor: Actor | null,

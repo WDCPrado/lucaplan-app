@@ -48,7 +48,6 @@ test("Sin terminación de dominio, o solo un correo, no es un enlace.", () => {
 })
 
 test("Un texto enorme se rechaza al tiro, sin colgar el servidor con las expresiones regulares.", () => {
-  // Sin tope previo, `trailing` recorría el texto de forma cuadrática: 1 MB de puntos bloqueaba Node.
   const enorme = `https://enel.cl/${".".repeat(1_000_000)}a`
   const start = performance.now()
   const r = parse(enorme)

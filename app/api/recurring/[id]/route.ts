@@ -23,23 +23,19 @@ export async function PATCH(
 ) {
   const { id } = await ctx.params
   const body = await req.json()
-  // Solo `isActive` = pausar/reanudar: no exige reenviar la plantilla completa.
   if (Object.keys(body).length === 1 && typeof body.isActive === "boolean")
     return withUser(req, (userId) =>
       setRecurringActive(financeDeps, userId, { id, isActive: body.isActive })
     )
-  // Solo `periodPaid` = marcar (o deshacer) a mano el cobro del período en curso.
   if (Object.keys(body).length === 1 && typeof body.periodPaid === "boolean")
     return withUser(req, (userId) =>
       setRecurringPeriodPaid(financeDeps, userId, { id, paid: body.periodPaid })
     )
-  // Un aviso con otra glosa exige una confirmación expresa.
   if (
     typeof body.paidWithTransactionId === "string" &&
     Object.keys(body).every(k => k === "paidWithTransactionId" || k === "confirmDifferentDescription") &&
     (body.confirmDifferentDescription === undefined || typeof body.confirmDifferentDescription === "boolean")
   )
-    // Un abono que pasa a ser el cobro de una recurrente deja de ser ingreso adicional.
     return withUser(req, async (userId) =>
       (await followIncome(financeDeps, userId, () =>
         payRecurringPeriodWith(financeDeps, userId, {
@@ -50,8 +46,6 @@ export async function PATCH(
       )).result
     )
   return withUser(req, (userId) => {
-    // Dentro de withUser: sin sesión es 401 antes de tocar el texto. `url` ausente no toca el
-    // enlace guardado; null o "" lo borra.
     const url = recurringUrlSchema.safeParse(body.url)
     if (!url.success) throw new InvalidRecurringUrlError(url.error.issues[0]?.message ?? "")
     return updateRecurringTemplate(financeDeps, userId, {

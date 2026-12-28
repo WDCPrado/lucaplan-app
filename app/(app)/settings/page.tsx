@@ -17,7 +17,6 @@ export default async function SettingsPage() {
   const session = await auth.api.getSession({ headers: await headers() })
   if (!session) redirect("/login")
 
-  // Datos iniciales en el servidor (nada de useEffect para el primer render).
   const [alerts, dueDays, paceFrequency] = await Promise.all([
     listBudgetAlerts(budgetAlertDeps, session.user.id),
     getDueDays(dueReminderDeps, session.user.id),

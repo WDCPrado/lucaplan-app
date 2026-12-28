@@ -1,30 +1,12 @@
-// Clona la DB de PRODUCCIÓN a la LOCAL. El dump/restore corre en un contenedor cliente EFÍMERO de
-// Postgres cuya versión ≥ la de producción (pg_dump solo puede volcar servidores de su versión o
-// anteriores). Ese cliente comparte la red del contenedor local (`--network container:...`), así
-// alcanza la DB local en localhost:5432 y, a la vez, producción por internet. El dump viaja por un
-// volumen temporal de Docker (evita bind-mounts de rutas de Windows).
-//
-// ⚠ DESTRUCTIVO sobre la DB local: borra el schema `public` completo y lo reemplaza por el de prod.
-//   Aborta si DATABASE_URL (.env) no apunta a localhost, para no pisar una base remota por error.
-//   El dump de prod se hace ANTES de tocar la local: si la URL de prod falla, la local queda intacta.
-//
-// Uso:
-//   node scripts/clone-prod-db.mjs --db-prod "postgresql://user:pass@host:5432/db?sslmode=require"
-//   (o: pnpm clone:db --db-prod "postgresql://...")
-//
-// Nota de seguridad: la URL de prod va en la línea de comandos (queda en el historial del shell).
 import "dotenv/config";
 import { execFileSync } from "node:child_process";
 import { assertDocker } from "./docker.mjs";
 
 const CONTAINER = "lucaplan-postgres";
-// Imagen cliente: su versión mayor DEBE ser ≥ la de producción. Prod hoy es 18 (Railway) → 18.
-// Si producción sube de versión mayor, subir esta imagen en consecuencia.
 const CLIENT_IMAGE = "postgres:18-alpine";
-const TMP_VOLUME = "lucaplan-clone-tmp"; // volumen efímero para el dump
+const TMP_VOLUME = "lucaplan-clone-tmp";
 const DUMP_PATH = "/dump/prod.dump";
 
-// --- Argumento --db-prod (acepta "--db-prod <url>" y "--db-prod=<url>") ---
 function argValue(flag) {
   const i = process.argv.indexOf(flag);
   if (i !== -1 && process.argv[i + 1]) return process.argv[i + 1];
@@ -39,7 +21,6 @@ if (!prodUrl) {
   process.exit(1);
 }
 
-// --- Destino local (desde .env) con guardas ---
 const localRaw = process.env.DATABASE_URL;
 if (!localRaw) {
   console.error("✗ Falta DATABASE_URL (revisa tu .env)");
@@ -53,8 +34,6 @@ if (!["localhost", "127.0.0.1", ""].includes(new URL(localRaw).hostname)) {
   process.exit(1);
 }
 
-// libpq no entiende el parámetro `?schema=` de Prisma: se quita. Compartiendo la red del contenedor
-// local, la DB local se ve en localhost:5432 (no en el puerto del host :5433).
 function libpqUrl(raw, override = {}) {
   const u = new URL(raw);
   u.searchParams.delete("schema");
@@ -65,10 +44,8 @@ function libpqUrl(raw, override = {}) {
 const localInside = libpqUrl(localRaw, { hostname: "localhost", port: "5432" });
 const prodClean = libpqUrl(prodUrl);
 
-// --- Ejecución ---
 const docker = (args, opts = {}) =>
   execFileSync("docker", args, { stdio: "inherit", ...opts });
-// Cliente Postgres efímero que comparte la red del contenedor local y monta el volumen del dump.
 const client = (cmd) =>
   docker([
     "run",
@@ -80,7 +57,6 @@ const client = (cmd) =>
     ...cmd,
   ]);
 
-// ¿Docker responde? ¿Y el contenedor local está corriendo?
 assertDocker();
 const running = execFileSync("docker", ["ps", "-q", "-f", `name=^${CONTAINER}$`])
   .toString()
@@ -124,7 +100,6 @@ try {
     DUMP_PATH,
   ]);
 } finally {
-  // Borra el volumen temporal (contiene el dump con datos de prod); no aborta si falla.
   try {
     execFileSync("docker", ["volume", "rm", "-f", TMP_VOLUME], {
       stdio: "ignore",

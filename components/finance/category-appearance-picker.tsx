@@ -8,8 +8,6 @@ import {
   CATEGORY_ICONS,
 } from "./category-icons"
 
-// Icono y color de una categoría: lo comparten el modal de categoría y el editor del onboarding.
-// Un color guardado fuera de la paleta (dato viejo) se suma al final para que siga elegido.
 export function CategoryAppearancePicker({
   icon,
   color,

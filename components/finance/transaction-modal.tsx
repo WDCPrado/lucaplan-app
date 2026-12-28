@@ -82,14 +82,11 @@ function accountLabel(account: AccountDTO) {
 const STATUS_LABEL: Record<string, string> = {
   confirmed: "Confirmado",
   pending: "Pendiente",
-  // `committed` no es un estado del banco: es cómo se muestra un `pending` que creó una plantilla.
   committed: "Por cobrar",
   reversed: "Reversado",
   duplicated: "Duplicado",
 }
 
-// Borrar revierte el efecto del movimiento en el saldo: un ingreso lo baja, un gasto lo sube.
-// La confirmación lo dice con esas palabras — "se ajusta el saldo" no explica hacia dónde.
 const deleteCopy = (income: boolean) => ({
   title: income ? "¿Eliminar este ingreso?" : "¿Eliminar este gasto?",
   description: income
@@ -106,9 +103,6 @@ const fullDate = (iso: string) =>
     timeZone: "UTC",
   })
 
-// La categoría GUARDADA del movimiento va primero en los chips (si pasa el filtro por tipo).
-// Se ancla a tx.categoryId, no a la selección en pantalla: el orden no salta al tocar chips.
-// Exportado: el triage reutiliza el mismo orden.
 export function savedFirst(
   list: CategoryDTO[],
   savedId: string | null
@@ -117,11 +111,6 @@ export function savedFirst(
   return saved ? [saved, ...list.filter((c) => c.id !== saved.id)] : list
 }
 
-// Uso del presupuesto del mes de la categoría SELECCIONADA en los chips: justo al categorizar es
-// cuando sirve saber cómo viene la categoría. El dato llega resuelto del servidor en CategoryDTO
-// (used/limit/status del mes en vista); acá solo se pinta con el texto de categoryUsageLine y el
-// tono del estado (ámbar cerca del tope, óxido al llegar o pasarse). Sin categoría seleccionada, o
-// de ingreso (no consume presupuesto), no se muestra.
 function CategoryBudgetLine({
   category,
 }: {
@@ -144,7 +133,6 @@ function CategoryBudgetLine({
           {line.text}
         </span>
       </div>
-      {/* Solo con tope: sin límite no hay proporción que pintar. */}
       {line.color && (
         <ProgressBar
           spending
@@ -188,17 +176,13 @@ function movementHero(tx: TransactionDTO, account: AccountDTO | undefined): Moda
   }
 }
 
-// "Pago cuota 3 de crédito de consumo" → 3. Mismo patrón que usa el import (run-installments):
-// la descripción la escribe el parser del banco, no el usuario, así que es estable.
 function parseInstallmentNumber(description: string): number | null {
   const m = description.match(/cuota\s+(\d{1,3})\b/i)
   return m ? Number(m[1]) : null
 }
 
-// YYYY-MM-DD ↔ Date en horario local (mediodía evita el corrimiento de día por zona horaria).
 export { DatePicker, toISODate } from "./date-picker"
 
-// Movimiento manual → editable (form tipo crear + eliminar). Movimiento conectado → solo lectura.
 export function TransactionModal({
   tx,
   categories,
@@ -210,17 +194,12 @@ export function TransactionModal({
   accounts: AccountDTO[]
   onOpenChange: (o: boolean) => void
 }) {
-  // El movimiento relacionado vale solo para el movimiento con que se pidió:
-  // se deriva en render (abrir otro lo descarta) en vez de limpiarlo en un efecto.
   const [related, setRelated] = useState<{ forId: string; tx: TransactionDTO } | null>(null)
-  // Al cerrar (tx = null) o abrir otro, se descarta durante el render: si no, reabrir el mismo
-  // movimiento mostraría el relacionado que se vio antes.
   if (related && related.forId !== tx?.id) setRelated(null)
   const relatedTx = related && related.forId === tx?.id ? related.tx : null
   const setRelatedTx = (next: TransactionDTO) => tx && setRelated({ forId: tx.id, tx: next })
   const activeTx = relatedTx ?? tx
   const account = activeTx ? accounts.find(a => a.id === activeTx.accountId) : undefined
-  // Reembolso y programado del abono: secciones propias que el detalle pone después de la categoría.
   const links = activeTx && (
     <>
       <ReimbursementSection key={activeTx.id} tx={activeTx} onOpenRelated={setRelatedTx} />
@@ -280,14 +259,10 @@ function EditForm({
   const setCategoryId = (value: string | null) =>
     form.setValue("categoryId", value, { shouldDirty: true })
   const [busy, setBusy] = useState<null | "save" | "delete">(null)
-  // La cuota de un plan: su monto es un espejo del cronograma (se edita en el plan, que sincroniza
-  // el movimiento) y su categoría es la del plan (cambiarla aquí recategoriza el plan completo).
   const isInstallment = !!tx.installmentItemId
   const [makeRecurring, setMakeRecurring] = useState(false)
   const [makeInstallments, setMakeInstallments] = useState(false)
   const [assignInstallment, setAssignInstallment] = useState(false)
-  // La conversión usa el movimiento guardado: nunca adopta un borrador sin guardar.
-  // Sin cuenta a la vista (su banco se desconectó) no hay dónde crear el plan.
   const showConversions =
     !!account &&
     tx.direction === "debit" &&
@@ -303,7 +278,6 @@ function EditForm({
   const canSave =
     form.formState.isDirty && busy === null && !form.formState.isSubmitting
 
-  // Categorías filtradas por el lado elegido (gasto/ingreso); al cambiar de lado se limpia si no calza.
   const visibleCategories = savedFirst(
     categories.filter(
       (c) => c.type === (direction === "credit" ? "income" : "expense")
@@ -382,7 +356,6 @@ function EditForm({
   }
 
   const conversionsNoteId = `transaction-conversions-${tx.id}-${instanceId}`
-  // {links} trae su propio <form>: va como hermano del formulario de edición, nunca adentro.
   const editor = (
     <div className="flex flex-col gap-6">
     <form
@@ -426,7 +399,6 @@ function EditForm({
             onChange={changeDirection}
             disabled={isInstallment || busy !== null}
           />
-          {/* Monto y fecha lado a lado cuando caben; apilados en el teléfono angosto. */}
           <div className="grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-4">
             <Controller
               name="amount"
@@ -502,8 +474,6 @@ function EditForm({
         ) : (
           <>
             <div className="flex flex-wrap gap-2">
-              {/* Sin categoría solo si NO es recurrente ni cuota: plantilla y plan exigen una,
-                  y quitarla aquí los dejaría sin la suya. */}
               {!tx.recurringTemplateId && !isInstallment && (
                 <Chip
                   active={categoryId === null}
@@ -516,8 +486,6 @@ function EditForm({
                 <Chip
                   key={c.id}
                   active={c.id === categoryId}
-                  // Tocar la activa la deselecciona… salvo en un recurrente o una cuota, que no
-                  // pueden quedarse sin categoría.
                   onClick={() =>
                     setCategoryId(
                       c.id === categoryId &&
@@ -615,8 +583,6 @@ function EditForm({
             </AlertDialogTrigger>
             <AlertDialogContent>
               <AlertDialogHeader>
-                {/* El texto sale de lo GUARDADO (tx.direction), no del lado elegido en pantalla:
-                    se borra el movimiento tal como está en la base, no como quedó el formulario. */}
                 <AlertDialogTitle>
                   {deleteCopy(tx.direction === "credit").title}
                 </AlertDialogTitle>
@@ -657,7 +623,6 @@ function EditForm({
   return (
     <>
       {editor}
-      {/* Los formularios de conversión son hermanos del editor, nunca formularios anidados. */}
       {makeRecurring && (
         <RecurringModal
           open
@@ -704,7 +669,6 @@ function EditForm({
   )
 }
 
-// Movimiento del banco: datos de solo lectura, pero SÍ se puede asignar/cambiar la categoría.
 function ConnectedDetail({
   tx,
   account,
@@ -725,19 +689,13 @@ function ConnectedDetail({
   const [categoryId, setCategoryId] = useState<string | null>(tx.categoryId)
   const [saving, setSaving] = useState(false)
   const [savingCategory, setSavingCategory] = useState(false)
-  // Paso de aprendizaje tras guardar: pregunta el "porqué" (opcional) y ofrece propagar la
-  // categoría a los N movimientos con la misma descripción. La categoría ya quedó persistida.
   const [learn, setLearn] = useState<{
     sameTextCount: number
     learnedCategoryId: string | null
   } | null>(null)
-  // Estado de la plantilla que generó este movimiento: llega resuelto en el DTO desde el servidor.
-  // Optimista tras pausar/reanudar; `router.refresh()` trae el valor real.
   const [recurringActive, setRecurringActive] = useState(
     tx.recurringIsActive !== false
   )
-  // Crear recurrente abre el formulario precargado: el usuario ajusta título, rango y periodicidad
-  // antes de confirmar. Nunca se crea directo desde el movimiento.
   const [makeRecurring, setMakeRecurring] = useState(false)
   const [makeInstallments, setMakeInstallments] = useState(false)
   const [assignInstallment, setAssignInstallment] = useState(false)
@@ -746,14 +704,8 @@ function ConnectedDetail({
   const [confirmDeleteTx, setConfirmDeleteTx] = useState(false)
   const changed = categoryId !== tx.categoryId
   const isCreditCard = account?.accountType === "credit_card"
-  // Pertenece a un plan de cuotas (cuota registrada, cuota proyectada o compra origen): la
-  // categoría es del PLAN — cambiarla aquí recategoriza el plan y todos sus movimientos, y no
-  // puede quedar sin categoría.
   const inInstallmentPlan =
     !!tx.installmentItemId || !!tx.installmentSourceCount
-  // Acciones de conversión del footer (recurrente / cuotas): solo gastos categorizados que no
-  // pertenecen ya a un plan.
-  // Sin cuenta a la vista (su banco se desconectó) no hay dónde crear el plan.
   const showConversions =
     !!account &&
     !tx.recurringTemplateId &&
@@ -761,14 +713,11 @@ function ConnectedDetail({
     !!tx.categoryId &&
     !tx.installmentItemId &&
     !tx.installmentSourceCount
-  // Solo categorías del mismo lado del movimiento (ingreso ↔ credit, gasto ↔ debit).
   const visibleCategories = savedFirst(
     categories.filter((c) => c.type === (income ? "income" : "expense")),
     tx.categoryId
   )
 
-  // Una acción del detalle: `saving` se suelta siempre (también si la red falla) y el fallo se
-  // avisa; devuelve la respuesta solo si salió bien.
   async function run(request: () => Promise<Response>, failure: string) {
     setSaving(true)
     try {
@@ -786,7 +735,6 @@ function ConnectedDetail({
 
   async function saveCategory() {
     setSavingCategory(true)
-    // Una cuota proyectada no es una transacción: recategorizarla es recategorizar su plan.
     const res = await run(
       () =>
         fetch(
@@ -804,7 +752,6 @@ function ConnectedDetail({
     setSavingCategory(false)
     if (!res) return
     haptic("success")
-    // Quitar categoría no aprende nada; una cuota proyectada tampoco (no hay texto del banco).
     if (!categoryId || tx.installmentForecast) {
       onClose()
       router.refresh()
@@ -817,8 +764,6 @@ function ConnectedDetail({
     })
   }
 
-  // Pausa/reanuda la plantilla que generó este movimiento. Pausada no ejecuta los períodos
-  // siguientes; lo ya cobrado queda intacto.
   async function toggleRecurring() {
     if (!tx.recurringTemplateId) return
     const res = await run(
@@ -839,11 +784,9 @@ function ConnectedDetail({
     router.refresh()
   }
 
-  // Elimina la plantilla. Los movimientos ya cobrados se conservan (solo pierden el vínculo);
-  // el comprometido del período en curso, que no ocurrió, se va con ella.
   async function deleteRecurring() {
     if (!tx.recurringTemplateId) return
-    haptic("heavy") // destructiva: borra la plantilla
+    haptic("heavy")
     const res = await run(
       () => fetch(`/api/recurring/${tx.recurringTemplateId}`, { method: "DELETE" }),
       "No se pudo eliminar la recurrencia"
@@ -857,9 +800,8 @@ function ConnectedDetail({
     router.refresh()
   }
 
-  // Elimina el movimiento (abono o cargo). El backend revierte su efecto en el saldo de la cuenta.
   async function removeTx() {
-    haptic("heavy") // destructiva
+    haptic("heavy")
     const res = await run(
       () => fetch(`/api/transactions/${tx.id}`, { method: "DELETE" }),
       "No se pudo eliminar el movimiento"
@@ -885,7 +827,6 @@ function ConnectedDetail({
     setSaving(true)
     try {
       if (note.trim() || applyToSameText) {
-        // Best-effort: la categoría ya está guardada; si el follow-up falla, no bloquea el cierre.
         await fetch("/api/categorization/corrections", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -932,8 +873,6 @@ function ConnectedDetail({
             value={recurringActive ? "Activa" : "Pausada"}
           />
         )}
-        {/* Hasta cuándo sigue cobrándose: se decide una vez y después se olvida, así que se
-            muestra donde el movimiento se consulta. */}
         {tx.recurringTemplateId && (
           <ModalDataRow
             label="Vigencia"
@@ -944,9 +883,6 @@ function ConnectedDetail({
             }
           />
         )}
-        {/* ponytail: solo el hecho de que está asignado, sin el nombre del plan ni el número de
-            cuota — traerlos obligaría a unir plan e ítem en todas las consultas de movimientos.
-            El detalle y el "soltar" viven en la vista del plan, a un toque. */}
         {tx.installmentItemId && (
           <ModalDataRow
             label="Cuotas"
@@ -957,8 +893,6 @@ function ConnectedDetail({
             }
           />
         )}
-        {/* Esta compra se repartió en cuotas: por eso ya no cuenta como gasto (cada cuota lo hace en
-            su mes). Sin el sello se vería como un movimiento interno sin explicación. */}
         {tx.installmentSourceCount && (
           <ModalDataRow
             label="Cuotas"
@@ -982,8 +916,6 @@ function ConnectedDetail({
         ) : (
           <>
             <div className="flex flex-wrap gap-2">
-              {/* Sin categoría solo si NO es recurrente ni de un plan de cuotas: plantilla y plan
-                  exigen una, y quitarla aquí los dejaría sin la suya. */}
               {!tx.recurringTemplateId && !inInstallmentPlan && (
                 <Chip
                   active={categoryId === null}
@@ -996,8 +928,6 @@ function ConnectedDetail({
                 <Chip
                   key={c.id}
                   active={c.id === categoryId}
-                  // Tocar la activa la deselecciona… salvo en un recurrente o un plan de cuotas,
-                  // que no pueden quedarse sin categoría.
                   onClick={() =>
                     setCategoryId(
                       c.id === categoryId &&
@@ -1034,13 +964,6 @@ function ConnectedDetail({
 
       {links}
 
-      {/* Acciones en filas a ancho completo: la recurrencia que generó el movimiento (pausar y
-          eliminar), convertirlo y eliminarlo. Lo destructivo va al final, en óxido y con
-          confirmación. Descubrimiento: crear la recurrente se queda a la vista. Una compra ya
-          repartida en cuotas no admite recurrente ni volver a pasarse a cuotas. En crédito, el
-          movimiento es la COMPRA y se reparte en cuotas: el plan la reemplaza. En cualquier otra
-          cuenta, el movimiento ES una cuota de una deuda que ya existe, y lo que corresponde es
-          asignarlo — no crear nada. */}
       {(tx.recurringTemplateId || showConversions) && (
         <ModalSection title="Acciones">
             {tx.recurringTemplateId && (
@@ -1105,10 +1028,6 @@ function ConnectedDetail({
                 <span className="min-w-0 flex-1">Eliminar recurrencia</span>
               </ModalDangerRow>
             )}
-            {/* Eliminar: los ingresos (los abona el usuario) y los gastos SIN categoría — ruido del
-                banco que nadie clasificó— y cobros sobrantes de cuotas verificados por el servidor.
-                Se mira la categoría GUARDADA, no la elegida en pantalla.
-                Nunca los generados por recurrencia o plan de cuotas: se gestionan en su origen. */}
             {(income || !tx.categoryId || tx.duplicateInstallmentPayment) &&
               !tx.recurringTemplateId &&
               !inInstallmentPlan &&
@@ -1177,10 +1096,6 @@ function ConnectedDetail({
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Este movimiento pasa a SER la cuota de un plan existente: no se crea nada. Cubre lo que
-          el enganche automático no alcanza (plan creado después del cargo, pago ambiguo entre dos
-          créditos, descripción distinta a la esperada). Si la deuda aún no existe como plan, la
-          salida es registrar el crédito desde aquí. */}
       {assignInstallment && (
         <AssignToInstallmentModal
           open
@@ -1194,9 +1109,6 @@ function ConnectedDetail({
         />
       )}
 
-      {/* Registrar el crédito de consumo cuya cuota es este movimiento. El N° de cuota y la fecha
-          del pago precargan el desfase y el calendario; al crear, el enganche automático adopta
-          este pago como su cuota (no se crea gasto nuevo). */}
       {makeLoan && (
         <InstallmentModal
           open
@@ -1207,7 +1119,6 @@ function ConnectedDetail({
           kind="loan"
           preset={{
             accountId: tx.accountId,
-            // La seleccionada en pantalla, no la persistida: es la que el usuario está viendo.
             categoryId: categoryId ?? tx.categoryId,
             startIndex: parseInstallmentNumber(tx.description) ?? undefined,
             dayOfMonth: new Date(tx.date).getUTCDate(),
@@ -1216,9 +1127,6 @@ function ConnectedDetail({
         />
       )}
 
-      {/* Cronograma precargado con esta compra. Al confirmarlo, la compra queda neutralizada (deja
-          de contar como gasto) y el plan la reemplaza por una cuota al mes. La categoría es la
-          SELECCIONADA en pantalla, no la persistida: es la que el usuario está viendo. */}
       {makeInstallments && (
         <InstallmentModal
           open
@@ -1237,8 +1145,6 @@ function ConnectedDetail({
         />
       )}
 
-      {/* Formulario de la nueva plantilla, precargado con este movimiento. Al guardarse cierra
-          también el detalle: la lista de abajo ya se refrescó. */}
       {makeRecurring && (
         <RecurringModal
           open
@@ -1247,7 +1153,7 @@ function ConnectedDetail({
           accounts={accounts}
           categories={categories}
           preset={{
-            label: tx.description, // nombre inicial editable; la clave de match sale del cargo real
+            label: tx.description,
             accountId: tx.accountId,
             categoryId: tx.categoryId,
             baseAmount: Math.abs(tx.amount),
@@ -1260,11 +1166,9 @@ function ConnectedDetail({
   )
 }
 
-// Enlace dentro de un dato (lleva al plan de cuotas).
 const DATA_LINK =
   "inline-flex min-h-11 items-center font-semibold text-primary underline-offset-2 hover:underline"
 
-// Toggle − / + del lado del movimiento (exportado: lo reutiliza el alta desde el FAB).
 export function DirectionToggle({
   value,
   onChange,
@@ -1292,8 +1196,6 @@ export function DirectionToggle({
   )
 }
 
-// Chip de categoría (exportado: lo reutiliza el triage). `disabled` mientras se persiste. El elegido
-// va en acento suave con borde de acento y semibold: se distingue sin depender solo del color.
 export function Chip({
   active,
   onClick,
@@ -1309,7 +1211,7 @@ export function Chip({
     <button
       type="button"
       onClick={() => {
-        haptic("light") // selección de chip
+        haptic("light")
         onClick()
       }}
       disabled={disabled}

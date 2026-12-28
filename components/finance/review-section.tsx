@@ -2,13 +2,6 @@ import { formatCLP } from "@/lib/finance-format"
 import type { CategoryDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
 import { ListRow } from "./blocks"
 
-/**
- * «Por revisar»: lo que pide una decisión en el período, junto y debajo del plan. Sin pendientes no
- * se dibuja.
- *
- * El excedente del mes (gasto sobre el tope global) y el de los topes (lo que se pasó categoría por
- * categoría) son dos cifras distintas: van en filas propias y no se suman.
- */
 export function ReviewSection({
   monthOverspend,
   capsOverspend,
@@ -22,7 +15,6 @@ export function ReviewSection({
   onOpenPlan: () => void
   onOpenCategory: (id: string) => void
 }) {
-  // La más pasada primero, con el mismo criterio que la cifra: gasto en el plan y ya confirmado.
   const over = categories
     .filter((c) => c.type === "expense" && c.inPlan && c.used > c.limit)
     .sort((a, b) => b.used - b.limit - (a.used - a.limit))

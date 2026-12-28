@@ -2,11 +2,9 @@ import type { ReactNode } from "react"
 import type { Mail } from "lucide-react"
 import { cn } from "@/lib/utils"
 
-// Piezas de los flujos de pantalla completa por pasos: el onboarding y la instalación (/setup).
 
 export const TITLE_ID = "onboarding-title"
 
-// Cada paso enfoca su título al montarse (va con key={step}). Función estable: no se repite en cada render.
 export const focusOnMount = (el: HTMLElement | null) =>
   el?.focus({ preventScroll: true })
 
@@ -46,11 +44,8 @@ export function Progress({
     </div>
   )
 }
-// Ancho de los flujos por pasos (onboarding e instalación): una columna centrada, margen 16.
 export const FLOW_COLUMN = "mx-auto w-full max-w-md px-4"
 
-// Un paso: qué es (etiqueta), el título, una línea que lo explica y luego la decisión. Una columna
-// en todos los anchos: una decisión por pantalla.
 export function Split({
   eyebrow,
   title,
@@ -93,8 +88,6 @@ export function Split({
   )
 }
 
-// La acción principal del paso. En móvil queda fija abajo (sticky: está en el flujo, así que al final
-// del scroll no tapa nada) sobre una franja de papel; desde md vuelve a su lugar.
 export function StepActions({
   className,
   children,
@@ -105,8 +98,6 @@ export function StepActions({
   return (
     <div
       className={cn(
-        // El desvanecido de arriba es el mismo recurso que el de la barra superior móvil (un degradé
-        // desde el papel), sin sombra a mano.
         "sticky bottom-0 z-10 -mx-4 mt-auto flex flex-col gap-2 bg-background px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-3 before:bg-linear-to-t before:from-background before:to-transparent md:static md:mx-0 md:px-0 md:pt-2 md:pb-0 md:before:hidden",
         className
       )}

@@ -1,5 +1,3 @@
-// Singleton de PrismaClient. Prisma 7 usa driver adapter (PrismaPg) + el cliente
-// generado en ./generated. La URL la lee el adapter de DATABASE_URL.
 import { PrismaPg } from "@prisma/adapter-pg"
 import { PrismaClient } from "./generated/client.ts"
 

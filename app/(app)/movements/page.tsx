@@ -49,13 +49,11 @@ export default async function MovementsPage({
 
   const sp = await searchParams
   const userId = session.user.id
-  // Mes/ciclo como en el Inicio: por defecto el del presupuesto que contiene a hoy según el modo.
   const { mode, overrides, holidays } = await getBudgetPeriod(financePageDeps, userId)
   const current = periodOfDay(todayKey(), mode, overrides, holidays)
   const year = Number(sp.year) || current.year
   const month = Number(sp.month) || current.month
   const range = periodRange(year, month, mode, overrides, holidays)
-  // Las fechas elegidas en el panel mandan sobre el mes; sin ellas, el rango del mes/ciclo.
   const from = isDay(sp.from) ? sp.from! : range.start
   const to = isDay(sp.to) ? sp.to! : isDay(sp.from) ? sp.from! : range.end
   const allMonths = !!sp.buscar && !!sp.q?.trim() && !isDay(sp.from) && !isDay(sp.to)
@@ -78,7 +76,6 @@ export default async function MovementsPage({
         direction,
         categoryId: sp.categoryId || undefined,
         bankName: sp.bank || undefined,
-        // Mismo formato que el endpoint de búsqueda: el día civil como medianoche UTC (@db.Date).
         from: allMonths ? undefined : new Date(from),
         to: allMonths ? undefined : new Date(to),
         amountMin: num(sp.amountMin),
@@ -88,10 +85,8 @@ export default async function MovementsPage({
       PAGE_SIZE
     ),
     listAccounts(financePageDeps, userId),
-    // Lo gastado y lo recibido del período, y las categorías del filtro y del modal de editar.
     getBudgetView(financePageDeps, userId, year, month),
     getAmountBounds(financePageDeps, userId),
-    // La lista paginada no trae recurrentes ni cuotas por cobrar. Lo por cobrar encabeza la primera página sin filtros.
     page === 1 && !filtered
       ? listTransactions(financePageDeps, userId, year, month)
       : [],

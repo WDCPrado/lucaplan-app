@@ -1,9 +1,3 @@
-// Callback del OAuth de correo, UNO para todos los proveedores: el proveedor viaja firmado en el
-// estado, así que basta una redirect URI registrada en cada consola (Entra, Google Cloud, …).
-// Verifica el estado contra la sesión, canjea el código con el verifier PKCE (cookie httpOnly) y
-// persiste el BUZÓN con el refresh token cifrado; después vincula a ese buzón el banco que venía
-// firmado en el estado. Nunca expone tokens al navegador: termina con un redirect al dashboard con
-// un flag de resultado.
 import { after } from "next/server"
 import { withLockWaiting } from "@/arch/shared/mutex"
 import { cookies } from "next/headers"
@@ -33,8 +27,6 @@ import {
 } from "@/arch/v1/infrastructure/http/email/provider-registry"
 
 function redirectTo(req: Request, params: Record<string, string>): Response {
-  // La base es la URL PÚBLICA de la app (BETTER_AUTH_URL), no `req.url`: detrás del reverse proxy
-  // `req.url` trae la dirección interna del contenedor (localhost:3005) y el 302 terminaría ahí.
   const base = process.env.BETTER_AUTH_URL ?? new URL(req.url).origin
   const url = new URL("/dashboard", base)
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v)
@@ -53,11 +45,9 @@ export async function GET(req: Request) {
     return redirectTo(req, { outlook: "error", reason: "denied" })
 
   const cookieStore = await cookies()
-  // Se leen las dos: un flujo iniciado antes de este deploy guardó la cookie con el nombre viejo.
   const verifier =
     cookieStore.get(PKCE_COOKIE)?.value ??
     cookieStore.get(LEGACY_PKCE_COOKIE)?.value
-  // Con `path`, o el borrado no alcanza a la cookie real y el verifier sobrevive sus 600 segundos.
   for (const name of [PKCE_COOKIE, LEGACY_PKCE_COOKIE])
     cookieStore.delete({ name, path: PKCE_COOKIE_PATH })
   if (!verifier) return redirectTo(req, { outlook: "error", reason: "state" })
@@ -65,8 +55,6 @@ export async function GET(req: Request) {
   try {
     const intent = verifyOAuthState(state, userId)
     await assertReading(makeEmailConnectionDeps(), userId)
-    // El proveedor sale del estado FIRMADO, no de la query: es lo que decide con qué consola de
-    // OAuth se canjea el código. Los estados emitidos antes de que existiera no lo traen.
     const provider = emailProvider(intent.provider ?? DEFAULT_EMAIL_PROVIDER)
     const { refreshToken, emailAddress } = await provider.oauth.exchangeCode(
       code,
@@ -85,21 +73,17 @@ export async function GET(req: Request) {
       refreshToken,
     })
 
-    // Reconexión pura (sin banco en el estado): el buzón recupera su autorización y todos sus
-    // bancos vuelven a sincronizar sin tocar nada más.
     if (!intent.bankProvider) {
       after(async () => {
         const deps = makeEmailConnectionDeps()
         await withLockWaiting(`email:${userId}`, () => syncMailbox(deps, mailbox.id))
-          .catch(() => {}) // el estado del buzón indica si hace falta reintentar
+          .catch(() => {})
       })
       return redirectTo(req, { outlook: "reconnected" })
     }
 
     const existing = await emailBankLinkRepository.listByMailbox(mailbox.id)
     const already = existing.find((l) => l.bankProvider === intent.bankProvider)
-    // Volver a autorizar un correo que ya alimenta ese banco no crea un vínculo nuevo: si su setup
-    // quedó a medias, se retoma; si estaba andando, se sigue.
     if (already)
       return redirectTo(req, {
         outlook: already.bankId ? "reconnected" : "setup",
@@ -126,7 +110,7 @@ export async function GET(req: Request) {
       return redirectTo(req, { outlook: "error", reason: "label" })
     if (name === "BankAlreadyLinkedError")
       return redirectTo(req, { outlook: "error", reason: "duplicate" })
-    console.error("[email-connection] callback OAuth falló:", name) // sin tokens ni PII
+    console.error("[email-connection] callback OAuth falló:", name)
     return redirectTo(req, { outlook: "error", reason: "exchange" })
   }
 }

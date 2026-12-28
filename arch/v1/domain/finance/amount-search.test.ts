@@ -1,4 +1,3 @@
-// Normalización + match por prefijo de monto. Corre con: node --test arch/v1/domain/finance/amount-search.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { amountDigits, amountPrefixRanges } from "./amount-search.ts"

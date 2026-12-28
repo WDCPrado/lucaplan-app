@@ -198,7 +198,6 @@ test("Al reautorizar Gmail se conserva el historial y se renuevan los avisos aun
     emailProvider: "gmail", refreshToken: "fake", emailAddress: row().emailAddress,
   })
   assert.deepEqual(restriccionesReautorizacion(result), [])
-  // La lectura que arrancó con la credencial anterior ya no encuentra su autorización.
   await markSyncError(deps, result.mailbox, new EmailConnectionNotFoundError())
   assert.equal(row().status, "active")
 })

@@ -61,8 +61,6 @@ function DialogContent({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         tabIndex={-1}
-        // Radix enfoca el primer input con `select: true`: al editar un movimiento, la descripción
-        // quedaba seleccionada entera y una tecla la borraba. El foco entra al diálogo, no al campo.
         onOpenAutoFocus={(e) => {
           e.preventDefault()
           ;(e.currentTarget as HTMLElement).focus()

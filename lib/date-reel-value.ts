@@ -1,4 +1,3 @@
-/** UI SDK marks out-of-bounds values invalid but still emits them; never persist those values. */
 export function isReelDate(
   value: string | null,
   min?: string,

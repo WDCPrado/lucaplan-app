@@ -1,9 +1,3 @@
-// Paso de cuotas para el import de correo: corre ANTES de la IA, igual que el match de recurrentes.
-// Lo que un plan reclama queda con su categoría y revisado, así que la IA ya no lo ve.
-//
-// Solo engancha el pago de una CUOTA de crédito: el movimiento ya existe (lo creó el import) y el
-// plan `loan` lo adopta. El pago de la TARJETA no toca cuotas `card`: se saldan al conciliar la
-// factura (lucaplan_pagar_cuota), porque el correo trae el total y no dice qué cuotas cobró.
 import { parseLoanPayment } from "../../../domain/finance/bank-text.ts"
 import { prisma } from "./client.ts"
 import { Money, type CurrencyCode } from "../../../domain/finance/money.ts"
@@ -12,10 +6,6 @@ import { installmentPlanRepository } from "./installment.infrastructure.ts"
 
 const deps = { installments: installmentPlanRepository }
 
-/**
- * Procesa los movimientos recién importados que disparan cuotas. Devuelve cuántas cuotas quedaron
- * adoptadas.
- */
 export async function runInstallmentsForImported(
   userId: string,
   externalIds: string[]
@@ -40,7 +30,6 @@ export async function runInstallmentsForImported(
 
   let registered = 0
   for (const row of rows) {
-    // El pago de una cuota de crédito de consumo es un gasto real: el plan lo adopta tal cual.
     const payment = parseLoanPayment(row.description)
     if (payment) {
       const claimed = await adoptLoanInstallment(deps, {

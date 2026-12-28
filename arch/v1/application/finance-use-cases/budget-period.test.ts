@@ -1,5 +1,3 @@
-// Modo del período y corrección del cierre: validación, valor por defecto y cierre efectivo.
-// Corre con: node --test arch/v1/application/finance-use-cases/budget-period.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { isDeepStrictEqual } from "node:util"
@@ -39,7 +37,6 @@ test("el modo de la vista y su rango permanecen juntos aunque otra pestaña camb
   await assert.rejects(scopeBudgetPeriod(deps, "ana", "other"), InvalidBudgetPeriodError)
 })
 
-// Repo en memoria con la misma forma que las filas de `user_setting`: cada persona, lo suyo.
 function memoryRepo() {
   const people = new Map<string, { mode: PeriodMode | null; overrides: Record<string, string> }>()
   const of = (userId: string) => {
@@ -122,7 +119,6 @@ test("un cierre fuera del mes se rechaza y el anterior se mantiene", async () =>
 
 type Ajustes = Awaited<ReturnType<typeof getBudgetPeriod>>
 
-// Lo que hace una persona nunca puede notarse en la configuración de otra.
 function restriccionesAjustes(antes: Ajustes, despues: Ajustes) {
   const errores = []
   if (antes.mode !== despues.mode) errores.push("Cambió el período de otra persona")

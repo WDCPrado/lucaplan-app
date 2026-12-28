@@ -5,8 +5,6 @@ import { getPluginGrant, setPluginGrant } from "./plugin-request.ts"
 
 type Grant = ReturnType<typeof getPluginGrant>
 
-// El corte persiste por usuario/cliente aunque se autorice una conexión nueva. La época
-// original se conserva durante todas las rotaciones; ninguna credencial anterior revive.
 export async function assertPluginGrantActive(
   grant: Grant,
   scopes: readonly string[]
@@ -109,11 +107,7 @@ export async function preparePluginTokenGrant(
   } else {
     throw new Error("Grant inválido.")
   }
-  // El provider conserva la validación de secreto, PKCE, sesión, scopes y consumo atómico.
-  // Este control agrega la vigencia del grant antes de cualquier emisión/rotación.
   await assertPluginGrantActive(grant, scopes)
-  // Con 1.6 solo existía /api/mcp y el token no guardaba su audiencia.
-  // Recuperarla del origen configurado, nunca del recurso enviado por el cliente.
   if (legacyTokenId) {
     await prisma.oAuthRefreshToken.updateMany({
       where: { id: legacyTokenId, revoked: null, resources: { isEmpty: true } },

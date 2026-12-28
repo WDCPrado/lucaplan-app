@@ -1,5 +1,3 @@
-// Reglas críticas de la gestión financiera desde el chat: planificar sin efectos, sobregiro,
-// pendientes que no tocan caja y eliminación de cuenta con confirmación. Puertos en memoria.
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { createHash, createHmac } from "node:crypto"
@@ -20,7 +18,6 @@ import { pluginTools } from "../../../../lib/schemas/plugin.ts"
 const clp = (n: number) => Money.of(n, "CLP")
 const usd = (n: number) => Money.of(n, "USD")
 
-// Solo expone los métodos dados: cualquier otro (create, update, set…) revienta el test.
 function readOnly<T>(methods: object): T {
   return new Proxy(methods, {
     get(target, key) {
@@ -69,7 +66,6 @@ test("Dado un mes futuro, cuando planifico, entonces no escribe nada y separa CL
             description: "abono", amount: clp(50000), direction: "credit", status: "confirmed",
             isInternal: false, externalId: null, origin: "statement", creditKind: "income",
           })),
-          // Paga la cuota: no debe volver a sumarse como movimiento futuro.
           {
             id: "t-cuota",
             userId: "u1",
@@ -159,7 +155,6 @@ test("Dado un mes futuro, cuando planifico, entonces no escribe nada y separa CL
     "2026-10-16"
   )
   const [CLP, USD] = plan.byCurrency
-  // Ambos abonos son sueltos. Suman al plan sin crear una expectativa programada.
   assert.deepEqual(CLP.income, { expected: 0, done: 100000, pending: 0 })
   assert.ok(plan.budgetCLP.incomeProgress)
   assert.equal(CLP.income.expected, plan.budgetCLP.incomeProgress.expected)
@@ -205,7 +200,6 @@ test("Dada una cuenta manual con relaciones cruzadas, cuando la elimino, entonce
     otherAccountsInBank: 0,
     buckets: 0,
     cards: 0,
-    // Paga una cuota de un plan de OTRA cuenta.
     transactions: [
       {
         id: "t1",
@@ -221,7 +215,6 @@ test("Dada una cuenta manual con relaciones cruzadas, cuando la elimino, entonce
     ],
     recurring: [],
     plans: [{ id: "p-mio", description: "Plan", kind: "loan" }],
-    // Un pago de otra cuenta engancha una cuota de un plan de ESTA cuenta.
     foreignTransactions: [
       {
         id: "t-ajeno",
@@ -251,7 +244,7 @@ test("Dada una cuenta manual con relaciones cruzadas, cuando la elimino, entonce
           typeof import("../../domain/finance/manual-account.domain.ts").accountDeletionImpact
         >
       ) => {
-        const impact = check(state) // lanza ⇒ la transacción no borra
+        const impact = check(state)
         deleted++
         return impact
       },
@@ -271,7 +264,7 @@ test("Dada una cuenta manual con relaciones cruzadas, cuando la elimino, entonce
     }),
     StaleAccountDeletionError
   )
-  state = { ...snap(), transactions: [] } // cambió desde la previsualización
+  state = { ...snap(), transactions: [] }
   await assert.rejects(
     deleteManualAccount(deps, "u1", {
       accountId: "a1",

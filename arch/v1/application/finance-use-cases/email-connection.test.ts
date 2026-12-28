@@ -52,11 +52,7 @@ const message = (over: Partial<BankEmailMessage> = {}): BankEmailMessage => ({
   ...over,
 })
 
-// --- Fakes del buzón y su vínculo con un banco ---
 
-// El proveedor real pregunta a Graph por la fecha del último correo de esos remitentes; el fake la
-// deriva de los mismos mensajes que entrega, para que la ventana del escaneo salga de los datos del
-// test en vez de fijarse a mano.
 const lastDateFrom =
   (messages: BankEmailMessage[]) =>
   async (_id: string, senders: string[], since: Date, until: Date) => {
@@ -100,8 +96,6 @@ const link = (
   ...over,
 })
 
-// Repos en memoria: devuelven siempre los mismos vínculos y aceptan las escrituras sin guardarlas
-// (los tests observan el efecto en el store y en los mensajes, no en estas filas).
 const repos = (links: EmailBankLinkWithMailbox[]) => ({
   mailboxes: {
     listByUser: async () => links.map((l) => l.mailbox),
@@ -171,8 +165,6 @@ test("parser fail-closed extrae gastos CLP/USD y excluye remitentes/asuntos no p
   )
 })
 
-// Fixture sanitizado con la estructura de la plantilla real de "Cargo en Cuenta":
-// "compra por <monto> con cargo a Cuenta <cuenta> en <comercio> el <fecha>".
 const CARGO_CUENTA_HTML = `
 <table><tr><td>
   <p>Estimado cliente:</p>
@@ -193,8 +185,6 @@ test("cargo en cuenta usa el comercio de la plantilla real como descripción, no
   assert.equal(parsed.event.date.toISOString().slice(0, 10), "2026-07-14")
 })
 
-// Fixture sanitizado con la estructura de la plantilla real de "Compra con Tarjeta de Crédito":
-// "compra por <monto> con Tarjeta de Crédito ****<last4> en <comercio> el <fecha> <hora>".
 const COMPRA_TARJETA_HTML = `
 <table><tr><td>
   <p>NOMBRE CLIENTE PRUEBA:</p>
@@ -233,7 +223,6 @@ test("parser extrae TEF, descarta abonos y trata pagos como eventos internos", (
     assert.equal(transfer.event.kind, "expense")
   }
 
-  // Un abono se reconoce para DESCARTARLO: la plata que entra se declara en Ingresos.
   const credit = parseBancoChileEmail(
     message({
       from: "serviciodetransferencias@bancochile.cl",
@@ -257,8 +246,6 @@ test("parser extrae TEF, descarta abonos y trata pagos como eventos internos", (
   }
 })
 
-// Fixture SANITIZADA (datos ficticios) con la estructura real de "Comprobante Pago Credito
-// Consumo": varias cifras ($ interés, penal, cobranza) antes del monto pagado, y dos fechas.
 const PAGO_CONSUMO_HTML = `
 <table><tr><td>
   <p>Estimado(a) NOMBRE CLIENTE PRUEBA</p>
@@ -292,19 +279,16 @@ test("pago de crédito de consumo es gasto categorizable, con el monto pagado y 
   const parsed = parseBancoChileEmail(pagoConsumo())
   assert.equal(parsed.ok, true)
   if (!parsed.ok) return
-  // Gasto real: el consumo financiado por el crédito nunca entró a la app, y la cuota trae
-  // intereses. Va a presupuesto y al categorizador de IA (a diferencia del pago de tarjeta).
   assert.equal(parsed.event.kind, "expense")
   assert.equal(parsed.event.source, "pago_credito_consumo")
-  assert.equal(parsed.event.paymentTarget, null) // nunca tarjeta ni sobregiro
-  assert.equal(parsed.event.amount.toMajor(), 265708) // no el interés ($136.097)
-  assert.equal(parsed.event.date.toISOString().slice(0, 10), "2026-07-03") // no el vencimiento
+  assert.equal(parsed.event.paymentTarget, null)
+  assert.equal(parsed.event.amount.toMajor(), 265708)
+  assert.equal(parsed.event.date.toISOString().slice(0, 10), "2026-07-03")
   assert.deepEqual(parsed.event.instrument, {
     kind: "checking",
     ref: "009991111100",
   })
   assert.equal(parsed.event.description, "Pago cuota 3 de crédito de consumo")
-  // Sin ID de operación: identidad idempotente por Message-ID, y sin el N° de crédito.
   assert.equal(parsed.event.externalId, "email:mid:<sanitized-1@example.test>")
   assert.ok(!parsed.event.description.includes("9999"))
 })
@@ -366,9 +350,6 @@ test("pago de crédito de consumo baja la caja de la cuenta de origen", () => {
   assert.equal(res.cash.available.toMajor(), 234292)
 })
 
-// Fixture SANITIZADA (datos ficticios) del comprobante de pago de tarjeta NACIONAL. El asunto real
-// es "Pago de Tarjeta de Crédito Nacional"; el cuerpo se titula "Comprobante pago...". El primer
-// monto es "Utilizado" (deuda previa), el pago es "Monto".
 const PAGO_TARJETA_NAC_HTML = `
 <table><tr><td>
   <p>Comprobante pago Tarjeta de Crédito Nacional</p>
@@ -387,8 +368,6 @@ const PAGO_TARJETA_NAC_HTML = `
   <p>Transacci&oacute;n</p><p>BCAMOVIL012026062800111122223</p>
 </td></tr></table>`
 
-// Fixture SANITIZADA del comprobante INTERNACIONAL: deuda en USD ("Monto pagado"), cargo a la
-// cuenta corriente en CLP ("Monto"), con "Utilizado" en USD y "Tipo de cambio" como ruido.
 const PAGO_TARJETA_INT_HTML = `
 <table><tr><td>
   <p>Comprobante pago Tarjeta de Crédito Internacional</p>
@@ -438,13 +417,12 @@ test("pago de tarjeta nacional: interno, toma Monto (no Utilizado), con pata de 
     kind: "credit_card",
     last4: "2120",
   })
-  assert.equal(parsed.event.amount.toMajor(), 652580) // no 540835 (Utilizado)
+  assert.equal(parsed.event.amount.toMajor(), 652580)
   assert.equal(parsed.event.amount.currency, "CLP")
   assert.equal(parsed.event.cashLeg?.ref, "009991111100")
   assert.equal(parsed.event.cashLeg?.amount.toMajor(), 652580)
   assert.equal(parsed.event.cashLeg?.amount.currency, "CLP")
   assert.equal(parsed.event.description, "Pago Tarjeta de Crédito ••••2120")
-  // Identidad por el campo Transacción (sufijo por pata lo agrega el use-case).
   assert.equal(
     parsed.event.externalId,
     "email:txn:BCAMOVIL012026062800111122223"
@@ -457,7 +435,7 @@ test("pago de tarjeta internacional: deuda USD (Monto pagado), caja CLP (Monto)"
   if (!parsed.ok) return
   assert.equal(parsed.event.paymentTarget, "credit_international")
   assert.equal(parsed.event.amount.currency, "USD")
-  assert.equal(parsed.event.amount.toDecimalString(), "142.05") // no 12,00
+  assert.equal(parsed.event.amount.toDecimalString(), "142.05")
   assert.equal(parsed.event.cashLeg?.amount.currency, "CLP")
   assert.equal(parsed.event.cashLeg?.amount.toMajor(), 134571)
   assert.equal(parsed.event.externalId, "email:txn:INTERNET_P2026062800222233")
@@ -501,22 +479,18 @@ test("pago de tarjeta: baja la caja de origen y el Utilizado de la tarjeta (libe
     used: Money.fromMinor(800_000, "CLP"),
     available: Money.fromMinor(1_200_000, "CLP"),
   }
-  // La pata de deuda resuelve la tarjeta y su bucket nacional.
   assert.deepEqual(
     resolveEventTarget(parsed.event, accounts, [cashBucket, natBucket]),
     { accountId: "tj", bucketId: "b-nat" }
   )
-  // Proyección: la deuda baja (libera cupo) y la caja baja por el mismo monto.
   const debt = applyInternalPayment(natBucket, parsed.event.amount)
-  assert.equal(debt.used.toMajor(), 147420) // 800.000 − 652.580
+  assert.equal(debt.used.toMajor(), 147420)
   const cash = applyDebitToCash(cashBucket, null, parsed.event.cashLeg!.amount)
-  assert.equal(cash.cash.available.toMajor(), 347420) // 1.000.000 − 652.580
-  // Interno: nunca gasto/ingreso.
+  assert.equal(cash.cash.available.toMajor(), 347420)
   assert.equal(parsed.event.kind !== "expense", true)
 })
 
 test("pago de tarjeta se omite fail-closed sin Monto, sin cuenta o con cuerpo ajeno", () => {
-  // Sin la etiqueta "Monto" (queda solo "Utilizado") → sin_monto (no toma el Utilizado).
   assert.deepEqual(
     parseBancoChileEmail(
       pagoTarjetaNac({
@@ -528,7 +502,6 @@ test("pago de tarjeta se omite fail-closed sin Monto, sin cuenta o con cuerpo aj
     ),
     { ok: false, reason: "sin_monto" }
   )
-  // Sin número de cuenta en Origen → sin_instrumento (la caja no resuelve).
   assert.deepEqual(
     parseBancoChileEmail(
       pagoTarjetaNac({
@@ -540,7 +513,6 @@ test("pago de tarjeta se omite fail-closed sin Monto, sin cuenta o con cuerpo aj
     ),
     { ok: false, reason: "sin_instrumento" }
   )
-  // Asunto de pago de tarjeta pero cuerpo sin la frase de validación → plantilla_desconocida.
   assert.deepEqual(
     parseBancoChileEmail(
       pagoTarjetaNac({
@@ -562,7 +534,6 @@ test("mismo remitente TEF, otro asunto, no se procesa como pago de tarjeta", () 
   )
   assert.equal(transfer.ok, true)
   if (transfer.ok) assert.equal(transfer.event.source, "transferencia")
-  // Un asunto que no es exactamente el de pago de tarjeta sigue siendo desconocido.
   assert.deepEqual(
     parseBancoChileEmail(
       pagoTarjetaNac({ subject: "Pago de Tarjeta de Crédito" })
@@ -571,10 +542,6 @@ test("mismo remitente TEF, otro asunto, no se procesa como pago de tarjeta", () 
   )
 })
 
-// --- Plantilla NUEVA del comprobante de pago de tarjeta (vigente desde 2026) ---
-// El banco cambió asunto y cuerpo: el asunto ya no nombra "de crédito" ni dice "nacional", y el
-// detalle pasó de la tabla Origen/Destino a un párrafo con "Datos de Solicitud". Los datos son
-// ficticios; la estructura es la del correo real.
 const PAGO_TARJETA_NAC_V2_HTML = `
 <table><tr><td>
   <p>Estimado(a) NOMBRE CLIENTE PRUEBA</p>
@@ -645,13 +612,10 @@ test("plantilla nueva nacional: toma Monto Pagado y la cuenta del párrafo", () 
   })
   assert.equal(parsed.event.amount.currency, "CLP")
   assert.equal(parsed.event.amount.toMajor(), 1804293)
-  // La cuenta de origen viene en el párrafo, no en una sección "Origen".
   assert.equal(parsed.event.cashLeg?.ref, "009991111100")
   assert.equal(parsed.event.cashLeg?.amount.toMajor(), 1804293)
   assert.equal(parsed.event.description, "Pago Tarjeta de Crédito ••••2120")
-  // "ID: 00" no identifica nada: la identidad cae al Message-ID.
   assert.equal(parsed.event.externalId, "email:mid:<pago-nac-v2@example.test>")
-  // El banco omite "Nacional" en el asunto, pero si lo agregara debe seguir entrando.
   const conSufijo = parseBancoChileEmail(
     pagoTarjetaNacV2({ subject: "Comprobante Pago Tarjeta Nacional" })
   )
@@ -667,7 +631,6 @@ test("plantilla nueva internacional: deuda USD y caja CLP separadas", () => {
   assert.equal(parsed.event.paymentTarget, "credit_international")
   assert.equal(parsed.event.amount.currency, "USD")
   assert.equal(parsed.event.amount.toDecimalString(), "33.92")
-  // El tipo de cambio ($951,35) es ruido: no se convierte ni se suma.
   assert.equal(parsed.event.cashLeg?.amount.currency, "CLP")
   assert.equal(parsed.event.cashLeg?.amount.toMajor(), 32270)
   assert.equal(parsed.event.cashLeg?.ref, "009991111100")
@@ -806,7 +769,6 @@ test("carga inicial usa los 3 meses previos al instante del OAuth y no persiste 
     "link-1",
     { now: new Date("2026-07-14T12:00:00Z") }
   )
-  // Carga inicial: arranca el 1° del mes de hace 3 meses (conexión en junio → marzo).
   assert.equal(requestedSince.value?.toISOString(), "2026-03-01T00:00:00.000Z")
   assert.equal(result.totalMessages, 1)
 })
@@ -884,7 +846,6 @@ test("confirmación vincula al bucket y no redescuenta movimientos anteriores al
   assert.equal(categorized, 1)
 })
 
-// Leer tres meses de Gmail toma minutos y tiene cuota: mientras el resultado sirva, se lee una vez.
 function restriccionesLecturaCompartida(fallidas: number, lecturas: number) {
   const errores = []
   if (lecturas > fallidas + 1) errores.push("Se releyó el buzón sin necesidad")
@@ -917,7 +878,6 @@ function escaneoCompartido(fallas = 0) {
     scans: new Map() as ScanCache,
     mail: {
       ...mailWith([aviso]),
-      // Solo cuenta la ventana inicial: la confirmación también lee lo llegado después del vínculo.
       listMessagesSince: async (_id: string, since: Date) => {
         if (since >= creado.createdAt) return []
         if (++lecturas <= fallas) throw new Error("Gmail respondió 403")
@@ -962,7 +922,6 @@ test("Si la revisión del correo falla, Reintentar vuelve a leer el buzón", asy
   assert.equal(resultado.candidates.length, 1)
 })
 
-// Consultar a una lectura en curso entrega su avance; consultar a una que ya falló, su error.
 function restriccionesConsulta(estado: "leyendo" | "falló", respuesta: unknown, lecturas: number) {
   const errores = []
   if (lecturas !== 1) errores.push("Volvió a leer el buzón")
@@ -1006,12 +965,10 @@ test("Mientras se lee el correo la pantalla sabe en qué va y, si la lectura fal
   fallar(new Error("Gmail respondió 403"))
   await new Promise((resolve) => setImmediate(resolve))
   assert.deepEqual(restriccionesConsulta("falló", await consultar(), lecturas), [])
-  // Ya avisada, «Reintentar» lee de nuevo.
   await consultar()
   assert.equal(lecturas, 2)
 })
 
-// Tabla de decisión: MACHBANK es una cuenta con débito; todo lo demás se rechaza antes de crear nada.
 test("MACHBANK se configura con su cuenta, nunca con sobregiro ni tarjeta de crédito", async () => {
   const clp = (n: number) => Money.of(n, "CLP")
   const cupo = { limit: clp(100_000), used: clp(0) }
@@ -1181,7 +1138,6 @@ test("reproceso: relee desde la fecha, acota por remitente y no mueve el cursor 
     senders: undefined,
   }
   let guardado: { deltaLink?: string | null; discardedCount?: number } = {}
-  // Un correo que ningún banco reclama: al releer no debe volver a sumarse al contador.
   const ajeno = message({
     id: "ajeno",
     internetMessageId: "<ajeno@example.test>",
@@ -1243,17 +1199,12 @@ test("reproceso: relee desde la fecha, acota por remitente y no mueve el cursor 
     reprocessSince: desde,
   })
 
-  // Relee desde la fecha pedida, no avanza el delta y conserva el cursor para la próxima sync.
   assert.equal(deltaCorrido, false)
   assert.equal(releidos.since.toISOString(), desde.toISOString())
   assert.equal(guardado.deltaLink, "delta-1")
-  // Acotado a los remitentes del banco vinculado, no al buzón entero.
   assert.equal(releidos.senders?.includes(TEF), true)
-  // El correo ajeno ya se había contado en su día: releerlo no infla el contador.
   assert.equal(guardado.discardedCount, 0)
 
-  // Buzón sin bancos vinculados: sin remitentes que filtrar, Graph bajaría el buzón entero para
-  // repartirlo entre cero vínculos. No debe consultarse.
   let consultado = false
   const sinBancos = {
     ...deps,
@@ -1273,7 +1224,6 @@ test("reproceso: relee desde la fecha, acota por remitente y no mueve el cursor 
   assert.equal(consultado, false)
 })
 
-// Vínculo activo base para los tests de sync del pago de tarjeta.
 const activeLinkTj = (
   over: Partial<EmailBankLinkWithMailbox> = {}
 ): EmailBankLinkWithMailbox =>
@@ -1485,12 +1435,10 @@ test("pago de tarjeta: sync expande dos patas (caja + deuda) y es idempotente", 
     now: new Date("2026-07-14T13:05:00Z"),
   })
 
-  // Dos patas con identidad distinta (sufijo por pata); reprocesar no crea nuevas.
   assert.deepEqual([...captured.seen].sort(), [
     "email:txn:BCAMOVIL012026062800111122223:card",
     "email:txn:BCAMOVIL012026062800111122223:cash",
   ])
-  // La caja de origen bajó una sola vez y la deuda de la tarjeta se redujo (liberó cupo).
   assert.equal(captured.byId.get("b-cash")!.available.toMajor(), 347420)
   assert.equal(captured.byId.get("b-nat")!.used.toMajor(), 147420)
 })
@@ -1527,8 +1475,6 @@ test("pago de tarjeta por correo: sus dos patas quedan como internas de tipo car
 })
 
 test("pago de tarjeta: sin la cuenta de origen confirmada se omite el pago completo", async () => {
-  // Solo la tarjeta está confirmada; la cuenta corriente de origen no. Ni la deuda ni la caja se
-  // registran (nunca medio pago).
   const buckets: EmailStoredBucket[] = [
     {
       id: "b-nat",
@@ -1569,15 +1515,10 @@ test("pago de tarjeta: sin la cuenta de origen confirmada se omite el pago compl
     now: new Date("2026-07-14T13:00:00Z"),
   })
 
-  assert.deepEqual(captured.upserted, []) // ninguna pata
-  assert.equal(captured.byId.get("b-nat")!.used.toMajor(), 800000) // deuda intacta
+  assert.deepEqual(captured.upserted, [])
+  assert.equal(captured.byId.get("b-nat")!.used.toMajor(), 800000)
 })
 
-// INVARIANTE del contrato de correo bancario (vale para todo banco, no solo Banco de Chile): del
-// correo solo sale el gasto. La plata que ENTRA no se deduce del correo — el aviso de una
-// transferencia recibida es idéntico venga del sueldo o de un amigo devolviendo un préstamo—, así
-// que el abono se descarta y el dinero se declara en el módulo de Ingresos.
-// Este test falla si alguien vuelve a dejar que un correo cree un movimiento de entrada.
 test("una transferencia recibida no crea ningún movimiento", async () => {
   const abono = message({
     id: "abono-1",
@@ -1630,19 +1571,15 @@ test("una transferencia recibida no crea ningún movimiento", async () => {
     now: new Date("2026-07-14T13:00:00Z"),
   })
 
-  // Ni movimiento ni notificación: el correo no alcanza para decidir qué es esa plata.
   assert.deepEqual(captured.upserted, [])
   assert.deepEqual(captured.notified, [])
-  // Y el saldo queda intacto: lo mueve el ingreso que el usuario declara, no el correo.
   assert.equal(captured.byId.get("b-cash")!.available.toMajor(), 10000)
-  // El motivo es propio y no se confunde con un correo roto: el descarte es a propósito.
   assert.deepEqual(parseBancoChileEmail(abono), {
     ok: false,
     reason: "abono_ignorado",
   })
 })
 
-// --- Cuenta principal: el correo no la numera (MACHBANK) ---
 
 const transferenciaMach = (): BankEmailMessage => ({
   id: "graph-mach-1",
@@ -1703,10 +1640,8 @@ test("cuenta principal: con cero o dos cuentas corrientes se omite en vez de adi
 test("cuenta principal: no propone un candidato de cuenta con un número inventado", () => {
   const summary = detectCandidates([parseMachbankEmail(transferenciaMach())])
   assert.deepEqual(summary.candidates, [])
-  // Pero el movimiento sí se contabiliza como gasto del escaneo.
   assert.equal(summary.expenseCount, 1)
   assert.equal(summary.skippedCount, 0)
-  // Y queda contado aparte: es lo que la revisión usa para explicar por qué llega vacía.
   assert.equal(summary.primaryCheckingCount, 1)
 })
 
@@ -1741,7 +1676,6 @@ test("cuenta principal: un instrumento numerado no entra en el conteo sin númer
   ])
 })
 
-// --- Ventana del escaneo: el mes de la última notificación CON movimientos ---
 
 const cargo = (id: string, receivedAt: string): BankEmailMessage =>
   message({
@@ -1753,7 +1687,6 @@ const cargo = (id: string, receivedAt: string): BankEmailMessage =>
       "Cargo por $ 12.345 asociado a COMPRA PRUEBA. Cuenta terminada en 2345.",
   })
 
-// Correo del banco que no produce movimiento: el remitente es suyo, el asunto no está catalogado.
 const promo = (id: string, receivedAt: string): BankEmailMessage =>
   message({
     id,
@@ -1828,7 +1761,6 @@ test("sin correos del banco en los 3 meses, la ventana es la misma y viene vací
   const vacio = await scanWith([])
   assert.equal(vacio.since, "2026-05-01T00:00:00.000Z")
   assert.equal(vacio.candidates.length, 0)
-  // Más viejo que la ventana: no se va a buscarlo hasta el fondo del buzón.
   const viejo = await scanWith([cargo("2025", "2025-11-20T10:00:00Z")])
   assert.equal(viejo.since, "2026-05-01T00:00:00.000Z")
   assert.equal(viejo.candidates.length, 0)
@@ -1905,13 +1837,10 @@ test("Al conectar otra cuenta con igual terminación se omiten los cargos que so
 
 test("la confirmación importa la misma ventana que mostró el escaneo", async () => {
   const movimientos = await confirmarVentana()
-  // Los dos cargos de junio, ni más ni menos: el mismo rango que revisó el usuario.
   assert.equal(movimientos.length, 2)
 })
 
 test("el escaneo le pide al proveedor solo los correos del banco, no el mes entero", async () => {
-  // Filtrar en memoria significa descargar todo el buzón de ese mes con sus cuerpos para quedarse
-  // con un puñado de avisos: en buzones con volumen, eso deja el escaneo colgado.
   const asked: (string[] | undefined)[] = []
   const messages = [cargo("jun", "2026-06-20T10:00:00Z")]
   await scanEmailCandidates(
@@ -1937,7 +1866,6 @@ test("el escaneo le pide al proveedor solo los correos del banco, no el mes ente
   assert.deepEqual(asked, [BANCOCHILE.senders])
 })
 
-// --- Desconexión desde la cuenta (la UI conoce el banco, no el vínculo) ---
 
 const disconnectDeps = (
   links: EmailBankLinkWithMailbox[],

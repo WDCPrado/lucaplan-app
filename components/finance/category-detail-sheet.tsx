@@ -43,7 +43,6 @@ export function CategoryDetailSheet({
   const txs = category
     ? transactions.filter((tx) => tx.categoryId === category.id)
     : []
-  // En el plan sin tope es tope $0 (como en la fila del Inicio): lo usado llena la barra.
   const capped = !!category && (category.limit > 0 || category.inPlan)
   return (
     <ResponsiveModal

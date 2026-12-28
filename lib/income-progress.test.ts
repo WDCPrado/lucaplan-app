@@ -14,7 +14,6 @@ function text(element: ReactElement) {
   return renderToStaticMarkup(element).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()
 }
 
-// Una fuente recibió $20.000 de más y otra aún espera $40.000.
 const progress = { expected: 100_000, received: 80_000, pending: 40_000 }
 const plan = {
   spent: 90_000,

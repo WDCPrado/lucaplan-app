@@ -1,4 +1,3 @@
-// El color depende solo del gasto real / tope, nunca de lo reservado ni del ritmo diario.
 export function spendingColors(spent: number, limit: number) {
   const ratio =
     limit > 0 ? Math.max(0, spent) / limit : spent > 0 ? Infinity : 0

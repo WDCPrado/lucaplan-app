@@ -17,8 +17,6 @@ export async function GET(
   })
 }
 
-// Elimina la categoría: movimientos quedan sin categoría; ingresos asignados se eliminan.
-// 422 si recurrentes o planes de cuotas la usan (exigen categoría).
 export async function DELETE(
   req: Request,
   ctx: { params: Promise<{ id: string }> }

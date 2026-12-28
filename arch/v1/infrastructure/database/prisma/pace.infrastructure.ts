@@ -1,5 +1,3 @@
-// Adapter Prisma de la frecuencia del ritmo de gasto: clave `pace_frequency` de los ajustes de cada
-// persona; un valor corrupto se trata como "sin configurar".
 import {
   PACE_FREQUENCIES,
   type PaceFrequency,
@@ -18,5 +16,4 @@ export const paceFrequencyRepository: PaceFrequencyRepository = {
   set: (userId, frequency) => userSettingRepository.upsert(userId, { [KEY]: frequency }),
 }
 
-// Deps listos para inyectar (mismo criterio que push-deps).
 export const paceDeps = { paceFrequency: paceFrequencyRepository }

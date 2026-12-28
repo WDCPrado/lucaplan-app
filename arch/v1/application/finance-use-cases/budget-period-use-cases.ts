@@ -1,5 +1,3 @@
-// Período del presupuesto (mes calendario o ciclo de la tarjeta). Depende solo de domain y de la
-// función pura del rango en `arch/shared`.
 import {
   InvalidBudgetPeriodError,
   PERIOD_MODES,
@@ -15,8 +13,6 @@ import {
   type PeriodRange,
 } from "../../../shared/billing-cycle.ts"
 
-// Opcional a propósito: sin el repo el período es el mes calendario, que es lo que siguen usando
-// los caminos que no son el presupuesto (recordatorios de vencimiento, dedupe de fotos).
 export type BudgetPeriodDeps = {
   budgetPeriod?: BudgetPeriodRepository
   periodSettings?: BudgetPeriodSettings
@@ -28,7 +24,6 @@ export type BudgetPeriodSettings = {
   holidays?: string[]
 }
 
-/** Modo y cierres guardados; sin modo configurado, mes calendario. */
 export async function getBudgetPeriod(
   deps: BudgetPeriodDeps,
   userId: string
@@ -39,7 +34,6 @@ export async function getBudgetPeriod(
   return { mode: mode ?? "calendar", overrides, holidays }
 }
 
-/** Captura modo y cierres una vez; las lecturas y escrituras anidadas usan el mismo plan. */
 export async function scopeBudgetPeriod<T extends BudgetPeriodDeps>(
   deps: T,
   userId: string,
@@ -51,7 +45,6 @@ export async function scopeBudgetPeriod<T extends BudgetPeriodDeps>(
   return { ...deps, periodSettings: { ...settings, mode: mode as PeriodMode | undefined ?? settings.mode } }
 }
 
-/** Rango de fechas del mes (year, month) del presupuesto según el modo guardado. */
 export async function rangeOf(
   deps: BudgetPeriodDeps,
   userId: string,
@@ -62,7 +55,6 @@ export async function rangeOf(
   return periodRange(year, month, mode, overrides, holidays)
 }
 
-/** Mes del presupuesto en curso para el día civil `today` ("YYYY-MM-DD"), con su rango. */
 export async function currentBudgetPeriod(
   deps: BudgetPeriodDeps,
   userId: string,
@@ -86,10 +78,6 @@ export async function setBudgetPeriodMode(
   return mode as PeriodMode
 }
 
-/**
- * Corrige el cierre de (year, month) o, con `date: null`, vuelve al estimado. Devuelve el cierre
- * efectivo tras guardar. Una fecha fuera del mes se rechaza y no se guarda nada.
- */
 export async function setCardClosing(
   deps: { budgetPeriod: BudgetPeriodRepository },
   userId: string,

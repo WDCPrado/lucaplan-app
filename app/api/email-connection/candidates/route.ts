@@ -1,14 +1,9 @@
-// Escaneo del mes actual para descubrir candidatos de cuentas/tarjetas de UN banco vinculado. NO
-// persiste entidades ni movimientos: el resultado alimenta la revisión del usuario antes de
-// confirmar. Refrescar la página simplemente reescanea (no hay modelo de borradores).
 import { z } from "zod"
 import { checkAccountConflict } from "@/arch/v1/application/finance-use-cases/email-source"
 import { withUser } from "@/arch/v1/presentation/finance/finance-http"
 import { pollEmailScan } from "@/arch/v1/application/finance-use-cases/email-connection-use-cases"
 import { makeEmailConnectionDeps } from "@/arch/v1/infrastructure/database/prisma/email-connection.infrastructure"
 
-// Cloudflare corta a los 125 s y un Gmail con muchos avisos tarda más: pasado este plazo se responde
-// `pending` con el avance y la pantalla vuelve a consultar, uniéndose al mismo escaneo.
 const WAIT_MS = 4_000
 
 export async function GET(req: Request) {

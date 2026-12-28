@@ -1,6 +1,3 @@
-// Ciclo de vida de una cuenta MANUAL: editar sus datos visibles y eliminarla. Las cuentas
-// conectadas por correo nunca pasan por aquí: sus datos los fija el banco y su baja es
-// desconectar el correo. Puro: tipos, port, errores y el cálculo del impacto de borrar.
 import type { AccountType } from "./finance.domain.ts"
 import type { CurrencyCode } from "./money.ts"
 
@@ -10,8 +7,6 @@ export type ManualAccountUpdate = {
   cardLast4: string | null
 }
 
-// Foto de todo lo que borrar la cuenta toca, leída en una sola consulta. Es la base del impacto
-// que ve la persona y del hash que liga la confirmación a este estado exacto.
 export type ManualAccountSnapshot = {
   account: {
     id: string
@@ -22,12 +17,11 @@ export type ManualAccountSnapshot = {
     balance: number
     bankId: string
     bankName: string
-    bankIsManual: boolean // banco manual y sin conexión de correo
+    bankIsManual: boolean
   }
   otherAccountsInBank: number
   buckets: number
   cards: number
-  // Movimientos de ESTA cuenta, con a qué apuntan y de qué cuenta es lo apuntado.
   transactions: {
     id: string
     status: string
@@ -36,12 +30,11 @@ export type ManualAccountSnapshot = {
     installmentItemId: string | null
     installmentPlanId: string | null
     installmentPlanAccountId: string | null
-    sourceOfPlanId: string | null // compra origen neutralizada de un plan de cuotas
+    sourceOfPlanId: string | null
     sourceOfPlanAccountId: string | null
   }[]
   recurring: { id: string; label: string }[]
   plans: { id: string; description: string; kind: string }[]
-  // Movimientos de OTRAS cuentas que apuntan a recurrentes o planes de ESTA cuenta.
   foreignTransactions: {
     id: string
     accountId: string
@@ -55,8 +48,8 @@ export type ManualAccountSnapshot = {
 export type CrossLink = {
   transactionId: string
   kind: "cuota" | "recurrente" | "compra_origen"
-  targetId: string // plan o plantilla apuntada
-  otherAccountId: string // la cuenta que NO se borra
+  targetId: string
+  otherAccountId: string
   effect: string
 }
 
@@ -71,11 +64,8 @@ export type AccountDeletionImpact = {
     installmentPlans: { id: string; description: string; kind: string }[]
     bank: boolean
   }
-  // Movimientos de otras cuentas que hoy dependen de algo de esta cuenta: sobreviven, sin vínculo.
   fromOtherAccounts: (CrossLink & { accountName: string })[]
-  // Movimientos de esta cuenta que hoy pagan algo de otra cuenta: se borran y eso queda pendiente.
   toOtherAccounts: CrossLink[]
-  // Planes de OTRAS cuentas que se reabren porque pierden el pago de una cuota.
   plansToReopen: string[]
 }
 
@@ -167,17 +157,10 @@ export function accountDeletionImpact(
 
 export interface ManualAccountRepository {
   update(accountId: string, input: ManualAccountUpdate): Promise<void>
-  /** Foto del estado de la cuenta del usuario; null si no existe o no es suya. */
   snapshot(
     userId: string,
     accountId: string
   ): Promise<ManualAccountSnapshot | null>
-  /**
-   * En UNA transacción: vuelve a leer la foto, se la pasa a `check` (que lanza para abortar sin
-   * escribir), reabre los planes de otras cuentas que pierden un pago, borra la cuenta —la
-   * cascada de la BD se lleva movimientos, buckets, tarjetas, recurrentes y planes— y
-   * el banco manual si queda vacío. Devuelve lo que `check` devolvió.
-   */
   deleteChecked(
     userId: string,
     accountId: string,
@@ -185,7 +168,6 @@ export interface ManualAccountRepository {
   ): Promise<AccountDeletionImpact>
 }
 
-// Datos inválidos para una cuenta manual (→ 422).
 export class InvalidManualAccountError extends Error {
   constructor(message: string) {
     super(message)
@@ -193,8 +175,6 @@ export class InvalidManualAccountError extends Error {
   }
 }
 
-// La confirmación no corresponde al estado actual de la cuenta: cambió, venció o es de otra
-// cuenta (→ 409). Se vuelve a previsualizar.
 export class StaleAccountDeletionError extends Error {
   constructor(
     message = "La cuenta cambió o la confirmación venció desde la previsualización. Vuelve a previsualizar la eliminación y confirma con el nuevo token"

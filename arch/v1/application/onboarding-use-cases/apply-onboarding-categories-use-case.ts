@@ -1,7 +1,3 @@
-// Guarda el set de categorías del onboarding. Upsert por nombre (sin importar mayúsculas ni
-// espacios): una categoría que ya existe conserva su id, así sus movimientos la siguen apuntando.
-// Las del usuario que no vienen en el set se eliminan solo si nada las usa. Valida todo antes de
-// escribir. La transacción la pone quien compone las deps (onboarding-deps.ts).
 import { applyCategoriesInput, type OnboardingCategory } from "../../../../lib/onboarding-schemas.ts"
 import {
   AmbiguousCategoryNameError,
@@ -24,8 +20,6 @@ const catalogInput = applyCategoriesInput.superRefine(({ categories }, ctx) => {
 
 const key = (name: string) => name.trim().toLowerCase()
 
-// La categoría existente que corresponde a un nombre enviado. Si hay varias con la misma clave
-// («Comida» y «comida»), manda la de nombre exacto; si ninguna lo tiene, no se adivina.
 function matchExisting(groups: Map<string, Category[]>, name: string): Category | undefined {
   const same = groups.get(key(name)) ?? []
   if (same.length <= 1) return same[0]
@@ -51,7 +45,6 @@ export async function applyOnboardingCategories(
   ])
   const groups = new Map<string, Category[]>()
   for (const c of existing) groups.set(key(c.name), [...(groups.get(key(c.name)) ?? []), c])
-  // Todo lo que puede fallar se resuelve antes de la primera escritura.
   const targets = categories.map((c) => ({ c, id: matchExisting(groups, c.name)?.id }))
   const wanted = new Set(categories.map((c) => key(c.name)))
   for (const c of existing)

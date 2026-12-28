@@ -1,5 +1,3 @@
-// Use-cases de escritura con fakes en memoria de los ports.
-// Corre con: node --test arch/v1/application/finance-use-cases/finance-write.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { Money } from "../../domain/finance/money.ts"
@@ -81,7 +79,6 @@ class FakeTx implements TransactionRepository {
 
 import { ConnectedAccountReadOnlyError } from "../../domain/finance/finance.domain.ts"
 
-// --- deleteTransaction: en conectadas, abonos y cargos SIN categoría ---
 
 import { deleteTransaction } from "./update-transaction-use-case.ts"
 
@@ -120,7 +117,6 @@ test("deleteTransaction: abono en cuenta conectada se borra", async () => {
   assert.deepEqual(deleted, ["t1"])
 })
 
-// --- deleteCategory: bloqueado si recurrentes/planes la usan (exigen categoría) ---
 
 import { deleteCategory } from "./upsert-category-use-case.ts"
 import {
@@ -242,7 +238,6 @@ test("deleteTransaction: cargo categorizado en cuenta conectada sigue de solo le
   )
 })
 
-// WDC-119: un cobro sobrante no ocupa el vínculo de la cuota ya saldada.
 const duplicatePayment = (): Transaction => ({
   ...savedTx("debit", "c1"),
   description: "Pago cuota 6 de crédito de consumo",

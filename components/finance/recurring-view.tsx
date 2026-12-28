@@ -27,19 +27,15 @@ const PERIODICITY_LABEL: Record<string, string> = {
   yearly: "Anual",
 }
 
-// "25 ago 2027": el año va SIEMPRE, porque el error típico al fijar el término es equivocarse de
-// año y con "25 ago" no hay forma de notarlo.
 function shortDate(iso: string): string {
   return new Date(iso).toLocaleDateString("es-CL", {
     day: "numeric",
     month: "short",
     year: "numeric",
-    timeZone: "UTC", // @db.Date es medianoche UTC: en local (Chile) mostraría el día anterior
+    timeZone: "UTC",
   })
 }
 
-// Pantalla Recurrentes: lo que ya está comprometido cada mes, en dos tarjetas (Recurrentes y
-// Cuotas), apiladas en móvil y lado a lado desde xl.
 export function RecurringView({
   templates,
   plans,
@@ -61,8 +57,6 @@ export function RecurringView({
   const ended = templates.filter((t) => t.hasEnded)
   const active = templates.filter((t) => t.isActive && !t.hasEnded)
   const paused = templates.filter((t) => !t.isActive && !t.hasEnded)
-  // Lo que estas plantillas comprometen en un período completo: responde "¿cuánto de mi
-  // presupuesto ya está tomado antes de gastar nada?".
   const committed = active.reduce((sum, t) => sum + t.baseAmount, 0)
 
   const statusOf = (t: RecurringDTO) =>
@@ -83,8 +77,6 @@ export function RecurringView({
     <AppShell>
       <div className="page-container">
         <div className="grid items-start gap-7 pt-3 md:pt-5 xl:grid-cols-2 xl:gap-x-[5%]">
-          {/* Sin botón "Nuevo": una recurrente solo nace de un movimiento (el use case rechaza el
-              alta suelta). */}
           <SectionCard
             title="Recurrentes"
             keyLine={
@@ -166,8 +158,6 @@ export function RecurringView({
         </div>
       </div>
 
-      {/* `key` por plantilla: el formulario guarda sus campos en useState, así que hay que
-          remontarlo al cambiar de plantilla (o quedaría con los valores del anterior). */}
       {open && editing && (
         <RecurringModal
           key={editing.id}
@@ -183,8 +173,6 @@ export function RecurringView({
   )
 }
 
-// Subgrupo de la lista (Pausadas, Finalizadas): un <details> nativo con su cuenta; la altura se
-// anima desde globals.css y el chevron gira con [open].
 function RecurringGroup({
   title,
   count,
@@ -234,10 +222,8 @@ function RecurringRow({
         onClick={onEdit}
         className={cn(
           "gap-2 rounded-none sm:gap-3",
-          // En 320 px el enlace ocupa el espacio del icono decorativo.
           t.url && "max-[23rem]:[&>span:first-of-type]:hidden"
         )}
-        // Decorativo: atenuarlo marca la fila inactiva sin tocar el contraste del texto.
         icon={
           <span aria-hidden className={cn(inactive && "opacity-50")}>
             <IconTile color={t.categoryColor ?? undefined}>
@@ -255,7 +241,6 @@ function RecurringRow({
             )}
           </>
         }
-        // El portal de pago va dentro de la fila: tocarlo abre el portal sin abrir el modal.
         aside={
           t.url && (
             <a
@@ -273,7 +258,6 @@ function RecurringRow({
             </a>
           )
         }
-        // Pausada o finalizada: el monto en tinta 3 (ya no compromete el mes).
         value={
           <span className={cn(inactive && "text-ink-3")}>
             {formatCLP(t.baseAmount)}
@@ -298,8 +282,6 @@ function RecurringRow({
   )
 }
 
-// Sin alta a mano: la clave con la que se reconoce el cargo sale del cargo real, así que el único
-// camino es desde un movimiento.
 function EmptyState() {
   return (
     <p className="text-callout text-ink-2">

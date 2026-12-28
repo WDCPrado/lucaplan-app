@@ -1,5 +1,3 @@
-// WDC-183: la conciliación no anula (retención ni reverso) un cargo vinculado a una cuota o a una
-// recurrente: dejaría la cuota o el período pagados por un movimiento anulado. Se desvincula antes.
 import test from "node:test"
 import assert from "node:assert/strict"
 import { planBankReconciliation } from "./bank-reconciliation.ts"

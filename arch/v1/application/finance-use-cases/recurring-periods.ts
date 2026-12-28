@@ -11,7 +11,6 @@ import {
 } from "../../domain/finance/recurring.domain.ts"
 import { inRange } from "./budget-formulas.ts"
 
-/** El vencimiento debe caer en el rango. El pago puede estar en otro mes o ciclo. */
 export async function recurringPeriods(
   repo: RecurringTemplateRepository | undefined,
   userId: string,
@@ -40,14 +39,11 @@ export async function recurringPeriods(
     : await Promise.all(periods.map(({ template, key }) => repo.findPeriodTransaction(template.id, key)))
   return periods.flatMap((period, i) => {
     const periodTx = periodTransactionPaying(period.template, period.key, transactions[i])
-    // Si cambió el vencimiento, la reserva ya generada sigue en su ciclo original.
     if (periodTx?.status === "pending" && !inRange(periodTx.date, range)) return []
     return [{ ...period, periodTx }]
   })
 }
 
-// Un cambio de frecuencia cambia la clave (2027-01 → 2027). Si ya hay un pendiente
-// de esa misma plantilla y fecha, representa el vencimiento, incluso antes del próximo cron.
 export function withRecordedPending(
   periods: Awaited<ReturnType<typeof recurringPeriods>>,
   txs: Transaction[]

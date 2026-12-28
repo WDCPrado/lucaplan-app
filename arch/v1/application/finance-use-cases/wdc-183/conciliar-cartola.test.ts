@@ -1,8 +1,3 @@
-// WDC-183 · reconcileBankAccount ampliado (3.2) y proyección de la corriente (2). Puro sobre
-// planBankReconciliation: lo que valida el lote y lo que deja proyectado. Que las altas queden con
-// origin=statement, la retención como `reversed` y reconciledUntil guardado lo escribe el adapter
-// Prisma (tx.apply); aquí se prueba que el plan lo trae y lo valida.
-// Corre con: node --test arch/v1/application/finance-use-cases/wdc-183/conciliar-cartola.test.ts
 import test from "node:test"
 import assert from "node:assert/strict"
 import { planBankReconciliation } from "../bank-reconciliation.ts"
@@ -14,7 +9,7 @@ import type { BankReconciliationInput } from "../../../../../lib/schemas/bank-re
 
 type Addition = BankReconciliationInput["additions"][number]
 
-const NOW = new Date("2026-11-12T15:00:00Z") // 12:00 del 12 en Santiago
+const NOW = new Date("2026-11-12T15:00:00Z")
 const SNAPSHOT = "2026-11-10T18:00:00-03:00"
 
 const mov = (
@@ -56,7 +51,6 @@ const checking = (
   ],
 })
 
-// Corte: caja 400.000 y línea de 500.000 con 200.000 usados.
 const input = (
   over: Partial<BankReconciliationInput> = {}
 ): BankReconciliationInput => ({
@@ -135,14 +129,12 @@ test("altas internas en la corriente: giro de línea, pago de línea y traspaso 
 
 test("categoría de un abono dado de alta: un ingreso exige categoría de ingreso; un reembolso o reverso va sin categoría o con una de gasto", () => {
   const one = (a: Partial<Addition>) => plan(checking(), input({ additions: [add(a)] }))
-  // Se aceptan.
   assert.equal(one({ creditKind: "income", categoryId: "sueldo" }).additions[0].creditKind, "income")
   assert.equal(one({ creditKind: "reimbursement", categoryId: "gasto" }).additions[0].creditKind, "reimbursement")
   assert.equal(one({ creditKind: "reimbursement", categoryId: null }).additions[0].creditKind, "reimbursement")
   assert.equal(one({ creditKind: "reversal", categoryId: null }).additions[0].creditKind, "reversal")
-  // Se rechazan.
   assert.throws(() => one({ creditKind: "income", categoryId: "gasto" }))
-  assert.throws(() => one({ creditKind: "income", categoryId: null })) // supuesto: «exige» = no null
+  assert.throws(() => one({ creditKind: "income", categoryId: null }))
   assert.throws(() => one({ creditKind: "reimbursement", categoryId: "sueldo" }))
 })
 
@@ -156,7 +148,6 @@ test("retención: un cargo del correo confirmado hasta el corte se anula con su 
     p.retentions.map((r) => ({ id: r.before.id, evidence: r.evidence })),
     [{ id: "pedidosya", evidence: "No aparece en la cartola del 1 al 10 de nov" }]
   )
-  // En el día del corte todavía vale.
   const sameDay = plan(
     checking([mov("dia-corte", { date: "2026-11-10", bankReceivedAt: "2026-11-10T12:00:00-03:00" })]),
     input({ retentions: [{ transactionId: "dia-corte", evidence: "x" }] })
@@ -193,7 +184,6 @@ test("un cargo con reembolso vinculado no se anula: ni retención ni reverso; el
   assert.throws(() =>
     plan(checking([conReembolso, libre]), input({ additions: [add({ description: "ASADO", amount: 60_000, date: "2026-11-06", creditKind: "reversal", reversalOfId: "con-reembolso" })] }))
   )
-  // El cargo que anula tiene que existir en la cuenta.
   assert.throws(() => plan(checking([libre]), input({ additions: [reverso("no-existe")] })))
 })
 
@@ -209,7 +199,6 @@ test("corte ya conciliado: un corte anterior a la última conciliación de la cu
 })
 
 test("proyección de la corriente después del corte: un abono paga primero la línea usada; el giro sube caja y línea; el pago de línea baja ambas sin pasar de 0; un traspaso propio que entra también paga primero la línea", () => {
-  // Caja 400.000, línea usada 200.000 (de 500.000) al corte del 10; el movimiento es del 11.
   const after = (over: Partial<ReconciliationMovement>) => {
     const p = plan(
       checking([mov("m", { date: "2026-11-11", bankReceivedAt: "2026-11-11T10:00:00-03:00", ...over })]),
@@ -221,22 +210,16 @@ test("proyección de la corriente después del corte: un abono paga primero la l
   }
   const credit = { direction: "credit", categoryId: "sueldo", creditKind: "income" } as const
 
-  // Abono menor que la deuda: todo a la línea.
   assert.deepEqual(after({ ...credit, amount: 150_000 }), { cash: 400_000, used: 50_000, lineAvailable: 450_000 })
-  // Justo la deuda: la línea queda en 0 y la caja igual.
   assert.deepEqual(after({ ...credit, amount: 200_000 }), { cash: 400_000, used: 0, lineAvailable: 500_000 })
-  // Más que la deuda: el resto sube la caja.
   assert.deepEqual(after({ ...credit, amount: 250_000 }), { cash: 450_000, used: 0, lineAvailable: 500_000 })
 
   const internal = (internalKind: ReconciliationMovement["internalKind"], direction: string, amount: number) =>
     after({ isInternal: true, internalKind, direction, amount, categoryId: null })
   assert.deepEqual(internal("overdraft_draw", "credit", 80_000), { cash: 480_000, used: 280_000, lineAvailable: 220_000 })
   assert.deepEqual(internal("overdraft_payment", "debit", 150_000), { cash: 250_000, used: 50_000, lineAvailable: 450_000 })
-  // Pagar más que la deuda: la línea no baja de 0.
   assert.deepEqual(internal("overdraft_payment", "debit", 300_000), { cash: 100_000, used: 0, lineAvailable: 500_000 })
-  // Un traspaso propio que entra también paga primero la línea (solo el giro no la paga).
   assert.deepEqual(internal("own_transfer", "credit", 50_000), { cash: 400_000, used: 150_000, lineAvailable: 350_000 })
   assert.deepEqual(internal("own_transfer", "credit", 260_000), { cash: 460_000, used: 0, lineAvailable: 500_000 })
-  // Un cargo sigue derramando a la línea cuando la caja no alcanza.
   assert.deepEqual(after({ amount: 450_000 }), { cash: 0, used: 250_000, lineAvailable: 250_000 })
 })

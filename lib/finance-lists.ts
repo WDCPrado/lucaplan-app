@@ -3,13 +3,8 @@ import type {
   TransactionDTO,
 } from "@/arch/v1/application/finance-use-cases/finance-read"
 
-/** Filas a la vista antes de «Ver más». */
 export const VISIBLE_ROWS = 5
 
-/**
- * Suma con signo en pesos, sin los ajustes internos. null si un movimiento en otra moneda no trae su
- * equivalente: no se muestra una suma a la que le falta algo.
- */
 export function netTotal(
   txs: Pick<TransactionDTO, "amount" | "amountClp" | "currency" | "direction" | "isInternal">[]
 ): number | null {
@@ -23,7 +18,6 @@ export function netTotal(
   return total
 }
 
-/** Categorías que pasaron su tope primero, la más pasada arriba; el resto conserva su orden. */
 export function overLimitFirst<T extends Pick<CategoryDTO, "available">>(categories: T[]): T[] {
   return [...categories].sort(
     (a, b) => Math.min(a.available, 0) - Math.min(b.available, 0)

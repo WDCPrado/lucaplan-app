@@ -1,4 +1,3 @@
-/** Transporte del código de acceso; no genera ni valida credenciales. */
 export interface LoginCodeMailer {
   send(email: string, code: string): Promise<void>
 }

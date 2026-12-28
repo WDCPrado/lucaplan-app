@@ -6,7 +6,6 @@ import { Popover as PopoverPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
 
-// Popover: superficie popover con sombra flotante, radio 16; texto callout y título title.
 
 function Popover({
   ...props

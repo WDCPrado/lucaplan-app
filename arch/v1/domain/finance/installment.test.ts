@@ -1,6 +1,3 @@
-// Dominio de cuotas: cronograma, reparto, selección de la cuota a registrar, selección del plan
-// para un pago de crédito, avance y saldo.
-// Corre con: node --test arch/v1/domain/finance/installment.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { isDeepStrictEqual } from "node:util"
@@ -36,7 +33,6 @@ function pesos(monto: Money) {
   return Number(monto.minor)
 }
 
-// Día civil como llega de un @db.Date: medianoche UTC.
 const day = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 1, d))
 
 function makeItem(
@@ -83,10 +79,6 @@ function makePlan(over: Partial<InstallmentPlan> = {}): InstallmentPlan {
   }
 }
 
-// Evento: un pago llega; no debe volver a saldar lo registrado ni saltarse una pendiente
-// anterior. En pagos con número manda la cuota nombrada (ventana de 31 días).
-// Sin número, una generada solo reemplaza si es la más cercana y está a <=10 días;
-// si no, se registra la pendiente de menor índice ya vencida.
 const civil = (d: Date) => d.toISOString().slice(0, 10)
 const distanciaDias = (a: Date, b: Date) =>
   Math.abs(Date.parse(civil(a)) - Date.parse(civil(b))) / 86_400_000
@@ -101,7 +93,6 @@ function restriccionesCuota(
     i.transactionId === null && !i.paidOutsideApp
   const generada = (i: InstallmentItem) =>
     i.transactionId !== null && i.manualTransaction === true
-  // Relaciones de prioridad entre pares: no se ordenan ni se elige un resultado de referencia.
   const reemplazable = (i: InstallmentItem) =>
     generada(i) &&
     distanciaDias(i.dueDate, fecha) <= 10 &&
@@ -204,8 +195,6 @@ test("Modelo · vencimiento y prioridad de la cuota a registrar", () => {
     throw new Error("El número 2 no paga la 1")
 })
 
-// Cronograma: una fecha civil por índice, mes consecutivo y día de pago o último día.
-// El calendario gregoriano se expresa aritméticamente, sin llamar al calendario del producto.
 function restriccionesCronograma(
   inicio: Date,
   dia: number,
@@ -290,7 +279,6 @@ test("Modelo · cronograma mensual civil", () => {
     throw new Error("La tarjeta usa sus cierres")
 })
 
-// --- Cronograma ---
 
 test("el día 14, con pago el 5, solo el préstamo se premarca pagado si la tarjeta cierra el 22", () => {
   const calendar = {
@@ -338,7 +326,7 @@ test("un día 31 cae al último día en los meses cortos", () => {
   )
   assert.deepEqual(
     dates.map((d) => d.getUTCDate()),
-    [31, 28, 31] // enero, febrero (2026 no bisiesto), marzo
+    [31, 28, 31]
   )
 })
 
@@ -358,12 +346,7 @@ test("el cronograma cruza el cambio de año", () => {
   )
 })
 
-// --- Reparto ---
 
-// Todos los importes de las referencias son pesos CLP o centavos USD enteros.
-// Variables: un importe entero por cuota, en la moneda del total. Sin objetivo.
-// Las anteriores a la última son iguales y su residuo está en [0, cantidad).
-// Esto caracteriza el truncamiento sin construir el reparto esperado.
 type Importe = { minor: bigint; currency: CurrencyCode }
 
 function restriccionesReparto(total: Importe, cantidad: number, cuotas: Importe[]) {
@@ -455,7 +438,6 @@ test("un monto editado que rompe el total se detecta", () => {
   }
 })
 
-// --- Cuenta según el tipo ---
 
 test("card exige tarjeta de crédito porque su disparador es el pago de esa tarjeta", () => {
   assert.equal(accountAllowsKind("card", "credit_card"), true)
@@ -467,7 +449,6 @@ test("loan acepta la cuenta de cargo, sea cual sea", () => {
   assert.equal(accountAllowsKind("loan", "credit_card"), true)
 })
 
-// --- Selección de la cuota ---
 
 test("se registra la cuota pendiente más antigua ya vencida", () => {
   const plan = makePlan()
@@ -524,7 +505,6 @@ test("una cuota pagada fuera de la app no vuelve a registrarse", () => {
   assert.deepEqual(restriccionesCuota(plan, fecha, null, "vencida", item), [])
 })
 
-// --- Selección del plan para un pago de crédito ---
 
 const payment = (
   over: Partial<Parameters<typeof pickLoanPlanFor>[0]> = {}
@@ -563,7 +543,6 @@ function formulaLimite(
   porcentaje: number,
   extremo: "min" | "max"
 ) {
-  // El primer y el último importe entero que caben en la banda porcentual.
   return extremo === "min"
     ? Math.ceil((cuota * (100 - porcentaje)) / 100)
     : Math.floor((cuota * (100 + porcentaje)) / 100)
@@ -603,11 +582,6 @@ type CuotaCandidata = {
   tolerancia?: number
 }
 
-// Solo se comparan montos de cuotas ya identificadas en la misma cuenta, período y moneda.
-// Asignación: salida = ID de un crédito o null si no hay ganador único.
-// Restricción dura: banda porcentual. Objetivo: mínima distancia monetaria;
-// entre óptimos, el número informado solo sirve si identifica exactamente uno.
-// Las cuotas de esta referencia ya pertenecen a la cuenta, moneda y período del pago.
 type SeleccionCredito = string | InstallmentPlan | { plan: InstallmentPlan; item: InstallmentItem } | null
 
 function identidadCredito(salida: SeleccionCredito) {
@@ -764,7 +738,7 @@ test("un pago fuera del período o con un número inexistente no salda otra cuot
   for (const installmentNumber of [null, 1]) {
     const cargo = (d: number) =>
       payment({ date: day(2026, 9, d), installmentNumber })
-    assert.equal(pickLoanItemFor(cargo(5), [plan])?.item.index, 1) // 31 días
+    assert.equal(pickLoanItemFor(cargo(5), [plan])?.item.index, 1)
     assert.equal(pickLoanItemFor(cargo(6), [plan]), null)
   }
   assert.equal(pickLoanItemFor(payment({ installmentNumber: 4 }), [plan]), null)
@@ -796,7 +770,7 @@ test("un préstamo de otro período no impide usar el número del aviso en el ú
 test("dos planes de la misma cuenta se desempatan por el N° de cuota del correo", () => {
   const a = makePlan({ id: "a" })
   const b = makePlan({ id: "b" })
-  b.items[0].transactionId = "t1" // b va una cuota más adelante
+  b.items[0].transactionId = "t1"
   const real = pickLoanPlanFor(
     payment({ date: day(2026, 9, 5), installmentNumber: 2 }),
     [a, b]
@@ -816,8 +790,8 @@ test("dos planes de la misma cuenta se desempatan por el N° de cuota del correo
 })
 
 test("sin N° de cuota, dos planes se desempatan por el monto dentro de tolerancia", () => {
-  const a = makePlan({ id: "a", totalAmount: clp(300_000) }) // cuotas de 100.000
-  const b = makePlan({ id: "b", totalAmount: clp(900_000) }) // cuotas de 300.000
+  const a = makePlan({ id: "a", totalAmount: clp(300_000) })
+  const b = makePlan({ id: "b", totalAmount: clp(900_000) })
   const real = pickLoanPlanFor(payment({ amount: clp(305_000) }), [a, b])
   assert.deepEqual(
     restriccionesCredito(
@@ -852,9 +826,7 @@ test("dos planes indistinguibles dejan el gasto suelto", () => {
   assert.equal(real, null)
 })
 
-// WDC-120: con varios créditos en la cuenta manda el monto; el N° de cuota solo desempata.
 
-// Plan `loan` con cuotas de `cuota` y las primeras `pagadas` ya saldadas.
 function loanPlan(id: string, cuota: number, pagadas: number, start: Date) {
   const plan = makePlan({
     id,
@@ -868,8 +840,8 @@ function loanPlan(id: string, cuota: number, pagadas: number, start: Date) {
 }
 
 test("Dado el Crédito Consumo ($254.156, va en la cuota 5) y el Viaje Jo ($53.450, va en la 6), cuando llega un cargo de $265.708 con correo «cuota 6», entonces se registra en el Crédito Consumo", () => {
-  const credito = loanPlan("credito", 254_156, 4, day(2026, 3, 5)) // cuota 5 vence 5/7
-  const viaje = loanPlan("viaje", 53_450, 5, day(2026, 2, 5)) // cuota 6 vence 5/7
+  const credito = loanPlan("credito", 254_156, 4, day(2026, 3, 5))
+  const viaje = loanPlan("viaje", 53_450, 5, day(2026, 2, 5))
   const cuotas = [
     { id: "credito", monto: 254_156, numero: 5 },
     { id: "viaje", monto: 53_450, numero: 6 },
@@ -896,19 +868,19 @@ test("Dado el Crédito Consumo ($254.156, va en la cuota 5) y el Viaje Jo ($53.4
 })
 
 test("Dado dos créditos con cuotas de $100.000 y $110.000, cuando llega un cargo que calza con los dos, entonces gana el más cercano y el N° de cuota solo desempata cuando están a igual distancia", () => {
-  const a = loanPlan("a", 100_000, 1, day(2026, 8, 5)) // pendiente: cuota 2
-  const b = loanPlan("b", 110_000, 0, day(2026, 8, 5)) // pendiente: cuota 1
+  const a = loanPlan("a", 100_000, 1, day(2026, 8, 5))
+  const b = loanPlan("b", 110_000, 0, day(2026, 8, 5))
   const cuotas = [
     { id: "a", monto: 100_000, numero: 2 },
     { id: "b", monto: 110_000, numero: 1 },
   ]
   const pagos = [
     [104_000, null],
-    [104_000, 1], // más cerca de a
+    [104_000, 1],
     [105_000, 2],
     [105_000, 1],
-    [105_000, null], // empate
-    [105_001, 2], // un peso más, gana b
+    [105_000, null],
+    [105_001, 2],
   ] as const
   for (const [monto, numero] of pagos) {
     const cargo = payment({
@@ -923,8 +895,8 @@ test("Dado dos créditos con cuotas de $100.000 y $110.000, cuando llega un carg
 })
 
 test("si el pago queda fuera de ambas tolerancias, ni la cercanía ni el número eligen un crédito", () => {
-  const a = loanPlan("a", 100_000, 1, day(2026, 8, 5)) // pendiente: cuota 2
-  const b = loanPlan("b", 400_000, 0, day(2026, 8, 5)) // pendiente: cuota 1
+  const a = loanPlan("a", 100_000, 1, day(2026, 8, 5))
+  const b = loanPlan("b", 400_000, 0, day(2026, 8, 5))
   const cuotas = [
     { id: "a", monto: 100_000, numero: 2 },
     { id: "b", monto: 400_000, numero: 1 },
@@ -975,14 +947,13 @@ test("un pago en otra moneda no elige plan", () => {
   assert.equal(elegido, null)
 })
 
-// --- Ítem que salda el pago ---
 
 test("el N° de cuota del correo elige el ítem aunque queden anteriores sin saldar", () => {
   const plan = makePlan()
   const cargo = payment({ date: day(2026, 10, 5), installmentNumber: 3 })
   const item = itemForPayment(plan, cargo)
   assert.equal(item?.index, 3)
-  assert.equal(plan.items[0].transactionId, null) // la 1 sigue pendiente
+  assert.equal(plan.items[0].transactionId, null)
   assert.deepEqual(restriccionesCuota(plan, cargo.date, cargo.installmentNumber, "pago", item), [])
 })
 
@@ -998,7 +969,6 @@ test("sin N° de cuota se salda la más antigua vencida", () => {
 })
 
 test("si el banco nombra una cuota ya saldada, no se mete en otra", () => {
-  // Meterla en la 1 reportaría como cuota 1 lo que el banco llamó cuota 3.
   const plan = makePlan()
   plan.items[2].transactionId = "t3"
   const cargo = payment({ date: day(2026, 10, 5), installmentNumber: 3 })
@@ -1007,10 +977,7 @@ test("si el banco nombra una cuota ya saldada, no se mete en otra", () => {
   assert.deepEqual(restriccionesCuota(plan, cargo.date, cargo.installmentNumber, "pago", item), [])
 })
 
-// WDC-178: cuándo el correo reemplaza una cuota generada a mano («Generar cuota»).
 
-// Crédito de 4 cuotas de $100.000 (vencen 5/8, 5/9, 5/10, 5/11): 1 y 2 del banco, 3 generada a
-// mano, 4 pendiente.
 function withGenerated3(over: Partial<InstallmentPlan> = {}) {
   const plan = makePlan({
     installmentsCount: 4,
@@ -1065,7 +1032,6 @@ test("Dado la cuota 2 generada a mano y la 3 pendiente, cuando llega sin N° un 
   assert.deepEqual(restriccionesCuota(plan, cargo.date, cargo.installmentNumber, "pago", item), [])
 })
 
-// Crédito cerrado: todas saldadas, la última (vence 5/11) generada a mano.
 function closedWithGeneratedLast() {
   const plan = withGenerated3({ id: "cerrado", completedAt: day(2026, 11, 5) })
   plan.items[2].manualTransaction = false
@@ -1182,7 +1148,6 @@ test("Dado un crédito cerrado con su última cuota generada a mano, cuando lleg
   )
 })
 
-// --- Estado, avance y saldo ---
 
 test("el estado de una cuota distingue registrada, fuera de la app, vencida y por venir", () => {
   const plan = makePlan()
@@ -1275,7 +1240,7 @@ test("Fórmula · el comprometido en CLP suma solo las cuotas del mes que siguen
 })
 
 test("el comprometido del mes es la cuota que vence ese mes y aún no se paga", () => {
-  const plan = makePlan() // cuotas en ago, sep, oct de 2026
+  const plan = makePlan()
   for (const mesDePago of [8, 9]) {
     const esperado = formulaComprometido([{ monto: 100_000, saldada: false }])
     const real = pesos(committedForMonth(plan, mes(2026, mesDePago)))
@@ -1328,7 +1293,6 @@ test("WDC-179: el cronograma no depende de la TZ del proceso (Chile o UTC)", () 
         ["2026-01-31", "2026-02-28", "2026-03-31"],
         tz
       )
-      // El 1 a medianoche UTC es el 31 a las 21:00 en Chile: con getters locales caía un mes antes.
       assert.deepEqual(
         schedule(day(2026, 11, 1), 1, 2, 1).map((d) =>
           d.toISOString().slice(0, 10)
@@ -1343,7 +1307,6 @@ test("WDC-179: el cronograma no depende de la TZ del proceso (Chile o UTC)", () 
   }
 })
 
-// Combinaciones exhaustivas: no dependen del PRNG ni del orden del cronograma.
 test("pesos CLP y centavos USD conservan cada cuota en repartos no redondos", () => {
   for (const currency of ["CLP", "USD"] as const) {
     for (let total = 0; total <= 127; total++) {

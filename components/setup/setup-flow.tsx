@@ -54,8 +54,6 @@ const GROUP_KEYS = {
 
 const noop = () => () => {}
 
-// Instalación inicial de pantalla completa, con el lenguaje y las transiciones del onboarding.
-// El estado se pide en el cliente: hasta hidratar se ve el esqueleto.
 export function SetupFlow({
   outlookRedirectUri,
 }: {
@@ -66,8 +64,6 @@ export function SetupFlow({
     () => true,
     () => false
   )
-  // La promesa vive aquí, que sí se monta (si la creara el hijo que suspende, se repetiría).
-  // Un GET que falla vuelve como valor; Reintentar la reemplaza por una nueva.
   const [request, setRequest] = useState(() =>
     typeof window === "undefined" ? null : catchLoad(getSetupStatus())
   )
@@ -128,17 +124,14 @@ function Flow({
   redirectUri: string
 }) {
   const [setup, setSetup] = useState(initial)
-  // null hasta validar el código (contrato); después, lo último que respondió el servidor.
   const [integrations, setIntegrations] = useState<IntegrationsStatus>(
     setup.integrations ?? { entries: [] }
   )
   const [step, setStep] = useState<Step>(setup.verified ? "email" : "code")
 
-  // Ya hay cuentas: la instalación terminó y aquí no queda nada que hacer.
   if (!setup.needed) return <AlreadyInstalled />
 
   function go(next: Step) {
-    // Misma transición que el onboarding (clase `nav` de globals.css).
     document.documentElement.dataset.navDir =
       STEPS.indexOf(next) < STEPS.indexOf(step) ? "back" : "forward"
     startTransition(() => setStep(next))
@@ -146,7 +139,6 @@ function Flow({
 
   const configured = (key: IntegrationKey) =>
     integrations.entries.some((e) => e.key === key && e.source !== "none")
-  // Lo mínimo para entrar que sigue sin valor, según lo último que respondió el servidor.
   const missing = setup.missingRequired.filter((k) => !configured(k))
 
   const list = (group: keyof typeof GROUP_KEYS) => (
@@ -261,7 +253,6 @@ function Flow({
   )
 }
 
-// Continuar pide haber pegado algo; Omitir sigue sin nada. Lo guardado ya quedó al cerrar el modal.
 function OptionalStep({
   done,
   onNext,
@@ -274,7 +265,6 @@ function OptionalStep({
   return (
     <div className="flex flex-1 flex-col gap-4">
       {children}
-      {/* Principal a la derecha desde sm; en móvil, Continuar arriba y Omitir debajo. */}
       <StepActions className="sm:flex-row-reverse">
         <Button size="lg" onClick={onNext} disabled={!done} className="sm:flex-1">
           Continuar <ArrowRight aria-hidden className="size-4" />
@@ -292,7 +282,6 @@ function OptionalStep({
   )
 }
 
-// ABCD-EFGH-JKLM mientras se escribe: solo letras y números, en mayúscula, con un guion cada 4.
 function maskCode(raw: string) {
   const chars = raw
     .toUpperCase()
@@ -326,7 +315,6 @@ function CodeStep({
         error instanceof Error
           ? error.message
           : "No se pudo validar el código. Vuelve a intentarlo."
-      // Código mal escrito o equivocado: en el campo. Demasiados intentos o ya instalado: arriba.
       if (
         error instanceof ApiError &&
         (error.status === 401 || error.status === 422)
@@ -370,7 +358,6 @@ function CodeStep({
           <Input
             id={fieldId}
             {...form.register("code", {
-              // RHF lee el valor antes de este onChange: setValueAs guarda lo mismo que se ve.
               setValueAs: maskCode,
               onChange: (e) => {
                 e.target.value = maskCode(e.target.value)

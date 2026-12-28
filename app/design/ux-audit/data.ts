@@ -1,5 +1,3 @@
-// Datos en memoria del mock de auditoría UX. Mismo escenario que las capturas del "antes"
-// (julio 2026) para poder comparar 1:1 la vista actual con la propuesta.
 
 export type Cat = {
   id: string
@@ -14,7 +12,7 @@ export type Mov = {
   id: string
   day: number
   desc: string
-  amount: number // negativo = gasto
+  amount: number
   catId: string | null
   account: string
   tag?: "cuota" | "recurrente" | "interno"
@@ -26,7 +24,7 @@ export type Acc = {
   kind: "Cuenta corriente" | "Ahorro" | "Tarjeta de crédito"
   currency: "CLP" | "USD"
   balance: number
-  limit?: number // cupo total (tarjetas)
+  limit?: number
   color: string
 }
 
@@ -113,10 +111,8 @@ export const MOVS: Mov[] = [
   { id: "m01", day: 1, desc: "Enel distribución", amount: -43_890, catId: "cue", account: "Cuenta corriente" },
 ]
 
-// Movimientos que llegaron por correo y la IA no supo clasificar: alimentan la revisión rápida.
 export const PENDING = ["m19", "m27", "m15"]
 
-// Sugerencia de la IA por movimiento pendiente (lo que hoy el triage no muestra).
 export const SUGGESTED: Record<string, { catId: string; why: string }> = {
   m19: { catId: "cue", why: "Transferiste a Juan P los días 19 de mayo y junio, y clasificaste ambas como Cuentas del hogar." },
   m27: { catId: "interno", why: "Es un pago de tu Visa Signature desde tu cuenta corriente: mueve plata entre tus cuentas, no es un gasto nuevo." },
@@ -141,7 +137,6 @@ export const catById = (id: string | null) => CATS.find((c) => c.id === id)
 
 const DIAS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"]
 
-/** Fecha larga de un día de julio 2026, con "Hoy" y "Ayer" cuando corresponde. */
 export function dayLabel(day: number): string {
   if (day === PERIOD.today) return "Hoy"
   if (day === PERIOD.today - 1) return "Ayer"

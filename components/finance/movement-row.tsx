@@ -4,16 +4,6 @@ import { formatCLP, formatMoney, movementTitle } from "@/lib/finance-format"
 import { cn } from "@/lib/utils"
 import { MovementIcon } from "./movement-icon"
 
-// Fila de movimiento: cuadro de categoría de 36, descripción en
-// semibold, debajo la categoría y sus etiquetas de estado, y el monto con signo a la derecha en
-// columna tabular. La fecha va en el encabezado del grupo, no aquí.
-//
-// El cuadro es un botón APARTE del resto de la fila (con `onOpenCategory`): tocarlo abre la
-// categoría del movimiento, tocar el resto abre el movimiento. Por eso el contenedor es un div —
-// no se pueden anidar botones. Sin `onOpenCategory` el cuadro no es interactivo (misma UI).
-//
-// No sangra por sí sola: dentro de una tarjeta, quien la usa le pasa `-mx-3 w-[calc(100%+1.5rem)]`
-// para que el cuadro quede a ras del contenido de la tarjeta.
 export function MovementRow({
   tx,
   onOpen,
@@ -25,7 +15,7 @@ export function MovementRow({
   onOpen?: (tx: TransactionDTO) => void
   onOpenCategory?: (categoryId: string) => void
   showRemaining?: boolean
-  className?: string // estilo de la fila según la lista que la contiene
+  className?: string
 }) {
   const Body = onOpen ? "button" : "div"
   const income = tx.direction === "credit"
@@ -100,7 +90,6 @@ export function MovementRow({
               ? formatCLP(Math.abs(tx.amount))
               : formatMoney(Math.abs(tx.amount), tx.currency as CurrencyCode)}
           </span>
-          {/* Moneda extranjera: equivalente CLP estimado (dólar del día) usado en los cálculos. */}
           {tx.amountClp != null && (
             <span className="text-caption text-ink-3">
               ≈ {formatCLP(Math.abs(tx.amountClp))}

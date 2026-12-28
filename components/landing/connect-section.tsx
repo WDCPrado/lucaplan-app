@@ -2,8 +2,6 @@ import styles from "./landing.module.css"
 import { BANK_EMAIL_REGISTRY } from "@/arch/v1/application/finance-use-cases/bank-email-registry"
 import { COMING_SOON_BANKS } from "@/lib/coming-soon-banks"
 
-// Los bancos con adaptador salen del registro que usa la importación (componente de servidor: los
-// parsers no viajan al cliente); los que vienen después, de la misma lista que muestra la app.
 const BANK_DETAIL: Record<string, string> = {
   machbank: "Solo débito",
 }

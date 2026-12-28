@@ -9,7 +9,6 @@ import {
 
 export type BudgetAlertDeps = { budgetAlerts: BudgetAlertRepository }
 
-/** Umbrales configurados, de menor a mayor (orden de lectura en la UI). */
 export async function listBudgetAlerts(
   deps: BudgetAlertDeps,
   userId: string
@@ -18,10 +17,6 @@ export async function listBudgetAlerts(
   return alerts.sort((a, b) => a.percent - b.percent)
 }
 
-/**
- * Crea un umbral o mueve uno existente. El % es único: dos alertas iguales avisarían lo mismo dos
- * veces, así que se rechaza en vez de duplicar silenciosamente.
- */
 export async function saveBudgetAlert(
   deps: BudgetAlertDeps,
   userId: string,

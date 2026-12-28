@@ -1,4 +1,3 @@
-// Identidades canónicas; los parsers las usan en memoria y la persistencia recibe hashes.
 export function normalizeRut(value: string): string | null {
   const compact = value.trim().replace(/\./g, "").toUpperCase()
   const match = compact.match(/^(\d{7,8})-?([\dK])$/)

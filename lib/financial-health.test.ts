@@ -9,7 +9,6 @@ import { calculateFinancialHealth, calculateFinancialOverview } from "./financia
 type Plan = Parameters<typeof calculateFinancialHealth>[0]
 
 function formulaMargen({ income, spent, committed = 0, reimbursementAdjustment = 0 }: Plan) {
-  // Todo en pesos enteros. La parte del abono que financia una compra deja de ser ingreso libre.
   const ingresoLibre = income - Math.max(0, reimbursementAdjustment)
   return ingresoLibre - spent - committed
 }
@@ -24,7 +23,6 @@ test("Fórmula · el margen descuenta del ingreso el reembolso aplicado, los gas
   if (negativo !== 80) throw new Error(`Un ajuste negativo no aumenta los 80 CLP libres, dio ${negativo}`)
 })
 
-// Filas según el plan, columnas según la posición de las cuentas.
 const estados = {
   sano:       { libre: "sano",      justa: "al_limite", negativa: "en_deficit" },
   al_limite:  { libre: "al_limite", justa: "al_limite", negativa: "en_deficit" },
@@ -127,7 +125,6 @@ test("compromisos cuentan en el medidor y no se duplican", () => {
 })
 
 test("sin ingresos no se divide por cero", () => {
-  // WDC-171: sin ingresos ni gastos el plan queda «sano» (ver pres-plan-vacio).
   const input = { income: 0, spent: 50 }
   const esperado = formulaEstado(input)
   const real = calculateFinancialHealth(input)
@@ -258,7 +255,6 @@ test("disp-titular-margen: el margen del titular sigue siendo ingresos − gasta
     const real = calculateFinancialOverview(input)
     assert.equal(real.balance, esperado, JSON.stringify(input))
   }
-  // Quedan $300.000 de los ingresos, pero las categorías solo permiten gastar $120.000.
   const { PeriodSummary }: typeof import("../components/finance/month-status") =
     requireTsx("../components/finance/month-status.tsx", import.meta.url)
   const period = { year: 2026, month: 10 }

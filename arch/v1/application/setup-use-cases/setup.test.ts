@@ -1,7 +1,3 @@
-// Instalación inicial (/setup, WDC-181): corre solo mientras la base no tiene cuentas, protegida
-// por un código que el servidor imprime en su consola. El estado (código, sesiones verificadas,
-// intentos fallidos) vive en memoria del proceso: si el servidor se reinicia, hay código nuevo.
-// Corre con: node --test arch/v1/application/setup-use-cases/setup.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import {
@@ -21,13 +17,11 @@ import type { StoredIntegration } from "../../domain/integrations/integrations.d
 const MASTER = "wdc181-llave-maestra-de-prueba-0123456789abcdef"
 process.env.BANCOCHILE_ENC_KEY = MASTER
 
-// Producción con su llave de cifrado: sin ella no se guardan secretos (ver integrations.test.ts).
 const PROD = { NODE_ENV: "production", BANCOCHILE_ENC_KEY: MASTER }
 const LOCAL = { NODE_ENV: "development" }
 const SECRET = "re_SetupSecretValue1234"
 const IP = "203.0.113.7"
 
-// Instalación en memoria: cuentas, app_setting y reloj controlables.
 function install(env: Record<string, string | undefined> = PROD, accounts = 0) {
   const rows = new Map<string, StoredIntegration>()
   const writes: string[] = []
@@ -65,7 +59,6 @@ async function silenced<T>(t: { mock: typeof test.mock }, fn: () => Promise<T>) 
   return { printed, result: await fn() }
 }
 
-// Código y cookie de una instalación lista para el asistente.
 async function verified(t: { mock: typeof test.mock }, s: ReturnType<typeof install>) {
   const { result: code } = await silenced(t, () => ensureSetupCode(s.deps))
   return verifySetupCode(s.deps, { code: code! }, IP)
@@ -76,13 +69,10 @@ test("con la base vacía, el estado dice que falta instalar; en producción falt
   const status = await getSetupStatus(prod.deps, null)
   setupStatus.parse(status)
   assert.deepEqual(status, { needed: true, verified: false, local: false, missingRequired: ["RESEND_API_KEY", "RESEND_FROM"], integrations: null })
-  // Local: el código de acceso sale en la consola, no hace falta Resend.
   assert.deepEqual(await getSetupStatus(install(LOCAL).deps, null), { needed: true, verified: false, local: true, missingRequired: [], integrations: null })
-  // Borde: development dentro de Railway no es local.
   const railway = await getSetupStatus(install({ NODE_ENV: "development", RAILWAY_ENVIRONMENT_NAME: "lucaplan-pr-12" }).deps, null)
   assert.equal(railway.local, false)
   assert.deepEqual(railway.missingRequired, ["RESEND_API_KEY", "RESEND_FROM"])
-  // Bordes: una clave que ya está, en el entorno o en Ajustes, deja de faltar.
   assert.deepEqual((await getSetupStatus(install({ ...PROD, RESEND_FROM: "Luca Plan <a@b.cl>" }).deps, null)).missingRequired, ["RESEND_API_KEY"])
   assert.deepEqual((await getSetupStatus(install({ ...PROD, RESEND_API_KEY: "" }).deps, null)).missingRequired, ["RESEND_API_KEY", "RESEND_FROM"])
 })
@@ -96,11 +86,9 @@ test("al arrancar sin cuentas se genera un código de instalación y se imprime 
   const lines = printed.filter((l) => l.includes(first!))
   assert.equal(lines.length, 1, "se imprime una sola vez")
   assert.match(lines[0], /\[setup\] Código de instalación: [A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}/)
-  // Reiniciar el servidor (estado nuevo) da otro código.
   const restarted = install(PROD)
   const { result: other } = await silenced(t, () => ensureSetupCode(restarted.deps))
   assert.notEqual(other, first)
-  // Con una cuenta creada no se genera ni se imprime nada.
   const done = install(PROD, 1)
   const { printed: quiet, result: none } = await silenced(t, () => ensureSetupCode(done.deps))
   assert.equal(none, null)
@@ -110,7 +98,6 @@ test("al arrancar sin cuentas se genera un código de instalación y se imprime 
 test("verificar el código correcto habilita el asistente; uno incorrecto responde 401, y pasados 5 intentos fallidos por IP en una hora responde 429", async (t) => {
   const s = install(PROD)
   const { result: code } = await silenced(t, () => ensureSetupCode(s.deps))
-  // Correcto, también en minúsculas o sin guion: devuelve el valor de la cookie de setup.
   const token = await verifySetupCode(s.deps, { code: code!.toLowerCase().replace("-", "") }, IP)
   assert.equal(typeof token, "string")
   assert.ok(token.length >= 32, "la cookie no se adivina")
@@ -118,16 +105,12 @@ test("verificar el código correcto habilita el asistente; uno incorrecto respon
   assert.equal((await getSetupStatus(s.deps, token)).verified, true)
   assert.equal((await getSetupStatus(s.deps, "otra-cookie-cualquiera")).verified, false)
 
-  // Incorrecto: 401. Mal formado: 422 (no cuenta como intento: lo rechaza el esquema).
   const wrong = code!.startsWith("AAAA") ? "BBBB-BBBB-BBBB" : "AAAA-AAAA-AAAA"
   await assert.rejects(verifySetupCode(s.deps, { code: "abc" }, IP), (e) => domainErrorStatus(e) === 422)
   for (let i = 1; i <= 5; i++)
     await assert.rejects(verifySetupCode(s.deps, { code: wrong }, IP), (e) => domainErrorStatus(e) === 401, `intento ${i}`)
-  // Borde: el 6.º intento en la hora responde 429, aunque traiga el código correcto.
   await assert.rejects(verifySetupCode(s.deps, { code: code! }, IP), (e) => domainErrorStatus(e) === 429)
-  // Otra IP no queda bloqueada.
   assert.equal(typeof (await verifySetupCode(s.deps, { code: code! }, "198.51.100.2")), "string")
-  // Borde: un minuto antes de cumplirse la hora del primer fallo sigue bloqueada; cumplida, vuelve a poder.
   s.clock.now = new Date(s.clock.now.getTime() + 59 * 60 * 1000)
   await assert.rejects(verifySetupCode(s.deps, { code: code! }, IP), (e) => domainErrorStatus(e) === 429)
   s.clock.now = new Date(s.clock.now.getTime() + 60 * 1000)
@@ -137,7 +120,6 @@ test("verificar el código correcto habilita el asistente; uno incorrecto respon
 test("con la cookie de setup se guardan las claves cifradas igual que en Ajustes, con las mismas reglas; sin cookie responde 401 y no escribe", async (t) => {
   const s = install(PROD, 0)
   const s2 = install({ ...PROD, RESEND_FROM: "Luca Plan <a@b.cl>" })
-  // Sin cookie, o con una que no es de este proceso: 401.
   for (const token of [null, "inventada"])
     await assert.rejects(
       updateSetupIntegrations(s.deps, token, { values: { RESEND_API_KEY: SECRET } }),
@@ -152,9 +134,7 @@ test("con la cookie de setup se guardan las claves cifradas igual que en Ajustes
   assert.equal(await resolveIntegration(s.deps.integrations, "RESEND_API_KEY"), SECRET)
   assert.equal(status.entries.find((e) => e.key === "RESEND_API_KEY")!.display, "••••1234")
   assert.ok(!JSON.stringify(status).includes(SECRET))
-  // Ya no falta nada para entrar.
   assert.deepEqual((await getSetupStatus(s.deps, token)).missingRequired, [])
-  // Mismas reglas que Ajustes: 422 si es inválida, 409 si viene del entorno.
   await assert.rejects(updateSetupIntegrations(s.deps, token, { values: { RESEND_API_KEY: "re abc" } }), (e) => domainErrorStatus(e) === 422)
   const token2 = await verified(t, s2)
   await assert.rejects(updateSetupIntegrations(s2.deps, token2, { values: { RESEND_FROM: "x@y.cl" } }), (e) => domainErrorStatus(e) === 409)
@@ -165,14 +145,13 @@ test("en cuanto existe una cuenta, todo /api/setup responde 404 y el código ya 
   const s = install(PROD)
   const { result: code } = await silenced(t, () => ensureSetupCode(s.deps))
   const token = await verifySetupCode(s.deps, { code: code! }, IP)
-  s.accounts = 1 // se creó la primera cuenta
+  s.accounts = 1
   await assert.rejects(getSetupStatus(s.deps, token), (e) => domainErrorStatus(e) === 404)
   await assert.rejects(verifySetupCode(s.deps, { code: code! }, IP), (e) => domainErrorStatus(e) === 404)
   await assert.rejects(
     updateSetupIntegrations(s.deps, token, { values: { RESEND_API_KEY: SECRET } }),
     (e) => domainErrorStatus(e) === 404
   )
-  // Borde: ya instalado manda sobre la falta de cookie (no revela nada del asistente).
   await assert.rejects(updateSetupIntegrations(s.deps, null, { values: {} }), (e) => domainErrorStatus(e) === 404)
   assert.deepEqual(s.writes, [])
 })
@@ -182,9 +161,7 @@ test("el código de instalación tiene 12 caracteres sin 0/O ni 1/I, como ABCD-E
   const { result: code } = await silenced(t, () => ensureSetupCode(s.deps))
   assert.match(code!, /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/)
   assert.equal(code!.replaceAll("-", "").length, 12)
-  // Borde: el formato viejo de 8 lo rechaza el esquema, con el mensaje del formato nuevo.
   await assert.rejects(verifySetupCode(s.deps, { code: code!.slice(0, 9) }, IP), (e) => domainErrorStatus(e) === 422 && /12 caracteres/.test(JSON.stringify(e)))
-  // Sin ningún guion, en minúsculas: entra.
   assert.equal(typeof (await verifySetupCode(s.deps, { code: code!.replaceAll("-", "").toLowerCase() }, IP)), "string")
 })
 
@@ -194,9 +171,7 @@ test("/login manda a /setup con la base vacía, salvo a quien ya validó el cód
   assert.equal(mustGoToSetup(s.deps, true, "token-inventado"), true)
   const token = await verified(t, s)
   assert.equal(mustGoToSetup(s.deps, true, token), false)
-  // Con cuentas nunca manda, haya o no cookie.
   assert.equal(mustGoToSetup(s.deps, false, null), false)
-  // Vencida la cookie (1 hora), vuelve a mandar.
   s.clock.now = new Date(s.clock.now.getTime() + 60 * 60 * 1000)
   assert.equal(mustGoToSetup(s.deps, true, token), true)
 })

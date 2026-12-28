@@ -1,8 +1,3 @@
-// WDC-183 · Ingreso del plan (3.5): suma de abonos `income` confirmados, no internos, del período y
-// por moneda; y cambiarTipoAbono (ingreso ↔ reembolso), que lo mueve y arrastra el tope que sigue al
-// ingreso. incomeOfPeriod vive en budget-formulas.ts y changeCreditKind en credit-kind-use-cases.ts
-// (nombres que el contrato no fijaba).
-// Corre con: node --test arch/v1/application/finance-use-cases/wdc-183/ingreso-del-plan.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { Money, type CurrencyCode } from "../../../domain/finance/money.ts"
@@ -35,7 +30,6 @@ const tx = (
   ...over,
 })
 
-// Se identifican a mano los ingresos del titular. Pesos CLP o centavos USD, sin redondeo.
 type Abono = [id: string, fecha: string, moneda: CurrencyCode, unidades: number]
 const noviembre = { start: "2026-11-01", end: "2026-11-30" }
 
@@ -83,7 +77,6 @@ test("ingreso del período: suma los abonos de ingreso confirmados con fecha en 
     tx("pendiente", "2026-11-13", 60_000, { status: "pending" }),
     tx("cargo", "2026-11-15", 9_000, { direction: "debit", creditKind: null, categoryId: "gasto" }),
   ]
-  // Ciclo de facturación 26-oct → 25-nov: entra octubre 31, sale el 30 de noviembre.
   const ciclo = { start: "2026-10-26", end: "2026-11-25" }
   for (const periodo of [noviembre, ciclo]) {
     for (const moneda of ["CLP", "USD"] as const) {
@@ -97,7 +90,6 @@ test("ingreso del período: suma los abonos de ingreso confirmados con fecha en 
   }
 })
 
-// Plan calendario de noviembre 2026 sin fuentes de ingreso: el ingreso sale solo de los abonos.
 const TODAY = "2026-11-15"
 type Row = MonthlyBudget & { mode: PeriodMode }
 
@@ -162,7 +154,6 @@ test("pasar un abono de ingreso a reembolso lo saca del ingreso del plan y el to
     ],
     [{ id: "mb1", userId: "u1", year: 2026, month: 11, globalLimit: Money.of(1_200_000, "CLP"), followsIncome: true, mode: "calendar" }]
   )
-  // Antes: el reembolso ya no cuenta como ingreso.
   const esperado = formulaIngreso([sueldo, transferencia], noviembre, "CLP")
   const real = await getBudgetView(f.deps, "u1", 2026, 11)
   assert.equal(real.income, esperado, "ingreso CLP antes de reclasificar la transferencia")
@@ -183,8 +174,6 @@ test("pasar un abono de ingreso a reembolso lo saca del ingreso del plan y el to
   assert.equal(f.tope(), sinTransferencia, "tope CLP tras los rechazos")
 })
 
-// Fórmula cerrada: cada enlace resta su importe una vez a la compra y al ingreso.
-// CLP enteros; no modifica el banco, el período ni el tope de categoría.
 function netoReembolsado(bruto: number, reembolso: number) { return bruto - reembolso }
 
 test("Fórmula · un reembolso parcial conserva el resto del abono y reduce el gasto original", () => {

@@ -1,5 +1,3 @@
-// Proponer categorías con IA sobre el set precreado (WDC-181). No escribe: sus deps no traen repos.
-// Corre con: node --test arch/v1/application/onboarding-use-cases/propose-categories.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { ZodError } from "zod"
@@ -15,8 +13,6 @@ import { proposeCategoriesOutput } from "../../../../lib/onboarding-schemas.ts"
 
 const DESCRIPCION = "Vivo en Ñuñoa, voy al gimnasio, compro en el Líder y tengo un perro."
 
-// La entrada inválida responde 400: el use-case valida con el esquema del contrato (ZodError, que la
-// ruta traduce a 400) o lanza un error de dominio que domainErrorStatus marca como 400.
 const isBadRequest = (e: unknown) => e instanceof ZodError || domainErrorStatus(e) === 400
 
 function proposer(answer: () => Promise<unknown>) {
@@ -65,7 +61,6 @@ test("con IA: propone el set precreado con lo que conservó, editó y agregó, c
   const out = await proposeCategories({ proposer: p }, { description: `  ${DESCRIPCION}  ` })
   assert.equal(out.source, "ai")
   assert.deepEqual(out, proposeCategoriesOutput.parse({ source: "ai", categories: ai }))
-  // La IA recibe lo que escribió la persona (sin espacios de más) y el set precreado como base.
   assert.equal(calls.length, 1)
   assert.equal(calls[0].description, DESCRIPCION)
   assert.deepEqual(
@@ -76,7 +71,6 @@ test("con IA: propone el set precreado con lo que conservó, editó y agregó, c
 
 test("sin API key, si OpenAI falla o si devuelve basura: propone el set precreado tal cual (source default)", async () => {
   const expected = { source: "default", categories: fromDefault() }
-  // Sin API key no hay proposer: no se llama a nadie.
   assert.deepEqual(await proposeCategories({ proposer: null }, { description: DESCRIPCION }), expected)
   for (const answer of [
     async () => {
@@ -109,10 +103,8 @@ test("un icono o color fuera del catálogo que devuelva la IA se reemplaza por u
     assert.ok(CATEGORY_ICON_NAMES.includes(c.icon), `${c.name}: ${c.icon}`)
     assert.ok(CATEGORY_COLOR_VALUES.includes(c.color), `${c.name}: ${c.color}`)
   }
-  // Lo que ya era válido no se toca.
   assert.equal(out.categories[2].icon, "Wallet")
   assert.equal(out.categories[2].color, "#10b981")
-  // El catálogo es el de la pantalla (components/finance/category-icons.tsx).
   assert.ok(CATEGORY_ICON_NAMES.includes("Dumbbell") && !CATEGORY_ICON_NAMES.includes("Unicorn"))
   assert.ok(DEFAULT_CATEGORIES.every((c) => CATEGORY_ICON_NAMES.includes(c.icon) && CATEGORY_COLOR_VALUES.includes(c.color)))
 })
@@ -123,7 +115,6 @@ test("una descripción de menos de 10 caracteres o de más de 1500 se rechaza (4
     await assert.rejects(proposeCategories({ proposer: p }, { description }), isBadRequest, JSON.stringify(description.slice(0, 20)))
   }
   assert.equal(calls.length, 0)
-  // Bordes que sí pasan: 10 caracteres justos y 1500 justos.
   for (const description of ["1234567890", "x".repeat(1500)]) {
     const out = await proposeCategories({ proposer: p }, { description })
     assert.equal(out.source, "ai")

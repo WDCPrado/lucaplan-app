@@ -3,13 +3,6 @@ import type {
   CategoryType,
 } from "../../domain/finance/finance.domain.ts"
 
-// Categorías con las que parte una cuenta nueva. La `description` NO es decorativa: es el contexto
-// que recibe el modelo al categorizar (ver openai-categorization.provider.ts), así que nombra
-// comercios chilenos reconocibles en la glosa del movimiento bancario. Sin categoría "Otros": un
-// cajón genérico invita al modelo a vaciar ahí lo dudoso; lo que no encaja queda sin categoría y lo
-// resuelve el triage, que es donde el usuario enseña.
-// `icon` y `color` son literales del catálogo de la UI (components/finance/category-icons.tsx); no
-// se importa de ahí porque es TSX y arrastra lucide-react a esta capa.
 export const DEFAULT_CATEGORIES: {
   name: string
   type: CategoryType
@@ -99,9 +92,6 @@ export const DEFAULT_CATEGORIES: {
   },
 ]
 
-// Siembra el set inicial de una cuenta recién creada. Idempotente: con cualquier categoría ya
-// existente no escribe nada (no re-crea las que el usuario borró). Un solo createMany: o entran
-// todas o ninguna, para no dejar un conjunto a medias que nadie completa.
 export async function seedDefaultCategories(
   deps: { categories: CategoryRepository },
   userId: string

@@ -1,5 +1,3 @@
-// Los ajustes de una persona no cambian los de otra, contra PostgreSQL real (WDC-258).
-// Base local desechable y explícita; nunca acepta DATABASE_URL.
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 const url = new URL(process.env.USER_SETTINGS_TEST_DATABASE_URL ?? "http://missing")
@@ -40,7 +38,6 @@ try {
   const ana = await persona("ana")
   const luis = await persona("luis")
 
-  // --- La migración reparte lo que todos veían, sin pisar lo que ya es de alguien ---
   await prisma.appSetting.deleteMany()
   await prisma.appSetting.createMany({ data: [
     { key: "budget_period_mode", value: "card_cycle" }, { key: "card_closing:2026-11", value: "2026-11-20" },
@@ -57,11 +54,9 @@ try {
   assert.equal(await prisma.userSetting.count({ where: { key: { startsWith: "integration" } } }), 0, "las credenciales no se reparten")
   assert.equal((await getUserSettingsState(userSettingsDeps, ana)).stored, false, "no cuenta como apariencia guardada")
 
-  // --- Una cuenta nueva parte con los valores por defecto ---
   const nueva = await persona("nueva")
   assert.deepEqual(await ajustes(nueva), { mode: "calendar", overrides: {}, ritmo: null, dias: null, alertas: [80, 100] })
 
-  // --- Cambiar todo en una cuenta no toca la otra ---
   const [cuotaAna, cuotaLuis] = [await cuota(ana), await cuota(luis)]
   await period.setMode(ana, "calendar")
   await period.setClosing(ana, 2026, 11, null)
@@ -76,7 +71,6 @@ try {
   assert.equal(await cuotaAna(), "2027-03-18", "su cierre mueve su cuota")
   assert.equal(await cuotaLuis(), "2027-03-05", "y no la de la otra persona")
 
-  // --- Quitar todas las alertas se respeta ---
   for (const { id } of await alerts.list(ana)) await alerts.delete(ana, id)
   assert.deepEqual(await alerts.list(ana), [])
   console.log("Ajustes separados por persona: OK")

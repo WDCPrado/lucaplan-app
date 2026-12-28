@@ -83,8 +83,6 @@ export function ProviderPicker({
   )
 }
 
-// Opciones de una lista agrupada (banco, correo destino, proveedor): una fila por opción y la
-// elegida con su check, como en Ajustes. Toque grande, sin desplegables.
 export function OptionRows({
   options,
   selected,
@@ -153,8 +151,6 @@ export function InstrumentList({ bank }: { bank: OutlookBankDTO }) {
   )
 }
 
-// El escaneo puede reconocer tanto la cuenta como sus tarjetas. El cambio se
-// confirma una sola vez por vínculo y siempre incluye todos sus instrumentos.
 export function ConflictRows({
   conflicts,
   destination,

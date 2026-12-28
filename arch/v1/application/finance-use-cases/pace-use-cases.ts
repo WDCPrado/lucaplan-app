@@ -1,4 +1,3 @@
-// Preferencia de frecuencia del ritmo de gasto (diario/semanal). Depende solo de domain.
 import {
   DEFAULT_PACE_FREQUENCY,
   InvalidPaceFrequencyError,
@@ -9,7 +8,6 @@ import {
 
 export type PaceDeps = { paceFrequency: PaceFrequencyRepository }
 
-/** Frecuencia configurada; sin configurar, semanal (el valor por defecto). */
 export async function getPaceFrequency(deps: PaceDeps, userId: string): Promise<PaceFrequency> {
   return (await deps.paceFrequency.get(userId)) ?? DEFAULT_PACE_FREQUENCY
 }

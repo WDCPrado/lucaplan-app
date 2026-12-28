@@ -57,7 +57,6 @@ const STEPS = [
 ] as const
 type Step = (typeof STEPS)[number]
 
-// El callback de ambos proveedores conserva el parámetro histórico ?outlook=setup.
 const STORAGE_KEY = "lucaplan:onboarding-step"
 const README_INTEGRATIONS =
   "https://github.com/WDCPrado/lucaplan-app#integraciones-desde-la-app"
@@ -82,9 +81,6 @@ function readStoredStep(): Step | null {
   return STEPS.includes(v as Step) ? (v as Step) : null
 }
 
-// Onboarding de pantalla completa de una cuenta nueva. Orquesta los pasos reutilizando los
-// componentes existentes (OutlookBankConnection, MovementRow). El shell no se desmonta
-// hasta onFinish, así que el estado sobrevive a los router.refresh() y lee props frescas.
 export function OnboardingFlow({
   status,
   globalLimit,
@@ -103,18 +99,15 @@ export function OnboardingFlow({
   onFinish: () => void
 }) {
   const router = useRouter()
-  // Lo guardado se lee después de hidratar (getServerSnapshot = null): sin mismatch ni useEffect.
   const stored = useSyncExternalStore(noopSubscribe, readStoredStep, () => null)
   const [picked, setPicked] = useState<Step | null>(null)
   const step: Step =
     picked ?? (outlookResult === "setup" || outlookResult === "error" ? "connect" : stored) ?? "welcome"
-  const [locked, setLocked] = useState(false) // importación en curso: no salir del paso
+  const [locked, setLocked] = useState(false)
   const [finishing, setFinishing] = useState(false)
 
   function go(next: Step) {
     const dir = STEPS.indexOf(next) < STEPS.indexOf(step) ? "back" : "forward"
-    // Misma transición que el cambio de pantalla (clase `nav` de globals.css): la dirección va en
-    // <html> antes del cambio; una transición nueva corta la anterior.
     document.documentElement.dataset.navDir = dir
     sessionStorage.setItem(STORAGE_KEY, next)
     startTransition(() => setPicked(next))
@@ -301,7 +294,6 @@ function Welcome({ onStart }: { onStart: () => void }) {
   )
 }
 
-// Al volver de la autorización, se retoma el paso del banco con el estado actualizado.
 function ConnectStep({
   outlookResult,
   outlookReason,
@@ -331,14 +323,11 @@ function ConnectStep({
     }
   }
 
-  // Entrar al paso es asomarse a un sistema externo (el correo): una sola carga, y el retorno de
-  // OAuth se atiende una vez y se limpia de la URL para que un refresh no lo repita.
   useEffect(() => {
     if (handled.current) return
     handled.current = true
     void loadStatus()
     if (outlookResult === "error") toast.error(emailCallbackError(outlookReason))
-    // Sin el paso guardado (otra pestaña, sesión nueva), limpiar la URL dejaría la bienvenida.
     if (outlookResult) {
       sessionStorage.setItem(STORAGE_KEY, "connect")
       router.replace("/dashboard", { scroll: false })
@@ -420,7 +409,6 @@ function Preview({
   return (
     <div className="flex flex-1 flex-col gap-4">
       {sample.length > 0 ? (
-        // Solo muestra: las filas no abren nada, así que el grupo no recibe foco ni clics.
         <ul inert className="flex flex-col rounded-xl bg-card px-(--pad-card) py-2">
           {sample.map((tx, i) => (
             <li
@@ -473,7 +461,6 @@ function Done({
           Todo listo
         </h1>
         {globalLimit !== null ? (
-          // La cifra protagonista de este paso: el tope del mes (CLP).
           <div>
             <p className="text-callout text-ink-2">Tu presupuesto del mes</p>
             <p className="text-display font-semibold whitespace-nowrap">

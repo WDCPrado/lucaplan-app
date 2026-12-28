@@ -1,6 +1,3 @@
-// Fórmulas de la actualización de saldos. Corre con:
-//   node --test arch/v1/domain/finance/account-balance.test.ts
-// Los casos con números reales salen de dos pantallas de la app de Banco de Chile.
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { isDeepStrictEqual } from "node:util"
@@ -24,8 +21,6 @@ const reading = (over: Partial<BalanceReading> = {}): BalanceReading => ({
   ...over,
 })
 
-// Cada escenario identifica el dato confiable del banco. En pesos enteros,
-// el disponible y el utilizado deben completar exactamente el cupo.
 function formulaCupoCLP(
   cupo: number | null,
   monto: number | null,
@@ -60,7 +55,6 @@ function cupoEnPesos(cupo: ResolvedBucket | null) {
   }
 }
 
-// El banco ya autorizó el cupo. La lectura puede omitir un dato, pero cero es un dato.
 type Lectura = {
   moneda: CurrencyCode
   cupo: number
@@ -123,7 +117,6 @@ test("El cupo guardado cuadra con lecturas parciales o contradictorias en pesos 
   }
 })
 
-// Caso real de la tarjeta Signature: la app del banco solo muestra el disponible.
 test("solo disponible ⇒ usado = cupo guardado − disponible", () => {
   const guardado = 3_000_000
   const entrada = { limit: null, available: 1_334_697, used: null }
@@ -189,7 +182,6 @@ test("sin datos suficientes ⇒ null (el bucket no se toca)", () => {
   assert.equal(realSinCupo, esperadoSinCupo, "1.000 CLP disponibles sin cupo")
 })
 
-// La resta se hace en centavos enteros. Solo se formatea al final.
 function formulaCupoUSD(cupoCentavos: number, disponibleCentavos: number) {
   const usado = (cupoCentavos - disponibleCentavos) / 100
   return {
@@ -240,7 +232,6 @@ test("en dólares los dos decimales son legítimos", () => {
   assert.deepEqual(real, esperado, "2.069,55 USD disponibles de 2.500,00 USD")
 })
 
-// La transcripción debe caber en el cupo y ser exacta sin redondear.
 function formulaRechazo(monto: number, cupo: number, moneda: CurrencyCode) {
   const precision = moneda === "CLP" ? 0 : 2
   return monto < 0 || monto > cupo || Number(monto.toFixed(precision)) !== monto
@@ -285,7 +276,6 @@ test("un utilizado mayor que el cupo es un monto mal anotado ⇒ lanza", () => {
   assert.equal(real, esperado, "5.000.000 CLP usados de 3.000.000 CLP")
 })
 
-// "$1.334.697" mal leído como decimal se redondearía a $1 al construir Money.
 test("un monto en pesos con decimales se rechaza como mal anotado", () => {
   const cupo = 3_000_000
   const entrada = { limit: null, available: 1.334697, used: null }
@@ -302,7 +292,6 @@ test("más decimales de los que la moneda admite se rechazan", () => {
   assert.equal(real, esperado, "2.069,5551 USD disponibles de 2.500 USD")
 })
 
-// El saldo firmado no aporta información sobre el cupo ni el uso de la línea.
 function formulaCuenta(saldo: number | null, cupo: number | null, disponible: number | null) {
   return saldo === null ? null : { saldo, linea: formulaCupoCLP(cupo, disponible) }
 }
@@ -330,7 +319,6 @@ test("saldo negativo sin datos de línea conserva el saldo y no infiere deuda", 
   assert.deepEqual(real, esperado, "−25.650 CLP sin datos de línea")
 })
 
-// Pantalla real: "DISPONIBLE -$25.650" y "Línea disponible: $955.415".
 test("con la línea a la vista manda su disponible y el cupo guardado no se mueve", () => {
   const entrada = reading({
     cash: -25_650,

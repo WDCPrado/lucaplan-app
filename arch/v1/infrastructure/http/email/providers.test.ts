@@ -1,6 +1,3 @@
-// Enrutado de la conexión de correo por proveedor: que cada buzón hable con SU adapter y que un
-// proveedor desconocido falle en vez de caer en el de otro.
-// node --test arch/v1/infrastructure/http/email/providers.test.ts
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type {
@@ -15,7 +12,6 @@ import {
   type EmailProviderDefinition,
 } from "./providers.ts"
 
-// Adapter de mentira que anota con qué buzón lo llamaron: es lo único que los tests observan.
 function spyMail(tag: string, calls: string[]): BankMailProvider {
   return {
     async listMessagesSince(mailboxId) {
@@ -41,7 +37,7 @@ function spyMail(tag: string, calls: string[]): BankMailProvider {
     async ensureSubscription(mailboxId) {
       calls.push(`${tag}:ensureSubscription:${mailboxId}`)
       return tag === "gmailish"
-        ? null // un proveedor sin suscripción que renovar devuelve null, no revienta
+        ? null
         : { subscriptionId: `${tag}-sub`, expiresAt: new Date("2026-09-01") }
     },
     async deleteSubscription(mailboxId) {
@@ -77,7 +73,6 @@ const registryOf = (calls: string[]): EmailProviderDefinition[] => [
   },
 ]
 
-// Buzones de distintos proveedores conviviendo: es el punto de toda la tarjeta.
 const providerOf: Record<string, string> = {
   "mbx-out": "outlook",
   "mbx-gm": "gmailish",
@@ -124,7 +119,6 @@ test("el resultado del adapter vuelve tal cual al llamador", async () => {
   const calls: string[] = []
   const mail = router(calls)
   assert.equal(await mail.startDelta("mbx-out", new Date()), "outlook-delta")
-  // Un proveedor sin suscripción que renovar devuelve null: /renew lo cuenta como "nada que hacer".
   assert.equal(await mail.ensureSubscription("mbx-gm"), null)
   assert.deepEqual(await mail.ensureSubscription("mbx-out"), {
     subscriptionId: "outlook-sub",
@@ -153,8 +147,6 @@ test("emailProviderByKey devuelve el del catálogo y lanza con una clave descono
   )
 })
 
-// /status entrega el catálogo COMPLETO con su bandera: la UI ofrece solo los configurados, pero
-// necesita el nombre de los demás para rotular un buzón ya conectado.
 test("availableEmailProviders marca cuáles tiene configurados el servidor", async () => {
   assert.deepEqual(await availableEmailProviders(registryOf([])), [
     { key: "outlook", name: "Outlook", configured: true },
@@ -162,9 +154,6 @@ test("availableEmailProviders marca cuáles tiene configurados el servidor", asy
   ])
 })
 
-// El adapter cachea su token en memoria y ya no relee la fila, así que preguntar el proveedor en
-// cada método sería costo neto. En un lote de webhook (hasta 100 mensajes de un buzón) esto es la
-// diferencia entre 1 consulta y 100.
 test("el proveedor del buzón se consulta UNA vez por router, no por llamada", async () => {
   const calls: string[] = []
   let consultas = 0
@@ -178,7 +167,6 @@ test("el proveedor del buzón se consulta UNA vez por router, no por llamada", a
   await mail.fetchMessage("mbx-out", "m3")
   assert.equal(consultas, 1)
 
-  // Otro buzón sí se consulta: la caché es por buzón, no una global.
   await mail.fetchMessage("mbx-gm", "m4")
   assert.equal(consultas, 2)
 })
@@ -200,8 +188,6 @@ test("llamadas en paralelo sobre el mismo buzón comparten una sola consulta", a
   assert.equal(consultas, 1)
 })
 
-// La caché no puede sobrevivir a la operación: si el buzón se reconecta por otro proveedor, el
-// router siguiente tiene que ver el nuevo. Por eso se crea uno por operación y no hay singleton.
 test("un router nuevo vuelve a consultar: la caché no cruza operaciones", async () => {
   const calls: string[] = []
   let proveedor = "outlook"
@@ -213,7 +199,7 @@ test("un router nuevo vuelve a consultar: la caché no cruza operaciones", async
     }, registryOf(calls))
 
   await nuevoRouter().startDelta("mbx-out", new Date())
-  proveedor = "gmailish" // el correo se reconectó por otro proveedor
+  proveedor = "gmailish"
   await nuevoRouter().startDelta("mbx-out", new Date())
 
   assert.equal(consultas, 2)
@@ -223,8 +209,6 @@ test("un router nuevo vuelve a consultar: la caché no cruza operaciones", async
   ])
 })
 
-// Un fallo no se memoiza: si se cacheara la promesa rechazada, un error transitorio dejaría el
-// buzón roto para el resto de la operación.
 test("una consulta que falla no queda cacheada", async () => {
   const calls: string[] = []
   let intentos = 0

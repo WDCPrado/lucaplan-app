@@ -1,6 +1,3 @@
-// Errores de dominio que llegan por `withUser`: sin status mapeado caían en 500 y la pantalla
-// mostraba «Algo salió mal» en vez de su mensaje (WDC-178).
-// Corre con: node --test arch/v1/application/domain-error-status.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { domainErrorStatus } from "./domain-error-status.ts"
@@ -29,8 +26,6 @@ test("Cada error de dominio que llega por withUser tiene su status y deja pasar 
     [new PluginRejection("La compensación excede el saldo libre del gasto o abono"), 422],
   ]
   for (const [error, status] of cases) assert.equal(domainErrorStatus(error), status, error.name)
-  // Sale de la aritmética de Money en cualquier punto, también después de escribir: no se mapea,
-  // así el plugin deja la operación incierta en vez de «rechazada sin cambios».
   assert.equal(domainErrorStatus(new CurrencyMismatchError("CLP", "USD")), null)
 })
 

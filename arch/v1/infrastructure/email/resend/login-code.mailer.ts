@@ -6,22 +6,13 @@ import { resolveIntegration } from "../../../application/integration-use-cases/r
 type LocalEnv = { NODE_ENV?: string; RAILWAY_ENVIRONMENT_NAME?: string }
 type ResendCredentials = { apiKey?: string | null; from?: string | null }
 
-// Solo en local (development exacto, fuera de Railway) y sin clave de Resend.
 const toConsole = (env: LocalEnv, apiKey?: string | null) =>
   !apiKey && env.NODE_ENV === "development" && !env.RAILWAY_ENVIRONMENT_NAME
 
-/**
- * ¿El código va a la consola del servidor en vez de al correo? Sin RESEND_API_KEY en el entorno ni
- * en Ajustes, y solo en local. Lo usa el login para mostrar la pista.
- */
 export async function printsLoginCodeLocally(env: LocalEnv = process.env): Promise<boolean> {
   return toConsole(env) && toConsole(env, await resolveIntegration(integrationDeps, "RESEND_API_KEY"))
 }
 
-/**
- * HTML local: no requiere crear una plantilla en la cuenta de Resend. `credentials` resuelve la
- * clave y el remitente en cada envío (cambian desde Ajustes sin reiniciar); sin él, `apiKey`/`from`.
- */
 export function createResendLoginCodeMailer({
   apiKey,
   from,
@@ -39,7 +30,6 @@ export function createResendLoginCodeMailer({
     async send(email, code) {
       if (!/^\d{6}$/.test(code)) throw new Error("Código de acceso inválido.")
       const { apiKey: key, from: sender } = credentials ? await credentials() : { apiKey, from }
-      // Producción sin Resend nunca imprime el código: el envío falla.
       if (toConsole(env, key)) {
         console.info(`[login-code] Código de acceso para ${email}: ${code} (sin RESEND_API_KEY, solo en desarrollo)`)
         return
@@ -63,7 +53,6 @@ export function createResendLoginCodeMailer({
         })
         if (!response.ok) throw new Error("Envío rechazado.")
       } catch {
-        // Nunca propagar bodies del proveedor, destinatarios ni códigos a logs/HTTP.
         throw new Error("No se pudo enviar el código de acceso.")
       }
     },

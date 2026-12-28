@@ -1,5 +1,3 @@
-// El reproceso del correo no deshace la neutralización de una compra pasada a cuotas: isInternal
-// nunca baja de true a false (si no, la compra vuelve a contar entera además de sus cuotas).
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { Prisma } from "./generated/client.ts"

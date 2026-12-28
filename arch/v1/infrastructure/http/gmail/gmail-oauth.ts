@@ -33,7 +33,6 @@ async function tokenRequest(params: Record<string, string>) {
   if (data?.error === "invalid_grant") throw new EmailReauthRequiredError()
   if (!response.ok || typeof data?.access_token !== "string" || !data.access_token)
     throw new Error(`Google rechazó la autorización (${response.status})`)
-  // El alcance solicitado no prueba cuál otorgó Google, también al renovar.
   if (typeof data.scope !== "string" || data.scope.trim() !== READ_ONLY)
     throw new EmailReauthRequiredError()
   return {
@@ -90,7 +89,6 @@ export const gmailOAuth: EmailOAuthModule = {
       redirect_uri: gmailRedirectUri(integrationDeps.env),
     })
     if (!refreshToken) return { refreshToken: null, emailAddress: null }
-    // El perfil de Gmail está incluido en el permiso de lectura.
     const profile = await gmailJson<{ emailAddress?: string }>(await gmailFetch(accessToken, "profile"))
     const emailAddress = profile.emailAddress?.trim().toLowerCase()
     if (!emailAddress || !/^[^@\s]+@[^@\s]+$/.test(emailAddress))

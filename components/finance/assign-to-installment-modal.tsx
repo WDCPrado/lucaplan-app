@@ -18,19 +18,12 @@ function shortDate(iso: string): string {
     day: "numeric",
     month: "short",
     year: "numeric",
-    timeZone: "UTC", // @db.Date es medianoche UTC: en local (Chile) mostraría el día anterior
+    timeZone: "UTC",
   })
 }
 
 const isPending = (item: InstallmentPlanDTO["items"][number]) => !isItemSettled(item)
 
-/**
- * Marca un movimiento existente como la cuota de un plan, desde el propio movimiento. Es el camino
- * inverso al del plan y resuelve el caso que el enganche automático no cubre: el plan se creó
- * después del cargo, el pago quedó ambiguo entre dos créditos, o el banco describió distinto.
- *
- * Nunca crea nada: este movimiento PASA A SER la cuota.
- */
 export function AssignToInstallmentModal({
   open,
   onOpenChange,
@@ -42,17 +35,14 @@ export function AssignToInstallmentModal({
   onOpenChange: (o: boolean) => void
   transactionId: string
   onAssigned: () => void
-  /** El crédito de esta cuota todavía no existe como plan: salir a registrarlo desde aquí. */
   onCreateLoan?: () => void
 }) {
   const router = useRouter()
   const [plans, setPlans] = useState<InstallmentPlanDTO[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [planId, setPlanId] = useState<string | null>(null)
-  // La cuota que se está asignando: su fila lleva el spinner.
   const [busy, setBusy] = useState<string | null>(null)
 
-  // Efecto genuino: se consulta la API al abrirse, desde una interacción del cliente.
   useEffect(() => {
     if (!open) return
     let alive = true
@@ -63,7 +53,6 @@ export function AssignToInstallmentModal({
       })
       .then((data: InstallmentPlanDTO[]) => {
         if (!alive) return
-        // Solo planes que tengan alguna cuota esperando: el resto no puede recibir nada.
         const open = data.filter((p) =>
           !p.projected && p.items.some(isPending)
         )
@@ -72,7 +61,6 @@ export function AssignToInstallmentModal({
       })
       .catch(() => {
         if (!alive) return
-        // Un fallo no es «no tienes planes»: se dice que no se pudo consultar.
         setFailed(true)
         setPlans([])
       })
@@ -170,7 +158,6 @@ export function AssignToInstallmentModal({
                         <span className="tabular ml-3">{formatCLP(p.outstanding)}</span> por pagar
                       </span>
                     </span>
-                    {/* Abre el paso de elegir la cuota: chevron de lista de iOS. */}
                     <ChevronRight aria-hidden className="size-4 shrink-0 text-ink-3" />
                   </button>
                 </li>
@@ -236,8 +223,6 @@ export function AssignToInstallmentModal({
             </ul>
           </>
         )}
-        {/* La deuda puede no estar registrada todavía (el caso típico: la cuota llega por correo
-            antes de que exista el plan). La salida de crear vive aquí, junto a la pregunta. */}
         {plans !== null && onCreateLoan && (
           <div className="sheet-group mt-6 overflow-hidden">
             <button
@@ -251,8 +236,6 @@ export function AssignToInstallmentModal({
           </div>
         )}
       </div>
-      {/* Elegir la cuota ya asigna: no hay ✓ que confirmar, solo la salida (HIG: Cancelar a la
-          izquierda de la hoja). */}
       <ModalActions
         cancel={{ label: "Cancelar", onClick: () => onOpenChange(false), disabled: busy !== null }}
       />

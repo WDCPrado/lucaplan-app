@@ -1,7 +1,3 @@
-// extraerCartola (WDC-183): lee la cartola subida (PDF, XLS, XLSX o CSV) con el lector inyectado y
-// valida lo que devuelve contra el documento de la conciliación. El archivo no se guarda: vive solo
-// en esta petición. Sin key, error de red o salida inválida → «No se pudo leer la cartola» (no se
-// degrada en silencio a una propuesta vacía). Una lectura a la vez por usuario.
 import { withLock, LockBusyError } from "../../../shared/mutex.ts"
 import {
   NotOwnerError,
@@ -31,7 +27,6 @@ export async function extraerCartola(
   file: { name: string; type: string; data: Uint8Array },
   now: Date = new Date()
 ): Promise<StatementDocument> {
-  // Antes de mandar nada afuera: la cuenta es del usuario.
   const account = await deps.accounts.findById(accountId)
   if (!account || account.userId !== userId) throw new NotOwnerError()
   const extension = file.name.split(".").pop()?.toLowerCase() ?? ""
@@ -53,7 +48,6 @@ export async function extraerCartola(
   } catch (error) {
     if (error instanceof LockBusyError)
       throw new LockBusyError("Ya hay una cartola en lectura; espera a que termine")
-    // Solo el motivo técnico (status, timeout): nunca el contenido de la cartola.
     console.warn("extraerCartola:", (error as Error).message)
     throw new StatementReadError()
   }
@@ -62,8 +56,6 @@ export async function extraerCartola(
     console.warn("extraerCartola: salida inválida", parsed.error.issues.length)
     throw new StatementReadError()
   }
-  // Un corte en el futuro (la cartola de hoy sin hora queda a las 23:59) se recorta a ahora: el banco
-  // no puede haber informado lo que aún no pasa, y la conciliación rechaza un corte futuro.
   const document = parsed.data
   return new Date(document.snapshotAt) > now
     ? { ...document, snapshotAt: now.toISOString() }

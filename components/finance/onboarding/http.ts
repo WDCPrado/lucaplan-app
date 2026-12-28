@@ -7,10 +7,7 @@ import {
 } from "@/lib/onboarding-schemas"
 import { financeResponseError } from "../finance-form-field"
 
-// Llamadas del onboarding contra las rutas del contrato (lib/onboarding-schemas.ts). Un error lanza
-// con el mensaje de la API ({ error }) para mostrarlo tal cual; la respuesta pasa por su esquema.
 
-// Error de la API con su status: 422 va al campo; 401 y 429, arriba del formulario.
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -42,8 +39,6 @@ export async function proposeCategories(
   )
 }
 
-// La respuesta trae también las categorías que se conservaron por estar en uso, que pueden no
-// tener icono ni color: la pantalla no la necesita, así que no se valida contra el esquema del set.
 export async function saveCategories(categories: OnboardingCategory[]): Promise<void> {
   await call("/api/onboarding/categories", "PUT", { categories })
 }

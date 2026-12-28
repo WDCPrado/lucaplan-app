@@ -1,7 +1,3 @@
-// Adapter Postgres del aprendizaje de categorización. Implementa `CorrectionRepository`.
-// El matching por "mismo texto" usa la MISMA normalización del dominio aplicada en memoria
-// sobre las descripciones del usuario (no replicable en SQL).
-// ponytail: normaliza en memoria (miles de filas máx.); columna normalizada indexada si crece.
 import { prisma } from "./client.ts"
 import type { Direction } from "../../../domain/finance/finance.domain.ts"
 import {
@@ -24,8 +20,6 @@ function toCorrection(row: any): CategorizationCorrection {
   }
 }
 
-// Movimientos del usuario que participan en el matching por texto: mismos filtros para contar y
-// para aplicar (excluye el movimiento origen y los estados que no cuentan).
 function sameTextWhere(
   userId: string,
   direction: Direction,
@@ -59,7 +53,6 @@ export const correctionRepository: CorrectionRepository = {
       update: {
         sampleText: input.sampleText,
         categoryId: input.categoryId,
-        // undefined = registro automático: conserva la nota existente.
         ...(input.note !== undefined ? { note: input.note } : {}),
       },
     })
@@ -139,7 +132,6 @@ export const correctionRepository: CorrectionRepository = {
       .filter((r) => normalizeMovementText(r.description) === normalizedText)
       .map((r) => r.id)
     if (ids.length === 0) return 0
-    // Solo cambia la categoría: nunca toca saldos (mismo contrato que setCategory).
     const res = await prisma.transaction.updateMany({
       where: { id: { in: ids } },
       data: { categoryId },

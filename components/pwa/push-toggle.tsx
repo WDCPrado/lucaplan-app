@@ -13,10 +13,6 @@ import {
 import { haptic } from "@/lib/haptics"
 import { Switch } from "@/components/ui/switch"
 
-/**
- * Fila con switch para el alta/baja de notificaciones en este dispositivo (Ajustes →
- * Notificaciones). El switch ya dice el estado: solo los errores llevan toast.
- */
 export function PushToggle({
   vapidPublicKey,
   className,
@@ -26,12 +22,9 @@ export function PushToggle({
   className?: string
   describedBy?: string
 }) {
-  // null = todavía consultando al service worker.
   const [enabled, setEnabled] = useState<boolean | null>(null)
   const [pending, setPending] = useState(false)
 
-  // useEffect justificado: lee el estado real de la suscripción en el navegador (sistema externo,
-  // sin equivalente en el servidor — cada dispositivo tiene la suya).
   useEffect(() => {
     isPushEnabled().then(setEnabled).catch(() => setEnabled(false))
   }, [])
@@ -65,7 +58,6 @@ export function PushToggle({
       <label htmlFor="settings-push" className="flex-1 text-body">
         Avisos en este dispositivo
       </label>
-      {/* Mientras pide permiso, la perilla ya está donde va (como iOS); si falla, vuelve. */}
       <Switch
         id="settings-push"
         checked={pending ? !enabled : !!enabled}

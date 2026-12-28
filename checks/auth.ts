@@ -1,5 +1,3 @@
-// Prueba la composición real y el cliente generado. El adaptador en memoria no
-// detecta tablas o campos faltantes tras actualizar los plugins de Better Auth.
 import assert from "node:assert/strict"
 import { createHash, randomBytes } from "node:crypto"
 
@@ -132,7 +130,6 @@ const rotated = await token({ grant_type: "refresh_token", refresh_token })
 console.log("Acceso y renovación MCP con PostgreSQL")
 const { prisma } =
   await import("../arch/v1/infrastructure/database/prisma/client.ts")
-// Better Auth 1.6 no persistía el recurso ni el ID del código de autorización.
 await prisma.oAuthRefreshToken.update({
   where: { token: createHash("sha256").update(rotated).digest("base64url") },
   data: { resources: [], authorizationCodeId: null },

@@ -26,8 +26,6 @@ type Appearance = {
 
 const AppearanceContext = React.createContext<Appearance | null>(null)
 
-// Fuera de AppearanceProvider (p. ej. las vistas de /design) alterna el tema solo en local, sin
-// guardar.
 export function useAppearance(): Appearance {
   const ctx = React.useContext(AppearanceContext)
   const { resolvedTheme, setTheme } = useTheme()
@@ -41,16 +39,12 @@ export function useAppearance(): Appearance {
   )
 }
 
-// Preferencias de apariencia del usuario dentro de app/(app). `initial` viene de la base (layout);
-// cada cambio se aplica al instante y se guarda con PATCH; si falla, vuelve a lo último guardado
-// (la lógica de qué revertir vive en lib/appearance.ts: beginSave/endSave).
 export function AppearanceProvider({
   initial,
   stored,
   children,
 }: {
   initial: UserSettings
-  // Si el usuario guardó algo alguna vez: sin eso se migra lo que el dispositivo tenía.
   stored: boolean
   children: React.ReactNode
 }) {
@@ -79,7 +73,6 @@ export function AppearanceProvider({
           body: JSON.stringify(patch),
         })
         const body = await res.json().catch(() => null)
-        // Solo el 422 trae un mensaje para la persona (el de zod); el resto, el genérico.
         if (res.ok) confirmed = userSettingsSchema.parse(body)
         else if (res.status === 422) message = body?.error
       } catch {
@@ -98,13 +91,8 @@ export function AppearanceProvider({
     [apply, router]
   )
 
-  // Solo una vez por montaje: setTheme de next-themes cambia de identidad con cada tema, así que el
-  // efecto se volvería a disparar (y en StrictMode corre dos veces).
   const started = React.useRef(false)
 
-  // Al montar y antes de pintar: aplica lo de la base (si se llegó por navegación del cliente, el
-  // script del layout no corrió) y, una sola vez por dispositivo, sube lo que había en localStorage
-  // (ver legacyPatch).
   React.useLayoutEffect(() => {
     if (started.current) return
     started.current = true
@@ -130,7 +118,6 @@ export function AppearanceProvider({
 
   return (
     <AppearanceContext.Provider value={value}>
-      {/* La tecla D dentro de la app: guarda. La de ThemeProvider se apaga mientras esta vive. */}
       <ThemeHotkey onToggle={value.toggleTheme} />
       {children}
     </AppearanceContext.Provider>

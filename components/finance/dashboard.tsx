@@ -63,34 +63,26 @@ const resetDayFormat = new Intl.DateTimeFormat("es-CL", {
 
 export type CycleProps = {
   mode: PeriodMode
-  range: PeriodRange // del mes en pantalla
-  closing: { date: string; estimated: boolean; estimate?: string } // cierre del mes en pantalla
-  current: { year: number; month: number } // mes en curso según el modo
+  range: PeriodRange
+  closing: { date: string; estimated: boolean; estimate?: string }
+  current: { year: number; month: number }
 }
 
 type Props = {
   period: { year: number; month: number; mode: "calendar" | "card_cycle" }
-  // Modo del período y rango del mes en pantalla: calendario (1 → fin de mes) o ciclo de la tarjeta.
   cycle: CycleProps
   summary: LiquidityDTO
   accounts: AccountDTO[]
   budget: BudgetViewDTO
   transactions: TransactionDTO[]
-  // Abonos de ingreso del período (lo que llegó al banco): la sección Ingresos del plan.
-  // Déficit de gastos frente a ingresos del período ANTERIOR, descontado del total a repartir.
-  // Llega resuelta del servidor; el front no la recalcula. 0 = el mes pasado cerró en regla.
   previousMonthDebt: number
   outlookResult: string | null
   outlookReason: string | null
-  // Estado del onboarding (GET /api/onboarding, resuelto en el servidor): sin terminar ⇒ pantalla completa.
   pendingTransfers: number
   onboardingStatus: OnboardingStatus
-  // `?tx=<id>` de la notificación de movimiento, ya resuelto en el servidor (aunque sea de otro
-  // período): abre ese modal al entrar.
   openTx: TransactionDTO | null
 }
 
-// Solo acompaña los títulos que aparecen al bajar. Cifras y controles quedan quietos.
 function enterSection(heading: HTMLHeadingElement | null) {
   if (!heading || !window.IntersectionObserver || !heading.animate) return
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)")
@@ -151,14 +143,10 @@ export function Dashboard({
   onboardingStatus,
 }: Props) {
   const router = useRouter()
-  // Cuenta sin onboarding terminado: pantalla completa. El retorno de Microsoft (?outlook=setup)
-  // lo retoma en el paso del banco; con el onboarding ya terminado, ese retorno va al modal del banco.
   const [onboarding, setOnboarding] = useState(!onboardingStatus.completed)
   const [liquidityOpen, setLiquidityOpen] = useState(false)
   const [detail, setDetail] = useState<CategoryDTO | null>(null)
   const [detailTx, setDetailTx] = useState<TransactionDTO | null>(openTx)
-  // Tocar otra notificación con la app ya abierta navega a `?tx=<otro>` sin remontar: se ajusta el
-  // estado en render (patrón de React para props que cambian) en vez de un useEffect.
   const openTxId = openTx?.id ?? null
   const [linkedTxId, setLinkedTxId] = useState(openTxId)
   if (openTxId !== linkedTxId) {
@@ -167,16 +155,13 @@ export function Dashboard({
   }
   const [editCat, setEditCat] = useState<CategoryDTO | null | undefined>(
     undefined
-  ) // undefined=cerrado, null=crear
-  // Tipo fijo al crear categoría: el "+ Categoría" del header fija gasto; el plan, ingreso.
+  )
   const [newCatType, setNewCatType] = useState<"income" | "expense" | null>(
     null
   )
-  // Solo el id: la cuenta se deriva de `accounts` para que «Conciliada hasta» se refresque.
   const [infoAccountId, setInfoAccountId] = useState<string | null>(null)
   const infoAccount = accounts.find((a) => a.id === infoAccountId) ?? null
   const [budgetLimitOpen, setBudgetLimitOpen] = useState(false)
-  // Plan del mes (ingresos + presupuesto): decisiones ocasionales, fuera del flujo diario.
   const [planOpen, setPlanOpen] = useState(false)
   const [planIncome, setPlanIncome] = useState(false)
   const openPlan = (income: boolean) => {
@@ -184,21 +169,13 @@ export function Dashboard({
     setPlanOpen(true)
   }
 
-  // "Mes en curso" según el modo (en modo tarjeta, el 28/09 ya es octubre) y el calendario del
-  // usuario, no el de UTC (ver APP_TZ). Lo resuelve el servidor en `cycle.current`.
   const today = todayKey()
   const status = periodStatus(period, cycle.current)
   const isCurrentMonth = status === "current"
   const closed = status === "closed"
-  // Días que faltan del rango (hoy incluido): el divisor del ritmo diario por categoría. Se
-  // anuncia una sola vez en la cabecera del grupo — es un dato del mes, no de cada categoría.
   const daysLeft = isCurrentMonth ? daysLeftIn(cycle.range, today) : 0
-  // Un día por fecha del rango: en modo tarjeta cruza dos meses (23 sep – 22 oct).
   const days = daysOf(cycle.range)
   const lastDay = days[days.length - 1]
-  // Día que se lista: hoy en el mes en curso; en otro mes, el último con movimientos. Al cambiar
-  // de mes (o de rango) se vuelve al default ajustando el estado en render (mismo patrón que
-  // `openTxId`).
   const periodKey = `${cycle.range.start}_${cycle.range.end}`
   const todayInRange = isCurrentMonth && days.includes(today)
   const defaultDay = todayInRange
@@ -209,13 +186,11 @@ export function Dashboard({
     setDayState({ key: periodKey, day: defaultDay })
   const selectedDay = dayState.day
   const dayTransactions = transactions.filter((t) => dateOf(t) === selectedDay)
-  // Tocar el arco de un movimiento abre el detalle de SU categoría (no el movimiento).
   const openCategory = (id: string) => {
     const cat = budget.categories.find((c) => c.id === id)
     if (cat) setDetail(cat)
   }
   const dayIso = `${selectedDay}T00:00:00.000Z`
-  // Selector de día de los movimientos: dentro del período y, en el mes en curso, nunca después de hoy.
   const lastSelectable = todayInRange ? today : lastDay
   const dayIndex = days.indexOf(selectedDay)
   const selectDay = (day: string) => {
@@ -224,7 +199,6 @@ export function Dashboard({
   }
   const [calendarOpen, setCalendarOpen] = useState(false)
   const showToday = todayInRange && selectedDay !== today
-  // Curva del mes: hasta hoy en el mes en curso, todo el período en uno pasado, nada en uno futuro.
   const chartLastIndex = todayInRange
     ? days.indexOf(today)
     : days[0] > today
@@ -234,31 +208,20 @@ export function Dashboard({
   const markedDays = transactions.map((t) => civilDate(dateOf(t)))
   const prevDisabled = dayIndex <= 0
   const nextDisabled = dayIndex < 0 || selectedDay >= lastSelectable
-  // El presupuesto de gastos usa las categorías de gasto (tope/uso). Las de ingreso se muestran
-  // en su propio grupo con lo recibido en el mes (y su meta, si tienen límite).
   const expenseCategories = budget.categories.filter(
     (c) => c.type === "expense"
   )
-  // En el plan: con tope, o sin tope pero con gasto en el período (tope $0: todo es exceso). Las
-  // demás van aparte, en el grupo «Sin tope», que parte cerrado.
   const planCategories = overLimitFirst(
     expenseCategories.filter((c) => c.inPlan)
   )
-  // «Ver más» solo se aplica a los movimientos del día abierto.
   const [expandedDay, setExpandedDay] = useState<string | null>(null)
   const allMovements = expandedDay === selectedDay
   const outOfPlanCategories = expenseCategories.filter((c) => !c.inPlan)
   const renderExpenseCat = (c: CategoryDTO) => {
-    // Una sin tope pero en el plan tiene tope $0: la barra se llena con lo reservado o gastado.
     const capped = c.inPlan
-    // UNA cifra por fila. Pasarse del tope del mes manda sobre el ritmo. Con ritmo (mes en curso y con tope), lo libre del período (hoy / esta
-    // semana), que el backend deja estable; sin ritmo, lo que queda del mes. «X de Y» vive en el
-    // detalle que abre la fila. La cifra va en su columna y lo que significa, debajo a la derecha.
     const over = capped && c.available < 0
     const paceLeft = !over && c.pace && c.pace.budget > 0 ? c.pace.budget - c.pace.spent : null
-    // Con ritmo pero sin presupuesto del período, ya no queda nada que repartir.
     const noMargin = !over && !!c.pace && c.pace.budget <= 0
-    // La reserva de pagos pendientes solo afecta la proyección.
     const amounts = categoryAmounts(c, closed)
     const free = Math.max(0, amounts.free)
     const weekly = c.pace?.frequency === "weekly"
@@ -279,7 +242,6 @@ export function Dashboard({
       over
         ? "alert"
         : (paceLeft !== null && c.pace?.status === "alerta") ||
-            // Sin pasarse del tope, pero lo comprometido ya se come lo que queda: «quedan $0».
             (!closed && paceLeft === null && capped && c.free < 0)
           ? "warn"
           : "default"
@@ -335,8 +297,6 @@ export function Dashboard({
     )
   }
   const incomeCategories = budget.categories.filter((c) => c.type === "income")
-  // Al crear/editar/eliminar un ingreso la suma puede dejar de calzar con el presupuesto global:
-  // se ofrece actualizarlo (acción explícita, nunca automática — mismo criterio que antes).
   const activeIncomeTotal = budget.income
 
   const transactionEditor = (
@@ -347,7 +307,6 @@ export function Dashboard({
       onOpenChange={(o) => {
         if (o) return
         setDetailTx(null)
-        // Saca el `?tx=` de la barra: recargar o volver no debe reabrir el modal.
         if (openTxId)
           window.history.replaceState(null, "", window.location.pathname)
       }}
@@ -384,8 +343,6 @@ export function Dashboard({
   const categoryDetail = (
     <CategoryDetailSheet
       closed={closed}
-      // Derivada de las props frescas (no del snapshot en estado): si el modal de transacción
-      // guarda encima y refresca, el usado/disponible del detalle se actualiza solo.
       category={
         detail && (budget.categories.find((c) => c.id === detail.id) ?? detail)
       }
@@ -471,7 +428,6 @@ export function Dashboard({
               }
             >
               {expenseCategories.length === 0 ? (
-                // Vacío: un solo CTA (el "+ Nueva" de la cabecera se esconde mientras tanto).
                 <div className="flex flex-col items-start gap-3 py-2">
                   <p className="text-callout text-ink-2">
                     Define cuánto gastar en cada categoría.
@@ -527,7 +483,6 @@ export function Dashboard({
                 <button
                   type="button"
                   aria-label="Día anterior"
-                  // aria-disabled y no disabled: al llegar al extremo el foco se queda en la flecha.
                   aria-disabled={prevDisabled || undefined}
                   onClick={() => !prevDisabled && selectDay(days[dayIndex - 1])}
                   className={dayArrow}
@@ -545,7 +500,6 @@ export function Dashboard({
                       aria-describedby="day-picker-hint"
                       className="press group flex min-h-(--ctl) min-w-0 items-center gap-1 rounded-md px-2 text-left font-semibold whitespace-nowrap hover:bg-secondary"
                     >
-                      {/* Fecha corta en columnas angostas y completa para el lector de pantalla. */}
                       <span aria-live="polite" className="min-w-0 truncate">
                         <span className="@min-[30rem]/day:hidden">
                           {formatShortDateHeader(dayIso)}
@@ -579,7 +533,6 @@ export function Dashboard({
                       setCalendarOpen(false)
                       if (key !== selectedDay) selectDay(key)
                     }}
-                    // Un punto bajo los días con movimientos (ya están en la página).
                     modifiers={{ marked: markedDays }}
                     className="p-0"
                   />
@@ -615,7 +568,6 @@ export function Dashboard({
                       key={t.id}
                       tx={t}
                       onOpen={setDetailTx}
-                      // Tocar el cuadro del movimiento abre el detalle de SU categoría (no el movimiento).
                       onOpenCategory={openCategory}
                       className="-mx-3 w-[calc(100%+1.5rem)] rounded-none py-1"
                     />
@@ -667,9 +619,6 @@ export function Dashboard({
         </div>
       </div>
 
-      {/* Superficies (adaptativas: dialog en escritorio, sheet en móvil).
-          La búsqueda vive en el marco (AppFrame): es la misma
-          en toda la app. */}
       <LiquidityDetailModal
         open={liquidityOpen}
         onOpenChange={setLiquidityOpen}
@@ -772,7 +721,6 @@ function IncomeRow({
   )
 }
 
-// Pliega una lista larga: «Ver 5 más» / «Ver menos». Sin filas escondidas no se dibuja.
 function MoreButton({
   hidden,
   expanded,

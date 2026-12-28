@@ -6,12 +6,9 @@ export function dueJobs(now, previous) {
   if (Math.floor(now / 86_400_000) !== Math.floor(previous / 86_400_000)) {
     jobs.push("scripts/notify-due.ts")
   }
-  // Cada hora: la cuenta se borra el día y la hora que se le prometió a la persona.
   if (Math.floor(now / 3_600_000) !== Math.floor(previous / 3_600_000)) {
     jobs.push("scripts/delete-accounts.ts")
   }
-  // El tope que sigue al ingreso: las 12:00 UTC ya son el día siguiente en Chile, así que un
-  // período nuevo queda alineado esa misma mañana. Es idempotente.
   if (Math.floor(now / 43_200_000) !== Math.floor(previous / 43_200_000)) {
     jobs.push("scripts/follow-income.ts", "renew-outlook")
   }
@@ -51,7 +48,6 @@ export async function renewOutlook(
 function run(script) {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [script], { stdio: "inherit" })
-    // Un proveedor que no responde no debe bloquear todas las corridas siguientes.
     const timeout = globalThis.setTimeout(() => child.kill("SIGKILL"), 240_000)
     child.on("error", (error) =>
       console.error(`[cron] ${script}:`, error.message)

@@ -14,7 +14,7 @@ export function Segmented<T extends string>({
   value: T
   options: { value: T; label: string }[]
   onChange: (value: T) => void
-  label: string // nombre del grupo para lectores de pantalla
+  label: string
   disabled?: boolean
   className?: string
 }) {

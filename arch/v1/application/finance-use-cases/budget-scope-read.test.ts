@@ -227,7 +227,6 @@ function internetAnualConPendienteMensual() {
   const caso = planConRecurrente("calendar", 2099)
   caso.internet.startDate = new Date("2098-10-05")
   caso.registrar("pending", "2099-10-05")
-  // El pendiente conserva la clave 2099-10 aunque ahora se consulte 2099.
   caso.internet.periodicity = "yearly"
   return caso
 }
@@ -312,7 +311,6 @@ test("Cambiar el vencimiento no reserva de nuevo en octubre un pendiente registr
   assert.equal(octubre.budgetCLP.committed, 0)
   assert.equal(octubre.byCurrency.find(c => c.currency === "CLP")!.recurringExpenses.pending, 0)
   const noviembre = await planificar("2026-10-01", 11)
-  // El pendiente de octubre y la siguiente reserva del 5 de noviembre.
   assert.equal(noviembre.budgetCLP.committed, 40_000)
   assert.equal(noviembre.byCurrency.find(c => c.currency === "CLP")!.recurringExpenses.pending, 40_000)
 })
@@ -448,19 +446,15 @@ for (const mode of ["calendar", "card_cycle"] as const) {
 }
 
 for (const mode of ["calendar", "card_cycle"] as const) {
-  // WDC-171 (invierte WDC-165): el gastado es todo gasto real, con o sin categoría y con o sin tope.
   test(`${mode}: resumen y presupuesto suman todo gasto real, las barras solo el de categorías con ritmo activo`, async () => {
     const { read } = fixture(mode)
     const { view, summary, dailyTotal } = await read()
-    // 10.000 con tope + 20.000 sin tope + 30.000 sin categoría; ni pendientes, ni interno, ni reversado, ni duplicado.
     assert.equal(view.spent, 60000)
     assert.equal(summary.expense, 60000)
     assert.equal(dailyTotal, 30000, "10.000 con tope y 20.000 sin tope tienen ritmo")
-    // El comprometido también cuenta lo pendiente sin tope: 4.000 + 50.000.
     assert.equal(view.committed, 54000)
     assert.equal(view.globalLimit! - view.spent - view.committed, -14000)
     assert.equal(summary.income, 90000)
-    // La categoría sin tope también conserva su propio desglose.
     assert.equal(view.categories.find((c) => c.id === "sin-tope")!.used, 20000)
     assert.equal(
       view.categories.find((c) => c.id === "sin-tope")!.committed,
@@ -524,13 +518,12 @@ for (const mode of ["calendar", "card_cycle"] as const) {
     } as unknown as InstallmentPlanRepository
     const { view } = await f.read()
     assert.equal(view.spent, 60000)
-    assert.equal(view.committed, 68000) // pendientes 4.000 + 50.000 y cuotas 6.000 + 8.000
+    assert.equal(view.committed, 68000)
     assert.equal(
       view.categories.find((c) => c.id === "sin-tope")!.committed,
       58000
     )
     f.txs[0].amount = Money.of(100000, "CLP")
-    // Déficit de octubre: 100.000 + 20.000 + 30.000 gastados − 90.000 de ingreso.
     assert.equal(await getPreviousMonthDebt(f.deps, "u1", 2026, 11), 60000)
     plans[0].items[0].transactionId = "cuota-pagada"
     f.txs.push({ ...f.txs[0], id: "cuota-pagada", installmentItemId: "plan", amount: Money.of(6000, "CLP"), date: new Date("2026-10-15") })
@@ -566,7 +559,7 @@ for (const mode of ["calendar", "card_cycle"] as const) {
     assert.equal(view.spent, 170000)
     assert.equal(summary.expense, 170000)
     assert.equal(dailyTotal, 140000)
-    assert.equal(view.capsOverspend, 40000) // 20.000 sobre el tope + 20.000 de la sin tope (WDC-177)
+    assert.equal(view.capsOverspend, 40000)
     assert.equal(view.monthOverspend, 70000)
     assert.equal(await getPreviousMonthDebt(f.deps, "u1", 2026, 11), 80000)
   })
@@ -591,7 +584,7 @@ for (const mode of ["calendar", "card_cycle"] as const) {
     txs.push({ ...base, id: "tarjeta", accountId: "credit-card", amount: Money.of(7000, "CLP") })
     txs.push({ ...base, id: "corriente-septiembre", accountId: "checking", date: new Date("2026-09-25T00:00:00Z"), amount: Money.of(3000, "CLP") })
     const result = await read()
-    const expected = (mode === "calendar" ? 17000 : 20000) + 50000 // WDC-171: + sin tope y sin categoría
+    const expected = (mode === "calendar" ? 17000 : 20000) + 50000
     assert.equal(result.view.spent, expected)
     assert.equal(result.summary.expense, expected)
   })

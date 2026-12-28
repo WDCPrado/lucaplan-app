@@ -64,7 +64,6 @@ export default function UxAuditMock() {
   const [cat, setCat] = useState<Cat | null>(null)
   const [addOpen, setAddOpen] = useState(false)
 
-  // Recategorizar mueve el gasto de una categoría a otra: el presupuesto se actualiza en vivo.
   function categorize(movId: string, catId: string | null) {
     const target = movs.find((m) => m.id === movId)
     if (!target) return
@@ -91,7 +90,6 @@ export default function UxAuditMock() {
 
   return (
     <div className="min-h-dvh bg-background">
-      {/* Escritorio: sidebar fija. La navegación no se esconde detrás de un menú. */}
       <aside className="fixed inset-y-0 left-0 hidden w-60 flex-col border-r border-border/60 bg-card px-3 py-4 lg:flex">
         <div className="flex items-center gap-2 px-2 pb-6">
           <span className="grid size-8 place-items-center rounded-lg bg-primary font-heading font-bold text-primary-foreground">
@@ -133,7 +131,6 @@ export default function UxAuditMock() {
       </aside>
 
       <div className="lg:pl-60">
-        {/* Topbar: en escritorio las acciones viven aquí, no en botones flotantes que tapan datos. */}
         <header className="sticky top-0 z-20 flex min-h-16 items-center gap-3 border-b border-border/60 bg-background/85 px-4 backdrop-blur lg:px-8">
           <h1 className="font-heading truncate text-lg font-bold">
             {TITLES[view]}
@@ -251,7 +248,6 @@ export default function UxAuditMock() {
         </main>
       </div>
 
-      {/* Móvil: barra inferior fija. Los cinco destinos a un toque, sin abrir un menú. */}
       <nav className="fixed inset-x-0 bottom-0 z-30 flex border-t border-border/60 bg-background/95 pb-[max(0.25rem,env(safe-area-inset-bottom))] backdrop-blur lg:hidden">
         {NAV.map(({ key, label, Icon }) => (
           <button
@@ -269,7 +265,6 @@ export default function UxAuditMock() {
         ))}
       </nav>
 
-      {/* Móvil: un solo botón flotante, encima de la barra y sin tapar contenido de la derecha. */}
       <Button
         onClick={() => setAddOpen(true)}
         size="icon"

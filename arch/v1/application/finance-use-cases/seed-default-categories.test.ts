@@ -1,5 +1,3 @@
-// Siembra de categorías por defecto: set completo en cuenta nueva, idempotencia y atomicidad.
-// Corre con: node --test arch/v1/application/finance-use-cases/seed-default-categories.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import type {
@@ -12,8 +10,6 @@ import {
   seedDefaultCategories,
 } from "./seed-default-categories-use-case.ts"
 
-// Repo fake: solo lo que toca el use-case. `calls` cuenta las llamadas a createMany para verificar
-// que la siembra es UNA sentencia, no N inserts.
 function fakeRepo(existing: Category[] = [], failOnCreate = false) {
   const saved: CategoryInput[] = []
   let calls = 0

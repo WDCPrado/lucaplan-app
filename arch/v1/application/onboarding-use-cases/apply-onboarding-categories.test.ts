@@ -1,5 +1,3 @@
-// Guardar las categorías del onboarding (WDC-181): upsert por nombre y limpieza de lo no usado.
-// Corre con: node --test arch/v1/application/onboarding-use-cases/apply-onboarding-categories.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { ZodError } from "zod"
@@ -26,7 +24,6 @@ const cat = (id: string, userId: string, name: string, over: Partial<Category> =
   ...over,
 })
 
-// Repo en memoria con el mismo contrato que el de Prisma: upsert con id actualiza, sin id crea.
 function store(initial: Category[]) {
   const rows = initial.map((c) => ({ ...c }))
   let seq = 0
@@ -82,9 +79,9 @@ test("guardar: actualiza por nombre (sin importar mayúsculas), crea las nuevas,
   const { repo, rows } = store([
     cat("c1", "u1", "Sueldo", { type: "income" }),
     cat("c2", "u1", "Supermercado"),
-    cat("c3", "u1", "Gimnasio"), // no viene, pero tiene movimientos/presupuesto/recurrente → se conserva
-    cat("c4", "u1", "Viajes"), // no viene y no se usa → se elimina
-    cat("c9", "u2", "Viajes"), // de otra persona
+    cat("c3", "u1", "Gimnasio"),
+    cat("c4", "u1", "Viajes"),
+    cat("c9", "u2", "Viajes"),
   ])
   await applyOnboardingCategories(
     { categories: repo, usage: usage(["c3"]) },
@@ -99,7 +96,6 @@ test("guardar: actualiza por nombre (sin importar mayúsculas), crea las nuevas,
   )
   const mine = rows.filter((c) => c.userId === "u1")
   const byId = Object.fromEntries(mine.map((c) => [c.id, c]))
-  // Mismo id: los movimientos siguen apuntando a la categoría editada.
   assert.equal(byId.c2.description, "Líder y ferias")
   assert.equal(byId.c2.icon, "ShoppingCart")
   assert.equal(byId.c1.icon, "Wallet")
@@ -119,7 +115,7 @@ test("guardar rechaza (400) nombres repetidos sin importar mayúsculas ni espaci
     [item("Supermercado"), item(" supermercado")],
     [item("Mascotas", { icon: "Unicorn" })],
     [item("Mascotas", { icon: "🐶" })],
-    [item("Mascotas", { color: "#123456" })], // hex válido pero fuera de la paleta
+    [item("Mascotas", { color: "#123456" })],
     [],
   ]) {
     const { repo, writes } = store([cat("c1", "u1", "Viajes")])
@@ -130,7 +126,6 @@ test("guardar rechaza (400) nombres repetidos sin importar mayúsculas ni espaci
     )
     assert.deepEqual(writes, [], JSON.stringify(categories))
   }
-  // Borde: 30 categorías pasan, 31 no.
   const many = (n: number) => Array.from({ length: n }, (_, i) => item(`Categoría ${i + 1}`))
   const ok = store([])
   await applyOnboardingCategories({ categories: ok.repo, usage: usage([]) }, "u1", { categories: many(30) })

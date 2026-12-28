@@ -8,8 +8,6 @@ import { ApiError } from "../onboarding/http"
 
 export { ApiError }
 
-// Llamadas de Ajustes → Integraciones contra el contrato (lib/integration-settings-schemas.ts). Un
-// error lanza con el mensaje de la API ({ error }) y su status; la respuesta pasa por su esquema.
 async function call(url: string, init?: RequestInit) {
   const res = await fetch(url, { cache: "no-store", ...init })
   if (!res.ok)
@@ -27,7 +25,6 @@ export function getIntegrations(): Promise<IntegrationsStatus> {
   return call("/api/integrations")
 }
 
-// `url`: Ajustes usa la de siempre; la instalación inicial, /api/setup/integrations (mismas reglas).
 export function updateIntegrations(
   values: UpdateIntegrationsInput["values"],
   url = "/api/integrations"

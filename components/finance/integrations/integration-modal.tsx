@@ -50,7 +50,6 @@ export const KEY_LABEL: Record<IntegrationKey, string> = {
   RESEND_FROM: "Remitente",
 }
 
-// Quién guarda: Ajustes usa PUT /api/integrations; la instalación, PUT /api/setup/integrations.
 export type SaveIntegrations = (
   values: UpdateIntegrationsInput["values"]
 ) => Promise<IntegrationsStatus>
@@ -59,7 +58,6 @@ type Entry = IntegrationsStatus["entries"][number]
 
 const GROUP_NAME = { openai: "OpenAI", outlook: "Outlook", gmail: "Gmail", resend: "Resend" }
 
-// Lo que ayuda a pegar el valor correcto; los secretos nunca muestran el actual.
 const PLACEHOLDER: Partial<Record<IntegrationKey, string>> = {
   OPENAI_MODEL: "gpt-4o-mini",
   OUTLOOK_CLIENT_ID: "00000000-0000-0000-0000-000000000000",
@@ -98,7 +96,6 @@ export function IntegrationModal({
           : ""
       }
     >
-      {/* La key remonta el formulario por cada clave: parte limpio, sin el valor de otra. */}
       {entry?.key === "RESEND_FROM" ? (
         <SenderForm
           entry={entry}
@@ -139,7 +136,6 @@ function IntegrationForm({
   const [removing, setRemoving] = useState(false)
   const form = useForm({
     resolver: zodResolver(z.object({ value: valueFor(entry.key) })),
-    // Un secreto nunca se precarga: el campo parte vacío. Lo que no es secreto sí se ve.
     defaultValues: { value: secret ? "" : (entry.display ?? "") },
   })
   const { errors, isSubmitting, isDirty } = form.formState
@@ -158,7 +154,6 @@ function IntegrationForm({
         error instanceof Error
           ? error.message
           : "No se pudo guardar. Vuelve a intentarlo."
-      // 422 es del valor: va al campo. 409 (viene del entorno), 403 y el resto, arriba.
       if (error instanceof ApiError && error.status === 422)
         form.setError("value", { message })
       else form.setError("root", { message })
@@ -207,8 +202,6 @@ function IntegrationForm({
                 id={fieldId}
                 {...form.register(
                   "value",
-                  // Una clave no lleva espacios: el que se cuela al pegar (o un salto) se descarta.
-                  // El remitente sí («Luca Plan <codigos@…>»).
                   KEYS_WITH_SPACES.includes(entry.key)
                     ? undefined
                     : sanitized((v) => v.replace(/\s/g, ""))
@@ -245,7 +238,6 @@ function IntegrationForm({
             </div>
           </FinanceField>
 
-          {/* Quitar solo existe para lo guardado en Ajustes; se confirma aquí mismo, sin confirm(). */}
           {entry.source === "app" && (
             <RemoveControl
               formId={formId}
@@ -271,9 +263,6 @@ function IntegrationForm({
   )
 }
 
-// Saneo en vivo que también llega al formulario: RHF lee el valor ANTES de llamar al onChange de
-// `register`, así que cambiar solo `e.target.value` deja guardado lo que se tecleó. `setValueAs`
-// pasa el mismo saneo al valor que guarda.
 function sanitized(clean: (value: string) => string) {
   return {
     setValueAs: (value: unknown) => clean(String(value ?? "")),
@@ -283,10 +272,6 @@ function sanitized(clean: (value: string) => string) {
   }
 }
 
-// --- Remitente (RESEND_FROM) en dos pasos: Dominio → Nombre y dirección ----------------------------
-// Lo que viaja sigue siendo un solo string («Lucaplan <notificaciones@lucaplan.cl>») por el mismo
-// PUT; la API lo vuelve a validar con `valueFor("RESEND_FROM")`. Estas reglas son solo de la UI que
-// lo arma.
 
 function SenderForm({
   entry,
@@ -307,7 +292,6 @@ function SenderForm({
     local: "integration-RESEND_FROM-local",
   }
   const saved = parseSender(entry.display)
-  // dir: de qué lado entra el paso (1 avanza, -1 vuelve); 0 al abrir, sin animación.
   const [step, setStep] = useState<{ n: 1 | 2; dir: -1 | 0 | 1 }>({ n: 1, dir: 0 })
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [removing, setRemoving] = useState(false)
@@ -319,11 +303,7 @@ function SenderForm({
   const busy = isSubmitting || removing
   const values = useWatch({ control: form.control })
   const preview = buildSender({ domain: "", name: "", local: "", ...values })
-  // Se compara con lo guardado ya armado en forma canónica: «"Luca Plan" <a@b.cl>» y
-  // «Luca Plan <a@b.cl>» son lo mismo.
   const unchanged = preview === (saved ? buildSender(saved) : (entry.display ?? ""))
-  // Se anuncia al cambiar de paso, y el foco va al contenedor del paso (el botón que lo cambió
-  // puede quedar deshabilitado o desaparecer).
   const stepRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (step.dir !== 0) stepRef.current?.focus({ preventScroll: true })
@@ -331,9 +311,6 @@ function SenderForm({
 
   async function next() {
     if (!(await form.trigger("domain"))) return
-    // El nombre se propone desde el dominio mientras la persona no lo haya escrito a mano, y solo si
-    // el dominio cambió o no había nada guardado: con el guardado se queda su nombre, aunque esté
-    // vacío.
     if (!dirtyFields.name && (dirtyFields.domain || !saved))
       form.setValue("name", nameFromDomain(form.getValues("domain")))
     setStep({ n: 2, dir: 1 })
@@ -364,7 +341,6 @@ function SenderForm({
     setRemoving(false)
   }
 
-  // Cada input lleva su error o su ayuda en aria-describedby, con el id del campo.
   const described = (field: keyof Sender, hint?: boolean) =>
     errors[field] ? `${ids[field]}-error` : hint ? `${ids[field]}-hint` : undefined
   const noAuto = {
@@ -437,7 +413,6 @@ function SenderForm({
             </p>
           )}
 
-          {/* Lo guardado que no se pudo descomponer: se muestra para saber qué se reemplaza. */}
           {!saved && entry.display && (
             <p className="text-caption text-muted-foreground">
               Ahora:{" "}
@@ -447,8 +422,6 @@ function SenderForm({
             </p>
           )}
 
-          {/* El paso entra desde el lado hacia el que se avanza; con «reducir movimiento», quieto
-              (las clases month-in-* ya lo respetan en globals.css). */}
           <div className="-mx-(--pad-sheet) -my-1 overflow-hidden px-(--pad-sheet) py-1">
             <div
               key={step.n}

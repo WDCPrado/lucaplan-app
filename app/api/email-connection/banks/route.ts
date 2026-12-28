@@ -1,6 +1,3 @@
-// Agregar un banco a un correo YA autorizado: no pasa por OAuth (el buzón conserva su
-// autorización). Rechaza repetir el mismo banco en ese correo y exige etiqueta si ese banco ya
-// viene de otro correo.
 import { withUser } from "@/arch/v1/presentation/finance/finance-http"
 import { addBankLink } from "@/arch/v1/application/finance-use-cases/email-connection-use-cases"
 import { makeEmailConnectionDeps } from "@/arch/v1/infrastructure/database/prisma/email-connection.infrastructure"

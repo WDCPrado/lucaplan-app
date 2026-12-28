@@ -1,4 +1,3 @@
-// El parámetro reason vuelve en la URL. Solo se muestran mensajes conocidos.
 export function emailCallbackError(reason: string | null | undefined): string {
   switch (reason) {
     case "denied":

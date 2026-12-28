@@ -1,9 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { getSessionCookie } from "better-auth/cookies"
 
-// Gating de auth server-side (Next 16: convención `proxy`, antes `middleware`).
-// Chequeo optimista de cookie en el edge; la validación real de sesión la hace cada
-// server component / use-case. Rutas públicas: /login y el aterrizaje del reset.
 const PUBLIC_ROUTES = [
   "/",
   "/login",
@@ -15,8 +12,6 @@ const PUBLIC_ROUTES = [
   "/terminos",
 ]
 
-// Sin sesión, las rutas protegidas vuelven a la portada en vez de /login.
-// El permiso de registro se comprueba en el plugin de acceso por correo.
 const LANDING_ONLY = process.env.NEXT_PUBLIC_LANDING_ONLY === "true"
 
 export function proxy(request: NextRequest) {
@@ -26,9 +21,6 @@ export function proxy(request: NextRequest) {
     isPublicAsset ||
     PUBLIC_ROUTES.some((p) => pathname === p || pathname.startsWith(`${p}/`))
 
-  // Con sesión viva la landing no aporta nada: a la app. Optimista por cookie, igual que el
-  // gating de abajo; si la cookie sobrevivió a la sesión, /dashboard valida la sesión real y
-  // manda a /login, que es pública — no cierra ciclo.
   if (pathname === "/" && getSessionCookie(request)) {
     return NextResponse.redirect(new URL("/dashboard", request.url))
   }
@@ -36,10 +28,6 @@ export function proxy(request: NextRequest) {
   if (LANDING_ONLY && !isPublic && !getSessionCookie(request)) {
     return NextResponse.redirect(new URL("/", request.url))
   }
-  // Solo el caso optimista: sin cookie en ruta protegida → al login.
-  // NO redirigimos /login→/ por cookie: la cookie puede estar viva pero la sesión inválida,
-  // y eso se trenzaría con la validación real de la home → bucle (ERR_TOO_MANY_REDIRECTS).
-  // El redirect del usuario autenticado fuera de /login se hace server-side (sesión real).
   if (!isPublic && !getSessionCookie(request)) {
     return NextResponse.redirect(new URL("/login", request.url))
   }
@@ -47,6 +35,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Toda la app salvo: /api (incluye /api/auth), assets de Next y favicon.
   matcher: ["/((?!api|_next/static|_next/image|favicon.ico).*)"],
 }

@@ -1,8 +1,5 @@
 import type { MetadataRoute } from "next"
 
-// Web App Manifest (App Router lo sirve en /manifest.webmanifest). Identidad instalable de
-// Luca Plan: arranca en /dashboard en ventana propia (standalone). Los colores calzan con el
-// tema oscuro por defecto (fondo raíz) para que el splash/cold start no parpadee.
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",

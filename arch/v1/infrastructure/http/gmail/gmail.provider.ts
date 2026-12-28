@@ -24,7 +24,6 @@ async function authorize(mailboxId: string, cached?: Access, rejected?: Access):
 
   const refreshToken = decryptSecret(row.refreshTokenEnc, row.refreshTokenIv, EMAIL_PURPOSE)
   const tokens = await refreshTokens(refreshToken)
-  // La baja o reconexión también puede ocurrir durante el canje con Google.
   const where = { id: mailboxId, emailProvider: "gmail", ...row }
   let credential = row
   if (tokens.refreshToken && tokens.refreshToken !== refreshToken) {
@@ -42,8 +41,6 @@ function authenticatedRequest(mailboxId: string) {
   let cached: Access | undefined
   let pending: Promise<Access> | undefined
 
-  // Las lecturas paralelas comparten la consulta en curso. La siguiente
-  // página o lote vuelve a comprobar la credencial aunque el token siga vigente.
   function access(rejected?: Access) {
     pending ??= authorize(mailboxId, cached, rejected)
       .then((current) => {
@@ -91,7 +88,6 @@ export const gmailMailProvider: BankMailProvider = {
     return api(mailboxId).runDelta(deltaLink, senders)
   },
   async fetchMessage() {
-    // Gmail notifica cambios de historial, nunca ids individuales.
     return null
   },
   async ensureSubscription(mailboxId) {
@@ -108,7 +104,6 @@ export const gmailMailProvider: BankMailProvider = {
       select: { emailAddress: true, subscriptionId: true },
     })
     if (!mailbox?.subscriptionId) return
-    // users.stop suspende las notificaciones de la dirección para todo el proyecto.
     const shared = await prisma.emailMailbox.findFirst({
       where: {
         id: { not: mailboxId },

@@ -1,6 +1,3 @@
-// WDC-183 · Recurrente: «vino del banco» = origin email o statement (antes, externalId ≠ null). Un
-// alta de la cartola no trae externalId y tiene que poder vincularse como cobro de una recurrente.
-// Corre con: node --test arch/v1/application/finance-use-cases/wdc-183/recurrente-cartola.test.ts
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { Money } from "../../../domain/finance/money.ts"
@@ -51,7 +48,6 @@ test("el cargo del arriendo dado de alta desde la cartola (sin aviso de correo) 
     paymentCandidateRejection(cargo({ origin: "legacy" }), arriendo, "2026-11") ?? "",
     /banco/
   )
-  // El comprometido que crea la propia recurrente tampoco es un cobro del banco.
   assert.match(
     paymentCandidateRejection(cargo({ origin: "system" }), arriendo, "2026-11") ?? "",
     /banco/

@@ -1,4 +1,3 @@
-// Adapter Prisma del repositorio de suscripciones Web Push.
 import type {
   PushSubscription,
   PushSubscriptionRepository,
@@ -6,8 +5,6 @@ import type {
 import { prisma } from "./client.ts"
 
 export const pushSubscriptionRepository: PushSubscriptionRepository = {
-  // Upsert por endpoint: el navegador puede renovar las claves del mismo dispositivo, y un
-  // endpoint solo pertenece a un usuario (el último que lo registró en este navegador).
   async save(sub: PushSubscription): Promise<void> {
     const data = {
       userId: sub.userId,

@@ -7,11 +7,8 @@ import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
 import { ResponsivePopover } from "@/components/ui/responsive-modal"
 
-// Mes de referencia con 31 días (enero) para que el calendario ofrezca todos los días 1–31.
-// Lo recurrente guarda solo el número de día; el mes/año no importan.
 const DAY_PICKER_MONTH = new Date(2001, 0, 1)
 
-// Día del mes de recurrentes y cuotas.
 export function DayOfMonthPicker({
   value,
   onChange,

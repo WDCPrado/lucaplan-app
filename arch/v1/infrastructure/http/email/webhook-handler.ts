@@ -5,8 +5,6 @@ type WebhookDeps = {
   mailboxes: Pick<EmailMailboxRepository, "findBySubscriptionId">
   clientState: (mailboxId: string) => string
   process: (mailbox: EmailMailbox, ids: string[]) => Promise<void>
-  // Corre el trabajo después de responder. Graph corta a los pocos segundos: procesar antes de
-  // acusar recibo (importar, categorizar, avisar) lo hacía cortar y reintentar en vez de entregar.
   defer: (work: () => Promise<void>, mailboxId: string) => void
 }
 
@@ -22,7 +20,6 @@ export async function handleEmailWebhook(req: Request, deps: WebhookDeps): Promi
   if (Number(req.headers.get("content-length") ?? 0) > 1_000_000) return new Response(null, { status: 413 })
   const body = await req.json().catch(() => null)
   if (!Array.isArray(body?.value)) return new Response(null, { status: 400 })
-  // No acusar recibo de un lote truncado: sus mensajes restantes se perderían.
   if (body.value.length > 100) return new Response(null, { status: 413 })
   const grouped = new Map<string, { mailbox: EmailMailbox; ids: string[] }>()
   try {
@@ -38,9 +35,7 @@ export async function handleEmailWebhook(req: Request, deps: WebhookDeps): Promi
     return new Response(null, { status: 503 })
   }
   for (const { mailbox, ids } of grouped.values()) {
-    // Autorización revocada: el aviso ya está guardado; no volver a pedir tokens.
     if (mailbox.status === "reauth_required") continue
-    // Un fallo después del 202 deja el buzón en error y no avanza el delta: «Sincronizar» lo recupera.
     deps.defer(() => deps.process(mailbox, ids), mailbox.id)
   }
   return new Response(null, { status: 202 })

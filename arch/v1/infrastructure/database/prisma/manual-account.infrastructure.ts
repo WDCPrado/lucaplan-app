@@ -1,6 +1,3 @@
-// Adapter Prisma del ciclo de vida de una cuenta manual. La foto del estado se lee siempre con el
-// mismo `select`, dentro o fuera de la transacción, para que el hash de la previsualización y el de
-// la eliminación se calculen sobre exactamente los mismos datos.
 import { prisma } from "./client.ts"
 import { Prisma } from "./generated/client.ts"
 import type { AccountType } from "../../../domain/finance/finance.domain.ts"
@@ -44,7 +41,6 @@ async function loadSnapshot(
     },
   })
   if (!account) return null
-  // En secuencia: dentro de una transacción interactiva el cliente atiende una consulta a la vez.
   const otherAccountsInBank = await db.financialAccount.count({
     where: { bankId: account.bankId, id: { not: accountId } },
   })
@@ -137,8 +133,6 @@ export const manualAccountRepository: ManualAccountRepository = {
   },
   snapshot: (userId, accountId) => loadSnapshot(prisma, userId, accountId),
   async deleteChecked(userId, accountId, check) {
-    // Serializable: si otra escritura toca estas filas entre la lectura y el borrado, la BD aborta
-    // la transacción completa en vez de borrar sobre un estado que ya no es el confirmado.
     return prisma.$transaction(
       async (db) => {
         const impact = check(await loadSnapshot(db, userId, accountId))
@@ -147,8 +141,6 @@ export const manualAccountRepository: ManualAccountRepository = {
             where: { id: { in: impact.plansToReopen }, userId },
             data: { completedAt: null },
           })
-        // FK en cascada: movimientos, buckets, tarjetas, recurrentes y planes de la
-        // cuenta. Lo de otras cuentas que apuntaba aquí queda sin vínculo (SetNull).
         await db.financialAccount.delete({ where: { id: accountId } })
         if (impact.deletes.bank)
           await db.bank.delete({ where: { id: impact.account.bankId } })

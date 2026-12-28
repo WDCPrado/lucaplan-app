@@ -18,10 +18,6 @@ import { linkCreditToIncomeSource, listIncomeSources, type IncomeSourceDTO } fro
 
 const NONE = "none"
 
-/**
- * «Ingreso programado» de un abono (WDC-185): dice de qué programado es (el sueldo de octubre) o
- * ninguno. Solo en abonos de ingreso confirmados y no internos. Cambiar el valor guarda al tiro.
- */
 export function IncomeSourceLink({
   tx,
 }: {
@@ -35,27 +31,23 @@ export function IncomeSourceLink({
     !tx.isInternal &&
     tx.creditKind === "income" &&
     (tx.currency === "CLP" || tx.currency === "USD")
-  // `tx` es una foto que el refresh no actualiza: el vínculo vigente vive aquí.
   const [value, setValue] = useState(tx.incomeSourceId ?? null)
   const [sources, setSources] = useState<IncomeSourceDTO[] | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  // Efecto genuino: leer los programados al abrir el abono (no hay render del servidor aquí).
   useEffect(() => {
     if (!eligible) return
     const controller = new AbortController()
     listIncomeSources(null, controller.signal)
       .then(setSources)
       .catch(() => {
-        /* El modal sigue utilizable aunque falle la consulta. */
       })
     return () => controller.abort()
   }, [eligible])
 
   if (!eligible) return null
   const options = (sources ?? []).filter((s) => s.currency === tx.currency || s.id === value)
-  // Sin programados de esta moneda y sin vínculo, la sección no aporta nada.
   if (sources && options.length === 0 && !value) return null
 
   async function change(next: string) {

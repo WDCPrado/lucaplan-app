@@ -1,30 +1,19 @@
-// OAuth 2.0 de Microsoft (cuentas personales Outlook) con Authorization Code + PKCE. Permiso
-// delegado mínimo: Mail.Read (+ openid/email para conocer la dirección). Ningún token se expone al
-// cliente ni se registra en logs; el refresh token se persiste cifrado en la capa de datos. Todo
-// con `fetch` nativo, sin SDK.
-//
-// Lo específico de Microsoft termina en `outlookOAuth` (al final del archivo): es lo único que ven
-// las rutas, y su forma es la que el registry de proveedores espera de cualquier proveedor. El
-// estado firmado que viaja hasta el callback es común a todos y vive en `../email/oauth-state.ts`.
 import { createPkcePair } from "../email/pkce.ts"
 import { EmailReauthRequiredError } from "../../../domain/finance/email-connection.domain.ts"
 import { integrationDeps } from "../../database/prisma/integration-deps.ts"
 import { resolveIntegration } from "../../../application/integration-use-cases/resolve-integration-use-case.ts"
 
-// Scopes: lectura de correo + identidad mínima para conocer la dirección + offline (refresh token).
 const SCOPES =
   "openid profile email offline_access https://graph.microsoft.com/Mail.Read"
 
 export type OutlookConfig = {
   clientId: string
-  clientSecret: string | null // apps "Web" lo exigen; apps públicas SPA/native solo PKCE
-  tenant: string // "consumers" (personal) | "common"
+  clientSecret: string | null
+  tenant: string
   redirectUri: string
-  webhookUrl: string | null // URL HTTPS pública para Graph; null = sin webhook (solo manual/delta)
+  webhookUrl: string | null
 }
 
-// Configuración: la app de Entra sale del entorno o de Ajustes (resolveIntegration); las URLs, del
-// entorno. Lanza si falta lo esencial (client id).
 export async function outlookConfig(): Promise<OutlookConfig> {
   const env = integrationDeps.env
   const clientId = await resolveIntegration(integrationDeps, "OUTLOOK_CLIENT_ID")
@@ -47,7 +36,6 @@ export async function isOutlookConfigured(): Promise<boolean> {
   return (await resolveIntegration(integrationDeps, "OUTLOOK_CLIENT_ID")) !== null
 }
 
-// URL de autorización de Microsoft para redirigir al usuario.
 export function buildAuthorizeUrl(
   cfg: OutlookConfig,
   state: string,
@@ -68,11 +56,10 @@ export function buildAuthorizeUrl(
   return url.toString()
 }
 
-// --- Token endpoint ---
 
 export type TokenSet = {
   accessToken: string
-  refreshToken: string | null // Microsoft puede rotarlo en cada refresh
+  refreshToken: string | null
   expiresAt: Date
   idToken: string | null
 }
@@ -100,7 +87,6 @@ async function tokenRequest(
     error_description?: string
   }
   if (!res.ok || !data.access_token) {
-    // Autorización revocada/expirada → reconexión (los datos se conservan). Sin tokens en el mensaje.
     if (data.error === "invalid_grant" || data.error === "interaction_required")
       throw new EmailReauthRequiredError()
     throw new Error(
@@ -139,8 +125,6 @@ export function refreshTokens(
   })
 }
 
-// Dirección de correo desde el id_token (viene directo del endpoint de tokens por TLS; no requiere
-// verificación de firma para este uso informativo).
 export function emailFromIdToken(idToken: string | null): string | null {
   if (!idToken) return null
   const parts = idToken.split(".")
@@ -158,29 +142,20 @@ export function emailFromIdToken(idToken: string | null): string | null {
   }
 }
 
-// --- Módulo OAuth del proveedor ---
 
-// Fachada de lo que las rutas necesitan de un proveedor de correo, sin nombrar a Microsoft. El
-// registry (`../email/provider-registry.ts`) la tipa; acá no se importa nada de él para no cerrar
-// un ciclo de imports.
 export const outlookOAuth = {
   isConfigured: isOutlookConfigured,
 
-  // Arranca el flujo: URL a la que mandar al usuario + el verifier PKCE que la ruta guarda en la
-  // cookie httpOnly hasta que vuelva el callback.
   async authorization(state: string) {
     const cfg = await outlookConfig()
     const { verifier, challenge } = createPkcePair()
     return {
       url: buildAuthorizeUrl(cfg, state, challenge),
       pkceVerifier: verifier,
-      // La cookie va `secure` solo si el redirect es HTTPS: en local (http) marcarla la descartaría.
       secureCookie: cfg.redirectUri.startsWith("https"),
     }
   },
 
-  // Canje del código por tokens. Devuelve lo único que el callback persiste: el refresh token y la
-  // dirección del buzón. El access token se queda acá; nunca sale de la infraestructura.
   async exchangeCode(code: string, pkceVerifier: string) {
     const tokens = await exchangeCodeForTokens(
       await outlookConfig(),

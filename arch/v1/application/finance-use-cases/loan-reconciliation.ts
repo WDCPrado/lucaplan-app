@@ -23,7 +23,6 @@ function positiveMoney(value: number, currency: CurrencyCode): Money {
   return Money.of(value, currency)
 }
 
-/** El documento corrige un cronograma completo, no registra pagos ni cambia sus fechas. */
 export function planLoanCorrections(
   state: ReconciliationState,
   inputs: LoanCorrectionInput[],

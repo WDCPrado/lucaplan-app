@@ -20,26 +20,17 @@ import type {
   CategoryDTO,
 } from "@/arch/v1/application/finance-use-cases/finance-read"
 
-/**
- * Valores con los que se abre el formulario al transformar una compra en cuotas. El plan nunca se
- * crea directo: el usuario revisa el cronograma antes, porque es él quien sabe en cuántas cuotas
- * compró y cuáles ya pagó.
- */
 export type InstallmentPreset = {
   description?: string
   accountId?: string
   categoryId?: string | null
   totalAmount?: number
   sourceTransactionId?: string
-  // Al registrar un crédito DESDE el movimiento de una de sus cuotas: el N° de cuota que informó
-  // el correo y su fecha de pago precargan el desfase y el calendario del cronograma.
   startIndex?: number
   dayOfMonth?: number
-  startMonth?: string // YYYY-MM del vencimiento de la cuota `startIndex`
+  startMonth?: string
 }
 
-// Reparto por defecto: el resto de la división queda en la última cuota, para que la suma sea
-// exactamente el total y no falte ni sobre un peso.
 function defaultAmounts(total: number, count: number): number[] {
   const base = Math.floor(total / count)
   return Array.from({ length: count }, (_, i) =>
@@ -52,7 +43,7 @@ function shortDate(d: Date): string {
     day: "numeric",
     month: "short",
     year: "numeric",
-    timeZone: "UTC", // `schedule` da días civiles (medianoche UTC): en local mostraría el día anterior
+    timeZone: "UTC",
   })
 }
 
@@ -78,8 +69,6 @@ export function InstallmentModal({
   const today = new Date()
   const civilToday = todayKey(today)
 
-  // `card` se dispara con el pago de UNA TARJETA: sobre otra cuenta el plan no se ejecutaría nunca.
-  // `loan` se carga a la cuenta que uno elija.
   const eligible =
     kind === "card"
       ? accounts.filter((a) => a.accountType === "credit_card")
@@ -99,9 +88,7 @@ export function InstallmentModal({
   const [total, setTotal] = useState(preset?.totalAmount ?? 0)
   const [count, setCount] = useState(kind === "loan" ? 48 : 12)
   const countPresets = kind === "loan" ? [12, 24, 36, 48, 60] : [3, 6, 12, 18, 24, 36, 48]
-  // Un solo control de cantidad: las fichas comunes y «Otro…», que abre el campo numérico.
   const [otherCount, setOtherCount] = useState(false)
-  // Un crédito se registra casi siempre a mitad de camino: el banco dice "vas en la 5 de 49".
   const [startIndex, setStartIndex] = useState(preset?.startIndex ?? 1)
   const [day, setDay] = useState(preset?.dayOfMonth ?? today.getDate())
   const [startMonth, setStartMonth] = useState(
@@ -111,9 +98,6 @@ export function InstallmentModal({
   const [unpaid, setUnpaid] = useState<Set<number>>(new Set())
   const [saving, setSaving] = useState(false)
 
-  // El plan que nace de un movimiento hereda SU categoría, fija: es la del gasto que lo origina.
-  // Cambiarla después recategoriza el plan completo desde cualquier cuota, así que aquí no se
-  // elige. Solo el alta suelta (desde la sección Cuotas de /recurring) muestra el selector.
   const lockedCategory = preset?.categoryId
     ? categories.find((c) => c.id === preset.categoryId)
     : undefined
@@ -121,17 +105,12 @@ export function InstallmentModal({
   const account = eligible.find((a) => a.id === accountId) ?? eligible[0]
   const startDate = startOfMonth(startMonth)
   const dates = schedule(startDate, day, count, startIndex, { kind, ...calendar })
-  // El total cubre solo las cuotas que este plan va a seguir; las anteriores ya se pagaron.
   const pendingCount = Math.max(1, count - startIndex + 1)
   const values = amounts ?? defaultAmounts(total, pendingCount)
   const sum = values.reduce((a, b) => a + b, 0)
-  // El cronograma de un crédito es estimación: el monto real lo fija el correo de cada cuota, así
-  // que exigir que cuadre rechazaría planes correctos.
   const mustMatchTotal = kind === "card"
   const sumOk = !mustMatchTotal || sum === total
 
-  // Cuotas cuyo vencimiento ya pasó: se ofrecen premarcadas como pagadas, y el usuario desmarca
-  // las que quedó debiendo. Las anteriores al desfase no entran: ya se dan por pagadas.
   const overdue = new Set(
     dates.flatMap((date, i) =>
       i + 1 >= startIndex && isInstallmentPayable(date, civilToday) ? [i + 1] : []
@@ -148,7 +127,6 @@ export function InstallmentModal({
     sumOk &&
     !saving
 
-  // `values` está indexado por cuota PENDIENTE, no por índice del banco.
   function setAmountAt(pos: number, value: number) {
     const next = [...values]
     next[pos] = value
@@ -157,7 +135,7 @@ export function InstallmentModal({
 
   function setCountAndReset(n: number) {
     setCount(n)
-    setAmounts(null) // el reparto se recalcula: mantener montos de otro N no tendría sentido
+    setAmounts(null)
     setUnpaid(new Set())
   }
 
@@ -228,7 +206,6 @@ export function InstallmentModal({
         </div>
       ) : (
         <div className="flex flex-col gap-6">
-          {/* 1 · Qué se debe ------------------------------------------------- */}
           <ModalSection plain title="Qué se debe">
             <Input
               placeholder={
@@ -283,7 +260,6 @@ export function InstallmentModal({
             )}
           </ModalSection>
 
-          {/* 2 · Cuánto y en cuántas ----------------------------------------- */}
           <ModalSection plain title="Cuánto y en cuántas">
             <div className="flex items-baseline gap-2">
               <span className="text-title text-ink-3">
@@ -328,7 +304,6 @@ export function InstallmentModal({
             </ChipRow>
             {(otherCount || !countPresets.includes(count)) && (
               <label className="flex items-center justify-between gap-3 text-callout">
-                {/* "Total del crédito" junto a un "48" se leía como monto. */}
                 <span className="text-muted-foreground">Cuotas en total</span>
                 <Input
                   inputMode="numeric"
@@ -342,10 +317,6 @@ export function InstallmentModal({
                 />
               </label>
             )}
-            {/* Un crédito rara vez se registra desde la cuota 1: el banco dice "vas en la 5 de 49",
-                y respetar esa numeración es lo que hace que sus correos caigan en la cuota correcta.
-                Al venir desde el movimiento de una cuota, la pregunta es cuál cuota ES ese pago:
-                viene precargada con el N° que informó el correo, y hay que confirmarla. */}
             {kind === "loan" && (
               <label className="flex items-center justify-between gap-3 text-callout">
                 <span className="text-muted-foreground">
@@ -369,10 +340,6 @@ export function InstallmentModal({
                 </span>
               </label>
             )}
-            {/* Contraste con el banco: "Plazo Pendiente" y el valor de la cuota son dos cifras que
-                el usuario tiene a la vista, y equivocarse en el desfase o en el total las descuadra.
-                Verlas derivadas aquí caza el error antes de crear el plan, no meses después cuando
-                un correo no engancha. */}
             {total > 0 && (
               <div className="sheet-group px-4 py-3 text-callout">
                 <p className="text-muted-foreground">
@@ -413,7 +380,6 @@ export function InstallmentModal({
             )}
           </ModalSection>
 
-          {/* 3 · Cuándo ------------------------------------------------------- */}
           <ModalSection plain title="Cuándo se paga">
             <label className="flex items-center justify-between gap-3 text-callout">
               <span className="text-muted-foreground">
@@ -421,8 +387,6 @@ export function InstallmentModal({
                   ? `Mes de la cuota ${startIndex}`
                   : "Primera cuota"}
               </span>
-              {/* El selector de mes de la app, no <input type="month">: el nativo salía en
-                  inglés ("October 2026") y con el icono del navegador. */}
               <MonthPicker
                 period={{
                   year: startDate.getUTCFullYear(),
@@ -443,7 +407,6 @@ export function InstallmentModal({
             </span>
           </ModalSection>
 
-          {/* 4 · Cronograma --------------------------------------------------- */}
           <ModalSection plain title="Cronograma">
             {overdue.size > 0 && (
               <p className="text-caption text-muted-foreground">
@@ -452,8 +415,6 @@ export function InstallmentModal({
               </p>
             )}
             <ul className="flex flex-col gap-1">
-              {/* Solo las cuotas que este plan va a seguir: las anteriores al desfase ya están
-                  pagadas y listarlas sería ruido. El número mostrado es el DEL BANCO. */}
               {dates.slice(startIndex - 1).map((date, pos) => {
                 const index = pos + startIndex
                 const isOverdue = overdue.has(index)
@@ -523,8 +484,6 @@ export function InstallmentModal({
   )
 }
 
-// Una compra en cuotas se factura el mes siguiente: proponer este mes haría que la primera cuota
-// pareciera ya vencida el mismo día de la compra.
 function nextMonth(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth() + 1, 1)
 }
@@ -535,7 +494,7 @@ function monthValue(d: Date): string {
 
 function startOfMonth(value: string): Date {
   const [y, m] = value.split("-").map(Number)
-  return new Date(Date.UTC(y, (m || 1) - 1, 1)) // día civil, como lo lee `schedule`
+  return new Date(Date.UTC(y, (m || 1) - 1, 1))
 }
 
 

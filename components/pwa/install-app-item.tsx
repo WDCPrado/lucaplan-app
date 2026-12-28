@@ -7,13 +7,10 @@ import { ResponsiveModal } from "@/components/ui/responsive-modal"
 import { haptic } from "@/lib/haptics"
 import { IconTile } from "@/components/finance/blocks"
 
-// Evento no tipado por TS DOM: prompt de instalación de Chromium.
 type BeforeInstallPromptEvent = Event & {
   prompt: () => Promise<void>
 }
 
-// ¿Corre ya como app instalada? External store sobre display-mode + appinstalled: en SSR e
-// hidratación responde true (item oculto) y tras montar refleja el estado real del navegador.
 let installedInSession = false
 function subscribeStandalone(onChange: () => void): () => void {
   const media = window.matchMedia("(display-mode: standalone)")
@@ -37,11 +34,6 @@ function getStandalone(): boolean {
   )
 }
 
-// "Instalar Luca Plan" en el menú de usuario. Progresivo según capacidad:
-// - Chromium: guarda el beforeinstallprompt y abre el prompt nativo desde el click.
-// - iOS/iPadOS (sin prompt programable): instrucciones de Compartir → Agregar a inicio.
-// - Ya instalada (standalone) o sin vía de instalación: no se muestra nada.
-// Con `rowClassName` se dibuja como fila de una lista agrupada (Ajustes en móvil) en vez de ítem de menú.
 export function InstallAppItem({
   rowClassName,
 }: { rowClassName?: string } = {}) {
@@ -54,18 +46,14 @@ export function InstallAppItem({
     getStandalone,
     () => true
   )
-  // iPadOS se reporta como Mac pero es táctil. No afecta la hidratación: con standalone=true
-  // (snapshot de servidor) el primer render es null en servidor y cliente por igual.
   const isIOS =
     typeof navigator !== "undefined" &&
     (/iPhone|iPad|iPod/.test(navigator.userAgent) ||
       (navigator.userAgent.includes("Mac") && navigator.maxTouchPoints > 1))
 
-  // useEffect justificado: beforeinstallprompt es un evento externo del navegador; el estado se
-  // setea solo desde su handler (asíncrono), nunca síncrono en el cuerpo del efecto.
   useEffect(() => {
     const onPrompt = (e: Event) => {
-      e.preventDefault() // el prompt se abre desde la acción del usuario, no solo
+      e.preventDefault()
       setDeferred(e as BeforeInstallPromptEvent)
     }
     window.addEventListener("beforeinstallprompt", onPrompt)
@@ -94,8 +82,6 @@ export function InstallAppItem({
               void deferred.prompt()
               return
             }
-            // El modal vive dentro del item: cerrar el menú lo desmontaría (mismo patrón que el
-            // toggle de tema de este menú).
             e.preventDefault()
             setIosHelp(true)
           }}

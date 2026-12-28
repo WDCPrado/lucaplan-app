@@ -15,7 +15,6 @@ export type MovementContextInput = {
   clpPerUsd: number | null
 }
 
-/** Describes the recorded ledger, never claims that an email proves final bank settlement. */
 export function movementFinancialContext(input: MovementContextInput) {
   const confirmed = input.status === "confirmed"
   const card = input.accountType === "credit_card"

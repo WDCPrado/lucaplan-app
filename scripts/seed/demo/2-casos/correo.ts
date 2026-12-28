@@ -1,7 +1,3 @@
-// Correo de la cuenta demo: el banco conectado por correo con un buzón Outlook activo y otro con la
-// autorización caída («Reconectar este correo»). En el entorno de PR no se puede conectar de verdad
-// (Entra exige registrar la redirect URI y cada PR estrena subdominio), así que se siembran. El
-// refresh token es basura CIFRADA a propósito: sincronizar o reconectar desde acá falla.
 import { encryptSecret, EMAIL_PURPOSE } from "../../../../arch/v1/infrastructure/crypto/secret-crypto.ts"
 import { destinationFields } from "../../../../arch/v1/infrastructure/database/prisma/transfer-identifiers.ts"
 import type { DemoContext } from "../1-base/cuenta-demo.ts"
@@ -19,12 +15,10 @@ export async function seed({ prisma, userId, checkingId }: DemoContext) {
     where: { id: bank.id },
     data: { provider: "bancochile", connectionMethod: "email", lastSyncedAt: new Date() },
   })
-  // El número de transferencia es distinto de la terminación de la tarjeta.
   await prisma.financialAccount.update({
     where: { id: checkingId, userId },
     data: { provider: "bancochile", externalId: "email:bancochile:acct:12345001" },
   })
-  // La tarjeta del mismo banco también es conectada: al desconectarlo se ocultan juntas.
   const card = await prisma.financialAccount.findFirstOrThrow({
     where: { userId, bankId: bank.id, accountType: "credit_card" },
   })

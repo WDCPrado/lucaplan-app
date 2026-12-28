@@ -83,9 +83,6 @@ const SOURCE_LABEL = {
   manual: "Anterior a la conciliación con cartola",
 } as const
 
-// Procedencia, relaciones y capacidades efectivas: lo que el chat necesita para decidir qué
-// herramienta usar sin probar y fallar. Editar y borrar usan las reglas de su caso de uso
-// (`editRejection`, `deleteRejection`); corregir moneda, la regla única de la conciliación.
 function movementView(
   row: MovementRow,
   context: ReturnType<typeof movementFinancialContext>,
@@ -200,7 +197,6 @@ function movementView(
   }
 }
 
-// Shared by list and detail: one configuration/limits read per response, one FX lookup per day.
 async function contextualViews(
   userId: string,
   rows: MovementRow[],
@@ -283,7 +279,6 @@ async function contextualViews(
   })
 }
 
-// Consulta acotada en la DB; nunca pagina después de traer todos los movimientos.
 export async function searchPluginTransactions(
   userId: string,
   input: PluginToolInput<"lucaplan_buscar_movimientos">
@@ -320,7 +315,6 @@ export async function searchPluginTransactions(
         })),
       ],
     })
-  // Estados explícitos mandan; sin ellos, el mismo criterio de elegibilidad que el buscador.
   if (input.status) and.push({ status: { in: input.status } })
   else if (input.settledOnly ?? true)
     and.push(

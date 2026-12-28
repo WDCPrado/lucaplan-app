@@ -17,26 +17,10 @@ import {
   UserRound,
   Repeat,
   Settings,
-  ChevronsUpDown,
   Search,
   List,
 } from "lucide-react"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
-import {
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarGroup,
-  SidebarHeader,
-  SidebarInset,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarProvider,
-  SidebarTrigger,
-  useSidebar,
-} from "@/components/ui/sidebar"
-import { TooltipProvider } from "@/components/ui/tooltip"
 import { ResponsivePopover, modalActionRow } from "@/components/ui/responsive-modal"
 
 import { cn } from "@/lib/utils"
@@ -45,16 +29,9 @@ import { claimPush, releasePush } from "@/lib/push"
 import { haptic } from "@/lib/haptics"
 import { authClient } from "@/lib/auth-client"
 import { InstallAppItem } from "@/components/pwa/install-app-item"
-import { TransactionSearch } from "./transaction-search"
-import { TransactionModal } from "./transaction-modal"
 import { MonthNav } from "./month-nav"
 import { ProfileSheet } from "./profile-sheet"
-import type {
-  AccountDTO,
-  AmountBoundsDTO,
-  CategoryDTO,
-  TransactionDTO,
-} from "@/arch/v1/application/finance-use-cases/finance-read"
+import { SEARCH_INPUT_ID } from "./transaction-filters"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -140,22 +117,40 @@ type User = {
   deletionDate?: string | null // ISO; hay una solicitud de borrado pendiente
 }
 
-// Marco de las pantallas con sesión (layout de app/(app)): sidebar, topbar, fila superior móvil,
-// barra inferior y búsqueda viven aquí una sola vez y no se desmontan entre rutas, así sus
-// transiciones siguen de una vista a otra. La búsqueda es global: la barra superior y los atajos "/" y Ctrl/⌘+K la abren desde cualquier vista.
+const SEARCH_HREF = "/movements?buscar=1"
+
+// porqué: iOS solo abre el teclado si el foco ocurre en el mismo toque; este campo lo sostiene hasta que llega Movimientos.
+function holdKeyboard() {
+  const bridge = document.createElement("input")
+  bridge.setAttribute("aria-hidden", "true")
+  bridge.style.cssText = "position:fixed;top:0;opacity:0;font-size:16px;pointer-events:none"
+  document.body.append(bridge)
+  bridge.focus({ preventScroll: true })
+  setTimeout(() => bridge.remove(), 3000)
+}
+
+function searchHere(replace: (href: string) => void) {
+  const input = document.getElementById(SEARCH_INPUT_ID)
+  if (!input) return false
+  input.focus()
+  const params = new URLSearchParams(window.location.search)
+  if (!params.has("buscar")) {
+    params.set("buscar", "1")
+    params.delete("page")
+    const href = `/movements?${params.toString()}`
+    window.history.replaceState(null, "", href)
+    if (params.has("q")) replace(href)
+  }
+  return true
+}
+
 export function AppFrame({
   user,
-  accounts,
-  categories,
-  amountBounds,
   currentPeriod,
   policyNotice = false,
   children,
 }: {
   user: User
-  accounts: AccountDTO[]
-  categories: CategoryDTO[]
-  amountBounds: AmountBoundsDTO
   // Período en curso según el modo; con él el marco llena la fila de las vistas sin selector de mes.
   currentPeriod: {
     year: number
@@ -166,9 +161,6 @@ export function AppFrame({
   children: React.ReactNode
 }) {
   const router = useRouter()
-  const [searchOpen, setSearchOpen] = React.useState(false)
-  // Movimiento elegido en la búsqueda: su editor se abre anidado dentro de ella.
-  const [searchTx, setSearchTx] = React.useState<TransactionDTO | null>(null)
   // Los huecos se guardan desde su ref callback (no desde un efecto): al tenerlos, las vistas
   // montan sus portales en el render siguiente.
   const [desktopSlot, setDesktopSlot] = React.useState<HTMLElement | null>(null)
@@ -177,8 +169,6 @@ export function AppFrame({
     () => ({ desktop: desktopSlot, mobile: mobileSlot }),
     [desktopSlot, mobileSlot]
   )
-  // Sin haptic propio: ResponsiveModal ya vibra al abrir.
-  const openSearch = React.useCallback(() => setSearchOpen(true), [])
   const [profileOpen, setProfileOpen] = React.useState(false)
   const openProfile = React.useCallback(() => setProfileOpen(true), [])
 
@@ -205,12 +195,12 @@ export function AppFrame({
       const key = e.key.toLowerCase()
       if (key === "/" || (key === "k" && (e.ctrlKey || e.metaKey))) {
         e.preventDefault()
-        setSearchOpen(true)
+        if (!searchHere(router.replace)) router.push(SEARCH_HREF)
       }
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [])
+  }, [router])
 
   return (
     <SlotsContext.Provider value={slots}>
@@ -219,7 +209,7 @@ export function AppFrame({
           user={user}
           onSignOut={signOut}
           onProfile={openProfile}
-          onSearch={openSearch}
+          search
           desktopSlotRef={setDesktopSlot}
           mobileSlotRef={setMobileSlot}
           idle={
@@ -235,24 +225,6 @@ export function AppFrame({
           <PrivacyNotice show={policyNotice} />
           {children}
         </Chrome>
-        <TransactionSearch
-          open={searchOpen}
-          detailOpen={searchTx !== null}
-          onOpenChange={setSearchOpen}
-          categories={categories}
-          accounts={accounts}
-          amountBounds={amountBounds}
-          onOpenTransaction={setSearchTx}
-        >
-          {searchOpen && (
-            <TransactionModal
-              tx={searchTx}
-              categories={categories}
-              accounts={accounts}
-              onOpenChange={(o) => !o && setSearchTx(null)}
-            />
-          )}
-        </TransactionSearch>
         <ProfileSheet
           open={profileOpen}
           onOpenChange={setProfileOpen}
@@ -388,7 +360,7 @@ function Chrome({
   onNavigate,
   onSignOut,
   onProfile,
-  onSearch,
+  search = false,
   title: titleProp,
   actions,
   desktopSlotRef,
@@ -398,97 +370,45 @@ function Chrome({
 }: Omit<AppShellProps, "actions"> & {
   actions?: React.ReactNode
   idle?: React.ReactNode // el MonthNav deshabilitado: ocupa el hueco cuando la vista no trae acciones
-  onSearch?: () => void
+  search?: boolean
   onProfile?: () => void
   desktopSlotRef?: (el: HTMLElement | null) => void
   mobileSlotRef?: (el: HTMLElement | null) => void
 }) {
-  const desktopBar = "h-16 shrink-0 border-b border-border"
   const pathname = usePathname()
   const title =
     titleProp ?? NAV.find((n) => n.key === navKeyOf(pathname))?.label
 
   return (
-    <TooltipProvider delayDuration={0}>
-      <SidebarProvider
-        style={{
-          "--sidebar-width": "clamp(12rem, 17vw, 15rem)",
-          "--sidebar-width-icon": "4rem",
-        } as React.CSSProperties}
+    <div data-slot="app-shell" className="flex min-h-dvh flex-col">
+      <div
+        style={{ viewTransitionName: "app-topbar" }}
+        className="cobalt desktop-top-bar sticky top-0 z-20 hidden bg-background text-foreground md:block"
       >
-        <Sidebar collapsible="icon">
-          <SidebarHeader className={cn(desktopBar, "justify-center px-6 group-data-[collapsible=icon]:px-2")}>
-            <Link
-              href="/dashboard"
-              aria-label="Luca Plan, Inicio"
-              className="flex min-h-11 items-center gap-2 text-screen-title font-semibold tracking-tight whitespace-nowrap text-foreground group-data-[collapsible=icon]:justify-center"
-            >
-              <LogoMark />
-              <span className="group-data-[collapsible=icon]:hidden">Luca Plan</span>
-            </Link>
-          </SidebarHeader>
-
-          <SidebarContent className="px-3 pt-6 group-data-[collapsible=icon]:overflow-y-auto group-data-[collapsible=icon]:px-2">
-            <SidebarGroup className="p-0">
-              <nav aria-label="Navegación principal">
-                <NavMenu active={active} onNavigate={onNavigate} />
-              </nav>
-            </SidebarGroup>
-          </SidebarContent>
-
-          <SidebarFooter className="border-t border-sidebar-border p-3 group-data-[collapsible=icon]:px-2">
-            {user && (
-              <UserMenu user={user} onSignOut={onSignOut} onProfile={onProfile} />
-            )}
-          </SidebarFooter>
-        </Sidebar>
-
-        <SidebarInset className="min-w-0 bg-background">
-          <div
-            style={{ viewTransitionName: "app-topbar" }}
-            className="desktop-top-bar sticky top-0 z-10 hidden shrink-0 bg-background md:block"
+        <header className="mx-auto flex h-16 w-full max-w-(--page-max) items-center gap-1 px-8 lg:gap-3">
+          <Link
+            href="/dashboard"
+            aria-label="Luca Plan, Inicio"
+            className="flex min-h-11 items-center gap-2 text-title font-semibold tracking-tight whitespace-nowrap lg:mr-6"
           >
-            <header className={cn(desktopBar, "flex items-center gap-3 px-[max(2rem,calc((100%-var(--page-max))/2+2rem))]")}>
-              <SidebarTrigger className="-ml-2 size-(--ctl) shrink-0 text-ink-2 hover:text-primary" />
-              {title && (
-                <h1 className="mr-3 text-title font-semibold tracking-tight max-lg:sr-only">{title}</h1>
-              )}
-              {/* Las acciones de la vista (el selector de mes) van junto al título; sin ellas, el mismo
-                  selector deshabilitado con el período en curso. La búsqueda global, al final. */}
-              <div
-                ref={desktopSlotRef}
-                className="peer flex min-w-0 items-center empty:hidden"
-              >
-                {actions}
-              </div>
-              {idle && (
-                <div className="hidden min-w-0 items-center peer-empty:flex">
-                  {idle}
-                </div>
-              )}
-              {/* Búsqueda global: abre el mismo modal que el botón de la barra móvil. */}
-              {onSearch && (
-                <button
-                  type="button"
-                  onClick={onSearch}
-                  aria-label="Buscar movimientos"
-                  title="Buscar (/ o Ctrl K)"
-                  className="ml-auto flex h-(--ctl) w-(--ctl) shrink-0 items-center justify-center gap-2 text-callout text-ink-2 hover:border-primary hover:text-primary xl:w-64 xl:justify-start xl:border-b xl:border-rule-strong"
-                >
-                  <Search className="size-4 shrink-0" />
-                  <span className="hidden flex-1 text-left xl:inline">
-                    Buscar movimientos
-                  </span>
-                  <kbd className="hidden font-mono text-caption text-ink-3 xl:inline">
-                    /
-                  </kbd>
-                </button>
-              )}
-            </header>
+            <LogoMark />
+            <span className="max-lg:sr-only">Luca Plan</span>
+          </Link>
+          <TopNav active={active} onNavigate={onNavigate} />
+          {title && <h1 className="sr-only">{title}</h1>}
+          <div ref={desktopSlotRef} className="peer ml-auto flex min-w-0 items-center empty:hidden">
+            {actions}
           </div>
+          {idle && (
+            <div className="ml-auto hidden min-w-0 items-center peer-empty:flex">{idle}</div>
+          )}
+          {search && <SearchLink />}
+          {user && <UserMenu user={user} onSignOut={onSignOut} onProfile={onProfile} />}
+        </header>
+      </div>
           <div
             style={{ viewTransitionName: "app-top-mobile" }}
-            className="top-bar pwa-safe-top sticky top-0 z-20 flex items-center gap-1 border-b border-border bg-background px-2 py-2 md:hidden"
+            className="cobalt top-bar pwa-safe-top sticky top-0 z-20 flex items-center gap-1 bg-background px-2 py-2 text-foreground md:hidden"
           >
             {user && (
               <UserMenu
@@ -513,34 +433,38 @@ function Chrome({
                 {actions}
               </div>
             </div>
-            {onSearch && (
-              <button
-                type="button"
-                onClick={onSearch}
-                aria-label="Buscar movimientos"
-                className="press grid size-11 shrink-0 place-items-center rounded-sm text-foreground hover:bg-secondary"
-              >
-                <Search aria-hidden className="size-5" />
-              </button>
-            )}
+            {search && <SearchLink />}
           </div>
-          <div className="min-w-0 flex-1 pb-[calc(6rem+var(--tab-bar-inset))] md:pb-0">
-            {children}
-          </div>
-        </SidebarInset>
+      <main className="min-w-0 flex-1 bg-background pb-[calc(6rem+var(--tab-bar-inset))] md:pb-0">
+        {children}
+      </main>
 
-        <BottomNav
-          active={active}
-          onNavigate={onNavigate}
-        />
-      </SidebarProvider>
-    </TooltipProvider>
+      <BottomNav active={active} onNavigate={onNavigate} />
+    </div>
   )
 }
 
-// Nav del sidebar: links a rutas reales. El item activo se deriva del pathname (el prop
-// `active` solo lo fuerza, para mocks). En móvil cierra el drawer al navegar.
-function NavMenu({
+function SearchLink() {
+  const pathname = usePathname()
+  const router = useRouter()
+  return (
+    <Link
+      href={SEARCH_HREF}
+      aria-label="Buscar movimientos"
+      title="Buscar (/ o Ctrl K)"
+      onClick={(event) => {
+        haptic("light")
+        if (pathname === "/movements" && searchHere(router.replace)) event.preventDefault()
+        else if (matchMedia("(pointer: coarse)").matches) holdKeyboard()
+      }}
+      className="press grid size-11 shrink-0 place-items-center rounded-sm hover:bg-secondary"
+    >
+      <Search aria-hidden className="size-5" />
+    </Link>
+  )
+}
+
+function TopNav({
   active,
   onNavigate,
 }: {
@@ -548,38 +472,26 @@ function NavMenu({
   onNavigate?: (key: NavKey) => void
 }) {
   const pathname = usePathname()
-  const { isMobile, setOpenMobile } = useSidebar()
   const activeKey = active ?? navKeyOf(pathname)
-
   return (
-    <SidebarMenu className="gap-1">
-      {NAV.map(({ key, label, Icon, href }) => (
-        <SidebarMenuItem key={key}>
-          <SidebarMenuButton
-            asChild
-            isActive={activeKey === key}
-            tooltip={label}
-            className="h-11 gap-3 rounded-sm text-body transition-colors data-active:bg-primary data-active:text-primary-foreground data-active:shadow-none data-active:focus-visible:outline-primary-foreground! group-data-[collapsible=icon]:size-11! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0! [&_svg]:size-5"
-          >
-            <Link
-              href={href}
-              aria-current={activeKey === key ? "page" : undefined}
-              prefetch
-              onClick={() => {
-                haptic("light")
-                onNavigate?.(key)
-                if (isMobile) setOpenMobile(false)
-                if (pathname === href)
-                  window.scrollTo({ top: 0 })
-              }}
-            >
-              <Icon />
-              <span className="group-data-[collapsible=icon]:sr-only">{label}</span>
-            </Link>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
+    <nav aria-label="Navegación principal" className="flex items-center lg:gap-1">
+      {NAV.map(({ key, label, href }) => (
+        <Link
+          key={key}
+          href={href}
+          prefetch
+          aria-current={activeKey === key ? "page" : undefined}
+          onClick={() => {
+            haptic("light")
+            onNavigate?.(key)
+            if (pathname === href) window.scrollTo({ top: 0 })
+          }}
+          className="press flex min-h-11 items-center rounded-md px-2.5 text-callout font-semibold whitespace-nowrap hover:bg-secondary aria-[current=page]:bg-secondary lg:px-3.5 lg:text-body"
+        >
+          {label}
+        </Link>
       ))}
-    </SidebarMenu>
+    </nav>
   )
 }
 
@@ -657,8 +569,6 @@ function BottomNav({
   )
 }
 
-// Menú de la cuenta: en el pie del sidebar de escritorio y, `compact`, en el avatar de la barra
-// superior móvil. Nace de su botón. El tema vive aquí (y en Ajustes), no en la barra.
 function UserMenu({
   user,
   onSignOut,
@@ -766,32 +676,21 @@ function UserMenu({
       if (!open) openPendingProfile()
     }}>
       <DropdownMenuTrigger asChild>
-        <SidebarMenuButton
-          size="lg"
+        <button
+          type="button"
           aria-label={"Cuenta de " + (user.name || user.email || "")}
-          className="min-h-14 rounded-sm px-2 group-data-[collapsible=icon]:size-11! group-data-[collapsible=icon]:min-h-0 group-data-[collapsible=icon]:justify-center data-[state=open]:bg-secondary [&_svg]:size-4"
+          className="press grid size-11 shrink-0 place-items-center rounded-sm"
         >
-          <Avatar className="size-9 shrink-0 rounded-sm after:hidden group-data-[collapsible=icon]:size-8">
+          <Avatar className="size-9 rounded-sm after:hidden">
             <AvatarFallback className="rounded-sm bg-secondary text-callout font-semibold text-foreground">
               {user.initial}
             </AvatarFallback>
           </Avatar>
-          <div className="grid min-w-0 flex-1 text-left group-data-[collapsible=icon]:hidden">
-            <span className="truncate text-callout font-semibold text-foreground">
-              {user.name || user.email}
-            </span>
-            {user.email && (
-              <span className="truncate text-caption text-ink-3">
-                {user.email}
-              </span>
-            )}
-          </div>
-          <ChevronsUpDown className="ml-auto text-ink-3 group-data-[collapsible=icon]:hidden" />
-        </SidebarMenuButton>
+        </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        side="top"
-        align="start"
+        side="bottom"
+        align="end"
         className="w-60"
       >
         <DropdownMenuLabel className="font-normal">

@@ -2,27 +2,33 @@
 
 ## Jerarquía
 
-En Inicio, el disponible o exceso contesta cuánto queda en el período. El gráfico de ritmo
-muestra cómo se llegó hasta ahí. El saldo de las cuentas sirve para consultar la caja actual.
-Mantén los tres conceptos separados aun cuando los montos coincidan.
+En Inicio, el disponible o exceso contesta cuánto queda en el período. El gráfico muestra
+qué día se gastó y cuánto se puede gastar en cada día que falta. El saldo de las cuentas sirve
+para consultar la caja actual. Mantén los tres conceptos separados aun cuando los montos coincidan.
 
-- En escritorio van el plan y la curva en la primera fila. Debajo quedan los movimientos,
-  las categorías y la billetera. En móvil, categorías, movimientos y finalmente cuentas.
-- La curva permanece visible. Sin una base positiva, se muestra el gasto con ritmo acumulado
-  y se omite la comparación. Recurrentes y cuotas liquidadas pueden explicar una diferencia
-  con el gasto total. Al cerrar, los pendientes siguen identificados como «Por conciliar».
+- El Inicio abre con la [franja cobalto](../../components/finance/month-hero.tsx): el disponible, los
+  totales del plan y una barra por día. Debajo van los movimientos del día elegido, las categorías
+  y la billetera, en ese orden en móvil y en columnas en escritorio.
+- En el gráfico, el azul claro es lo gastado, el blanco el día elegido y el verde lo que se puede
+  gastar por día, contando hoy. La línea punteada reparte la base del período en partes iguales.
+  Las [reglas](../../lib/month-bars.ts) dejan fuera los pagos que saldan recurrentes o cuotas, los gastos sin categoría y las categorías
+  con el ritmo apagado. La cifra lo aclara con «dentro del ritmo». Una
+  compra fuera de lo común se corta con una marca y su monto exacto aparece al elegir el día.
+- El día se elige con el mouse, el dedo o las flechas del teclado. Al pasar por un día anterior la
+  cifra dice cuánto se gastó en él dentro del ritmo.
 - En una lista, alinea los montos a la derecha y usa el espacio entre filas para agrupar.
   Conserva las acciones en su sección. Un aviso de categoría lleva a esa categoría.
-- «Por revisar» va bajo el plan y reúne el exceso del mes, los topes superados y el saldo neto
-  negativo, cada uno en su fila y sin sumarse. Sin pendientes no aparece.
+- «Por revisar» va bajo la franja y reúne el exceso del mes y los topes superados, cada uno en su fila y sin
+  sumarse. Sin pendientes no aparece. El saldo neto negativo se lee en Cuentas.
 - Categorías pone primero las que pasaron su tope y muestra todas las del plan: las que
   tienen tope y, si hay algún tope definido, las sin tope con gasto o compromiso. Las demás van en
   el grupo «Sin tope», con su cuenta, que parte cerrado al entrar. Solo los movimientos del día
   muestran cinco filas y «Ver más».
-- En Inicio el total de ingresos abre el desglose cuando hay diferencias. El reparto de los
-  topes se consulta y edita en Ajustar plan. El saldo neto está encima de la billetera y
-  abre el detalle de cuentas.
-- La tarjeta activa abre su detalle. Con más cuentas, se puede tocar la tarjeta posterior,
+- La franja muestra gastado, comprometido y tope. Los ingresos del período van en Cuentas, con lo que falta
+  por recibir, y abren Ajustar plan, donde está su desglose y el reparto de los topes. El saldo neto está
+  encima de la billetera y abre el detalle de cuentas.
+- La tarjeta activa abre sus gastos del período por categoría y por día. El saldo y el cupo se leen en
+  la propia tarjeta, sin repetirse debajo. Con más cuentas, se puede tocar la tarjeta posterior,
   usar las flechas o deslizar horizontalmente. El color se conserva entre posiciones.
   Con una cuenta se omite el paginador. Sin cuentas, se ofrece conectar un banco.
 
@@ -30,7 +36,8 @@ Mantén los tres conceptos separados aun cuando los montos coincidan.
 
 Movimientos, Recurrentes, Cuotas y Ajustes usan secciones abiertas. Los encabezados reúnen
 el título y la acción. En las listas, reserva el fondo para los controles y la interacción.
-Movimientos abre con lo gastado y lo recibido del período. Cada día lleva su total, salvo cuando
+Buscar lleva a Movimientos con el campo activo y revisa todos los meses. Al entrar por la
+navegación, Movimientos abre con lo gastado y lo recibido del período. Cada día lleva su total, salvo cuando
 continúa en otra página o hay filtros. Lo por cobrar encabeza la primera página sin filtros.
 Las filas quitan el prefijo «Pago:» del banco. El detalle conserva la glosa original.
 En Ajustar plan, cada categoría mantiene el monto a la derecha y sus acciones aparecen
@@ -50,6 +57,8 @@ cobalto a azul claro. La PWA acompaña el color del tema.
 | --- | --- |
 | Página, superficies y controles | `bg-background`, `bg-card`, `bg-secondary`, `bg-popover` |
 | Importe principal, contexto y leyenda | `text-foreground`, `text-ink-2`, `text-ink-3` |
+| Barras superiores y franja del Inicio | `cobalt`, que redefine los tokens en su interior |
+| Gráfico de días | `bg-remaining`, `bg-day-spent`, `border-pace` |
 | Acciones y foco | `text-primary`, `bg-primary`, `ring` |
 | Ingreso, reserva, advertencia y exceso | `success`, `committed`, `warning`, `destructive` |
 

@@ -1,12 +1,3 @@
-/**
- * Hacia dónde se mueve el contenido al navegar entre pantallas del marco (WDC-170):
- * - entre pestañas: según su orden (`tabs`, el de la navegación): «down» a una más abajo/a la
- *   derecha, «up» a una más arriba/a la izquierda;
- * - dentro de una sección, o hacia/desde una ruta fuera de las pestañas: «forward» al entrar (más
- *   profundo) y «back» al volver.
- * null = misma ruta (cambia solo la query, p. ej. el mes o `?tx=`): no hay desplazamiento.
- * Escritorio dibuja up/down en vertical; móvil, todo en horizontal (globals.css, `data-nav-dir`).
- */
 export type NavDirection = "up" | "down" | "forward" | "back"
 
 export function navDirection(

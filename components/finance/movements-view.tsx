@@ -18,6 +18,7 @@ import { MovementRow } from "./movement-row"
 import { TransactionModal } from "./transaction-modal"
 import {
   FilterControls,
+  SEARCH_INPUT_ID,
   SearchField,
   DIRS,
   activeFilterCount,
@@ -32,8 +33,6 @@ import type {
   TransactionDTO,
   TransactionPage,
 } from "@/arch/v1/application/finance-use-cases/finance-read"
-
-const SEARCH_INPUT_ID = "movements-q"
 
 // Pantalla Movimientos: la cartola del mes (o ciclo) paginada por el servidor. Arriba (o a la
 // derecha en escritorio ancho) lo gastado del período, el campo que filtra la lista y sus filtros;
@@ -51,7 +50,9 @@ export function MovementsView({
   categories,
   amountBounds,
   filters,
+  allMonths = false,
 }: {
+  allMonths?: boolean
   period: { year: number; month: number }
   current: { year: number; month: number }
   // Rango del ciclo en modo tarjeta: la etiqueta del selector dice «Ciclo …» como en el Inicio.
@@ -113,10 +114,11 @@ export function MovementsView({
     timer.current = setTimeout(
       () => {
         const params = filtersToParams(next, amountBounds)
-        const year = searchParams.get("year")
-        const month = searchParams.get("month")
-        if (year) params.set("year", year)
-        if (month) params.set("month", month)
+        const currentParams = new URLSearchParams(window.location.search)
+        for (const key of ["year", "month", "buscar"]) {
+          const kept = currentParams.get(key)
+          if (kept) params.set(key, kept)
+        }
         startLoading(() =>
           router.replace(`/movements?${params.toString()}`, { scroll: false })
         )
@@ -130,7 +132,7 @@ export function MovementsView({
     const params = new URLSearchParams(searchParams.toString())
     params.set("year", String(year))
     params.set("month", String(month))
-    for (const k of ["page", "from", "to"]) params.delete(k)
+    for (const k of ["page", "from", "to", "buscar"]) params.delete(k)
     setValues((v) => ({ ...v, range: undefined }))
     startLoading(() => router.push(`/movements?${params.toString()}`))
   }
@@ -162,7 +164,8 @@ export function MovementsView({
   const totalPages = Math.max(1, Math.ceil(result.total / result.pageSize))
   const first = (result.page - 1) * result.pageSize + 1
   const last = first + result.items.length - 1
-  const hasFilters = [...searchParams.keys()].some((k) => k !== "year" && k !== "month" && k !== "page")
+  const hasFilters = [...searchParams.keys()].some((k) => !["year", "month", "page", "buscar"].includes(k))
+  const searching = searchParams.has("buscar")
 
   // Total confirmado del día. No se muestra si sería parcial: con filtros, o en el primer y el último
   // día de una página, que pueden seguir en la vecina.
@@ -212,6 +215,8 @@ export function MovementsView({
                     value={values}
                     onChange={changeFilters}
                     inputId={SEARCH_INPUT_ID}
+                    autoFocus={searching}
+                    placeholder={searching && !filters.from && !filters.to ? "Buscar en todos los meses" : undefined}
                   />
                 </div>
                 <Button
@@ -244,7 +249,7 @@ export function MovementsView({
               />
               <p aria-live="polite" className="text-callout text-ink-2">
                 {totalLabel} {result.total === 1 ? "movimiento" : "movimientos"}
-                {hasFilters && " con tus filtros"}
+                {allMonths ? " en todos los meses" : hasFilters && " con tus filtros"}
               </p>
               <div className="hidden flex-col gap-4 xl:flex">
                 <FilterControls {...filterProps} hideDirection />

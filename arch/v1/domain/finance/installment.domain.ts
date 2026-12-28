@@ -83,12 +83,17 @@ export function assertConfirmedInstallmentPlan(plan: InstallmentPlan): void {
 
 // --- Estado de una cuota ---
 
-export type ItemStatus = "paid" | "outside_app" | "overdue" | "upcoming"
+export type ItemStatus = "paid" | "outside_app" | "billed" | "overdue" | "upcoming"
 
-export function itemStatus(item: InstallmentItem, today: Date): ItemStatus {
+export function itemStatus(
+  item: InstallmentItem,
+  today: Date,
+  plan: Pick<InstallmentPlan, "kind" | "projected">
+): ItemStatus {
   if (item.transactionId) return "paid"
   if (item.paidOutsideApp) return "outside_app"
-  return isAfterDay(today, item.dueDate) ? "overdue" : "upcoming"
+  if (plan.projected || !isAfterDay(today, item.dueDate)) return "upcoming"
+  return plan.kind === "card" ? "billed" : "overdue"
 }
 
 /** ¿La cuota ya quedó saldada, por movimiento o por haber ocurrido antes de la conexión? */

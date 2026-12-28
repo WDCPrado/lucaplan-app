@@ -9,6 +9,7 @@ import { ModalActions, ResponsiveModal } from "@/components/ui/responsive-modal"
 import { haptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
 import { formatCLP } from "@/lib/finance-format"
+import { isItemSettled } from "@/lib/plan-bars"
 import { CategoryIcon } from "./category-icons"
 import type { InstallmentPlanDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
 
@@ -20,6 +21,8 @@ function shortDate(iso: string): string {
     timeZone: "UTC", // @db.Date es medianoche UTC: en local (Chile) mostraría el día anterior
   })
 }
+
+const isPending = (item: InstallmentPlanDTO["items"][number]) => !isItemSettled(item)
 
 /**
  * Marca un movimiento existente como la cuota de un plan, desde el propio movimiento. Es el camino
@@ -62,7 +65,7 @@ export function AssignToInstallmentModal({
         if (!alive) return
         // Solo planes que tengan alguna cuota esperando: el resto no puede recibir nada.
         const open = data.filter((p) =>
-          !p.projected && p.items.some((i) => i.status === "overdue" || i.status === "upcoming")
+          !p.projected && p.items.some(isPending)
         )
         setPlans(open)
         if (open.length === 1) setPlanId(open[0].id)
@@ -192,9 +195,7 @@ export function AssignToInstallmentModal({
             </div>
             <ul className="tone-rows">
               {plan.items
-                .filter(
-                  (i) => i.status === "overdue" || i.status === "upcoming"
-                )
+                .filter(isPending)
                 .map((item) => (
                   <li key={item.id}>
                     <button
@@ -219,7 +220,7 @@ export function AssignToInstallmentModal({
                               : "text-muted-foreground"
                           )}
                         >
-                          {item.status === "overdue" ? "Vencida" : "Por venir"}
+                          {item.status === "overdue" ? "Vencida" : item.status === "billed" ? "Facturada, por conciliar" : "Por venir"}
                         </span>
                       </span>
                       {busy === item.id ? (

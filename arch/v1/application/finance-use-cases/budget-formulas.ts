@@ -13,7 +13,7 @@ import type {
 } from "../../domain/finance/finance.domain.ts"
 import type { PaceFrequency } from "../../domain/finance/pace.domain.ts"
 import { Money, type CurrencyCode } from "../../domain/finance/money.ts"
-import { daysOf, type PeriodRange } from "../../../shared/billing-cycle.ts"
+import { daysOf, inPeriod, type PeriodRange } from "../../../shared/billing-cycle.ts"
 import { expectedAt, incomeProgress, occurrencesIn, type IncomeSource } from "../../domain/finance/income-source.domain.ts"
 
 /**
@@ -22,8 +22,7 @@ import { expectedAt, incomeProgress, occurrencesIn, type IncomeSource } from "..
  * día anterior (Chile UTC-4).
  */
 export function inRange(date: Date, range: PeriodRange): boolean {
-  const day = date.toISOString().slice(0, 10)
-  return day >= range.start && day <= range.end
+  return inPeriod(date.toISOString(), range)
 }
 
 /**

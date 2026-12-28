@@ -685,7 +685,7 @@ export const pluginTools = {
   ),
   lucaplan_ver_plan_cuotas: read(
     "Ver plan de cuotas",
-    "Úsala para el detalle de un plan: cuotas con vencimiento, monto, estado (paid, outside_app, overdue, upcoming), movimiento que la pagó y saldo pendiente sobre lo registrado. projected=true separa projectedOutstanding (estimado) de outstanding (deuda real, cero).",
+    "Úsala para el detalle de un plan: cuotas con vencimiento, monto, estado (paid, outside_app, billed, overdue, upcoming; billed = cuota de tarjeta ya facturada y sin conciliar: no es atraso, la app no conoce el vencimiento ni el pago de la factura; overdue = préstamo impago después de su vencimiento), movimiento que la pagó y saldo pendiente sobre lo registrado. projected=true separa projectedOutstanding (estimado) de outstanding (deuda real, cero).",
     z.strictObject({ planId: ref("Plan de cuotas") })
   ),
   lucaplan_crear_plan_cuotas: write(
@@ -857,7 +857,7 @@ export const pluginTools = {
   // --- Planificación ---
   lucaplan_planificar_periodo: read(
     "Planificar período",
-    "Úsala para planificar un mes actual o futuro: posición de hoy por moneda (caja, sobregiro usado y disponible, deuda y cupo de tarjetas), ingresos del período (programados y abonos de ingreso), recurrentes esperadas vs pagadas, cuotas que vencen, movimientos confirmados con fecha futura y el presupuesto como tope. El ingreso del plan = por cada programado el mayor entre esperado y recibido, más abonos sueltos. Al cerrar solo cuenta lo recibido. incomeProgress muestra esperado, recibido y pendiente. En recurrentes compara expectedAmount y expectedCurrency con amount y currency del pago. La moneda de liquidación puede diferir. Solo lectura. En modo card_cycle devuelve creditCycleCoverage con los abonos de ingreso del ciclo anterior, que sirven para pagar su factura después del cierre. No atribuyas automáticamente al ciclo actual el sueldo recibido después del cierre anterior; evita duplicar ingresos entre facturaciones.",
+    "Úsala para planificar un mes actual o futuro: posición de hoy por moneda (caja, sobregiro usado y disponible, deuda y cupo de tarjetas), ingresos del período (programados y abonos de ingreso), recurrentes esperadas vs pagadas, cuotas que vencen (expected = valor de la cuota; done = lo pagado, que puede diferir; paidAmount por cuota; projected = sin compra confirmada), movimientos confirmados con fecha futura y el presupuesto como tope. El ingreso del plan = por cada programado el mayor entre esperado y recibido, más abonos sueltos. Al cerrar solo cuenta lo recibido. incomeProgress muestra esperado, recibido y pendiente. En recurrentes compara expectedAmount y expectedCurrency con amount y currency del pago. La moneda de liquidación puede diferir. Solo lectura. En modo card_cycle devuelve creditCycleCoverage con los abonos de ingreso del ciclo anterior, que sirven para pagar su factura después del cierre. No atribuyas automáticamente al ciclo actual el sueldo recibido después del cierre anterior; evita duplicar ingresos entre facturaciones.",
     z.strictObject(period)
   ),
 

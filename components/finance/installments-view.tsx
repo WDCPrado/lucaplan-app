@@ -3,9 +3,10 @@
 import { useState } from "react"
 import { Check, Plus } from "lucide-react"
 
-import { installmentsDue } from "@/lib/plan-bars"
+import { installmentsDue, isItemSettled } from "@/lib/plan-bars"
 import { cn } from "@/lib/utils"
-import { currentPeriod, formatCLP } from "@/lib/finance-format"
+import { formatAmounts, formatMoney } from "@/lib/finance-format"
+import type { CurrencyCode } from "@/arch/v1/domain/finance/money"
 import { CategoryIcon } from "./category-icons"
 import {
   Chevron,
@@ -24,6 +25,8 @@ import type {
   CategoryDTO,
   InstallmentPlanDTO,
 } from "@/arch/v1/application/finance-use-cases/finance-read"
+import type { PeriodCommitmentsDTO } from "@/arch/v1/application/finance-use-cases/plan-period-use-case"
+import { inPeriod, type PeriodRange } from "@/arch/shared/billing-cycle"
 
 function shortDate(iso: string): string {
   return new Date(iso).toLocaleDateString("es-CL", {
@@ -34,25 +37,13 @@ function shortDate(iso: string): string {
   })
 }
 
-function isThisMonth(iso: string): boolean {
-  const d = new Date(iso)
-  const t = currentPeriod()
-  return d.getUTCFullYear() === t.year && d.getUTCMonth() + 1 === t.month
-}
-
-// Cuota vigente del plan: la del próximo vencimiento. Es el monto que golpea el mes, que es lo
-// que se pregunta acá; el total del plan se paga en meses que ya no son este.
-function currentItem(p: InstallmentPlanDTO) {
+function currentItem(p: InstallmentPlanDTO, range: PeriodRange) {
+  const inRange = p.items.filter((i) => inPeriod(i.dueDate, range))
   return (
-    p.items.find((i) => i.dueDate === p.nextDueDate) ??
-    p.items.find((i) => i.status === "upcoming" || i.status === "overdue")
+    inRange.find((i) => !isItemSettled(i)) ??
+    inRange[0] ??
+    p.items.find((i) => !isItemSettled(i))
   )
-}
-
-// ¿La cuota que vence este mes ya está saldada (pagada o registrada antes de la conexión)?
-function thisMonthSettled(p: InstallmentPlanDTO): boolean {
-  const item = p.items.find((i) => isThisMonth(i.dueDate))
-  return !!item && (item.status === "paid" || item.status === "outside_app")
 }
 
 // Tarjeta "Cuotas" de la pantalla Recurrentes. El AppShell y la sesión son de la página que la
@@ -61,8 +52,12 @@ export function InstallmentsSection({
   plans,
   accounts,
   categories,
+  commitments,
+  periodName,
 }: {
   plans: InstallmentPlanDTO[]
+  commitments: PeriodCommitmentsDTO
+  periodName: string
   accounts: AccountDTO[]
   categories: CategoryDTO[]
 }) {
@@ -76,17 +71,6 @@ export function InstallmentsSection({
 
   const active = plans.filter((p) => p.completedAt === null)
   const done = plans.filter((p) => p.completedAt !== null)
-  // Lo que falta pagar en total: la pregunta que trae a alguien a esta sección.
-  const debt = active.filter(p => !p.projected).reduce((sum, p) => sum + p.outstanding, 0)
-  // Lo que cargan las cuotas ESTE mes: el dato que se compara contra el presupuesto.
-  const monthTotal = active.reduce(
-    (sum, p) =>
-      sum +
-      p.items
-        .filter((i) => isThisMonth(i.dueDate))
-        .reduce((s, i) => s + (i.paidAmount ?? i.amount), 0),
-    0
-  )
 
   return (
     // scroll-mt: los enlaces a /recurring#cuotas no quedan bajo el header fijo.
@@ -106,8 +90,8 @@ export function InstallmentsSection({
         plans.length > 0 && (
           <KeyLine
             className="mb-1 text-screen-title"
-            value={formatCLP(monthTotal)}
-            note="este mes"
+            value={formatAmounts(commitments.installments)}
+            note={periodName}
           />
         )
       }
@@ -116,18 +100,23 @@ export function InstallmentsSection({
         <EmptyState onCreate={() => setCreating(true)} />
       ) : (
         <div className="flex flex-col gap-4">
-          {/* Lo que falta pagar en total: deuda, no caja. */}
-          <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-callout">
-            <span className="text-ink-2">Deuda pendiente</span>
-            <span className="font-semibold whitespace-nowrap">
-              {formatCLP(debt)}
-            </span>
-          </p>
+          <div className="flex flex-col gap-1">
+            <SummaryLine label="Incluye proyectado, sin compra confirmada" amounts={commitments.projected} />
+            <SummaryLine label="Facturado antes, por conciliar" amounts={commitments.billedBefore} />
+            <SummaryLine label="Atrasado de períodos anteriores" amounts={commitments.overdueBefore} className="text-destructive" />
+            {/* Lo que falta pagar en total: deuda, no caja. */}
+            <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-callout">
+              <span className="text-ink-2">Deuda pendiente</span>
+              <span className="font-semibold whitespace-nowrap">
+                {formatAmounts(commitments.debt)}
+              </span>
+            </p>
+          </div>
 
           {active.length > 0 && (
             <ul className="flex flex-col gap-1">
               {active.map((p) => (
-                <PlanRow key={p.id} plan={p} onOpen={() => setDetailId(p.id)} />
+                <PlanRow key={p.id} plan={p} range={commitments.range} onOpen={() => setDetailId(p.id)} />
               ))}
             </ul>
           )}
@@ -147,6 +136,7 @@ export function InstallmentsSection({
                   <PlanRow
                     key={p.id}
                     plan={p}
+                    range={commitments.range}
                     onOpen={() => setDetailId(p.id)}
                   />
                 ))}
@@ -171,25 +161,49 @@ export function InstallmentsSection({
           open
           onOpenChange={(o) => !o && setDetailId(null)}
           plan={detail}
+          range={commitments.range}
         />
       )}
     </SectionCard>
   )
 }
 
+function SummaryLine({
+  label,
+  amounts,
+  className,
+}: {
+  label: string
+  amounts: PeriodCommitmentsDTO["installments"]
+  className?: string
+}) {
+  if (amounts.length === 0) return null
+  return (
+    <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-callout">
+      <span className="text-ink-2">{label}</span>
+      <span className={cn("font-semibold whitespace-nowrap", className)}>
+        {formatAmounts(amounts)}
+      </span>
+    </p>
+  )
+}
+
 function PlanRow({
   plan: p,
+  range,
   onOpen,
 }: {
   plan: InstallmentPlanDTO
+  range: PeriodRange
   onOpen: () => void
 }) {
   const completed = p.completedAt !== null
-  const item = currentItem(p)
-  const monthPaid = !completed && thisMonthSettled(p)
-  const overdue = completed
-    ? 0
-    : p.items.filter((i) => i.status === "overdue").length
+  const item = currentItem(p, range)
+  const periodPaid = !completed && !!item && isItemSettled(item)
+  const count = (status: "overdue" | "billed") =>
+    completed ? 0 : p.items.filter((i) => i.status === status).length
+  const overdue = count("overdue")
+  const billed = count("billed")
 
   // Nombre y avance (4/12 con su barra) a la izquierda; la cuota del mes y su estado a la derecha.
   return (
@@ -219,7 +233,7 @@ function PlanRow({
                 <InstallmentBar
                   className="max-w-44 flex-1"
                   paid={p.settledCount}
-                  due={installmentsDue(p, currentPeriod())}
+                  due={installmentsDue(p, range)}
                   total={p.installmentsCount}
                 />
               )}
@@ -228,8 +242,9 @@ function PlanRow({
         }
         value={
           <span className={cn(completed && "text-ink-3")}>
-            {formatCLP(
-              completed ? p.totalAmount : item ? item.amount : p.outstanding
+            {formatMoney(
+              completed ? p.totalAmount : item ? (item.paidAmount ?? item.amount) : p.outstanding,
+              p.currency as CurrencyCode
             )}
           </span>
         }
@@ -237,15 +252,17 @@ function PlanRow({
           !completed &&
           (p.projected ? "Sin compra confirmada" : overdue > 0 ? (
             <span className="font-semibold text-destructive">
-              {overdue === 1 ? "Atrasada" : `${overdue} atrasadas`}
+              {overdue > 1 ? `${overdue} atrasadas` : item?.status === "overdue" ? "Atrasada" : "1 atrasada"}
             </span>
-          ) : monthPaid ? (
+          ) : billed > 0 ? (
+            billed === 1 && item?.status === "billed" ? "Por conciliar" : `${billed} por conciliar`
+          ) : periodPaid ? (
             <span className="flex items-center gap-1 text-success">
               <Check aria-hidden className="size-3.5" />
               Pagada
             </span>
           ) : (
-            p.nextDueDate && `Vence ${shortDate(p.nextDueDate)}`
+            p.nextDueDate && `${p.kind === "card" ? "Se factura" : "Vence"} ${shortDate(p.nextDueDate)}`
           ))
         }
       />

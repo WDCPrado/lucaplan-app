@@ -67,6 +67,12 @@ Reglas de dominio — no son detalles de UI; romper una rompe los números:
   incluso sin categoría. Sin topes manda el margen. El disponible puede ser negativo.
 - La curva de ritmo global considera los gastos de categorías con ritmo activo y excluye los
   pagos de recurrentes y cuotas.
+- En Recurrentes, los totales usan el mismo [período en curso](../arch/v1/application/finance-use-cases/plan-period-use-case.ts)
+  que la cabecera y `planificar_periodo`. Una cuota pertenece al período de su vencimiento (en
+  tarjeta, su cierre) y, ya pagada, cuenta por lo pagado. Lo proyectado se identifica y no es deuda.
+- Una cuota de tarjeta que pasó su cierre sin conciliar está facturada, no atrasada: la app no
+  conoce el vencimiento ni el pago de la factura. Un préstamo sí se atrasa al pasar su vencimiento.
+  Lo pendiente de períodos anteriores se muestra aparte y no suma al período en curso.
 - Sobregiro y cupos de crédito son deuda, no caja disponible.
 - Los movimientos internos no consumen presupuesto.
 - Al calcular cuánto repartir se descuenta solo el [déficit del período anterior](../arch/v1/domain/finance/budget-period.domain.ts),

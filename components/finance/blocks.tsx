@@ -290,11 +290,6 @@ export function InlineNotice({
   )
 }
 
-/** Tono de barra según el estado que calcula el servidor (el mismo semáforo que `statusVar`). */
-export function statusTone(status: string): "default" | "warn" | "alert" {
-  return status === "bueno" ? "default" : status === "moderado" ? "warn" : "alert"
-}
-
 export function ProgressBar({
   value,
   committed = 0,

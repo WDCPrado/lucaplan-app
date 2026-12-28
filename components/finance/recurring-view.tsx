@@ -176,7 +176,7 @@ export function RecurringView({
           accounts={accounts}
           categories={categories}
           template={editing}
-          periodNote={recurringActionNote(editing, commitments.recurring[editing.id], statusOf(editing).text)}
+          periodNote={recurringActionNote(editing, commitments.recurring[editing.id], commitments.range, statusOf(editing).text)}
         />
       )}
     </AppShell>

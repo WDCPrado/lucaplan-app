@@ -192,7 +192,7 @@ test("Un pendiente con la fecha antigua sigue contando en su ciclo tras cambiar 
 test("El detalle dice sobre qué cobro actúan sus botones cuando no es el que muestra", async () => {
   assert.deepEqual(restriccionesEstado(ENTEL, CICLO_ENE, await estado(preparar(ENTEL, "card_cycle"))), [])
   const nota = (dia: string, pagado: boolean, aMano: boolean, e: Estado) => recurringActionNote(
-    { currentExecution: `${dia}T00:00:00.000Z`, currentPeriodPaid: pagado, currentPeriodPaidManually: aMano }, e, "Pendiente"
+    { currentExecution: `${dia}T00:00:00.000Z`, currentPeriodPaid: pagado, currentPeriodPaidManually: aMano }, e, CICLO_ENE, "Pendiente"
   ).replaceAll("\u00a0", " ")
   const falta = (nextPending: string): Estado => ({ total: 1, paid: 0, nextPending, lastCharge: null })
   assert.deepEqual([
@@ -200,10 +200,12 @@ test("El detalle dice sobre qué cobro actúan sus botones cuando no es el que m
     nota("2026-12-05", true, true, falta("2027-01-05")),
     nota("2026-12-05", true, false, falta("2027-01-05")),
     nota("2026-12-30", false, false, falta("2026-12-30")),
+    nota("2026-12-05", true, true, { total: 1, paid: 1, nextPending: null, lastCharge: "2026-12-28" }),
   ], [
     "Pendiente. Las acciones son para el cobro del 25 ene.",
     "Pendiente. Las acciones son para el cobro del 5 dic.",
     "Pendiente",
     "Pendiente",
+    "Pendiente. Las acciones son para el cobro del 5 dic.",
   ])
 })

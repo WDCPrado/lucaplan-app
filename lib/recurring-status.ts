@@ -36,10 +36,13 @@ export function recurringStatusLabel(
 export function recurringActionNote(
   t: Pick<RecurringDTO, "currentExecution" | "currentPeriodPaid" | "currentPeriodPaidManually">,
   status: RecurringPeriodDTO | undefined,
+  range: PeriodRange,
   text: string
 ): string {
   const day = t.currentExecution?.slice(0, 10)
   const hasActions = !t.currentPeriodPaid || t.currentPeriodPaidManually
-  const shown = t.currentPeriodPaid ? status?.total === 1 && status.paid === 1 : status?.nextPending === day
+  const shown = t.currentPeriodPaid
+    ? !!day && inPeriod(day, range) && status?.total === 1 && status.paid === 1
+    : status?.nextPending === day
   return day && hasActions && !shown ? `${text}. Las acciones son para el cobro del ${shortDay(day)}.` : text
 }

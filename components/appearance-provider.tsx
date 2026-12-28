@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { useRouter } from "next/navigation"
 import { useTheme } from "next-themes"
 import { revealTheme } from "@/lib/theme-transition"
 import { toast } from "sonner"
@@ -53,6 +54,7 @@ export function AppearanceProvider({
   stored: boolean
   children: React.ReactNode
 }) {
+  const router = useRouter()
   const { resolvedTheme, setTheme } = useTheme()
   const tracker = React.useRef(createSaveTracker(initial))
   useOwnThemeHotkey()
@@ -85,12 +87,15 @@ export function AppearanceProvider({
       }
       const ended = endSave(tracker.current, begun.ticket, confirmed)
       tracker.current = ended.tracker
-      if (confirmed) return true
+      if (confirmed) {
+        router.refresh()
+        return true
+      }
       apply(ended.revert)
       toast.error(message ?? "No se pudo guardar la apariencia.")
       return false
     },
-    [apply]
+    [apply, router]
   )
 
   // Solo una vez por montaje: setTheme de next-themes cambia de identidad con cada tema, así que el

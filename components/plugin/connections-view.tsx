@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import {
@@ -29,6 +30,7 @@ export function ConnectionsView({
   email: string
   initialConnections: PluginConnectionResponse[] | null
 }) {
+  const router = useRouter()
   const [connections, setConnections] = useState(initialConnections ?? [])
   const [loadError, setLoadError] = useState(initialConnections === null)
   const [loading, setLoading] = useState(false)
@@ -74,6 +76,7 @@ export function ConnectionsView({
         `Se revocó el acceso de ${selected?.clientName || "el asistente"}.`
       )
       setSelected(null)
+      router.refresh()
     } catch {
       form.setError("root", {
         message:

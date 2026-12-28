@@ -12,19 +12,15 @@ import { ListRow } from "./blocks"
 export function ReviewSection({
   monthOverspend,
   capsOverspend,
-  netPosition,
   categories,
   onOpenPlan,
   onOpenCategory,
-  onOpenLiquidity,
 }: {
   monthOverspend: number
   capsOverspend: number
-  netPosition: number | null // saldo de hoy; null = el período en pantalla no es el actual
   categories: CategoryDTO[]
   onOpenPlan: () => void
   onOpenCategory: (id: string) => void
-  onOpenLiquidity: () => void
 }) {
   // La más pasada primero, con el mismo criterio que la cifra: gasto en el plan y ya confirmado.
   const over = categories
@@ -39,8 +35,6 @@ export function ReviewSection({
       value: capsOverspend,
       onClick: () => onOpenCategory(over[0].id),
     })
-  if (netPosition !== null && netPosition < 0)
-    rows.push({ title: "Saldo neto negativo", value: netPosition, onClick: onOpenLiquidity })
   if (rows.length === 0) return null
 
   return (
@@ -48,7 +42,8 @@ export function ReviewSection({
       <h2 id="review-title" className="text-title font-semibold">
         Por revisar
       </h2>
-      {rows.map((r) => (
+      <div className="grid gap-x-12 @min-[50rem]/home:grid-cols-2">
+        {rows.map((r) => (
         <ListRow
           key={r.title}
           title={<span className="font-normal">{r.title}</span>}
@@ -58,6 +53,7 @@ export function ReviewSection({
           className="min-h-12"
         />
       ))}
+      </div>
     </section>
   )
 }

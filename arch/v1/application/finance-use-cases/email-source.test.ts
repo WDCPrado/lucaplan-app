@@ -215,7 +215,7 @@ test("Conectar muestra cada tarjeta con sus últimos cuatro dígitos y la fecha 
   const conexion = "2026-12-01T12:00:00.000Z"
   const cards = await tarjetasDeConectar(conexion)
   assert.deepEqual(restriccionesConfirmado(CUENTAS, conexion, cards), [])
-  assert.deepEqual(cards.map(c => c.last4), ["8900", "2120", "7654"])
+  assert.deepEqual(cards.map(c => c.last4), ["7654", "8900", "2120"])
   assert.deepEqual(restriccionesConfirmado(CUENTAS, null, await tarjetasDeConectar(null)), [])
 })
 

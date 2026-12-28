@@ -9,7 +9,7 @@ const { linkReimbursement, listReimbursementCandidates, normalizeManualReimburse
 const { accountRepository, bankRepository, categoryRepository, monthlyBudgetRepository, transactionRepository } = await import("../arch/v1/infrastructure/database/prisma/finance.infrastructure.ts")
 const { reimbursementReadRepository } = await import("../arch/v1/infrastructure/database/prisma/reimbursement-read.infrastructure.ts")
 const { budgetPeriodRepository } = await import("../arch/v1/infrastructure/database/prisma/budget-period.infrastructure.ts")
-const { getBudgetView } = await import("../arch/v1/application/finance-use-cases/finance-read.ts")
+const { getBudgetView, getCategoryDetail, getReimbursementLinks, listTransactions } = await import("../arch/v1/application/finance-use-cases/finance-read.ts")
 const { Money } = await import("../arch/v1/domain/finance/money.ts")
 const userId = `refund-test-${crypto.randomUUID()}`
 const deps = { accounts: accountRepository, banks: bankRepository, categories: categoryRepository,
@@ -224,16 +224,17 @@ try {
   const tooLate = await movement("too-late", 12000, "debit", category.id, "2026-12-03")
   const noCategory = await movement("no-category", 12000, "debit", null, "2026-11-20")
   const found = await listReimbursementCandidates(userId, refundCredit.id)
-  assert.equal(found.creditFree, 12000)
+  assert.equal(found.free, 12000)
   assert.equal(found.candidates[0].id, refundExpense.id, "el de saldo libre igual al abono va primero")
   assert.deepEqual(found.candidates[0], { id: refundExpense.id, date: "2026-11-20", description: "refund-expense",
-    amount: 12000, free: 12000, categoryName: "Compras demo" })
+    amount: 12000, currency: "CLP", free: 12000, categoryName: "Compras demo" })
   const foundIds = found.candidates.map(c => c.id)
   for (const out of [tooOld, tooLate, noCategory, missing, refundCredit])
     assert.ok(!foundIds.includes(out.id), `${out.description} no es candidato`)
   assert.ok(found.candidates.every(c => c.free > 0))
   await assert.rejects(listReimbursementCandidates("other-user", refundCredit.id), /no pertenece/)
-  await assert.rejects(listReimbursementCandidates(userId, refundExpense.id), /abono/)
+  assert.equal((await listReimbursementCandidates(userId, refundExpense.id)).candidates[0].id, refundCredit.id,
+    "desde el gasto se ofrecen los abonos, primero el que calza")
   const refundLink = await linkReimbursement(userId, { expenseId: refundExpense.id, creditId: refundCredit.id, amount: 12000 })
   assert.equal((await prisma.transaction.findUniqueOrThrow({ where: { id: refundCredit.id } })).creditKind, "reimbursement")
   assert.deepEqual((await listReimbursementCandidates(userId, refundCredit.id)).candidates, [], "abono sin saldo libre")
@@ -301,6 +302,123 @@ try {
   assert.equal(settled.creditKind, "reimbursement")
   assert.equal(await prisma.expenseReimbursement.count({ where: { creditId: settled.id } }), 1)
   assert.equal((await view("calendar", 2026, 12)).spent, previous.spent - 25000)
+  await budgetPeriodRepository.setMode(userId, "calendar")
+  const rates = { clpPerUsdAt: async () => 950 }
+  const noRates = { clpPerUsdAt: async () => null }
+  const card = await prisma.financialAccount.create({ data: {
+    userId, bankId, name: "Tarjeta demo", accountType: "credit_card", currency: "CLP", balance: 0, provider: "email" } })
+  const usdWallet = await prisma.financialAccount.create({ data: {
+    userId, bankId, name: "Dólares demo", accountType: "wallet", currency: "USD", balance: 0 } })
+  const connected = await prisma.financialAccount.create({ data: {
+    userId, bankId, name: "Corriente conectada demo", accountType: "checking", currency: "CLP", balance: 300000, provider: "email" } })
+  await prisma.balanceBucket.create({ data: {
+    userId, accountId: connected.id, kind: "cash", currency: "CLP", limitAmount: 0, used: 0, available: 300000 } })
+  const usd = await prisma.category.create({ data: { userId, name: "Suscripciones demo", type: "expense" } })
+  await prisma.categoryLimit.create({ data: { categoryId: usd.id, mode: "calendar", year: 2026, month: 9, limitAmount: 50000 } })
+  const inAccount = (id: string, accountId: string, amount: number, currency: string, direction: string, date: string) =>
+    prisma.transaction.create({ data: {
+      id: `${userId}-${id}`, userId, accountId, categoryId: direction === "debit" ? usd.id : income.id,
+      transactionDate: new Date(date), description: id, amount, currency, direction, status: "confirmed",
+      origin: "statement", creditKind: direction === "credit" ? "income" : null } })
+  const usdCategory = async (month: number) => {
+    const plan = await view("calendar", 2026, month)
+    const { used, available } = plan.categories.find(c => c.id === usd.id)!
+    return { used, available, spent: plan.spent, income: plan.income }
+  }
+
+  const usdExpense = await inAccount("usd-expense", card.id, 10, "USD", "debit", "2026-10-20")
+  const october = await usdCategory(10)
+  const november = await usdCategory(11)
+  assert.deepEqual([october.used, october.available], [9500, 40500])
+  const crossReceipt = { expenseId: usdExpense.id, accountId: connected.id, date: "2026-11-05", amount: 9700,
+    description: "Transferencia demo", evidence: "Comprobante demo", reference: "demo-usd-1" }
+  await assert.rejects(registerReimbursement(userId, crossReceipt, noRates), /dólar observado/)
+  await assert.rejects(registerReimbursement(userId, { ...crossReceipt, currency: "USD", amount: 10 }, rates), /no pertenece/)
+  await assert.rejects(registerReimbursement(userId, { ...crossReceipt, amount: 10451 }, rates), /10 %/)
+  assert.equal(await prisma.transaction.count({ where: { accountId: connected.id } }), 0, "un rechazo no deja el abono creado")
+  const cross = await registerReimbursement(userId, crossReceipt, rates)
+  assert.deepEqual([cross.coverage, cross.coveredExpense, cross.pendingExpense], ["total", 10, 0])
+  assert.deepEqual(cross.conversion, { clpPerUsd: 950, date: "2026-10-20", expenseClp: 9500, creditClp: 9700, differenceClp: 200 })
+  const repeated = await registerReimbursement(userId, crossReceipt, noRates)
+  assert.deepEqual([repeated.created, repeated.creditId, repeated.conversion], [false, cross.creditId, cross.conversion])
+  await assert.rejects(registerReimbursement(userId, { ...crossReceipt, reference: "demo-usd-2" }, rates), /mismo monto/)
+  assert.deepEqual(await usdCategory(10), { ...october, used: 0, available: 50000, spent: october.spent - 9500 },
+    "la categoría recupera lo consumido, sin sumar la diferencia")
+  assert.deepEqual(await usdCategory(11), november, "el ciclo del abono no cambia de gasto ni de ingreso")
+  const storedExpense = await prisma.transaction.findUniqueOrThrow({ where: { id: usdExpense.id } })
+  const storedCredit = await prisma.transaction.findUniqueOrThrow({ where: { id: cross.creditId } })
+  assert.deepEqual([Number(storedExpense.amount), storedExpense.currency], [10, "USD"])
+  assert.deepEqual([Number(storedCredit.amount), storedCredit.currency], [9700, "CLP"])
+  assert.equal(Number((await prisma.financialAccount.findUniqueOrThrow({ where: { id: connected.id } })).balance), 300000)
+  const [shown] = (await reimbursementReadRepository.listLinksForTransaction(userId, usdExpense.id))
+  assert.deepEqual([shown.amount, shown.creditAmount, shown.conversion], [10, 9700, { clpPerUsd: 950, date: "2026-10-20" }])
+
+  const octoberDeps = { ...deps, periodSettings: { mode: "calendar" as const, overrides: {} } }
+  const detail = await getCategoryDetail(octoberDeps, userId, usd.id, 2026, 10)
+  assert.deepEqual([detail.used, detail.available], [0, 50000])
+  for (const rows of [detail.transactions, await listTransactions(octoberDeps, userId, 2026, 10)]) {
+    const row = rows.find(t => t.id === usdExpense.id)!
+    assert.deepEqual([row.amount, row.currency, row.amountClp, row.remaining], [10, "USD", 9500, 50000],
+      "la fila muestra el importe bruto y lo que queda usa el neto")
+  }
+  for (const id of [usdExpense.id, cross.creditId]) {
+    const [link] = (await getReimbursementLinks(deps, userId, id)).links
+    assert.deepEqual([link.amount, link.creditAmount, link.conversion], [10, 9700, {
+      clpPerUsd: 950, date: "2026-10-20", expenseClp: 9500, creditClp: 9700, differenceClp: 200, expensePending: 0 }])
+  }
+
+  const crossStatement = await proponerConciliacion(reconciliation, userId, connected.id, {
+    snapshotAt: "2026-11-06T21:00:00Z", source: "Cartola demo",
+    buckets: [{ kind: "cash", currency: "CLP", limit: 0, used: 0, available: 309700 }],
+    rows: [{ date: "2026-11-06", description: "Abono transferencia", amount: 9700, currency: "CLP", direction: "credit", kind: "transfer" }],
+  })
+  assert.ok(crossStatement.ambiguous[0].candidates.some(c => c.id === cross.creditId))
+  const crossInput = { ...withDecisions(crossStatement, { ...firstDecisions(crossStatement), rows: { 0: cross.creditId } }), accountId: connected.id }
+  const crossNow = new Date("2026-11-07T18:00:00Z")
+  const crossPreview = reconciliationPreviewSchema.parse(await reconcileBankAccount(reconciliation, userId, crossInput, undefined, crossNow))
+  await reconcileBankAccount(reconciliation, userId, crossInput, crossPreview.previewToken, crossNow)
+  assert.equal(await prisma.transaction.count({ where: { accountId: connected.id } }), 1, "la cartola concilia el mismo abono")
+  assert.equal((await prisma.transaction.findUniqueOrThrow({ where: { id: cross.creditId } })).origin, "statement")
+  assert.equal(Number((await prisma.balanceBucket.findFirstOrThrow({ where: { accountId: connected.id } })).available), 309700)
+  assert.equal((await usdCategory(10)).used, 0)
+  assert.deepEqual(await usdCategory(11), november)
+
+  const partialExpense = await inAccount("usd-partial", card.id, 20, "USD", "debit", "2026-10-21")
+  const partialCredit = await inAccount("clp-partial", account.id, 5000, "CLP", "credit", "2026-11-10")
+  const restCredit = await inAccount("clp-rest", account.id, 40000, "CLP", "credit", "2026-11-12")
+  const fromExpense = await listReimbursementCandidates(userId, partialExpense.id, rates)
+  assert.deepEqual([fromExpense.free, fromExpense.currency], [20, "USD"])
+  assert.deepEqual(fromExpense.candidates.find(c => c.id === partialCredit.id), {
+    id: partialCredit.id, date: "2026-11-10", description: "clp-partial", amount: 5000, currency: "CLP",
+    accountName: "Demo", rateDate: "2026-10-21", clpPerUsd: 950, free: 5000 })
+  assert.ok(!fromExpense.candidates.some(c => c.id === cross.creditId), "un abono ya usado entero no se ofrece")
+  const fromCredit = await listReimbursementCandidates(userId, partialCredit.id, rates)
+  assert.ok(fromCredit.candidates.some(c => c.id === partialExpense.id && c.currency === "USD" && c.free === 20))
+  await assert.rejects(listReimbursementCandidates("other-user", partialExpense.id, rates), /no pertenece/)
+  const beforePartial = await usdCategory(10)
+  const partialInput = { expenseId: partialExpense.id, creditId: partialCredit.id, amount: 5000 }
+  await assert.rejects(linkReimbursement(userId, { ...partialInput, currency: "USD", amount: 5 }, rates), /está en CLP/)
+  const crossRace = await Promise.all([linkReimbursement(userId, partialInput, rates), linkReimbursement(userId, partialInput, rates)])
+  assert.equal(crossRace.filter(r => r.created).length, 1)
+  assert.deepEqual([crossRace[0].coverage, crossRace[0].coveredExpense, crossRace[0].pendingExpense], ["partial", 5.26, 14.74])
+  assert.equal((await usdCategory(10)).used, beforePartial.used - 4997, "de US$20 quedan US$14,74")
+  await assert.rejects(linkReimbursement(userId, { expenseId: partialExpense.id, creditId: restCredit.id, amount: 40000 }, rates), /10 %/)
+  await linkReimbursement(userId, { expenseId: partialExpense.id, creditId: restCredit.id, amount: 14100,
+    conversion: { clpPerUsd: 950.5, date: "2026-11-12" } }, noRates)
+  assert.equal((await usdCategory(10)).used, beforePartial.used - 19000, "nunca se libera más de lo consumido")
+  assert.equal((await usdCategory(11)).income, november.income + 25900, "solo lo no vinculado del abono sigue como ingreso")
+  await assert.rejects(linkReimbursement(userId, { expenseId: partialExpense.id, creditId: restCredit.id, amount: 14100,
+    conversion: { clpPerUsd: 900, date: "2026-11-12" } }, rates), /otra tasa/)
+  await unlinkReimbursement(userId, crossRace[0].reimbursementId)
+  assert.equal((await usdCategory(10)).used, beforePartial.used - 19000 + 4997)
+  assert.equal((await prisma.transaction.findUniqueOrThrow({ where: { id: partialCredit.id } })).creditKind, "income")
+
+  const clpExpense = await inAccount("clp-expense", account.id, 9500, "CLP", "debit", "2026-10-22")
+  const beforeUsdCredit = await usdCategory(10)
+  const dollars = await registerReimbursement(userId, { expenseId: clpExpense.id, accountId: usdWallet.id, date: "2026-11-15",
+    amount: 5.5, currency: "USD", description: "Abono demo en dólares", evidence: "Comprobante demo" }, rates)
+  assert.deepEqual([dollars.coverage, dollars.coveredExpense, dollars.creditCurrency], ["partial", 5225, "USD"])
+  assert.equal((await usdCategory(10)).used, beforeUsdCredit.used - 5225)
   console.log("Reimbursements: net budget, periods/modes, caps, retries, concurrency, rollback, legacy normalization and cascades OK")
 } finally {
   await prisma.bankReconciliation.deleteMany({ where: { userId } })

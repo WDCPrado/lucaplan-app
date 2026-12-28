@@ -334,7 +334,8 @@ Las capacidades distinguen edición ordinaria y conciliación. `canReconcile` id
 ### Plan y liquidez en el medidor
 
 Si el abono recibido todavía no existe, `lucaplan_registrar_reembolso` lo crea y vincula en una
-sola operación. Indica cuenta de destino, fecha, monto CLP recibido, glosa, respaldo e ID de gasto.
+sola operación. Indica cuenta de destino, fecha, monto recibido y su moneda (`currency`, CLP si se
+omite), glosa, respaldo e ID de gasto. La moneda debe ser la de la cuenta.
 Primero revisa el cargo y busca el abono: si ya existe, usa el vínculo normal; si hay un candidato
 ambiguo, revisa el comprobante. No pide saldo ni actualiza la caja. La cartola posterior debe
 conciliar el abono existente y no ingresarlo por segunda vez. No uses esta herramienta para
@@ -344,7 +345,12 @@ reembolsos esperados ni para reversas bancarias.
 La parte vinculada del abono deja de contar como ingreso. Los topes de categoría y los
 importes bancarios se conservan. No aumentes el tope ni crees otro ingreso. Al crear el
 vínculo, `netExpenseReduction` indica el descuento y `budgetAdjustment.applied` es `false`.
-Repetir el mismo par e importe devuelve `created: false`. Ver [reembolsos y topes](reimbursement-budgets.md).
+Repetir el mismo par e importe devuelve `created: false`.
+
+El gasto puede estar en otra moneda. `amount` va siempre en la moneda del abono, sin convertir. La respuesta
+trae `coverage` (`total` o `partial`), `coveredExpense` y `pendingExpense` en la moneda del gasto, y
+`conversion` con la tasa, su fecha y `differenceClp`. La diferencia es informativa: no se registra aparte.
+Sin `conversion` explícita se usa el dólar observado de la fecha del gasto. Ver [reembolsos y topes](reimbursement-budgets.md).
 
 `remainingBeforeCommitments` es el ingreso del plan menos el gasto realizado, antes de
 restar compromisos. Ambos importes ya descuentan los reembolsos vinculados.

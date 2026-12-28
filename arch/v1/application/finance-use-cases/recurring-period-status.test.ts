@@ -6,7 +6,7 @@ import { Money } from "../../domain/finance/money.ts"
 import type { Transaction } from "../../domain/finance/finance.domain.ts"
 import { periodKeyFor, type RecurringTemplate } from "../../domain/finance/recurring.domain.ts"
 import type { PeriodMode, PeriodRange } from "../../../shared/billing-cycle.ts"
-import { recurringStatusLabel } from "../../../../lib/recurring-status.ts"
+import { recurringActionNote, recurringStatusLabel } from "../../../../lib/recurring-status.ts"
 import { getPeriodCommitments, getPeriodPlan } from "./plan-period-use-case.ts"
 
 type Cobro = { clave: string; vence: string; cobrado?: string; pendienteEl?: string }
@@ -19,11 +19,10 @@ const dentro = (d: string, r: PeriodRange) => d >= r.start && d <= r.end
 
 function restriccionesEstado(cobros: Cobro[], rango: PeriodRange, e: Estado): string[] {
   const tocan = cobros.filter((c) => dentro(c.pendienteEl ?? c.vence, rango))
-  const tarde = tocan.length ? [] : cobros.filter((c) => c.cobrado && dentro(c.cobrado, rango))
-  const cobrados = [...tocan.filter((c) => c.cobrado), ...tarde]
+  const cobrados = tocan.filter((c) => c.cobrado)
   const faltan = tocan.filter((c) => !c.cobrado).map((c) => c.pendienteEl ?? c.vence).sort()
   const errores: string[] = []
-  if (e.total !== tocan.length + tarde.length) errores.push("cuenta solo los cobros del período")
+  if (e.total !== tocan.length) errores.push("cuenta solo los cobros del período")
   if (e.paid !== cobrados.length) errores.push("cobrado es el cobro de este período, no el de otro")
   if (e.nextPending !== (faltan[0] ?? null)) errores.push("lo pendiente es el primer cobro que falta")
   if (e.lastCharge !== (cobrados.map((c) => c.cobrado!).sort().at(-1) ?? null)) errores.push("la fecha es la del último cobro")
@@ -125,10 +124,11 @@ test("Un cobro anual de otro mes no aparece cobrado en este ciclo", async () => 
   assert.deepEqual(texto(e, CICLO_ENE, "este ciclo"), { paid: false, text: "Sin cobro este ciclo" })
 })
 
-test("Un vencimiento del ciclo anterior cobrado tarde cuenta como cobrado si no hay otro en este", async () => {
+test("Un vencimiento del ciclo anterior cobrado tarde no cuenta para este, igual que en el plan", async () => {
   const cobros = [{ clave: "2026", vence: "2026-12-20", cobrado: "2026-12-24" }]
-  const e = await estado(preparar(cobros, "card_cycle", "yearly", "2025-12-20"))
-  assert.deepEqual(restriccionesEstado(cobros, CICLO_ENE, e), [])
+  const deps = preparar(cobros, "card_cycle", "yearly", "2025-12-20")
+  assert.deepEqual(restriccionesEstado(cobros, CICLO_ENE, await estado(deps)), [])
+  assert.deepEqual((await getPeriodPlan(deps, "u1", 2027, 1, "2026-12-28")).recurring, [])
 })
 
 test("Un cobro del ciclo que el banco adelantó dice su fecha", async () => {
@@ -169,9 +169,16 @@ test("Cualquier día de cobro, pago o reserva da el estado del período en ambos
       const vence = `${clave}-${d}`
       return { clave, vence, ...(azar(2) ? { cobrado: corrido(vence, azar(8) - 3) } : {}) }
     })
-    for (const [mode, rango] of [["card_cycle", CICLO_ENE], ["calendar", DICIEMBRE]] as const)
-      assert.deepEqual(restriccionesEstado(cobros, rango, await estado(preparar(cobros, mode))), [],
-        JSON.stringify({ mode, cobros }))
+    for (const [mode, rango, year, month] of [["card_cycle", CICLO_ENE, 2027, 1], ["calendar", DICIEMBRE, 2026, 12]] as const) {
+      const deps = preparar(cobros, mode)
+      const e = await estado(deps)
+      assert.deepEqual(restriccionesEstado(cobros, rango, e), [], JSON.stringify({ mode, cobros }))
+      const plan = await getPeriodPlan(deps, "u1", year, month, "2026-12-28")
+      const { recurringPending } = await getPeriodCommitments(deps, "u1", "2026-12-28")
+      assert.deepEqual([e.total, e.paid, e.nextPending !== null], [
+        plan.recurring.length, plan.recurring.filter((r) => r.status === "pagado").length, recurringPending.length > 0,
+      ], JSON.stringify({ mode, cobros }))
+    }
   }
 })
 
@@ -180,4 +187,23 @@ test("Un pendiente con la fecha antigua sigue contando en su ciclo tras cambiar 
   const deps = preparar(cobros, "card_cycle", "yearly", "2026-12-05")
   const e = await estado(deps)
   assert.deepEqual(restriccionesEstado(cobros, CICLO_ENE, e), [])
+})
+
+test("El detalle dice sobre qué cobro actúan sus botones cuando no es el que muestra", async () => {
+  assert.deepEqual(restriccionesEstado(ENTEL, CICLO_ENE, await estado(preparar(ENTEL, "card_cycle"))), [])
+  const nota = (dia: string, pagado: boolean, aMano: boolean, e: Estado) => recurringActionNote(
+    { currentExecution: `${dia}T00:00:00.000Z`, currentPeriodPaid: pagado, currentPeriodPaidManually: aMano }, e, "Pendiente"
+  ).replaceAll("\u00a0", " ")
+  const falta = (nextPending: string): Estado => ({ total: 1, paid: 0, nextPending, lastCharge: null })
+  assert.deepEqual([
+    nota("2027-01-25", false, false, falta("2026-12-25")),
+    nota("2026-12-05", true, true, falta("2027-01-05")),
+    nota("2026-12-05", true, false, falta("2027-01-05")),
+    nota("2026-12-30", false, false, falta("2026-12-30")),
+  ], [
+    "Pendiente. Las acciones son para el cobro del 25 ene.",
+    "Pendiente. Las acciones son para el cobro del 5 dic.",
+    "Pendiente",
+    "Pendiente",
+  ])
 })

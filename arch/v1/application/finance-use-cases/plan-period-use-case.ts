@@ -326,16 +326,13 @@ function recurringOccurrences(
   const day = (d: Date) => d.toISOString().slice(0, 10)
   const occurrences = periods.map(({ template, executes, periodTx }) => ({
     id: template.id,
-    due: day(periodTx?.status === "pending" ? periodTx.date : executes),
+    due: day(executes),
     charged: periodTx?.status === "confirmed" ? day(periodTx.date) : null,
   }))
   const represented = new Set(periods.map((p) => p.periodTx?.id))
-  const loose = txs.filter((t) => t.recurringTemplateId && !represented.has(t.id))
-  for (const t of loose.filter((t) => t.status === "pending"))
-    occurrences.push({ id: t.recurringTemplateId!, due: day(t.date), charged: null })
-  const scheduled = new Set(occurrences.map((o) => o.id))
-  for (const t of loose.filter((t) => t.status === "confirmed" && !scheduled.has(t.recurringTemplateId!)))
-    occurrences.push({ id: t.recurringTemplateId!, due: day(t.date), charged: day(t.date) })
+  for (const t of txs)
+    if (t.recurringTemplateId && t.status === "pending" && !t.isInternal && !t.installmentItemId && !represented.has(t.id))
+      occurrences.push({ id: t.recurringTemplateId, due: day(t.date), charged: null })
   const out: Record<string, RecurringPeriodDTO> = {}
   for (const id of new Set(occurrences.map((o) => o.id))) {
     const own = occurrences.filter((o) => o.id === id)

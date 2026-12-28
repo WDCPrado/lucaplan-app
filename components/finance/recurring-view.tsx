@@ -6,7 +6,7 @@ import { ArrowUpRight, Check } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { linkHost } from "@/lib/schemas/recurring-url"
 import { formatAmounts, formatCLP, todayKey } from "@/lib/finance-format"
-import { recurringStatusLabel, shortDay } from "@/lib/recurring-status"
+import { recurringActionNote, recurringStatusLabel } from "@/lib/recurring-status"
 import { AppShell } from "./app-shell"
 import { Chevron, IconTile, KeyLine, ListRow, SectionCard } from "./blocks"
 import { CategoryIcon } from "./category-icons"
@@ -18,7 +18,7 @@ import type {
   InstallmentPlanDTO,
   RecurringDTO,
 } from "@/arch/v1/application/finance-use-cases/finance-read"
-import { inPeriod, type PeriodRange } from "@/arch/shared/billing-cycle"
+import { inPeriod } from "@/arch/shared/billing-cycle"
 import type { PeriodCommitmentsDTO } from "@/arch/v1/application/finance-use-cases/plan-period-use-case"
 
 const PERIODICITY_LABEL: Record<string, string> = {
@@ -176,7 +176,7 @@ export function RecurringView({
           accounts={accounts}
           categories={categories}
           template={editing}
-          periodNote={periodNote(editing, statusOf(editing), commitments.range)}
+          periodNote={recurringActionNote(editing, commitments.recurring[editing.id], statusOf(editing).text)}
         />
       )}
     </AppShell>
@@ -207,13 +207,6 @@ function RecurringGroup({
       <ul className="mt-2 flex flex-col gap-1">{children}</ul>
     </details>
   )
-}
-
-function periodNote(t: RecurringDTO, status: { text: string }, range: PeriodRange): string {
-  const due = t.currentExecution?.slice(0, 10)
-  return due && !t.currentPeriodPaid && due < range.start
-    ? `${status.text}. Falta el cobro del ${shortDay(due)}.`
-    : status.text
 }
 
 function RecurringRow({

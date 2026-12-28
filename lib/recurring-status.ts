@@ -1,4 +1,5 @@
 import { inPeriod, type PeriodRange } from "../arch/shared/billing-cycle.ts"
+import type { RecurringDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
 import type { RecurringPeriodDTO } from "@/arch/v1/application/finance-use-cases/plan-period-use-case"
 
 function relativeDay(day: string, today: string): string {
@@ -8,7 +9,7 @@ function relativeDay(day: string, today: string): string {
   return shortDay(day)
 }
 
-export function shortDay(day: string): string {
+function shortDay(day: string): string {
   return new Date(day).toLocaleDateString("es-CL", { day: "numeric", month: "short", timeZone: "UTC" }).replaceAll(" ", "\u00a0")
 }
 
@@ -30,4 +31,15 @@ export function recurringStatusLabel(
     paid: true,
     text: lastCharge && !inPeriod(lastCharge, range) ? `Cobrado el ${shortDay(lastCharge)}` : `Cobrado ${periodName}`,
   }
+}
+
+export function recurringActionNote(
+  t: Pick<RecurringDTO, "currentExecution" | "currentPeriodPaid" | "currentPeriodPaidManually">,
+  status: RecurringPeriodDTO | undefined,
+  text: string
+): string {
+  const day = t.currentExecution?.slice(0, 10)
+  const hasActions = !t.currentPeriodPaid || t.currentPeriodPaidManually
+  const shown = t.currentPeriodPaid ? status?.total === 1 && status.paid === 1 : status?.nextPending === day
+  return day && hasActions && !shown ? `${text}. Las acciones son para el cobro del ${shortDay(day)}.` : text
 }

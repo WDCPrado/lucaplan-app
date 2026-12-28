@@ -11,6 +11,7 @@ const dayKey = (d: Date) => d.toISOString().slice(0, 10) // yyyy-mm-dd (UTC)
 const SOURCES = ["https://findic.cl/api/dolar", "https://mindicador.cl/api/dolar"]
 const TIMEOUT_MS = 4_000
 const RETRY_MS = 60_000
+const REFRESH_MS = 6 * 60 * 60_000
 
 async function fetchFrom(source: string, year: number): Promise<Series> {
   const res = await fetch(`${source}/${year}`, {
@@ -44,8 +45,9 @@ function seriesForYear(year: number): Promise<Series | null> {
   let s = yearCache.get(year)
   if (!s) {
     s = fetchYear(year).then((series) => {
-      if (!series) setTimeout(() => yearCache.delete(year), RETRY_MS).unref()
-      else if (series.byDay.size === 0) yearCache.delete(year)
+      const forget = (ms: number) => setTimeout(() => yearCache.delete(year), ms).unref()
+      if (!series?.byDay.size) forget(RETRY_MS)
+      else if (year >= new Date().getUTCFullYear()) forget(REFRESH_MS)
       return series
     })
     yearCache.set(year, s)

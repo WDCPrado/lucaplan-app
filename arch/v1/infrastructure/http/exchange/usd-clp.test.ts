@@ -19,6 +19,7 @@ test("pres-usd-proveedor: si ninguna fuente responde no hay tasa (null), no un 9
 })
 
 test("pres-usd-serie-vacia: un año sin publicar no se cachea vacío; el 1-ene usa el último observado del 31-dic", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
   const pedidos: string[] = []
   let publicado = false
   t.mock.method(globalThis, "fetch", async (url: string) => {
@@ -32,8 +33,10 @@ test("pres-usd-serie-vacia: un año sin publicar no se cachea vacío; el 1-ene u
   })
   // 1-ene-2040 sin dato del año: cae al 31-dic-2039.
   assert.equal(await exchangeRateProvider.clpPerUsdAt(new Date("2040-01-01T00:00:00Z")), 955.5)
-  // La serie vacía de 2040 no quedó en cache: al publicarse, el 2-ene ya usa su propio observado.
+  assert.equal(await exchangeRateProvider.clpPerUsdAt(new Date("2040-01-02T00:00:00Z")), 955.5)
+  assert.equal(pedidos.filter((u) => u.endsWith("/2040")).length, 2)
   publicado = true
+  t.mock.timers.tick(60_000)
   assert.equal(await exchangeRateProvider.clpPerUsdAt(new Date("2040-01-02T00:00:00Z")), 990)
   assert.equal(pedidos.filter((u) => u.endsWith("/2040")).length, 3)
   // Y el 1-ene sigue usando el 31-dic aunque 2040 ya tenga datos posteriores.
@@ -93,4 +96,17 @@ test("Con las dos fuentes caídas la app espera una vez por minuto y no en cada 
   t.mock.timers.tick(60_000)
   await exchangeRateProvider.clpPerUsdAt(dia)
   assert.equal(pedidos(), 4)
+})
+
+test("El dólar del año en curso se renueva cada 6 horas y no usa siempre el del arranque", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  const primera = await dolarCon(t, 2090, "responde", "caída")
+  assert.deepEqual(restriccionesFuentes("responde", "caída", primera.valor, primera.pedidos()), [])
+  const dia = new Date("2090-12-28T00:00:00Z")
+  t.mock.timers.tick(6 * 60 * 60_000 - 1)
+  await exchangeRateProvider.clpPerUsdAt(dia)
+  assert.equal(primera.pedidos(), 1)
+  t.mock.timers.tick(1)
+  await exchangeRateProvider.clpPerUsdAt(dia)
+  assert.equal(primera.pedidos(), 2)
 })

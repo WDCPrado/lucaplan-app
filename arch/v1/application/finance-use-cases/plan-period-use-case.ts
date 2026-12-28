@@ -70,11 +70,12 @@ export async function getPeriodPlan(
   userId: string,
   year: number,
   month: number,
-  today = todayKey()
+  today = todayKey(),
+  preloaded?: ReturnType<typeof readPeriodFlows>
 ) {
   deps = await scopeBudgetPeriod(deps, userId)
   const range = await rangeOf(deps, userId, year, month)
-  const flows = readPeriodFlows(deps, userId, range, true)
+  const flows = preloaded ?? readPeriodFlows(deps, userId, range, true)
   const [accounts, buckets, budget, { plans, txs, netTxs, periods, sources }] = await Promise.all([
     deps.accounts.listByUser(userId),
     deps.balanceBuckets.listByUser(userId),
@@ -301,14 +302,49 @@ export async function getPeriodPlan(
 
 export type CurrencyAmount = { currency: CurrencyCode; amount: number }
 
+export type RecurringPeriodDTO = {
+  total: number
+  paid: number
+  nextPending: string | null
+  lastCharge: string | null
+}
+
 export type PeriodCommitmentsDTO = {
   range: PeriodRange
+  recurring: Record<string, RecurringPeriodDTO>
   recurringPending: CurrencyAmount[]
   installments: CurrencyAmount[]
   projected: CurrencyAmount[]
   billedBefore: CurrencyAmount[]
   overdueBefore: CurrencyAmount[]
   debt: CurrencyAmount[]
+}
+
+function recurringOccurrences(
+  { periods, txs }: Pick<Awaited<ReturnType<typeof readPeriodFlows>>, "periods" | "txs">
+): Record<string, RecurringPeriodDTO> {
+  const day = (d: Date) => d.toISOString().slice(0, 10)
+  const occurrences = periods.map(({ template, executes, periodTx }) => ({
+    id: template.id,
+    due: day(executes),
+    charged: periodTx?.status === "confirmed" ? day(periodTx.date) : null,
+  }))
+  const represented = new Set(periods.map((p) => p.periodTx?.id))
+  for (const t of txs)
+    if (t.recurringTemplateId && t.status === "pending" && !t.isInternal && !t.installmentItemId && !represented.has(t.id))
+      occurrences.push({ id: t.recurringTemplateId, due: day(t.date), charged: null })
+  const out: Record<string, RecurringPeriodDTO> = {}
+  for (const id of new Set(occurrences.map((o) => o.id))) {
+    const own = occurrences.filter((o) => o.id === id)
+    const charges = own.flatMap((o) => o.charged ?? []).sort()
+    out[id] = {
+      total: own.length,
+      paid: charges.length,
+      nextPending: own.filter((o) => !o.charged).map((o) => o.due).sort()[0] ?? null,
+      lastCharge: charges.at(-1) ?? null,
+    }
+  }
+  return out
 }
 
 const byCurrencyOf = (rows: { currency: string; amount: number }[]): CurrencyAmount[] =>
@@ -327,8 +363,10 @@ export async function getPeriodCommitments(
 ): Promise<PeriodCommitmentsDTO> {
   deps = await scopeBudgetPeriod(deps, userId)
   const { year, month, range } = await currentBudgetPeriod(deps, userId, today)
-  const [plan, plans] = await Promise.all([
-    getPeriodPlan(deps, userId, year, month, today),
+  const flows = readPeriodFlows(deps, userId, range, true)
+  const [plan, period, plans] = await Promise.all([
+    getPeriodPlan(deps, userId, year, month, today, flows),
+    flows,
     listInstallmentsView(deps, userId, new Date(`${today}T00:00:00.000Z`)),
   ])
   const before = (status: "billed" | "overdue") =>
@@ -337,6 +375,7 @@ export async function getPeriodCommitments(
       .map((i) => ({ currency: p.currency, amount: i.amount }))))
   return {
     range,
+    recurring: recurringOccurrences(period),
     recurringPending: byCurrencyOf(plan.byCurrency.map((c) => ({
       currency: c.currency, amount: c.recurringExpenses.pending,
     }))),

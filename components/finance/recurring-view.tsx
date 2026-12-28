@@ -5,7 +5,8 @@ import { ArrowUpRight, Check } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { linkHost } from "@/lib/schemas/recurring-url"
-import { currentPeriod, formatAmounts, formatCLP } from "@/lib/finance-format"
+import { formatAmounts, formatCLP, todayKey } from "@/lib/finance-format"
+import { recurringActionNote, recurringStatusLabel } from "@/lib/recurring-status"
 import { AppShell } from "./app-shell"
 import { Chevron, IconTile, KeyLine, ListRow, SectionCard } from "./blocks"
 import { CategoryIcon } from "./category-icons"
@@ -17,35 +18,13 @@ import type {
   InstallmentPlanDTO,
   RecurringDTO,
 } from "@/arch/v1/application/finance-use-cases/finance-read"
+import { inPeriod } from "@/arch/shared/billing-cycle"
 import type { PeriodCommitmentsDTO } from "@/arch/v1/application/finance-use-cases/plan-period-use-case"
 
 const PERIODICITY_LABEL: Record<string, string> = {
   monthly: "Mensual",
   biweekly: "Quincenal",
   yearly: "Anual",
-}
-
-// "Cobra el 20 ago" / "Cobra hoy" / "Cobra mañana": una fecha suelta obliga a calcular mentalmente
-// cuán cerca está; la referencia relativa no.
-function nextChargeLabel(iso: string): string {
-  const date = new Date(iso)
-  // La fecha viene de un @db.Date (medianoche UTC): se lee en UTC. `today` es un instante real:
-  // se lee en local, que es el día que el usuario tiene en su calendario.
-  const dueDay = Date.UTC(
-    date.getUTCFullYear(),
-    date.getUTCMonth(),
-    date.getUTCDate()
-  )
-  const t = currentPeriod()
-  const todayDay = Date.UTC(t.year, t.month - 1, t.day)
-  const days = Math.round((dueDay - todayDay) / 86_400_000)
-  if (days === 0) return "Cobra hoy"
-  if (days === 1) return "Cobra mañana"
-  return `Cobra el ${date.toLocaleDateString("es-CL", {
-    day: "numeric",
-    month: "short",
-    timeZone: "UTC",
-  })}`
 }
 
 // "25 ago 2027": el año va SIEMPRE, porque el error típico al fijar el término es equivocarse de
@@ -85,6 +64,15 @@ export function RecurringView({
   // Lo que estas plantillas comprometen en un período completo: responde "¿cuánto de mi
   // presupuesto ya está tomado antes de gastar nada?".
   const committed = active.reduce((sum, t) => sum + t.baseAmount, 0)
+
+  const statusOf = (t: RecurringDTO) =>
+    recurringStatusLabel(commitments.recurring[t.id], commitments.range, periodName, todayKey())
+  const rowStatus = (t: RecurringDTO) => {
+    const status = statusOf(t)
+    const possible = t.possiblePayment && !status.paid && !!t.currentExecution &&
+      inPeriod(t.currentExecution, commitments.range)
+    return possible ? { paid: false, text: "Posible pago" } : status
+  }
 
   function edit(t: RecurringDTO) {
     setEditing(t)
@@ -128,6 +116,7 @@ export function RecurringView({
                       <RecurringRow
                         key={t.id}
                         template={t}
+                        status={rowStatus(t)}
                         onEdit={() => edit(t)}
                       />
                     ))}
@@ -144,6 +133,7 @@ export function RecurringView({
                       <RecurringRow
                         key={t.id}
                         template={t}
+                        status={rowStatus(t)}
                         onEdit={() => edit(t)}
                       />
                     ))}
@@ -156,6 +146,7 @@ export function RecurringView({
                       <RecurringRow
                         key={t.id}
                         template={t}
+                        status={rowStatus(t)}
                         onEdit={() => edit(t)}
                       />
                     ))}
@@ -185,6 +176,7 @@ export function RecurringView({
           accounts={accounts}
           categories={categories}
           template={editing}
+          periodNote={recurringActionNote(editing, commitments.recurring[editing.id], commitments.range, statusOf(editing).text)}
         />
       )}
     </AppShell>
@@ -219,9 +211,11 @@ function RecurringGroup({
 
 function RecurringRow({
   template: t,
+  status: period,
   onEdit,
 }: {
   template: RecurringDTO
+  status: { paid: boolean; text: string }
   onEdit: () => void
 }) {
   const inactive = !t.isActive || t.hasEnded
@@ -229,14 +223,11 @@ function RecurringRow({
     t.periodicity === "monthly"
       ? null
       : (PERIODICITY_LABEL[t.periodicity] ?? t.periodicity)
-  // Pagado del mes = el cargo real ya llegó; manda sobre el "Cobra el …". Pausada: nada.
   const status = t.hasEnded
     ? `Terminó el ${shortDate(t.endDate!)}`
-    : t.isActive && !t.currentPeriodPaid
-      ? t.possiblePayment
-        ? "Posible pago"
-        : nextChargeLabel(t.nextExecution)
-      : null
+    : !t.isActive
+      ? null
+      : period.text
   return (
     <li>
       <ListRow
@@ -289,14 +280,14 @@ function RecurringRow({
           </span>
         }
         valueNote={
-          t.currentPeriodPaid && !t.hasEnded && t.isActive ? (
+          period.paid && !inactive ? (
             <span className="flex items-center gap-1 text-success">
               <Check aria-hidden className="size-3.5" />
-              Pagado
+              {status}
             </span>
           ) : (
             status && (
-              <span className="block max-w-24 text-wrap sm:max-w-none">
+              <span className="block max-w-32 text-wrap sm:max-w-none">
                 {status}
               </span>
             )

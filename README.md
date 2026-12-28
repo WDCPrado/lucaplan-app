@@ -105,7 +105,7 @@ Cada pieza, en corto y con su documentación.
 - **Cuentas y tarjetas.** Corrientes, de ahorro, tarjetas de crédito, líneas de crédito,
   billeteras e inversiones. Las tarjetas llevan cupo nacional (CLP) y cupo internacional (USD) por
   separado y las monedas nunca se mezclan; el dólar referencial sale de
-  [mindicador.cl](https://mindicador.cl). El sobregiro y los cupos son deuda, no caja. Los saldos
+  [findic.cl](https://findic.cl) o, si no responde, de [mindicador.cl](https://mindicador.cl). El sobregiro y los cupos son deuda, no caja. Los saldos
   se proyectan desde el último que confirmaste.
 - **Recurrentes.** Pagos mensuales, quincenales o anuales. Lo que aún no se cobra cuenta como
   comprometido, y cuando el cargo llega por correo se concilia en vez de contarse dos veces.

@@ -3,7 +3,7 @@
 import { useRef, useState, type CSSProperties } from "react"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import type { AccountDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
-import { AccountCard, accountTypeLabel } from "./account-card"
+import { AccountCard } from "./account-card"
 
 const VISIBLE_CARDS = 3
 
@@ -78,18 +78,6 @@ export function AccountWallet({ accounts, onOpen }: Props) {
                     front
                       ? undefined
                       : `Mostrar ${[account.bankName, account.name, account.cardLast4].filter(Boolean).join(" ")}`
-                  }
-                  aside={
-                    front ? undefined : (
-                      <span className="shrink-0 self-center text-caption font-semibold">
-                        {accountTypeLabel(account.accountType)}{" "}
-                        {account.cardLast4 && (
-                          <span className="tabular ml-2">
-                            {account.cardLast4}
-                          </span>
-                        )}
-                      </span>
-                    )
                   }
                 />
               </div>

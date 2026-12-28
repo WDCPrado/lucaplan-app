@@ -17,6 +17,7 @@ import { PeriodSummary } from "./month-status"
 import { ReviewSection } from "./review-section"
 import { PlanSheet } from "./plan-sheet"
 import { AccountWallet } from "./account-wallet"
+import { MovementLookupProvider } from "./movement-icon"
 import { MovementRow } from "./movement-row"
 import { CategoryIcon } from "./category-icons"
 import { Chevron, IconTile, ProgressBar } from "./blocks"
@@ -419,6 +420,7 @@ export function Dashboard({
     "press grid size-(--ctl) shrink-0 place-items-center rounded-md text-ink-2 hover:bg-secondary hover:text-foreground aria-disabled:cursor-default aria-disabled:opacity-35 aria-disabled:hover:bg-transparent"
 
   return (
+    <MovementLookupProvider accounts={accounts} categories={budget.categories} closed={closed}>
     <AppShell
       actions={
         <MonthNav
@@ -737,6 +739,7 @@ export function Dashboard({
         />
       )}
     </AppShell>
+    </MovementLookupProvider>
   )
 }
 

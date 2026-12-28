@@ -14,6 +14,7 @@ import { ResponsiveModal } from "@/components/ui/responsive-modal"
 import { AppShell } from "./app-shell"
 import { MonthNav } from "./month-nav"
 import { Segmented } from "./segmented"
+import { MovementLookupProvider } from "./movement-icon"
 import { MovementRow } from "./movement-row"
 import { TransactionModal } from "./transaction-modal"
 import {
@@ -33,6 +34,8 @@ import type {
   TransactionDTO,
   TransactionPage,
 } from "@/arch/v1/application/finance-use-cases/finance-read"
+
+const NO_USAGE: CategoryDTO[] = []
 
 // Pantalla Movimientos: la cartola del mes (o ciclo) paginada por el servidor. Arriba (o a la
 // derecha en escritorio ancho) lo gastado del período, el campo que filtra la lista y sus filtros;
@@ -182,6 +185,7 @@ export function MovementsView({
   const totalLabel = result.total.toLocaleString("es-CL")
 
   return (
+    <MovementLookupProvider accounts={accounts} categories={allMonths || filters.from ? NO_USAGE : categories} closed={periodStatus(period, current) === "closed"}>
     <AppShell
       actions={
         <MonthNav
@@ -353,6 +357,7 @@ export function MovementsView({
         onOpenChange={(o) => !o && setDetailTx(null)}
       />
     </AppShell>
+    </MovementLookupProvider>
   )
 }
 

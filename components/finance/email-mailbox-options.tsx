@@ -142,10 +142,13 @@ function instrumentLabel({ kind, last4 }: Instrument) {
 }
 
 export function InstrumentList({ bank }: { bank: OutlookBankDTO }) {
-  if (!bank.instruments?.length) return null
+  const cards = bank.cards?.filter((card) => card.last4) ?? []
+  if (!cards.length) return null
   return (
     <p className="text-callout text-ink-2">
-      {bank.instruments.map(instrumentLabel).join(" · ")}
+      {cards
+        .map(({ digitsKind, last4 }) => `${digitsKind === "card" ? "Tarjeta" : "Cuenta"} •••• ${last4}`)
+        .join(" · ")}
     </p>
   )
 }

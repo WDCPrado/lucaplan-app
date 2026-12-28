@@ -168,3 +168,87 @@ for (const [nombre, ms, configurado, estado, esperado] of [
     assert.deepEqual(restriccionesAvisos(esperado, await avisosActivos(ms, configurado, estado)), [])
   })
 }
+
+type Corte = { id: string; cortes: (string | null)[] }
+
+function restriccionesConfirmado(cuentas: Corte[], conexion: string | null, vistas: { id: string; confirmedAt: string | null }[]) {
+  return cuentas.flatMap(({ id, cortes }) => {
+    const fechas = cortes.map(c => c ?? conexion).filter(c => c !== null).sort()
+    return vistas.find(v => v.id === id)?.confirmedAt === (fechas[0] ?? null)
+      ? [] : [`${id}: la fecha es la del corte confirmado más antiguo`]
+  })
+}
+
+test("Modelo · el saldo se confirma en el corte del banco o, sin él, al conectar", () => {
+  const cuentas = [{ id: "cc", cortes: ["2026-12-20", null] }]
+  if (!isDeepStrictEqual(restriccionesConfirmado(cuentas, "2026-12-01", [{ id: "cc", confirmedAt: "2026-12-01" }]), []))
+    throw new Error("Se rechazó el corte más antiguo")
+  if (!isDeepStrictEqual(restriccionesConfirmado(cuentas, "2026-12-01", [{ id: "cc", confirmedAt: "2026-12-20" }]),
+    ["cc: la fecha es la del corte confirmado más antiguo"])) throw new Error("Se aceptó un cupo sin confirmar")
+})
+
+const CUENTAS: Corte[] = [
+  { id: "corriente", cortes: ["2026-12-20T12:00:00.000Z", "2026-12-20T12:00:00.000Z"] },
+  { id: "credito", cortes: ["2026-12-20T12:00:00.000Z", null] },
+  { id: "sin-saldos", cortes: [] },
+]
+
+async function tarjetasDeConectar(conexion: string | null) {
+  const { getEmailConnectionView } = await import("./email-connection-use-cases.ts")
+  const { deps } = preparar({ vinculo: { lastBalanceReconciledAt: conexion ? new Date(conexion) : null } })
+  const accounts = [
+    { id: "corriente", accountType: "checking", externalRef: "12345001", cardLast4: "8900" },
+    { id: "credito", accountType: "credit_card", externalRef: "", cardLast4: "2120" },
+    { id: "sin-saldos", accountType: "checking", externalRef: "00987654", cardLast4: null },
+  ]
+  const buckets = CUENTAS.flatMap(({ id, cortes }) =>
+    cortes.map(c => ({ accountId: id, reconciledAt: c ? new Date(c) : null })))
+  const view = await getEmailConnectionView({
+    ...deps,
+    store: { listInstruments: async () => ({ accounts, buckets }) as never },
+    webhookConfigured: () => false,
+  }, usuario)
+  return view.mailboxes[0].banks[0].cards
+}
+
+test("Conectar muestra cada tarjeta con sus últimos cuatro dígitos y la fecha de su saldo confirmado", async () => {
+  const conexion = "2026-12-01T12:00:00.000Z"
+  const cards = await tarjetasDeConectar(conexion)
+  assert.deepEqual(restriccionesConfirmado(CUENTAS, conexion, cards), [])
+  assert.deepEqual(cards.map(c => c.last4), ["7654", "8900", "2120"])
+  assert.deepEqual(restriccionesConfirmado(CUENTAS, null, await tarjetasDeConectar(null)), [])
+})
+
+type Numero = { tipo: string; provider: string; ref: string; cardLast4: string | null }
+
+function restriccionesNumero(n: Numero, clase: string): string[] {
+  const esTarjeta = n.tipo === "credit_card" ||
+    (n.tipo === "checking" && n.cardLast4 !== null &&
+      (n.ref === "" || n.ref.slice(-n.cardLast4.length) !== n.cardLast4 || (n.provider === "machbank" && n.ref.length === 4)))
+  return clase === (esTarjeta ? "card" : "account") ? [] : ["solo es de tarjeta el número que vino de una tarjeta"]
+}
+
+test("Modelo · el número de cuenta no se presenta como el de una tarjeta", () => {
+  const corriente = { tipo: "checking", provider: "bancochile", ref: "8900", cardLast4: "8900" }
+  if (!isDeepStrictEqual(restriccionesNumero(corriente, "account"), [])) throw new Error("Se rechazó una cuenta corriente")
+  if (!isDeepStrictEqual(restriccionesNumero(corriente, "card"), ["solo es de tarjeta el número que vino de una tarjeta"]))
+    throw new Error("Se aceptó una cuenta como tarjeta")
+})
+
+test("Cada número se identifica como cuenta o tarjeta según de dónde vino", async () => {
+  const { digitsKind } = await import("./email-source.ts")
+  const clase = (n: Numero) => digitsKind({ accountType: n.tipo, provider: n.provider, externalRef: n.ref, cardLast4: n.cardLast4 })
+  const casos: Numero[] = [
+    { tipo: "checking", provider: "bancochile", ref: "8900", cardLast4: "8900" },
+    { tipo: "checking", provider: "bancochile", ref: "001234568900", cardLast4: "8900" },
+    { tipo: "checking", provider: "bancochile", ref: "001234568900", cardLast4: "4821" },
+    { tipo: "checking", provider: "bancochile", ref: "001234568900", cardLast4: null },
+    { tipo: "checking", provider: "machbank", ref: "7683", cardLast4: "7683" },
+    { tipo: "checking", provider: "machbank", ref: "777012347683", cardLast4: "7683" },
+    { tipo: "checking", provider: "manual", ref: "", cardLast4: "1234" },
+    { tipo: "credit_card", provider: "bancochile", ref: "2120", cardLast4: "2120" },
+    { tipo: "savings", provider: "manual", ref: "", cardLast4: "3056" },
+  ]
+  assert.deepEqual(restriccionesNumero(casos[0], clase(casos[0])), [])
+  for (const n of casos) assert.deepEqual(restriccionesNumero(n, clase(n)), [], JSON.stringify(n))
+})

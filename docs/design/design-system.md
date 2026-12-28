@@ -117,10 +117,16 @@ se ejecutan al cambiar el arte, fuera del build de Next.
 - El [cambio de tema](../../lib/theme-transition.ts) parte del icono pulsado. Con movimiento
   reducido o sin transiciones de vista se aplica directamente. Las cifras de Inicio se leen
   desde el primer render. Solo los encabezados que aparecen al bajar tienen una entrada breve.
+- Toda tarjeta de cuenta usa [`CardFace`](../../components/finance/account-card.tsx): banco a la izquierda, tipo y
+  últimos cuatro dígitos a la derecha («cta.» cuando son del número de cuenta y no de un plástico), solo dinero en el cuerpo y el logo de Luca Plan como marca de agua.
+  La diferencia entre saldo confirmado y estimado se explica en el modal de conectar, no en la tarjeta.
 - La [billetera](../../components/finance/account-wallet.tsx) apila hasta tres tarjetas y conserva su
   alto al cambiar de cuenta. Al abrir el detalle, la
   [tarjeta de adelante viaja](../../components/finance/flying-account-card.tsx) hasta su lugar en la
   hoja o el diálogo y vuelve al cerrar. Con movimiento reducido el detalle abre sin ese viaje.
+- El [ícono de un movimiento](../../components/finance/movement-icon.tsx) lleva alrededor el uso del tope de su
+  categoría en el período, con los colores de las barras, y una miniatura de la tarjeta con su color y la letra del
+  banco. `MovementLookupProvider` entrega cuentas y categorías a la lista y a sus modales. Sin tope no hay borde.
 - Mantén foco visible, nombres accesibles y alternativas de teclado a los gestos.
   Prueba con teclado, movimiento reducido y ambos temas. Las [reglas de componentes](../development.md#ui--frontend)
   definen tamaños táctiles y comportamiento de las hojas. La [rueda de fechas](liquid-glass.md)

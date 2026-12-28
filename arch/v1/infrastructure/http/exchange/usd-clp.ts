@@ -1,7 +1,3 @@
-// Tipo de cambio USD→CLP (dólar observado) desde mindicador.cl — API pública chilena, gratis y sin
-// key. Convierte los movimientos internacionales de tarjeta (montoCompra en USD) a CLP para que
-// entren en los cálculos. Se pide el rate de la FECHA del movimiento (el observado histórico no
-// cambia → el CLP estimado es estable). Si la API falla no hay tasa (null): nunca un aproximado fijo.
 import type { ExchangeRateProvider } from "../../../domain/finance/exchange.domain.ts"
 
 type Series = { byDay: Map<string, number>; latest: number | null }
@@ -12,11 +8,16 @@ const yearCache = new Map<number, Promise<Series | null>>()
 
 const dayKey = (d: Date) => d.toISOString().slice(0, 10) // yyyy-mm-dd (UTC)
 
-async function fetchYear(year: number): Promise<Series> {
-  const res = await fetch(`https://mindicador.cl/api/dolar/${year}`, {
-    signal: AbortSignal.timeout(8000),
+const SOURCES = ["https://findic.cl/api/dolar", "https://mindicador.cl/api/dolar"]
+const TIMEOUT_MS = 4_000
+const RETRY_MS = 60_000
+const REFRESH_MS = 6 * 60 * 60_000
+
+async function fetchFrom(source: string, year: number): Promise<Series> {
+  const res = await fetch(`${source}/${year}`, {
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   })
-  if (!res.ok) throw new Error(`mindicador ${res.status}`)
+  if (!res.ok) throw new Error(`${source} ${res.status}`)
   const data = (await res.json()) as {
     serie?: { fecha?: string; valor?: number }[]
   }
@@ -30,17 +31,25 @@ async function fetchYear(year: number): Promise<Series> {
   return { byDay, latest }
 }
 
-// null = la API falló. Ni un fallo ni una serie vacía (año que aún no publica) se cachean: el
-// próximo request reintenta.
+async function fetchYear(year: number): Promise<Series | null> {
+  let empty: Series | null = null
+  for (const source of SOURCES) {
+    const series = await fetchFrom(source, year).catch(() => null)
+    if (series?.byDay.size) return series
+    empty ??= series
+  }
+  return empty
+}
+
 function seriesForYear(year: number): Promise<Series | null> {
   let s = yearCache.get(year)
   if (!s) {
-    s = fetchYear(year)
-      .catch(() => null)
-      .then((series) => {
-        if (!series || series.byDay.size === 0) yearCache.delete(year)
-        return series
-      })
+    s = fetchYear(year).then((series) => {
+      const forget = (ms: number) => setTimeout(() => yearCache.delete(year), ms).unref()
+      if (!series?.byDay.size) forget(RETRY_MS)
+      else if (year >= new Date().getUTCFullYear()) forget(REFRESH_MS)
+      return series
+    })
     yearCache.set(year, s)
   }
   return s
@@ -49,7 +58,7 @@ function seriesForYear(year: number): Promise<Series | null> {
 export const exchangeRateProvider: ExchangeRateProvider = {
   async clpPerUsdAt(date) {
     const series = await seriesForYear(date.getUTCFullYear())
-    if (!series) return null // la API falló: sin tasa, nunca la de otro año
+    if (!series) return null
     // El observado del día o el más cercano anterior del mismo año (finde, feriado o una fecha
     // reciente sin publicar aún). Las claves yyyy-mm-dd ordenan como fechas.
     const target = dayKey(date)

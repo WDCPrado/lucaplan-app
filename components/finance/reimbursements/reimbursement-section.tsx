@@ -266,7 +266,7 @@ function ReimbursementPicker({
       }}
       primary={
         chosen
-          ? { label: saving ? "Vinculando…" : "Confirmar", form: formId, busy: saving }
+          ? { label: saving ? "Vinculando…" : "Vincular reembolso", form: formId, busy: saving }
           : undefined
       }
     >

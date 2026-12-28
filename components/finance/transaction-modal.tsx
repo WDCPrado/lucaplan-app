@@ -55,7 +55,8 @@ import { InstallmentModal } from "./installment-modal"
 import { AssignToInstallmentModal } from "./assign-to-installment-modal"
 import { CategoryIcon } from "./category-icons"
 import { Segmented } from "./segmented"
-import { ProgressBar, statusTone } from "./blocks"
+import { ProgressBar } from "./blocks"
+import { spendingColors } from "@/lib/spending-colors"
 import { ReimbursementSection } from "./reimbursements/reimbursement-section"
 import { IncomeSourceLink } from "./income-sources/income-source-link"
 import {
@@ -128,7 +129,6 @@ function CategoryBudgetLine({
 }) {
   const line = category ? categoryUsageLine(category) : null
   if (!category || !line) return null
-  const tone = statusTone(category.status)
   return (
     <div className="flex w-full flex-col gap-2">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-callout">
@@ -138,12 +138,7 @@ function CategoryBudgetLine({
         <span
           className={cn(
             "tabular ml-auto text-right font-semibold",
-            line.color &&
-              (tone === "warn"
-                ? "text-warning"
-                : tone === "alert"
-                  ? "text-destructive"
-                  : "text-foreground")
+            line.color && spendingColors(category.used, category.limit).text
           )}
         >
           {line.text}

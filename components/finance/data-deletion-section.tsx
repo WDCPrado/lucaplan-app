@@ -118,7 +118,7 @@ export function DataDeletionSection({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Volver</AlertDialogCancel>
+          <AlertDialogCancel>Cancelar</AlertDialogCancel>
           <AlertDialogAction variant="destructive" onClick={() => send("POST")}>
             Borrar mis datos
           </AlertDialogAction>

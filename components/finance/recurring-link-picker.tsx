@@ -95,6 +95,7 @@ export function RecurringLinkPicker({
       open={open}
       onOpenChange={onOpenChange}
       title="Elegir movimiento"
+      cancel={{ label: "Cancelar", disabled: busy, onClick: () => onOpenChange(false) }}
       className="sm:max-w-md"
     >
       <div className="flex flex-col">
@@ -180,7 +181,7 @@ export function RecurringLinkPicker({
             <p className="text-callout text-muted-foreground">
               No se pudieron cargar los movimientos.
             </p>
-            <Button variant="outline" onClick={onRetry} className="h-11">
+            <Button variant="secondary" onClick={onRetry} className="h-11">
               Reintentar
             </Button>
           </div>
@@ -247,7 +248,7 @@ export function RecurringLinkPicker({
             </AlertDialogTitle>
             <AlertDialogDescription>
               {pending?.requiresConfirmation
-                ? `La descripción del banco es distinta. Este cargo reemplazará la reserva de ${formatMoney(template.baseAmount, template.currency as CurrencyCode)} solo en este período. Si lo descartas, se conservan ambos.`
+                ? `La descripción del banco es distinta. Este cargo reemplazará la reserva de ${formatMoney(template.baseAmount, template.currency as CurrencyCode)} solo en este período. Si cancelas, se conservan ambos.`
                 : "Queda como el cobro del período en curso y adopta la categoría de la recurrente. No se puede deshacer desde aquí."}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -267,7 +268,7 @@ export function RecurringLinkPicker({
             </div>
           )}
           <AlertDialogFooter>
-            <AlertDialogCancel>{pending?.requiresConfirmation ? "Descartar" : "Cancelar"}</AlertDialogCancel>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
             <AlertDialogAction
               disabled={busy}
               onClick={() => pending && onPick(pending)}

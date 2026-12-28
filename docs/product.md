@@ -45,7 +45,7 @@ Dos mecanismos que un producto vecino no podría copiar diciendo lo mismo:
 - En cada período hay un límite global y topes por categoría. Lo que aún no se asignó queda
   «por presupuestar».
 - Dos monedas conviven en el mismo instrumento: cupo nacional en CLP y cupo internacional en
-  USD. La conversión USD→CLP es referencial, con el dólar observado de mindicador.cl.
+  USD. La conversión USD→CLP es referencial, con el dólar observado de findic.cl o, si no responde, de mindicador.cl.
 - La revisión usa datos ficticios en local y en el entorno de PR de Railway. Cada feature
   aporta sus casos a [la misma cuenta demo](development.md#sembrar-los-datos-de-la-feature).
 

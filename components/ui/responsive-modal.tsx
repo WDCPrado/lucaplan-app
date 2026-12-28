@@ -179,6 +179,7 @@ export function ModalActions({
     <ModalFooter className={className}>
       {cancel && (
         <Button {...actionProps(cancel)} variant="ghost" className="h-auto py-2">
+          {cancel.busy && busySpinner("size-4")}
           {cancel.label}
         </Button>
       )}

@@ -359,7 +359,7 @@ export const pluginTools = {
   ),
   lucaplan_registrar_fondo_terceros: write(
     { title: "Registrar abono de un tercero que falta" },
-    "Solo si la plata ya llegó y el abono no aparece en lucaplan_buscar_movimientos: lo registra una vez y lo reserva para el tercero. Usa el monto, la fecha y la cuenta del comprobante, nunca un abono esperado ni un cupo. No actualiza el saldo: la cartola lo confirma después sin duplicarlo. Si ya existe uno parecido, se rechaza y debes clasificar ese.",
+    "Solo si la plata ya llegó y el abono no aparece en lucaplan_buscar_movimientos: lo registra una vez y lo reserva para el tercero. Usa el monto, la fecha y la cuenta del comprobante, nunca un abono esperado ni un cupo. No actualiza el saldo. En una corriente la cartola lo confirma después sin duplicarlo; en ahorro o billetera, que no se concilian, sigue aparte del saldo. Si ya existe uno parecido, se rechaza y debes clasificar ese.",
     z.strictObject({
       accountId: ref("Cuenta corriente, de ahorro o billetera donde llegó"),
       date,

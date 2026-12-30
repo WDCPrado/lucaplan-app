@@ -340,13 +340,13 @@ async function categoriesWithLimit(
 
 function liquidityInPesos(accounts: Account[], buckets: BalanceBucket[], funds: ThirdPartyFund[]) {
   const checking = accounts.filter(a => a.accountType === "checking" && a.currency === CLP)
-  const position = currencyPositions(accounts, buckets).find(p => p.currency === CLP)!
+  const position = currencyPositions(accounts, buckets, funds).find(p => p.currency === CLP)!
   const custody = checking.map(a => accountCustody(a, buckets, funds))
   const total = (key: "reserved" | "unreflected") =>
     custody.reduce((sum, c) => sum.add(c[key]), Money.zero(CLP)).toMajor()
   const thirdPartyFunds = total("reserved")
   const unreflectedDeposits = total("unreflected")
-  const ownCash = position.cash + unreflectedDeposits - thirdPartyFunds
+  const { ownCash } = position
   return {
     activeCash: position.cash,
     thirdPartyFunds,

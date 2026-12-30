@@ -43,6 +43,7 @@ Las reglas viven en [third-party-fund.domain.ts](../arch/v1/domain/finance/third
 La cartola reconoce los movimientos que ya están en un fondo y no los agrega otra vez ni los vuelve ingreso o gasto.
 No se les puede cambiar el monto al conciliar. El MCP puede registrar un abono que falta con su comprobante. Ese abono no toca el
 saldo: figura como «aún no está en ese saldo» hasta que la cartola lo confirma o concilia un día igual o posterior.
+El ahorro y la billetera no se concilian: ahí sigue aparte.
 
 ## Dónde se usa
 

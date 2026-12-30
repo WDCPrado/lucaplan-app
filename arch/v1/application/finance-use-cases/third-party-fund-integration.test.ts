@@ -11,6 +11,7 @@ import type { Transaction } from "../../domain/finance/finance.domain.ts"
 import { Money } from "../../domain/finance/money.ts"
 import { planBankReconciliation } from "./bank-reconciliation.ts"
 import { categorizeTransaction } from "./categorize-transaction-use-case.ts"
+import { accountCash, accountCustody } from "./financial-position.ts"
 import { proposeReconciliation } from "./propose-reconciliation.ts"
 import { deleteTransaction, updateTransaction } from "./update-transaction-use-case.ts"
 
@@ -292,4 +293,27 @@ test("Dado un movimiento de un fondo posterior al corte, cuando se concilia, ent
   assert.deepEqual(cajaTras([guardado({ ...despues, amount: 700_000 })]), [5_700_000, 500_000])
   assert.deepEqual(cajaTras([devolucion({ ...despues, amount: 700_000 })]), [4_300_000, 500_000])
   assert.deepEqual(cajaTras([guardado({ ...despues, amount: 700_000, origin: "receipt" })]), [5_000_000, 500_000])
+})
+
+test("Dada una devolución del día del corte sin saldo asociado, cuando la cartola no la incluye, entonces se concilia y baja la caja", () => {
+  const delDia = devolucion({ date: "2026-12-20", amount: 700_000, bucketId: null })
+  const caja = () =>
+    planBankReconciliation(estado([delDia]), proponer([delDia], []).reconcileInput, AHORA).projectedBuckets[0].available
+  assert.deepEqual(caja(), 4_300_000)
+})
+
+test("Dada una billetera en negativo tras devolver un abono aún no reflejado, cuando miro mi caja, entonces queda en cero y no aparece una línea en uso", () => {
+  const cifras = () => {
+    const billetera = { id: "w", accountType: "wallet" as const, currency: "USD" as const, balance: Money.of(-100, "USD") }
+    const registro = (kind: "received" | "returned", origin: "receipt" | "statement") => ({
+      id: kind, fundId: "f", transactionId: kind, kind, amount: Money.of(100, "USD"), date: "2026-12-10", description: "",
+      evidence: "x", channel: "app" as const, origin, createdAt: AHORA, voidedAt: null, voidReason: null,
+    })
+    const fondo = {
+      id: "f", userId: "u", accountId: "w", party: "Ana", purpose: "Viaje", currency: "USD" as const, createdAt: AHORA,
+      entries: [registro("received", "receipt"), registro("returned", "statement")],
+    }
+    return [accountCustody(billetera, [], [fondo]).ownCash.toMajor(), accountCash(billetera, []).overdraftUsed.toMajor()]
+  }
+  assert.deepEqual(cifras(), [0, 0])
 })

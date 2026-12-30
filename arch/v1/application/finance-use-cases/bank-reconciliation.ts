@@ -389,7 +389,7 @@ export function planBankReconciliation(
       )
     if (!m.bucketId) {
       const cash = projected.find(b => b.kind === "cash" && b.currency === m.currency)
-      if (!cash || m.isInternal || m.internalKind || m.date !== cutoffDay || !excluded.has(m.id))
+      if (!cash || m.isInternal || (m.internalKind && m.internalKind !== THIRD_PARTY_KIND) || m.date !== cutoffDay || !excluded.has(m.id))
         return reject(
           `No se pudo asociar «${m.description}» del ${m.date} (${m.currency} ${m.amount}) a un saldo. Revisa si coincide con una fila o usa una cartola más reciente que lo incluya.`
         )

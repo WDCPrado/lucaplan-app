@@ -27,7 +27,7 @@ export type CurrencyPosition = {
 }
 
 export function accountCash(
-  account: Pick<Account, "id" | "balance" | "currency">,
+  account: Pick<Account, "id" | "accountType" | "balance" | "currency">,
   buckets: BalanceBucket[]
 ): { cash: Money; overdraftUsed: Money; overdraftAvailable: Money } {
   const own = buckets.filter((b) => b.accountId === account.id)
@@ -40,13 +40,13 @@ export function accountCash(
       overdraftUsed: line?.used ?? zero,
       overdraftAvailable: line?.available ?? zero,
     }
-  return account.balance.isNegative
+  return account.accountType === "checking" && account.balance.isNegative
     ? { cash: zero, overdraftUsed: account.balance.negate(), overdraftAvailable: zero }
     : { cash: account.balance, overdraftUsed: zero, overdraftAvailable: zero }
 }
 
 export function accountCustody(
-  account: Pick<Account, "id" | "balance" | "currency" | "reconciledUntil">,
+  account: Pick<Account, "id" | "accountType" | "balance" | "currency" | "reconciledUntil">,
   buckets: BalanceBucket[],
   funds: readonly ThirdPartyFund[]
 ) {

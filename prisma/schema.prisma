@@ -297,13 +297,38 @@ model EmailMailbox {
   lastSyncedAt          DateTime?
   lastError             String? // último error operativo, sin PII ni tokens
   discardedCount        Int             @default(0) // correos que ningún banco del catálogo reclama
+  readingMode           String          @default("rules")
+  lunaSince             DateTime?
+  transfersSince        DateTime?
   createdAt             DateTime        @default(now())
   updatedAt             DateTime        @updatedAt
   links                 EmailBankLink[]
+  readings              EmailNoticeRead[]
 
   @@unique([userId, emailProvider, emailAddress])
   @@index([subscriptionId])
   @@map("email_mailbox")
+}
+
+model EmailNoticeRead {
+  id          String       @id @default(uuid())
+  mailboxId   String
+  mailbox     EmailMailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  messageKey  String
+  reason      String
+  senderBank  String
+  targetBank  String?
+  last4       String?
+  amount      String?
+  currency    String?
+  date        DateTime?    @db.Date
+  receivedAt  DateTime
+  dismissedAt DateTime?
+  createdAt   DateTime     @default(now())
+
+  @@unique([mailboxId, messageKey])
+  @@index([mailboxId, dismissedAt, receivedAt])
+  @@map("email_notice_read")
 }
 
 // Un cambio de origen puede reunir varios vínculos activos del mismo banco en un buzón.

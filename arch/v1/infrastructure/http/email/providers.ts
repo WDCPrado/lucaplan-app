@@ -63,9 +63,17 @@ export function makeMailRouter(
     emailProviderByKey(await keyOf(mailboxId), registry).mail
 
   return {
-    async listMessagesSince(mailboxId, since, until, senders, onProgress) {
+    async listTransferMessages(mailboxId, since, until, senders, accepts) {
       const mail = await mailFor(mailboxId)
-      return mail.listMessagesSince(mailboxId, since, until, senders, onProgress)
+      if (!mail.listTransferMessages)
+        throw new Error("El proveedor no admite buscar transferencias históricas")
+      return mail.listTransferMessages(mailboxId, since, until, senders, accepts)
+    },
+    async listMessagesSince(mailboxId, since, until, senders, onProgress, accepts) {
+      const mail = await mailFor(mailboxId)
+      return accepts
+        ? mail.listMessagesSince(mailboxId, since, until, senders, onProgress, accepts)
+        : mail.listMessagesSince(mailboxId, since, until, senders, onProgress)
     },
     async lastMessageDate(mailboxId, senders, since, until) {
       const mail = await mailFor(mailboxId)
@@ -75,13 +83,13 @@ export function makeMailRouter(
       const mail = await mailFor(mailboxId)
       return mail.startDelta(mailboxId, since)
     },
-    async runDelta(mailboxId, deltaLink, senders) {
+    async runDelta(mailboxId, deltaLink, senders, accepts) {
       const mail = await mailFor(mailboxId)
-      return mail.runDelta(mailboxId, deltaLink, senders)
+      return accepts ? mail.runDelta(mailboxId, deltaLink, senders, accepts) : mail.runDelta(mailboxId, deltaLink, senders)
     },
-    async fetchMessage(mailboxId, messageId) {
+    async fetchMessage(mailboxId, messageId, accepts) {
       const mail = await mailFor(mailboxId)
-      return mail.fetchMessage(mailboxId, messageId)
+      return accepts ? mail.fetchMessage(mailboxId, messageId, accepts) : mail.fetchMessage(mailboxId, messageId)
     },
     async ensureSubscription(mailboxId) {
       const mail = await mailFor(mailboxId)

@@ -25,7 +25,7 @@ export const BCH_SENDER_DIGITAL = "enviodigital@bancochile.cl"
 export const BCH_SENDER_TEF = "serviciodetransferencias@bancochile.cl"
 
 const SUBJECT_CARGO = "cargo en cuenta"
-const SUBJECT_COMPRA = "compra con tarjeta de crédito"
+const SUBJECT_COMPRA = /^compra con tarjeta de cr[eé]dito$/
 const SUBJECT_TRANSFERENCIA = "transferencia a terceros"
 const SUBJECT_TRANSFERENCIA_FONDOS_PREFIX = "transferencias de fondos a "
 const SUBJECT_ABONOS = [
@@ -41,14 +41,14 @@ const PAGO_TARJETA_V2 =
   /se\s+ha\s+realizado\s+un\s+pago\s+a\s+la\s+tarjeta\s+de\s+cr[eé]dito/i
 
 
-function parseMerchant(text: string): string | null {
+export function parseMerchant(text: string): string | null {
   const m = text.match(
     /compra(?:\s+por\s+(?:US\$|USD|\$)\s*[\d.,]+)?(?:\s+con\s+tarjeta\s+de\s+cr[eé]dito\s+[*•Xx\s]*\d{4})?\s+en\s+(.{2,60}?)(?=\s+el\s+\d|\s+con\s+(?:tu|su)\s+tarjeta|\s*[.,\n]|$)/i
   )
   return m ? cleanupName(m[1]) : null
 }
 
-function parseChargeReason(text: string): string | null {
+export function parseChargeReason(text: string): string | null {
   const m = text.match(
     /(?:con\s+cargo\s+a\s+cuenta\s+[*•Xx\d-]+\s+en|asociado\s+a|por\s+concepto\s+de|correspondiente\s+a)\s+(.{2,60}?)(?=\s+el\s+\d|\s*[.,\n]|$)/i
   )
@@ -66,7 +66,7 @@ function parseRecipient(text: string): string | null {
   return inline ? cleanupName(inline[1]) : null
 }
 
-function parseTransaccionId(text: string): string | null {
+export function parseTransaccionId(text: string): string | null {
   const m = text.match(/transacci[oó]n\s*[:.]?\s*([A-Za-z0-9_]{6,})/i)
   return m ? m[1] : null
 }
@@ -111,7 +111,7 @@ export function parseBancoChileEmail(msg: BankEmailMessage): ParsedEmail {
         msg,
       })
     }
-    if (subject === SUBJECT_COMPRA) {
+    if (SUBJECT_COMPRA.test(subject)) {
       const amount = parseAmount(text)
       if (!amount) return { ok: false, reason: "sin_monto" }
       const last4 = parseCardLast4(text)

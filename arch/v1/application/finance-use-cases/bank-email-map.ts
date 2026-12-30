@@ -6,38 +6,8 @@ import {
   normalizeAccount,
   normalizeRut,
 } from "../../domain/finance/own-transfer.ts"
-
-
-export type EmailInstrumentRef =
-  | { kind: "checking"; ref: string }
-  | { kind: "credit_card"; last4: string }
-  | { kind: "primary_checking" }
-
-export type EmailEventKind = "expense" | "internal_payment"
-
-export type EmailEventSource =
-  | "cargo_cuenta"
-  | "compra_tarjeta"
-  | "transferencia"
-  | "transferencia_fondos"
-  | "pago_tarjeta"
-  | "pago_linea"
-  | "pago_credito_consumo"
-
-export type EmailEvent = {
-  kind: EmailEventKind
-  source: EmailEventSource
-  amount: Money
-  date: Date
-  receivedAt: Date
-  description: string
-  instrument: EmailInstrumentRef | null
-  destination?: { bankKey: string; accountNumber: string; rut: string | null }
-  paymentTarget: "credit_national" | "credit_international" | "overdraft" | null
-  cashLeg: { ref: string; amount: Money } | null
-  tefId: string | null
-  externalId: string
-}
+import type { EmailEvent, EmailEventKind, EmailEventSource, EmailInstrumentRef } from "../../domain/finance/mailbox-reading.ts"
+export type { EmailEvent, EmailEventKind, EmailEventSource, EmailInstrumentRef } from "../../domain/finance/mailbox-reading.ts"
 
 export type EmailSkipReason =
   | "remitente_desconocido"
@@ -77,11 +47,16 @@ const NAMED_ENTITIES: Record<string, string> = {
   middot: "·",
 }
 
+function codePoint(value: number): string {
+  return value > 0 && value <= 0x10ffff && !(value >= 0xd800 && value <= 0xdfff)
+    ? String.fromCodePoint(value) : "�"
+}
+
 function decodeEntities(text: string): string {
   return text
-    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#(\d+);/g, (_, n) => codePoint(Number(n)))
     .replace(/&#x([0-9a-f]+);/gi, (_, n) =>
-      String.fromCodePoint(parseInt(n, 16))
+      codePoint(parseInt(n, 16))
     )
     .replace(/&([a-zA-Z]+);/g, (m, name) => NAMED_ENTITIES[name] ?? m)
 }
@@ -97,6 +72,35 @@ export function htmlToText(html: string): string {
     .replace(/[ \t ]+/g, " ")
     .replace(/\s*\n\s*/g, "\n")
     .trim()
+}
+
+export function messageIdentity(message: BankEmailMessage) {
+  return message.internetMessageId || message.id
+}
+
+export function groupMailCopies<T>(items: T[], message: (item: T) => BankEmailMessage) {
+  const unique = new Map<string, { item: T; conflict: boolean }>()
+  for (const item of items) {
+    const current = message(item)
+    const key = messageIdentity(current)
+    const group = unique.get(key)
+    if (!group) {
+      unique.set(key, { item, conflict: false })
+      continue
+    }
+    const previous = message(group.item)
+    if (
+      previous.from !== current.from ||
+      previous.subject !== current.subject ||
+      previous.htmlBody !== current.htmlBody
+    )
+      group.conflict = true
+  }
+  return [...unique.values()]
+}
+
+export function financialFields(text: string): string {
+  return text.split(/\b(?:mensaje|comentario|observaci[oó]n(?:es)?|dedicatoria)\b/i, 1)[0]
 }
 
 export function normalizeSubject(subject: string): string {

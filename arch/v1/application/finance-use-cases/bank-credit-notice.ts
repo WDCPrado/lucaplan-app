@@ -4,6 +4,7 @@ import {
   destinationSection,
   emailExternalId,
   htmlToText,
+  financialFields,
   labeled,
   normalizeSubject,
   parseAccountRef,
@@ -15,6 +16,7 @@ import {
   type EmailSkipReason,
 } from "./bank-email-map.ts"
 import { parseBiceDate } from "./bice-email-map.ts"
+import { noticeState, transferDestination, transferAccount, transferAmount } from "./transfer-notice.ts"
 
 export type CreditNotice = {
   type: "ingreso" | "devolucion" | "reversa"
@@ -56,23 +58,27 @@ export function parseCreditNotice(
   reason: EmailSkipReason
 ): CreditNotice | null {
   const subject = normalizeSubject(msg.subject)
-  const text = htmlToText(msg.htmlBody)
+  const text = financialFields(htmlToText(msg.htmlBody))
   const date = (bank.key === "bice" ? parseBiceDate : parseDate)(text, msg.receivedAt)
   const base = { date, receivedAt: msg.receivedAt }
   const externalId = (txnId: string | null) =>
     emailExternalId(txnId, null, msg.internetMessageId, msg.id)
 
   if (reason === "abono_ignorado") {
+    const state = noticeState(text)
+    if (state === "order" || state === "rejected" || transferDestination(text)) return null
+    if (/\bbanco\b|\btu cuenta\s*:?\s*mach/i.test(text)) return null
     if (bank.key === "machbank") {
       if (!/acabas de recibir una transferencia/i.test(text)) return null
-      const amount = parseAmount(labeled(text, "\\bmonto") ?? "")
-      if (!amount) return null
+      const ref = transferAccount(text)?.ref
+      const amount = transferAmount(text)
+      if (!amount || !ref || singleAmount(text)?.toString() !== amount.toString()) return null
       const sender = transferName(msg.subject.trim().replace(/^recibiste una transferencia de /i, ""))
       const code = labeled(text, "c[oó]digo de confirmaci[oó]n")?.replace(/\D/g, "") ?? ""
       return {
         ...base, type: "ingreso", amount, knownTemplate: true,
         description: sender ? `Transferencia de ${sender}` : "Transferencia recibida",
-        instrument: { kind: "primary_checking" },
+        instrument: { kind: "checking", ref },
         externalId: externalId(code.length >= 6 ? code : null),
       }
     }

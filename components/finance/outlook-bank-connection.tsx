@@ -48,6 +48,9 @@ import { FinanceField } from "./finance-form-field"
 import { DateTimePicker } from "./date-picker"
 import type { EmailSourceChange } from "@/arch/v1/domain/finance/email-connection.domain"
 import type { CurrencyCode } from "@/arch/v1/domain/finance/money"
+import type { ReadingStatus } from "@/arch/v1/domain/finance/mailbox-reading"
+import { MailboxReading } from "./mailbox-reading"
+import { ReviewConfiguration, type ReviewConfigurationContext } from "./review-configuration"
 import { useMoneyInput } from "@/hooks/use-money-input"
 import { cardBackground, type CardVariant } from "@/lib/bank-cards"
 import { CardFace, CardLogo } from "./account-card"
@@ -103,6 +106,7 @@ export type OutlookMailboxDTO = {
   discardedCount: number
   webhookActive: boolean
   banks: OutlookBankDTO[]
+  reading?: ReadingStatus
 }
 
 export type OutlookStatus = {
@@ -199,6 +203,7 @@ export function OutlookBankConnection({
   onImportingChange,
   inline = false,
   children,
+  configuration,
 }: {
   children?: React.ReactNode
   status: OutlookStatus | null
@@ -207,6 +212,7 @@ export function OutlookBankConnection({
   resumeLinkId?: string | null
   onImportingChange?: (v: boolean) => void
   inline?: boolean
+  configuration?: ReviewConfigurationContext
 }) {
   const actionsClass = inline ? INLINE_ACTIONS_CLASS : ACTIONS_CLASS
   const [busy, setBusy] = useState(false)
@@ -786,8 +792,9 @@ export function OutlookBankConnection({
   return (
     <div className="flex min-w-0 flex-col gap-6 wrap-anywhere">
       <p className="text-body text-pretty text-ink-2">
-        Con permiso de solo lectura, Luca Plan importa los avisos que tu banco te manda por correo. Nunca te pide la clave del banco.
+        Luca Plan lee los avisos de tus bancos, incluidos los archivados de Gmail. Nunca te pide la clave del banco.
       </p>
+      {configuration && banks.some((bank) => bank.bankId && !bank.pendingSetup) && <ReviewConfiguration configuration={configuration} status={status} onReload={onReload} disabled={busy} />}
       {banks.length > 0 && (
         <ModalSection
           title="Mis bancos"
@@ -896,6 +903,8 @@ export function OutlookBankConnection({
           />
         )}
       </ResponsiveModal>
+
+      <MailboxReading status={status} onReload={onReload} disabled={busy} />
 
       <Collapsible>
         <CollapsibleTrigger className="group flex min-h-11 w-full items-center gap-3 py-2 text-left hover:bg-secondary">

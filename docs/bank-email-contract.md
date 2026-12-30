@@ -21,7 +21,7 @@ banco que se integre después. Del correo salen exactamente dos efectos:
   ingresos, gastos, presupuesto, categorización y notificaciones push. Incluye pagos de tarjeta,
   pagos de línea de crédito y traspasos entre cuentas propias.
 
-Los avisos de abono se descartan. Los ingresos esperados se declaran en **Ingresos** y los
+Los avisos de abono admitidos quedan por revisar. Los ingresos esperados se declaran en **Ingresos** y los
 abonos reales se incorporan al conciliar la cartola. El [plan de ingresos](plugin-luca-plan.md#ingresos-para-el-ajuste-del-plan)
 distingue lo programado, lo recibido y los reembolsos.
 
@@ -33,10 +33,71 @@ ingreso.
 
 El [contrato del evento](../arch/v1/application/finance-use-cases/bank-email-map.ts)
 solo admite `expense` e `internal_payment`. La importación inicial y la sincronización
-usan `isInternalEvent` para identificar los pagos internos. Los
-abonos se reconocen solo para descartarlos, con el motivo `abono_ignorado`, que los separa de los
-correos que se omiten por estar rotos. En la UI los movimientos internos llevan el badge **"Ajuste
-de saldo"** y no suman en el total del día.
+usan `isInternalEvent` para identificar los pagos internos. Los avisos de abono
+se representan aparte. El escaneo inicial los separa con `abono_ignorado` para
+que no alteren el saldo al conectar. En la sincronización y en la recuperación
+se muestran como avisos, sin crear una transacción. Los movimientos internos
+llevan la etiqueta **Ajuste de saldo** y quedan fuera del total del día.
+
+### Permisos y lectura de avisos
+
+En **Cuentas → Conectar banco → Lectura de avisos**, cada buzón tiene dos decisiones independientes.
+
+- **Lector.** Comienza solo con reglas. Si se activa Luna, el servidor envía a OpenAI el banco, palabras
+  de un vocabulario cerrado y fichas identificadas por etiquetas. Las fichas indican tipo de dato,
+  moneda y si pertenece al origen o al destino. El texto completo, los montos, las fechas, las cuentas,
+  los comercios y los nombres permanecen locales. El servidor reconstruye la propuesta con datos
+  existentes en el aviso. Esta opción es independiente de la categorización habitual de movimientos.
+- **Otros emisores.** La autorización permite reconocer comprobantes que un banco envía por una
+  transferencia a otro. El [catálogo](../arch/v1/application/finance-use-cases/transfer-notice.ts)
+  admite Banco de Chile, MACHBANK, BICE, BCI, Banco Falabella, Santander y Tapp de Caja Los Andes.
+  Verifica dirección de correo y asunto. Agregar un emisor de comprobantes no habilita importar
+  sus gastos. Un formato nuevo necesita evidencia de prueba y un alta explícita en el catálogo.
+
+Ambas opciones se aplican desde su activación. Solo la búsqueda explícita del historial permite
+usar el lector y los emisores autorizados con mensajes anteriores. Para un buzón vigente siguen
+sirviendo los permisos de lectura [Mail.Read](https://learn.microsoft.com/en-us/graph/permissions-reference#mailread)
+o [gmail.readonly](https://developers.google.com/workspace/gmail/api/auth/scopes).
+Si se revocó el acceso al proveedor, hay que reconectar el correo en **Correos y permisos**.
+
+| Lectores | Qué se hace con un aviso admitido |
+| --- | --- |
+| Reglas | Se reconoce el formato del banco. No se llama a Luna. |
+| Luna | Se usa la propuesta validada. Un fallo del proveedor deja el aviso por revisar. |
+| Ambos | Las reglas leen primero y Luna revisa independientemente. Si uno no puede leerlo, se usa el resultado válido del otro. Si discrepan en sus efectos, queda pendiente. |
+
+Se contrasta banco y número completo del destino con las cuentas activas del mismo buzón.
+Los últimos cuatro dígitos de una tarjeta no prueban el destino. Para una cuenta MACH puede
+usarse su número ya asociado en **Traspasos propios**. Una orden se distingue de un aviso de
+abono, aunque el asunto diga «recibida». Ninguno modifica el saldo. Marcar revisado oculta el
+aviso, sin conciliar ni cerrar el período. Solo se conserva una huella del identificador del
+mensaje, el banco avisador y la fecha de recepción para no repetir lecturas correctas. Los
+pendientes guardan el motivo y, si se verificó el destino, también el banco receptor, la
+terminación de la cuenta, la fecha, la moneda y el monto. Al retirar el buzón se borran estas
+referencias. Las transacciones permanecen.
+
+### Recuperación sin reiniciar la cuenta
+
+1. En **Conectar banco → Revisar configuración**, revisa las cuentas vinculadas y crea o edita categorías.
+   Este recorrido no repone las categorías iniciales ni cambia el estado de la bienvenida.
+2. En **Avisos**, selecciona uno, tres o doce meses, o elige el mes de inicio. Se consulta por mes,
+   del más antiguo al más reciente. La búsqueda exclusiva de transferencias de otros emisores está
+   en **Lectura de avisos** y se limita a doce meses, sin importar gastos ni pagos.
+3. Cada bloque consulta un intervalo con inicio incluido y fin excluido. La recuperación respeta los
+   cortes de saldo y añade solo los gastos y pagos faltantes. No reescribe ediciones, no adelanta el
+   cursor de correo ni envía alertas de compras antiguas. La misma pestaña permite retomar una consulta
+   interrumpida durante 24 horas. Al repetirla se reintentan avisos incompletos, sin cuenta o con
+   el lector caído, incluso si se ocultaron. Una nueva revisión conserva la decisión de ocultarlos.
+4. El mes de inicio comienza en la primera hora local del día 1 en Santiago. Cada bloque conserva el
+   lector y los emisores autorizados al iniciar. Si cambian los permisos, la búsqueda se detiene.
+   Si se confirmó el uso de reglas porque Luna estaba caída, la búsqueda no la usa aunque vuelva.
+
+Gmail incluye avisos archivados y recupera el texto cuando el proveedor lo entrega como una
+[parte separada](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages.attachments).
+Se excluyen papelera, spam, borradores, enviados y chats. La próxima sincronización o renovación
+actualiza las [suscripciones](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users/watch)
+que antes solo notificaban Recibidos. En Outlook la búsqueda histórica recorre también mensajes
+movidos de carpeta, fuera de borradores, correo no deseado y papelera.
 
 ### Traspasos propios
 
@@ -49,7 +110,7 @@ Visa Débito sirve para reconocer las compras, y el número de cuenta se vincula
   el débito queda como ajuste interno. Si el destino está conectado, recibe un único abono interno
   con la identidad del comprobante y banco de origen. Los saldos respetan sus cortes
   de conciliación y el saldo informado al conectar. Ese abono deducido del comprobante de
-  salida aumenta la caja sin dar por pagada la línea de crédito. El aviso entrante se sigue descartando.
+  salida aumenta la caja sin dar por pagada la línea de crédito. El aviso entrante no genera un segundo movimiento.
 - El RUT es opcional. Una coincidencia por sí sola solo sugiere el destino. Si el RUT contradice
   al registrado, se conserva el gasto. Dos sugerencias indistinguibles por banco y terminación
   requieren ingresar el número completo. La decisión se toma sin IA.
@@ -78,12 +139,12 @@ Remitentes permitidos (catálogo, clave `bancochile`): `enviodigital@bancochile.
 | Comprobante pago crédito consumo | `pago_credito_consumo` | Gasto | Cuenta corriente (origen) | Monto pagado, fecha y N° de cuota. Es gasto real: el consumo financiado nunca entró a la app, así que la cuota es la única vez que ese dinero aparece. |
 | Pago de tarjeta de crédito nacional / internacional | `pago_tarjeta` | Interno (dos patas) | Tarjeta + cuenta de origen | Monto de la deuda (CLP o USD) y monto en caja. Baja el utilizado de la tarjeta y descuenta de la cuenta corriente. Ni gasto ni ingreso. |
 | Pago de línea de crédito | `pago_linea` | Interno | Cuenta corriente | Monto CLP; ajusta el sobregiro. |
-| Aviso de transferencia de fondos / Notificación de abono | — | **Descartado** (`abono_ignorado`) | — | Nada. El abono se registra al conciliar la cartola. Ver la regla universal de arriba. |
+| Aviso de transferencia de fondos / Notificación de abono | — | Por revisar | Cuenta de destino | El abono se registra al conciliar la cartola. |
 
 **Gasto** entra al presupuesto y se categoriza (con IA si no lo reclama una plantilla recurrente).
 **Interno** solo mueve saldos: fuera del presupuesto, fuera de la categorización.
 
-Un abono descartado se puede consultar desde el plugin, sin registrarlo:
+También se puede consultar un aviso de abono desde el plugin.
 [Avisos del banco](plugin-luca-plan.md#avisos-del-banco).
 
 ### Motivos de omisión
@@ -95,7 +156,7 @@ Un abono descartado se puede consultar desde el plugin, sin registrarlo:
 | `sin_monto` | La plantilla no expone el monto en el formato esperado. |
 | `sin_instrumento` | No se identifica la cuenta o la tarjeta. |
 | `plantilla_desconocida` | Asunto correcto pero el cuerpo no coincide con la plantilla conocida. |
-| `abono_ignorado` | Aviso de plata que entra. No es un fallo: se descarta a propósito. |
+| `abono_ignorado` | El escaneo inicial separa el abono de los gastos. |
 
 Los conteos por motivo se muestran en el escaneo inicial: son el termómetro de cuánto está
 quedando fuera.
@@ -116,7 +177,7 @@ el movimiento.
 | Hicimos la transferencia | `transferencia` | Gasto o traspaso propio | Cuenta corriente | Monto CLP, cuenta de origen, nombre, destino y N° de operación. |
 | Enviamos tu pago a *(comercio)* | `transferencia_fondos` | Gasto | Cuenta corriente | Igual que la anterior; el comercio sale del **asunto**, que es más estable que el cuerpo. |
 | Confirmación del pago de tarjeta de crédito | `pago_tarjeta` | Interno (dos patas) | Tarjeta + cuenta del medio de pago | Nacional e internacional comparten asunto: los distingue la etiqueta `Cupo`. Nacional cobra en pesos; internacional informa la deuda en dólares (`Monto`) y lo cargado en pesos (`Monto pagado`). Sin `Cupo` se omite por `plantilla_desconocida`. |
-| Recibiste una transferencia / Aviso de transferencia de fondos | — | **Descartado** (`abono_ignorado`) | — | Nada. El abono se registra al conciliar la cartola. |
+| Recibiste una transferencia / Aviso de transferencia de fondos | — | Por revisar | Cuenta de destino | El abono se registra al conciliar la cartola. |
 
 La identidad idempotente es el **N° de operación**, que BICE emite alfanumérico
 (`EXP0067420260790738557`) o numérico (`239167263`). La fecha viene al pie con el mes abreviado
@@ -145,7 +206,7 @@ crédito, cupos, cuotas, pago de tarjeta ni sobregiro: ninguna plantilla los pro
 | Recarga bip!QR con MACHBANK | `cargo_cuenta` | Gasto | Cuenta principal | `Monto`, `Fecha de Recarga` y `Código de transacción MACHBANK`. |
 | Realizaste un giro con tarjeta | `cargo_cuenta` | Gasto | Cuenta principal | `Monto` y `Fecha`. El `Código de retiro` no se guarda: la identidad es el `Message-ID`. |
 | Le pagaste a *(destinatario)* | `transferencia` | Gasto | Cuenta principal | Monto CLP de la frase `Le pagaste <monto> a <destinatario>` y el destinatario del asunto. Sin fecha ni ID propios: recepción y `Message-ID`. |
-| Recibiste una transferencia de *(remitente)* | — | **Descartado** (`abono_ignorado`) | — | Nada. El abono se registra al conciliar la cartola. |
+| Recibiste una transferencia de *(remitente)* | — | Por revisar | Cuenta de destino | El abono se registra al conciliar la cartola. |
 
 Dos cosas que esta plantilla obliga a hacer bien:
 
@@ -174,8 +235,8 @@ compras con débito —que sí traen los últimos 4— o la agrega el usuario al
 2. **Asuntos reconocibles por tipo de operación**, idealmente exactos o por prefijo. Un asunto
    genérico para todo obliga a clasificar por cuerpo, que es mucho más frágil.
 3. **Cobertura de los dos efectos:** gasto y pago interno. Si el banco no notifica los pagos de
-   tarjeta, los saldos se desalinean y hay que reconciliar a mano. Sus avisos de dinero entrante se
-   descartan: ver la regla universal de arriba, que el banco nuevo no puede cambiar.
+   tarjeta, los saldos se desalinean y hay que reconciliar a mano. Los avisos de dinero entrante
+   se separan para revisión y nunca generan un ingreso automático.
 4. **Monto con moneda inequívoca.** Hoy se soportan CLP (`$ 1.234.567`, puntos de miles) y USD
    (`US$ 12,34`, `USD 1.234,56`). Cuando la plantilla trae varias cifras (interés, utilizado, tipo
    de cambio), el monto **debe** salir de una etiqueta concreta, nunca del primer `$` del texto.
@@ -207,8 +268,7 @@ parser por clave y enrutan cada correo **por remitente** antes de parsearlo. Ese
 permite que un mismo buzón alimente varios bancos sin que los correos de uno cuenten como omitidos
 del otro.
 
-Los tipos del evento y los helpers que no dependen del banco (HTML→texto, montos CLP/USD, últimos 4,
-cuentas, fechas, identidad idempotente) viven en `bank-email-map.ts`. Cada parser importa de ahí y
+Los tipos de evento viven en `domain/finance/mailbox-reading.ts` y las utilidades de lectura compartidas en `bank-email-map.ts`. Cada parser importa de ahí y
 **nunca** del parser de otro banco: lo propio de cada uno son sus remitentes, sus asuntos y las
 regex de sus plantillas.
 

@@ -23,6 +23,9 @@ export function periodLabel(
 
 export function MonthPicker({
   period,
+  id,
+  describedBy,
+  historyOnly,
   onSelect,
   withYear,
   current,
@@ -30,6 +33,9 @@ export function MonthPicker({
   cycleRange,
 }: {
   period: { year: number; month: number }
+  id?: string
+  describedBy?: string
+  historyOnly?: boolean
   onSelect: (year: number, month: number) => void
   withYear?: boolean
   current?: { year: number; month: number }
@@ -60,6 +66,8 @@ export function MonthPicker({
       trigger={
         <button
           type="button"
+          id={id}
+          aria-describedby={describedBy}
           className={cn(
             "press group/mp inline-flex min-h-(--ctl) max-w-full min-w-0 items-center justify-center gap-1.5 rounded-md px-3 text-center text-body font-semibold hover:bg-secondary",
             className
@@ -82,8 +90,9 @@ export function MonthPicker({
         <div className="mb-2 flex items-center justify-between">
           <button
             type="button"
+            disabled={historyOnly && year <= 1970}
             onClick={() => setYear((y) => y - 1)}
-            className="press grid size-(--ctl) place-items-center rounded-md text-ink-2 hover:bg-secondary hover:text-foreground"
+            className="press grid size-(--ctl) place-items-center rounded-md text-ink-2 hover:bg-secondary hover:text-foreground disabled:opacity-40"
             aria-label="Año anterior"
           >
             <ChevronLeft className="size-4" />
@@ -91,8 +100,9 @@ export function MonthPicker({
           <span className="text-body font-semibold">{year}</span>
           <button
             type="button"
+            disabled={historyOnly && year >= now.year}
             onClick={() => setYear((y) => y + 1)}
-            className="press grid size-(--ctl) place-items-center rounded-md text-ink-2 hover:bg-secondary hover:text-foreground"
+            className="press grid size-(--ctl) place-items-center rounded-md text-ink-2 hover:bg-secondary hover:text-foreground disabled:opacity-40"
             aria-label="Año siguiente"
           >
             <ChevronRight className="size-4" />
@@ -106,6 +116,7 @@ export function MonthPicker({
               <button
                 type="button"
                 ref={selected ? selectedMonth : undefined}
+                disabled={historyOnly && year === now.year && m > now.month}
                 aria-pressed={selected}
                 aria-current={isNow ? "date" : undefined}
                 aria-label={`${monthName(m)} ${year}`}
@@ -116,7 +127,7 @@ export function MonthPicker({
                   onSelect(year, m)
                 }}
                 className={cn(
-                  "press min-h-(--ctl) rounded-md text-callout transition-colors max-md:min-h-12 max-md:text-body",
+                  "press min-h-(--ctl) rounded-md text-callout transition-colors max-md:min-h-12 max-md:text-body disabled:opacity-40",
                   selected
                     ? "bg-primary font-semibold text-primary-foreground"
                     : "bg-secondary hover:bg-surface-3",

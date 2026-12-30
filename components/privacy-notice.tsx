@@ -43,10 +43,11 @@ export function PrivacyNotice({ show }: { show: boolean }) {
             Actualizamos la política de privacidad
           </h2>
           <p className="max-w-prose text-callout text-pretty text-ink-2">
-            Si conectas un asistente como Claude o ChatGPT, ahora puedes
-            permitirle ver los avisos que tu banco te manda por correo: fecha,
-            monto, comercio o persona y cuenta. Viene apagado y nadie lo enciende
-            por ti.
+            Al conectar tu banco también se revisan los avisos archivados en Gmail.
+            Por defecto se usan reglas. Tú decides si activas Luna para enviar a
+            OpenAI palabras y etiquetas de los avisos, si incluyes transferencias
+            de otros bancos y si compartes avisos con Claude o ChatGPT. Cada
+            permiso se puede retirar por separado.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

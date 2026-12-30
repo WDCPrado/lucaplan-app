@@ -238,3 +238,42 @@ test("Una renovación tardía de Outlook no pisa ni usa la autorización de Gmai
   await assert.rejects(leer())
   assert.equal(canjes, 1)
 })
+
+function restriccionesSeguimiento(mailboxId: string, expiracion: number, real: { subscriptionId: string; expiresAt: Date } | null) {
+  const errores = []
+  if (real?.subscriptionId !== `gmail:mailbox:${mailboxId}`) errores.push("El seguimiento no identifica el alcance del buzón")
+  if (!real || +real.expiresAt !== expiracion) errores.push("Cambió el vencimiento entregado por Gmail")
+  return errores
+}
+
+test("Modelo · la renovación conserva el buzón, el alcance y el vencimiento de Gmail", () => {
+  if (!isDeepStrictEqual(restriccionesSeguimiento("demo", 1000, { subscriptionId: "gmail:mailbox:demo", expiresAt: new Date(1000) }), []))
+    throw new Error("Se conserva el seguimiento renovado")
+  if (!isDeepStrictEqual(restriccionesSeguimiento("demo", 1000, { subscriptionId: "gmail:otro", expiresAt: new Date(2000) }), ["El seguimiento no identifica el alcance del buzón", "Cambió el vencimiento entregado por Gmail"]))
+    throw new Error("Cambiar el buzón o su vencimiento invalida la renovación")
+})
+
+test("Al renovar Gmail identifica el seguimiento del buzón completo con su nuevo prefijo", async (t) => {
+  entorno(t, {
+    GMAIL_CLIENT_ID: "app", GMAIL_CLIENT_SECRET: "secreto",
+    BANCOCHILE_ENC_KEY: randomBytes(32).toString("base64"),
+    GMAIL_PUBSUB_TOPIC: "projects/demo/topics/avisos",
+    GMAIL_WEBHOOK_URL: "https://app.example.test/webhook",
+    GMAIL_PUSH_SERVICE_ACCOUNT: "avisos@example.test",
+    GMAIL_PUBSUB_SUBSCRIPTION: "projects/demo/subscriptions/avisos",
+  })
+  const { enc, iv } = encryptSecret("permiso", EMAIL_PURPOSE)
+  simularBuzones(t, { findUnique: async () => ({ refreshTokenEnc: enc, refreshTokenIv: iv }) })
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    if (url === "https://oauth2.googleapis.com/token")
+      return Response.json({ access_token: "acceso", scope: lectura, expires_in: 3600 })
+    assert.equal(url, "https://gmail.googleapis.com/gmail/v1/users/me/watch")
+    return Response.json({ historyId: "200", expiration: "1800000000000" })
+  })
+  const result = await gmailMailProvider.ensureSubscription("demo")
+  assert.deepEqual(restriccionesSeguimiento("demo", 1800000000000, result), [])
+  assert.deepEqual(result, {
+    subscriptionId: "gmail:mailbox:demo",
+    expiresAt: new Date(1800000000000),
+  })
+})

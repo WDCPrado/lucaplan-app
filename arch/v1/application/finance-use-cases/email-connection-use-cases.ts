@@ -1,3 +1,7 @@
+import { liveMailFilter, pendingRecords, prepareReadings, readingStatus, verifyPermission, type MailScope } from "./mailbox-intake.ts"
+import { noticeSenders } from "./transfer-notice.ts"
+import type { LunaProvider } from "./luna-email-reader.ts"
+import { sameEvent, type StoredReading, type ReadingStatus, type MailboxReadingStore } from "../../domain/finance/mailbox-reading.ts"
 import { accountIdentities, digitsKind, type DigitsKind, findConflicts, last4Of, sourceForEvent, sourceInstruments } from "./email-source.ts"
 import { compareInstrument, possibleCopy, type PriorNotice } from "../../domain/finance/email-source.ts"
 import { Money, type CurrencyCode } from "../../domain/finance/money.ts"
@@ -138,6 +142,8 @@ export type ResolvedEmailMovement = {
 }
 
 export interface EmailSetupStore {
+  readings?: MailboxReadingStore
+  transferAccounts?(userId: string): Promise<(bank: string, number: string) => string | null>
   priorNotices?(accountId: string, date: Date, changedAt: Date): Promise<PriorNotice[]>
   clearReplay?(linkId: string, mailboxId: string, since: Date): Promise<void>
   listActiveLinks?(userId: string): Promise<EmailBankLink[]>
@@ -154,7 +160,8 @@ export interface EmailSetupStore {
   ): Promise<{ accounts: EmailStoredAccount[]; buckets: EmailStoredBucket[] }>
   upsertMovements(
     userId: string,
-    movements: ResolvedEmailMovement[]
+    movements: ResolvedEmailMovement[],
+    onlyMissing?: boolean
   ): Promise<{ createdExternalIds: string[]; ambiguousExternalIds: string[]; ownExternalIds?: string[] }>
   updateBucketAmounts(
     bucketId: string,
@@ -165,6 +172,8 @@ export interface EmailSetupStore {
 }
 
 export type EmailConnectionDeps = {
+  luna?: LunaProvider
+  lunaAvailable?: () => Promise<boolean>
   sources?: EmailSourceStore
   withBankLock?: <T>(userId: string, work: (store?: EmailSetupStore) => Promise<T>) => Promise<T>
   mailboxes: EmailMailboxRepository
@@ -213,7 +222,7 @@ export async function assertReading(deps: Pick<EmailConnectionDeps, "isPaused">,
     )
 }
 
-async function requireMailbox(
+export async function requireMailbox(
   deps: Pick<EmailConnectionDeps, "mailboxes">,
   userId: string,
   mailboxId: string
@@ -599,16 +608,7 @@ function uniqueEmailEvents(parsed: ParsedEmail[]): EmailEvent[] {
     const e = result.event
     const previous = byId.get(e.externalId)
     if (previous === null) continue
-    if (
-      previous &&
-      (previous.source !== e.source ||
-        previous.amount.toString() !== e.amount.toString() ||
-        JSON.stringify(previous.instrument) !== JSON.stringify(e.instrument) ||
-        JSON.stringify(previous.destination) !==
-          JSON.stringify(e.destination) ||
-        previous.cashLeg?.ref !== e.cashLeg?.ref ||
-        previous.cashLeg?.amount.toString() !== e.cashLeg?.amount.toString())
-    ) {
+    if (previous && !sameEvent(previous, e)) {
       byId.set(e.externalId, null)
       continue
     }
@@ -998,6 +998,110 @@ function mergeMessages(messages: BankEmailMessage[], extra: BankEmailMessage[]) 
   return messages.concat(extra.filter(message => !seen.has(message.id)))
 }
 
+export async function importMailboxMessages(
+  deps: EmailConnectionDeps, mailbox: EmailMailbox, links: EmailBankLink[], messages: BankEmailMessage[], now: Date, scope: MailScope
+) {
+  const mailboxId = mailbox.id
+  const history = scope !== "live"
+  const readings = await prepareReadings(deps, mailbox, links, messages, scope)
+  const { batches } = readings
+  let { discarded } = readings
+  let pending = 0
+  const omissions = new Map<EmailBankLink, number>()
+  const suggestions = new Map<EmailBankLink, Date>()
+  let imported = 0
+  let skipped = 0
+  const created: string[] = []
+  const notifiable: NotifiableMovement[] = []
+  const run = async (store = deps.store) => {
+    const active = await store.listActiveLinks?.(mailbox.userId)
+    if (store.readings) await verifyPermission(deps, mailbox, links, active)
+    const current = active ?? links
+    const localLinks = current.filter(l => l.mailboxId === mailboxId && l.userId === mailbox.userId)
+    const records = await pendingRecords(store, localLinks, readings.pending)
+    const receipts = new Map<EmailEvent, Omit<StoredReading, "reason">>()
+    const record = (event: EmailEvent, reason: StoredReading["reason"]) => {
+      const receipt = receipts.get(event)
+      if (receipt) records.push({ ...receipt, reason })
+    }
+    const timeline: { link: EmailBankLink; event: EmailEvent }[] = []
+    for (const [bank, batch] of batches) {
+      const possible = current.filter(l => l.bankProvider === bank.key)
+      const local = possible.filter(l => l.mailboxId === mailboxId)
+      const events = uniqueEmailEvents(batch.map(c => c.parsed))
+      const accepted = new Set(events.map(event => event.externalId))
+      for (const { parsed, ...receipt } of batch) {
+        if (!parsed.ok) continue
+        receipts.set(parsed.event, receipt)
+        if (local.length && !accepted.has(parsed.event.externalId))
+          records.push({ ...receipt, reason: "conflict" })
+      }
+      const omitted = batch.length - events.length
+      if (local.length === 1) omissions.set(local[0], omitted)
+      else discarded += omitted
+      const sources = possible.length > 1 || !local.length || local[0].sourceChangedAt
+        ? await Promise.all(possible.map(async link => ({ link, instruments: await sourceInstruments(store, link) })))
+        : null
+      for (const event of events) {
+        const owner = sources ? sourceForEvent(sources, mailboxId, event) : local[0]
+        if (!owner || owner.mailboxId !== mailboxId) {
+          if (owner && !suggestions.has(owner) && event.receivedAt > (owner.sourceChangedAt ?? owner.createdAt))
+            suggestions.set(owner, event.receivedAt)
+          if (!owner && local.length) record(event, "unmatched")
+          discarded++
+          continue
+        }
+        timeline.push({ link: owner, event })
+      }
+    }
+    if (timeline.some(({ event }) => event.destination))
+      timeline.sort((a, b) => a.event.receivedAt.getTime() - b.event.receivedAt.getTime())
+    const groups: { link: EmailBankLink; events: EmailEvent[] }[] = []
+    for (const { link, event } of timeline) {
+      const last = groups.at(-1)
+      if (last?.link === link && event.destination?.bankKey !== link.bankProvider)
+        last.events.push(event)
+      else groups.push({ link, events: [event] })
+    }
+    for (const { link, events } of groups) {
+      const res = await importIntoLink({ ...deps, store }, link, events, now, history, record)
+      imported += res.imported
+      omissions.set(link, (omissions.get(link) ?? 0) + res.skipped)
+      created.push(...res.created)
+      notifiable.push(...res.notifiable)
+    }
+    if (records.length && store.readings)
+      pending = await store.readings.save(mailbox.userId, mailbox.id, records)
+  }
+  if (batches.size || readings.pending.length) {
+    if (deps.withBankLock) await deps.withBankLock(mailbox.userId, run)
+    else await run()
+  }
+  if (!history) {
+    for (const [link, since] of suggestions)
+      await deps.sources?.suggest(mailbox.userId, link.id, link.mailboxId, mailboxId, since)
+  }
+  for (const [link, count] of omissions) {
+    skipped += count
+    if (!history) await deps.links.update(link.id, { skippedCount: link.skippedCount + count })
+  }
+  if (history) await afterImport(deps, mailbox, created, [])
+  return { imported, created, skipped, discarded, pending, notifiable }
+}
+
+async function afterImport(deps: EmailConnectionDeps, mailbox: EmailMailbox, created: string[], notifiable: NotifiableMovement[]) {
+  if (created.length > 0) {
+    if (deps.runInstallments)
+      await deps.runInstallments(mailbox.userId, created).catch(() => {})
+    if (deps.matchRecurring)
+      await deps.matchRecurring(mailbox.userId, created).catch(() => {})
+    if (deps.followIncome) await deps.followIncome(mailbox.userId).catch(() => {})
+    if (deps.categorize) await deps.categorize(mailbox.userId, 1).catch(() => {})
+    if (deps.notify && notifiable.length > 0)
+      await deps.notify(mailbox.userId, notifiable).catch(() => {})
+  }
+}
+
 export async function syncMailbox(
   deps: EmailConnectionDeps,
   mailboxId: string,
@@ -1017,7 +1121,8 @@ export async function syncMailbox(
     ? await deps.store.listActiveLinks(mailbox.userId)
     : (await deps.links.listByMailbox(mailboxId)).filter(l => l.bankId !== null)
   const now = opts.now ?? new Date()
-  const senders = [...new Set(links.flatMap(l => bankByKey(l.bankProvider, registryOf(deps)).senders))]
+  const senders = noticeSenders(links, !!mailbox.transfersSince && links.some(l => l.mailboxId === mailboxId), registryOf(deps))
+  const accepts = liveMailFilter(mailbox, links, registryOf(deps))
   const recovery = links.filter(l => l.mailboxId === mailboxId && l.replaySince)
 
   let messages: BankEmailMessage[]
@@ -1036,36 +1141,38 @@ export async function syncMailbox(
             mailbox.id,
             opts.reprocessSince,
             undefined,
-            senders
+            senders,
+            undefined,
+            accepts
           )
         : []
     } else if (mailbox.deltaLink) {
       try {
-        const res = await deps.mail.runDelta(mailbox.id, mailbox.deltaLink, senders)
+        const res = await deps.mail.runDelta(mailbox.id, mailbox.deltaLink, senders, accepts)
         messages = res.messages
         deltaLink = res.deltaLink
         if (gmail && opts.reprocessSince && senders.length) {
-          const recent = await deps.mail.listMessagesSince(mailboxId, opts.reprocessSince, undefined, senders)
+          const recent = await deps.mail.listMessagesSince(mailboxId, opts.reprocessSince, undefined, senders, undefined, accepts)
           messages = mergeMessages(messages, recent)
         }
       } catch (error) {
         if (!(error instanceof EmailDeltaExpiredError)) throw error
         deltaLink = await deps.mail.startDelta(mailbox.id, now)
         messages = senders.length
-          ? await deps.mail.listMessagesSince(mailbox.id, fallbackSince, undefined, senders)
+          ? await deps.mail.listMessagesSince(mailbox.id, fallbackSince, undefined, senders, undefined, accepts)
           : []
       }
     } else {
       const since = gmail ? fallbackSince : mailbox.lastSyncedAt ?? firstDayOfMonth(now)
       deltaLink = await deps.mail.startDelta(mailbox.id, now)
       messages = senders.length
-        ? await deps.mail.listMessagesSince(mailbox.id, since, undefined, senders)
+        ? await deps.mail.listMessagesSince(mailbox.id, since, undefined, senders, undefined, accepts)
         : []
     }
     for (const link of recovery) {
       if (opts.reprocessSince && opts.reprocessSince <= link.replaySince!) continue
       const bank = bankByKey(link.bankProvider, registryOf(deps))
-      const pending = await deps.mail.listMessagesSince(mailboxId, link.replaySince!, undefined, bank.senders)
+      const pending = await deps.mail.listMessagesSince(mailboxId, link.replaySince!, undefined, bank.senders, undefined, accepts)
       messages = mergeMessages(messages, pending)
     }
   } catch (e) {
@@ -1073,81 +1180,16 @@ export async function syncMailbox(
     throw e
   }
 
-  const batches = new Map<BankEmailDefinition, BankEmailMessage[]>()
-  let discarded = 0
-  for (const message of messages) {
-    const bank = routeEmail(message, registryOf(deps))
-    if (!bank || !links.some(l => l.bankProvider === bank.key)) {
-      discarded++
-      continue
-    }
-    const batch = batches.get(bank) ?? []
-    batch.push(message)
-    batches.set(bank, batch)
-  }
-
-  const omissions = new Map<EmailBankLink, number>()
-  const suggestions = new Map<EmailBankLink, Date>()
-  let imported = 0
-  let skipped = 0
-  const created: string[] = []
-  const notifiable: NotifiableMovement[] = []
-  const run = async (store = deps.store) => {
-    const current = await store.listActiveLinks?.(mailbox.userId) ?? links
-    const timeline: { link: EmailBankLink; event: EmailEvent }[] = []
-    for (const [bank, batch] of batches) {
-      const possible = current.filter(l => l.bankProvider === bank.key)
-      const local = possible.filter(l => l.mailboxId === mailboxId)
-      const events = uniqueEmailEvents(batch.map(bank.parse))
-      const omitted = batch.length - events.length
-      if (local.length === 1) omissions.set(local[0], omitted)
-      else discarded += omitted
-      const sources = possible.length > 1 || !local.length || local[0].sourceChangedAt
-        ? await Promise.all(possible.map(async link => ({ link, instruments: await sourceInstruments(store, link) })))
-        : null
-      for (const event of events) {
-        const owner = sources ? sourceForEvent(sources, mailboxId, event) : local[0]
-        if (!owner || owner.mailboxId !== mailboxId) {
-          if (owner && !suggestions.has(owner) && event.receivedAt > (owner.sourceChangedAt ?? owner.createdAt))
-            suggestions.set(owner, event.receivedAt)
-          discarded++
-          continue
-        }
-        timeline.push({ link: owner, event })
-      }
-    }
-    if (timeline.some(({ event }) => event.destination))
-      timeline.sort((a, b) => a.event.receivedAt.getTime() - b.event.receivedAt.getTime())
-    const groups: { link: EmailBankLink; events: EmailEvent[] }[] = []
-    for (const { link, event } of timeline) {
-      const last = groups.at(-1)
-      if (last?.link === link && event.destination?.bankKey !== link.bankProvider)
-        last.events.push(event)
-      else groups.push({ link, events: [event] })
-    }
-    for (const { link, events } of groups) {
-      const res = await importIntoLink({ ...deps, store }, link, events, now)
-      imported += res.imported
-      omissions.set(link, (omissions.get(link) ?? 0) + res.skipped)
-      created.push(...res.created)
-      notifiable.push(...res.notifiable)
-    }
-  }
-  if (batches.size && deps.withBankLock) await deps.withBankLock(mailbox.userId, run)
-  else if (batches.size) await run()
-  for (const [link, since] of suggestions)
-    await deps.sources?.suggest(mailbox.userId, link.id, link.mailboxId, mailboxId, since)
+  const { imported, created, skipped, discarded, notifiable } =
+    await importMailboxMessages(deps, mailbox, links, messages, now, "live")
   for (const link of recovery)
     await deps.store.clearReplay?.(link.id, mailboxId, link.replaySince!)
-  for (const [link, count] of omissions) {
-    skipped += count
-    await deps.links.update(link.id, { skippedCount: link.skippedCount + count })
-  }
 
   let subscriptionId = mailbox.subscriptionId
   let subscriptionExpiresAt = mailbox.subscriptionExpiresAt
   let renewalError: unknown = null
   const needsRenewal =
+    (gmail && mailbox.subscriptionId === `gmail:${mailbox.id}`) ||
     !mailbox.subscriptionExpiresAt ||
     mailbox.subscriptionExpiresAt.getTime() - now.getTime() <
       SUBSCRIPTION_RENEW_WINDOW_MS
@@ -1174,17 +1216,7 @@ export async function syncMailbox(
   if (renewalError) await markSyncError(deps, mailbox, renewalError)
   else await deps.mailboxes.updateIfState(mailbox.id, mailbox, { status: "active", lastError: null })
 
-  if (created.length > 0) {
-    if (deps.runInstallments)
-      await deps.runInstallments(mailbox.userId, created).catch(() => {})
-    if (deps.matchRecurring)
-      await deps.matchRecurring(mailbox.userId, created).catch(() => {})
-    if (deps.followIncome) await deps.followIncome(mailbox.userId).catch(() => {})
-    if (deps.categorize) await deps.categorize(mailbox.userId, 1).catch(() => {})
-    if (deps.notify && notifiable.length > 0)
-      await deps.notify(mailbox.userId, notifiable).catch(() => {})
-  }
-
+  await afterImport(deps, mailbox, created, notifiable)
   return { imported, created: created.length, skipped, discarded }
 }
 
@@ -1223,7 +1255,9 @@ async function importIntoLink(
   deps: EmailConnectionDeps,
   link: EmailBankLink,
   events: EmailEvent[],
-  now: Date
+  now: Date,
+  history: boolean,
+  record: (event: EmailEvent, reason: StoredReading["reason"]) => void
 ): Promise<{
   imported: number
   skipped: number
@@ -1237,6 +1271,7 @@ async function importIntoLink(
   for (const event of events) {
     const target = resolveEventTarget(event, accounts, buckets)
     if (!target) {
+      record(event, "unmatched")
       skipped++
       continue
     }
@@ -1244,6 +1279,7 @@ async function importIntoLink(
     if (event.cashLeg) {
       cashTarget = resolveCashLeg(event.cashLeg.ref, accounts, buckets)
       if (!cashTarget) {
+        record(event, "unmatched")
         skipped++
         continue
       }
@@ -1258,6 +1294,7 @@ async function importIntoLink(
         amount: event.amount.toDecimalString(), currency: event.amount.currency,
         direction: directionOf(event), bankReceivedAt: event.receivedAt,
       }, link.sourceChangedAt, previous)) {
+        record(event, "conflict")
         skipped++
         continue
       }
@@ -1296,8 +1333,12 @@ async function importIntoLink(
 
   const { createdExternalIds, ambiguousExternalIds, ownExternalIds = [] } = await deps.store.upsertMovements(
     link.userId,
-    resolved
+    resolved,
+    history
   )
+  const ambiguous = new Set(ambiguousExternalIds.map(id => byExternalId.get(id)))
+  for (const event of new Set(byExternalId.values()))
+    record(event, ambiguous.has(event) ? "conflict" : "processed")
   skipped += ambiguousExternalIds.length
 
   const reconciledAt = link.lastBalanceReconciledAt?.getTime() ?? 0
@@ -1484,9 +1525,15 @@ export async function renewMailboxSubscriptions(
 export async function syncWebhookMessages(deps: EmailConnectionDeps, mailbox: EmailMailbox, messageIds: string[]) {
   if (await deps.isPaused?.(mailbox.userId)) return
   try {
+    const current = await requireMailbox(deps, mailbox.userId, mailbox.id)
+    if (current.status === "reauth_required") return
+    const links = deps.store.listActiveLinks
+      ? await deps.store.listActiveLinks(mailbox.userId)
+      : (await deps.links.listByMailbox(mailbox.id)).filter(l => l.bankId !== null)
+    const accepts = liveMailFilter(current, links, registryOf(deps))
     const messages: BankEmailMessage[] = []
     for (const id of new Set(messageIds)) {
-      const message = await deps.mail.fetchMessage(mailbox.id, id)
+      const message = await deps.mail.fetchMessage(mailbox.id, id, accepts)
       if (message) messages.push(message)
     }
     await syncMailbox(deps, mailbox.id, { messages })
@@ -1578,6 +1625,7 @@ export type EmailBankLinkDTO = {
 }
 
 export type EmailMailboxDTO = {
+  reading?: ReadingStatus
   id: string
   emailProvider: string
   emailAddress: string
@@ -1596,7 +1644,8 @@ export type EmailConnectionViewDTO = {
 
 export async function getEmailConnectionView(
   deps: Pick<EmailConnectionDeps, "mailboxes" | "links" | "registry"> & {
-    store: Pick<EmailSetupStore, "listInstruments">
+    store: Pick<EmailSetupStore, "listInstruments" | "readings">
+    lunaAvailable?: () => Promise<boolean>
     webhookConfigured: (provider: string) => boolean
   },
   userId: string
@@ -1625,8 +1674,12 @@ export async function getEmailConnectionView(
     }] as const
   })))
   const now = Date.now()
+  const readings = deps.store.readings
+  const available = readings && mailboxes.length ? await deps.lunaAvailable?.() ?? false : false
+  const preferences = readings ? await Promise.all(mailboxes.map(m => readingStatus(readings, m, available))) : []
   return {
-    mailboxes: mailboxes.map((m) => ({
+    mailboxes: mailboxes.map((m, index) => ({
+      ...(preferences[index] && { reading: preferences[index] }),
       id: m.id,
       emailProvider: m.emailProvider,
       emailAddress: m.emailAddress,
@@ -1660,4 +1713,3 @@ export async function getEmailConnectionView(
     availableBanks: registry.map((b) => ({ key: b.key, name: b.name })),
   }
 }
-

@@ -125,8 +125,9 @@ export function ConsentForm({
                 Consultar los avisos de tu banco (opcional).
               </strong>{" "}
               {clientName} podrá ver fecha, monto, comercio o persona y cuenta de los
-              avisos que tus bancos conectados envían a tu correo. No verá el
-              correo completo ni otros mensajes.
+              avisos de tus cuentas vinculadas. Incluye los abonos de otros
+              emisores si los autorizas en Lectura de avisos. No verá el correo
+              completo ni otros mensajes.
             </span>
           </label>
         )}

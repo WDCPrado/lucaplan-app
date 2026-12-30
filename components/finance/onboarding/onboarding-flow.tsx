@@ -181,7 +181,7 @@ export function OnboardingFlow({
                 },
                 {
                   icon: Mail,
-                  text: "El permiso abarca el buzón. Solo se importan avisos de los bancos que conectes.",
+                  text: "Solo leemos avisos de tus bancos, incluidos los archivados de Gmail. Podrás autorizar otros emisores por separado.",
                 },
                 {
                   icon: CalendarSync,

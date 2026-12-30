@@ -41,6 +41,7 @@ type PlanDeps = {
   reimbursements?: Parameters<typeof getBudgetView>[0]["reimbursements"]
   budgetPeriod?: BudgetPeriodRepository
   incomeSources?: IncomeSourceRepository
+  thirdPartyFunds?: Parameters<typeof getBudgetView>[0]["thirdPartyFunds"]
 }
 
 type Flow = { expected: Money; done: Money; pending: Money }
@@ -66,9 +67,10 @@ export async function getPeriodPlan(
   deps = await scopeBudgetPeriod(deps, userId)
   const range = await rangeOf(deps, userId, year, month)
   const flows = preloaded ?? readPeriodFlows(deps, userId, range, true)
-  const [accounts, buckets, budget, { plans, txs, netTxs, periods, sources }] = await Promise.all([
+  const [accounts, buckets, funds, budget, { plans, txs, netTxs, periods, sources }] = await Promise.all([
     deps.accounts.listByUser(userId),
     deps.balanceBuckets.listByUser(userId),
+    deps.thirdPartyFunds?.listByUser(userId) ?? [],
     getBudgetView(deps, userId, year, month, { today }, flows),
     flows,
   ])
@@ -238,8 +240,8 @@ export async function getPeriodPlan(
   return {
     period: { year, month, range, today },
     notice:
-      "Solo lectura: planificar no crea movimientos, no registra pagos ni cambia saldos. CLP y USD van separados y no se suman. El presupuesto es un tope del mes, no un gasto adicional. La línea de sobregiro y el cupo de tarjeta no son caja.",
-    positionToday: currencyPositions(visibleAccounts(accounts), buckets),
+      "Solo lectura: planificar no crea movimientos, no registra pagos ni cambia saldos. CLP y USD van separados y no se suman. El presupuesto es un tope del mes, no un gasto adicional. La línea de sobregiro y el cupo de tarjeta no son caja. cash y otherBalances son lo que hay en el banco; ownCash y ownOtherBalances descuentan thirdPartyFunds, la plata de terceros por devolver.",
+    positionToday: currencyPositions(visibleAccounts(accounts), buckets, funds),
     byCurrency: CURRENCIES.map((currency) => {
       const c = totals(currency)
       const expectedNetChange = c.income.pending

@@ -1140,7 +1140,7 @@ export function accountsView(
       {
         kind: "cards",
         title: "Cuentas",
-        note: `Saldo neto ${formatCLP(liquidity.netPosition)}, sin contar tarjetas`,
+        note: `Saldo neto ${formatCLP(liquidity.netPosition)}, sin contar tarjetas${liquidity.thirdPartyFunds > 0 ? ` ni ${formatCLP(liquidity.thirdPartyFunds)} de terceros` : ""}`,
         empty: "Todavía no tienes cuentas en Luca Plan",
         cards: accounts.map((a) => {
           const { credit, other, cash, overdraft } = accountFigures(a)

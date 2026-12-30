@@ -81,6 +81,15 @@ import {
   listIncomeSources,
   updateIncomeSource,
 } from "../../application/finance-use-cases/income-source-use-cases.ts"
+import { thirdPartyFundRepository } from "../database/prisma/third-party-fund.infrastructure.ts"
+import {
+  classifyThirdPartyMovement,
+  getThirdPartyFund,
+  listThirdPartyFunds,
+  registerThirdPartyDeposit,
+  spendThirdPartyFund,
+  voidThirdPartyEntry,
+} from "../../application/finance-use-cases/third-party-fund-use-cases.ts"
 import { incomeSourceRepository } from "../database/prisma/income-source.infrastructure.ts"
 import { createHash, createHmac } from "node:crypto"
 import { manualAccountRepository } from "../database/prisma/manual-account.infrastructure.ts"
@@ -131,6 +140,7 @@ const deps = {
   paceFrequency: paceFrequencyRepository,
   bankReconciliation: bankReconciliationStore,
   incomeSources: incomeSourceRepository,
+  thirdPartyFunds: thirdPartyFundRepository,
 }
 
 const follow = async <T>(userId: string, mutate: () => Promise<T>) =>
@@ -291,6 +301,22 @@ const handlers: Handlers = {
   lucaplan_registrar_reembolso: (userId, input) => registerReimbursement(userId, input),
   lucaplan_desvincular_reembolso: (userId, input) =>
     follow(userId, () => unlinkReimbursement(userId, input.reimbursementId)),
+  lucaplan_listar_fondos_terceros: async (userId) => ({
+    notice:
+      "ownCash = bankBalance + unreflected − reserved, por cuenta y moneda; no sumes CLP y USD. Puede ser negativo sin que la línea esté en uso: overdraftUsed va aparte y un cupo no es dinero. Los fondos no cuentan como ingreso, reembolso, gasto ni presupuesto.",
+    ...(await listThirdPartyFunds(deps, userId)),
+  }),
+  lucaplan_ver_fondo_terceros: (userId, input) => getThirdPartyFund(deps, userId, input.fundId),
+  lucaplan_clasificar_fondo_terceros: (userId, input) =>
+    follow(userId, () => classifyThirdPartyMovement(deps, userId, { ...input, expected: "credit" }, "assistant")),
+  lucaplan_registrar_fondo_terceros: (userId, input) =>
+    follow(userId, () => registerThirdPartyDeposit(deps, userId, input, "assistant")),
+  lucaplan_devolver_fondo_terceros: (userId, input) =>
+    follow(userId, () => classifyThirdPartyMovement(deps, userId, { ...input, expected: "debit" }, "assistant")),
+  lucaplan_pagar_con_fondo_terceros: (userId, input) =>
+    follow(userId, () => spendThirdPartyFund(deps, userId, input, "assistant")),
+  lucaplan_quitar_fondo_terceros: (userId, input) =>
+    follow(userId, () => voidThirdPartyEntry(deps, userId, input)),
   lucaplan_asignar_categoria: (userId, input) =>
     categorizeTransaction(deps, userId, input.transactionId, input.categoryId),
   lucaplan_crear_categoria: async (userId, input) => {
@@ -366,9 +392,9 @@ const handlers: Handlers = {
     return {
       period: { year: input.year, month: input.month, range },
       currency: "CLP",
-      ...calculateFinancialOverview({ cash: summary.activeCash, overdraftDebt: summary.overdraftDebt, income: budget.income, spent: budget.spent, committed: budget.committed, reimbursementAdjustment: budget.reimbursementAdjustment }),
+      ...calculateFinancialOverview({ cash: summary.activeCash, thirdPartyFunds: summary.thirdPartyFunds, ownCash: summary.ownCash, overdraftDebt: summary.overdraftDebt, income: budget.income, spent: budget.spent, committed: budget.committed, reimbursementAdjustment: budget.reimbursementAdjustment }),
       spendable: budget.spendable,
-      notice: "El plan descuenta reembolsos vinculados y reserva compromisos sin registrar pagos. Los gastos USD sin dólar observado quedan fuera. spendable.amount es margen para gastar, no efectivo. liquidity refleja los últimos saldos registrados, no una proyección.",
+      notice: "El plan descuenta reembolsos vinculados y reserva compromisos sin registrar pagos. Los gastos USD sin dólar observado quedan fuera. spendable.amount es margen para gastar, no efectivo. liquidity refleja los últimos saldos registrados, no una proyección; netPosition usa ownCash, que descuenta la plata de terceros.",
     }
   },
   lucaplan_ver_presupuesto: async (userId, input) => ({

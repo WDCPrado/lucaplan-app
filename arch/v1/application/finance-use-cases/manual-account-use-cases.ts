@@ -80,6 +80,10 @@ function assertDeletable(
   if (!snapshot) throw new NotOwnerError()
   if (snapshot.account.provider !== "manual")
     throw new ConnectedAccountReadOnlyError()
+  if (snapshot.thirdPartyFunds.some((f) => f.outstanding > 0))
+    throw new InvalidManualAccountError(
+      "La cuenta tiene plata de terceros por devolver. Registra la devolución o quita esos abonos antes de eliminarla"
+    )
 }
 
 export async function previewManualAccountDeletion(

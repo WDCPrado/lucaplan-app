@@ -211,6 +211,15 @@ export function AccountCard({
           >
             {formatMoney(balance, currency)}
           </div>
+          {account.thirdParty && (
+            <div className="tabular mt-1 flex flex-wrap gap-x-3 text-caption text-white">
+              <span className="whitespace-nowrap">De terceros {formatMoney(account.thirdParty.reserved, currency)}</span>
+              {account.thirdParty.unreflected > 0 && (
+                <span className="whitespace-nowrap">Por entrar {formatMoney(account.thirdParty.unreflected, currency)}</span>
+              )}
+              <span className="font-semibold whitespace-nowrap">Caja propia {formatMoney(account.thirdParty.ownCash, currency)}</span>
+            </div>
+          )}
           {overdraft && overdraft.limit > 0 && (
             <>
               <CapacityBar usedPct={(overdraft.used / overdraft.limit) * 100} />

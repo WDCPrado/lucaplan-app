@@ -76,7 +76,8 @@ import type { PeriodRange } from "../../../shared/billing-cycle.ts"
 import { rangeOf, getBudgetPeriod, scopeBudgetPeriod, type BudgetPeriodDeps } from "./budget-period-use-cases.ts"
 import { todayKey } from "../../../shared/today.ts"
 
-import { currencyPositions } from "./financial-position.ts"
+import { accountCustody, currencyPositions } from "./financial-position.ts"
+import type { ThirdPartyFund, ThirdPartyFundRepository } from "../../domain/finance/third-party-fund.domain.ts"
 
 const CLP = "CLP" as const
 
@@ -90,6 +91,7 @@ import {
 
 type ReadDeps = {
   balanceBuckets?: BalanceBucketRepository
+  thirdPartyFunds?: Pick<ThirdPartyFundRepository, "listByUser">
   incomeSources?: IncomeSourceRepository
   reimbursements?: Pick<ReimbursementReadRepository, "listForTransactions">
   recurring?: RecurringTemplateRepository
@@ -105,6 +107,9 @@ type ReadDeps = {
 
 export type MonthlySummaryDTO = {
   activeCash: number
+  thirdPartyFunds: number
+  unreflectedDeposits: number
+  ownCash: number
   netPosition: number
   overdraftDebt: number
   creditCardDebts: { accountId: string; name: string; debt: number }[]
@@ -129,6 +134,7 @@ export type AccountDTO = {
   lastSyncedAt: string | null
   reconciledUntil?: string | null
   buckets?: BucketDTO[]
+  thirdParty?: { reserved: number; unreflected: number; ownCash: number }
 }
 
 export type BucketDTO = {
@@ -145,6 +151,7 @@ export type TransactionDTO = {
   accountId: string
   currency: string
   reimbursementCount?: number
+  paidByThirdParty?: number
   duplicateInstallmentPayment?: boolean
   editable: boolean
   description: string
@@ -153,6 +160,7 @@ export type TransactionDTO = {
   date: string
   status: string
   isInternal?: boolean
+  internalKind?: string
   creditKind?: string | null
   incomeSourceId?: string | null
   categoryId: string | null
@@ -246,6 +254,7 @@ function txToDTO(
     date: t.date.toISOString(),
     status: t.status,
     isInternal: t.isInternal,
+    ...(t.internalKind && { internalKind: t.internalKind }),
     creditKind: t.creditKind ?? null,
     incomeSourceId: t.incomeSourceId ?? null,
     categoryId: t.categoryId,
@@ -329,31 +338,43 @@ async function categoriesWithLimit(
   }))
 }
 
-function liquidityInPesos(accounts: Account[], buckets: BalanceBucket[]) {
-  const position = currencyPositions(accounts, buckets).find(p => p.currency === CLP)!
+function liquidityInPesos(accounts: Account[], buckets: BalanceBucket[], funds: ThirdPartyFund[]) {
+  const checking = accounts.filter(a => a.accountType === "checking" && a.currency === CLP)
+  const position = currencyPositions(accounts, buckets, funds).find(p => p.currency === CLP)!
+  const custody = checking.map(a => accountCustody(a, buckets, funds))
+  const total = (key: "reserved" | "unreflected") =>
+    custody.reduce((sum, c) => sum.add(c[key]), Money.zero(CLP)).toMajor()
+  const thirdPartyFunds = total("reserved")
+  const unreflectedDeposits = total("unreflected")
+  const { ownCash } = position
   return {
     activeCash: position.cash,
-    netPosition: position.cash - position.overdraftUsed,
+    thirdPartyFunds,
+    unreflectedDeposits,
+    ownCash,
+    netPosition: ownCash - position.overdraftUsed,
     overdraftDebt: position.overdraftUsed,
   }
 }
 
 export async function getCurrentLiquidity(
-  deps: Pick<ReadDeps, "accounts" | "balanceBuckets">,
+  deps: Pick<ReadDeps, "accounts" | "balanceBuckets" | "thirdPartyFunds">,
   userId: string
 ) {
-  const [all, buckets] = await Promise.all([
+  const [all, buckets, funds] = await Promise.all([
     deps.accounts.listByUser(userId),
     deps.balanceBuckets?.listByUser(userId) ?? [],
+    deps.thirdPartyFunds?.listByUser(userId) ?? [],
   ])
   const accounts = visibleAccounts(all)
   const byAccount = Map.groupBy(buckets, b => b.accountId)
   return {
-    ...liquidityInPesos(accounts, buckets),
+    ...liquidityInPesos(accounts, buckets, funds),
     rows: accounts.flatMap(account => {
-      const { activeCash, overdraftDebt } = liquidityInPesos([account], byAccount.get(account.id) ?? [])
-      if (!activeCash && !overdraftDebt) return []
-      return [{ id: account.id, name: account.name, activeCash, overdraftDebt }]
+      const { activeCash, overdraftDebt, thirdPartyFunds } =
+        liquidityInPesos([account], byAccount.get(account.id) ?? [], funds)
+      if (!activeCash && !overdraftDebt && !thirdPartyFunds) return []
+      return [{ id: account.id, name: account.name, activeCash, overdraftDebt, thirdPartyFunds }]
     }),
   }
 }
@@ -388,9 +409,12 @@ export async function getMonthlySummary(
     )
     .reduce((s, t) => s.add(t.amount), Money.zero(CLP))
 
-  const buckets = await deps.balanceBuckets?.listByUser(userId) ?? []
+  const [buckets, funds] = await Promise.all([
+    deps.balanceBuckets?.listByUser(userId) ?? [],
+    deps.thirdPartyFunds?.listByUser(userId) ?? [],
+  ])
   return {
-    ...liquidityInPesos(accounts, buckets),
+    ...liquidityInPesos(accounts, buckets, funds),
     creditCardDebts: accounts.filter(a => a.accountType === "credit_card").map(a => ({
       accountId: a.id,
       name: a.name,
@@ -410,13 +434,15 @@ export async function listAccounts(
     accounts: AccountRepository
     banks: BankRepository
     balanceBuckets: BalanceBucketRepository
+    thirdPartyFunds?: Pick<ThirdPartyFundRepository, "listByUser">
   },
   userId: string
 ): Promise<AccountDTO[]> {
-  const [accounts, banks, allBuckets] = await Promise.all([
+  const [accounts, banks, allBuckets, funds] = await Promise.all([
     deps.accounts.listByUser(userId),
     deps.banks.listByUser(userId),
     deps.balanceBuckets.listByUser(userId),
+    deps.thirdPartyFunds?.listByUser(userId) ?? [],
   ])
   const bankById = new Map(banks.map((b) => [b.id, b]))
   const bucketsByAccount = new Map<string, BucketDTO[]>()
@@ -434,6 +460,7 @@ export async function listAccounts(
   }
   return visibleAccounts(accounts).map((a: Account): AccountDTO => {
     const bank = bankById.get(a.bankId)
+    const custody = accountCustody(a, allBuckets, funds)
     return {
       id: a.id,
       bankId: a.bankId,
@@ -450,6 +477,9 @@ export async function listAccounts(
       lastSyncedAt: bank?.lastSyncedAt?.toISOString() ?? null,
       reconciledUntil: a.reconciledUntil?.toISOString() ?? null,
       buckets: bucketsByAccount.get(a.id) ?? [],
+      ...(custody.reserved.isPositive && {
+        thirdParty: { reserved: custody.reserved.toMajor(), unreflected: custody.unreflected.toMajor(), ownCash: custody.ownCash.toMajor() },
+      }),
     }
   })
 }
@@ -459,11 +489,14 @@ async function withReimbursementCounts(deps: ReadDeps, userId: string, rows: Tra
   if (!ids.length) return rows
   const links = await deps.reimbursements?.listForTransactions(userId, ids) ?? []
   const counts = new Map<string, number>()
+  const paidByThirdParty = new Map(links.filter(link => link.thirdParty).map(link => [link.expenseId, link.amount]))
   for (const link of links) {
+    if (link.thirdParty) continue
     counts.set(link.expenseId, (counts.get(link.expenseId) ?? 0) + 1)
     counts.set(link.creditId, (counts.get(link.creditId) ?? 0) + 1)
   }
-  return rows.map(tx => ({ ...tx, reimbursementCount: counts.get(tx.id) ?? 0 }))
+  return rows.map(tx => ({ ...tx, reimbursementCount: counts.get(tx.id) ?? 0,
+    ...(paidByThirdParty.has(tx.id) && { paidByThirdParty: paidByThirdParty.get(tx.id) }) }))
 }
 
 export async function listTransactions(

@@ -81,6 +81,7 @@ export const INTERNAL_KINDS = [
   "own_transfer",
   "card_payment",
   "installment_source",
+  "third_party",
 ] as const
 export type InternalKind = (typeof INTERNAL_KINDS)[number]
 

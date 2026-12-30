@@ -210,6 +210,8 @@ model FinancialAccount {
   buckets        BalanceBucket[]
   recurring      RecurringTemplate[]
   installments   InstallmentPlan[]
+  thirdPartyFunds   ThirdPartyFund[]
+  thirdPartyEntries ThirdPartyEntry[]
 
   @@unique([userId, externalId])
   @@index([userId, bankId])
@@ -554,6 +556,7 @@ model Transaction {
   reversals               Transaction[]      @relation("Reversal")
   reimbursementsPaid      ExpenseReimbursement[] @relation("ReimbursedExpense")
   reimbursementsReceived  ExpenseReimbursement[] @relation("ReimbursementCredit")
+  thirdPartyEntries       ThirdPartyEntry[]
   // plantilla recurrente que materializó este movimiento; borrar la plantilla conserva lo confirmado
   recurringTemplateId     String?
   recurringMatchConfirmed Boolean            @default(false) // el usuario confirmó este vínculo pese a la glosa distinta
@@ -880,6 +883,46 @@ model ReimbursementBudgetEffect {
   @@map("reimbursement_budget_effect")
 }
 
+
+model ThirdPartyFund {
+  id        String            @id @default(uuid())
+  userId    String
+  accountId String
+  account   FinancialAccount  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  party     String
+  purpose   String
+  currency  String
+  createdAt DateTime          @default(now())
+  entries   ThirdPartyEntry[]
+
+  @@index([userId, accountId])
+  @@map("third_party_fund")
+}
+
+model ThirdPartyEntry {
+  id            String           @id @default(uuid())
+  userId        String
+  fundId        String
+  fund          ThirdPartyFund   @relation(fields: [fundId], references: [id], onDelete: Cascade)
+  accountId     String
+  account       FinancialAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  transactionId String?
+  transaction   Transaction?     @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+  kind          String
+  amount        Decimal          @db.Decimal(18, 2)
+  date          DateTime         @db.Date
+  description   String
+  evidence      String
+  channel       String
+  previous      Json?
+  createdAt     DateTime         @default(now())
+  voidedAt      DateTime?
+  voidReason    String?
+
+  @@index([fundId])
+  @@index([transactionId])
+  @@map("third_party_entry")
+}
 
 // Recibo atómico de conciliación: token de previsualización + auditoría completa.
 model BankReconciliation {

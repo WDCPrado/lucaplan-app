@@ -2,6 +2,7 @@ import { parseLoanPayment } from "../../../domain/finance/bank-text.ts"
 import { prisma } from "./client.ts"
 import { Prisma } from "./generated/client.ts"
 import { Money, type CurrencyCode } from "../../../domain/finance/money.ts"
+import { assertNoThirdPartyEntry } from "./third-party-fund.infrastructure.ts"
 import {
   type InstallmentKind,
   type InstallmentPlan,
@@ -327,6 +328,7 @@ export const installmentPlanRepository: InstallmentPlanRepository = {
           const changed =
             !tx.amount.equals(u.amount.toDecimalString()) ||
             (!!u.dueDate && day(u.dueDate) !== day(tx.transactionDate))
+          if (!tx.amount.equals(u.amount.toDecimalString())) await assertNoThirdPartyEntry(db, tx.id)
           await db.transaction.update({
             where: { id: tx.id },
             data: {

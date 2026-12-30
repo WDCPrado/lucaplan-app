@@ -114,6 +114,8 @@ Cada pieza, en corto y con su documentación.
   Viven dentro de Recurrentes (`/recurring#cuotas`).
 - **Reembolsos.** Vincular un abono a una compra descuenta lo devuelto del gasto en el período
   de la compra y conserva el tope de la categoría. Ver [docs/reimbursement-budgets.md](docs/reimbursement-budgets.md).
+- **Fondos de terceros.** Plata ajena que guardas en tu cuenta: ves el saldo del banco, lo que debes devolver y tu caja
+  propia. Ver [docs/third-party-funds.md](docs/third-party-funds.md).
 - **Categorización con IA.** Entiende la glosa cruda (`Pago:payu *uber eats` es Comida), usa la
   descripción de cada categoría y aprende de tus recategorizaciones: ofrece aplicarlas a los
   movimientos parecidos. Sin clave de OpenAI puedes categorizar a mano.
@@ -469,6 +471,7 @@ la fuente canónica primero y luego lo demás. `AGENTS.md` y `CLAUDE.md` solo ap
 | Correos bancarios | [docs/bank-email-contract.md](docs/bank-email-contract.md): correos soportados y qué debe aportar un banco nuevo. |
 | Asistente MCP | [docs/plugin-luca-plan.md](docs/plugin-luca-plan.md): autorización, catálogo de operaciones y cómo conectarlo. |
 | Reembolsos y presupuesto | [docs/reimbursement-budgets.md](docs/reimbursement-budgets.md): cómo un reembolso reduce el gasto sin cambiar el tope de categoría. |
+| Fondos de terceros | [docs/third-party-funds.md](docs/third-party-funds.md): plata ajena en custodia, caja propia neta e historial. |
 | Notificaciones push | [docs/push-notifications.md](docs/push-notifications.md): Web Push, eventos, umbrales y cron. |
 | Despliegue | [Deploy](#deploy) aquí. Ejemplos por plataforma: [docs/coolify.md](docs/coolify.md) y [docs/self-hosting.md](docs/self-hosting.md) (Docker y Cloudflare Tunnel). |
 | Specs y cambios | [openspec/README.md](openspec/README.md): capacidades, cambios en curso e historial. Es historia, no contrato, y solo se usa si el mantenedor lo pide. |

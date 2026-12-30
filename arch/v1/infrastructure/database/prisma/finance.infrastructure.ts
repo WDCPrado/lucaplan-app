@@ -1,3 +1,4 @@
+import { assertNoThirdPartyEntry } from "./third-party-fund.infrastructure.ts"
 import { prisma } from "./client.ts"
 import { Prisma } from "./generated/client.ts"
 import type { PeriodRange } from "../../../../shared/billing-cycle.ts"
@@ -416,6 +417,8 @@ export const transactionRepository: TransactionRepository = {
         money.currency === currency
           ? cashDelta(old.status, direction, money)
           : Money.zero(currency)
+      if (input.amount.compare(oldMoney) !== 0 || input.direction !== old.direction)
+        await assertNoThirdPartyEntry(db, old.id)
       const oldDelta = delta(old.direction as Direction, oldMoney)
       const newDelta = delta(input.direction, input.amount)
       if (!oldDelta.isZero || !newDelta.isZero) {
@@ -480,6 +483,7 @@ export const transactionRepository: TransactionRepository = {
       const old = await db.transaction.findUniqueOrThrow({
         where: { id: transactionId },
       })
+      await assertNoThirdPartyEntry(db, old.id)
       const account = await db.financialAccount.findUniqueOrThrow({
         where: { id: old.accountId },
       })

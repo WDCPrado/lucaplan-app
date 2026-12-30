@@ -5,6 +5,7 @@ import { todayKey } from "../../../shared/today.ts"
 import { EmailSetupStateError } from "../../domain/finance/email-connection.domain.ts"
 import { NotOwnerError } from "../../domain/finance/finance.domain.ts"
 import { Money } from "../../domain/finance/money.ts"
+import { THIRD_PARTY_KIND } from "../../domain/finance/third-party-fund.domain.ts"
 import { planLoanCorrections } from "./loan-reconciliation.ts"
 import { planCardCorrections } from "./card-reconciliation.ts"
 import { linkRecurringCharges } from "./recurring-additions.ts"
@@ -13,6 +14,7 @@ import {
   isDuplicateAddition,
   isReconciliationDuplicate,
   StalePreviewError,
+  withThirdPartyAsBankMovements,
   type BankReconciliationPlan,
   type BankReconciliationStore,
   type ReconciliationCorrection,
@@ -50,10 +52,11 @@ const precise = (amount: number, currency: string) =>
   ) < 0.000001
 
 export function planBankReconciliation(
-  state: ReconciliationState,
+  stored: ReconciliationState,
   input: BankReconciliationInput,
   now: Date
 ): BankReconciliationPlan {
+  const state = withThirdPartyAsBankMovements(stored)
   if (new Date(input.snapshotAt) > now)
     reject("El corte bancario no puede estar en el futuro")
   if (
@@ -198,7 +201,7 @@ export function planBankReconciliation(
         old.amount !== c.amount)
     )
       reject(
-        "El movimiento está vinculado a una recurrente o cuota: conserva importe, moneda y categoría o concilia primero su plan"
+        "El movimiento está vinculado a una recurrente, una cuota o un fondo de terceros: conserva importe, moneda y categoría o revisa primero ese vínculo"
       )
     if (
       (old.currency !== c.currency || old.amount !== c.amount) &&
@@ -206,10 +209,10 @@ export function planBankReconciliation(
     )
       reject(
         old.reimbursementAmount
-          ? "La corrección invalidaría reembolsos vinculados"
+          ? "La corrección invalidaría reembolsos vinculados o un pago con plata de terceros"
           : old.isInternal
             ? "No cambiar importe ni moneda de una transferencia interna sin conciliar ambas patas"
-            : "El movimiento está vinculado a una cuota: conserva importe y moneda o concilia primero su plan"
+            : "El movimiento está vinculado a una cuota o a un fondo de terceros: conserva importe y moneda o revisa primero ese vínculo"
       )
     let incomeSourceId = c.incomeSourceId === undefined ? (old.incomeSourceId ?? null) : c.incomeSourceId
     if (c.incomeSourceId !== undefined && c.incomeSourceId !== null) {
@@ -250,11 +253,11 @@ export function planBankReconciliation(
       reject(`${what}: un movimiento interno no se anula; concilia sus dos patas`)
     if (m.reimbursementAmount)
       reject(
-        `${what}: el cargo ${id} tiene un reembolso vinculado; desvincúlalo antes de anularlo`
+        `${what}: el cargo ${id} tiene un reembolso vinculado o se pagó con plata de terceros; desvincúlalo antes de anularlo`
       )
     if (m.linked)
       reject(
-        `${what}: el cargo ${id} está vinculado a una cuota o a una recurrente; desvincúlalo antes de anularlo`
+        `${what}: el cargo ${id} está vinculado a una cuota o a una recurrente, o es de un fondo de terceros; desvincúlalo antes de anularlo`
       )
     return m
   }
@@ -386,7 +389,7 @@ export function planBankReconciliation(
       )
     if (!m.bucketId) {
       const cash = projected.find(b => b.kind === "cash" && b.currency === m.currency)
-      if (!cash || m.isInternal || m.internalKind || m.date !== cutoffDay || !excluded.has(m.id))
+      if (!cash || m.isInternal || (m.internalKind && m.internalKind !== THIRD_PARTY_KIND) || m.date !== cutoffDay || !excluded.has(m.id))
         return reject(
           `No se pudo asociar «${m.description}» del ${m.date} (${m.currency} ${m.amount}) a un saldo. Revisa si coincide con una fila o usa una cartola más reciente que lo incluya.`
         )
@@ -453,8 +456,15 @@ export function planBankReconciliation(
           : applyInternalPayment(amounts(b), amount)
       )
   }
+  const changes = linkRecurringCharges(state, input.accountId, additions, corrections)
+  const inFund = new Set(stored.movements.filter((m) => m.internalKind === THIRD_PARTY_KIND).map((m) => m.id))
   return {
-    ...linkRecurringCharges(state, input.accountId, additions, corrections),
+    ...changes,
+    corrections: changes.corrections.map((c) =>
+      inFund.has(c.before.id)
+        ? { ...c, before: { ...c.before, isInternal: true }, after: { ...c.after, isInternal: true } }
+        : c
+    ),
     retentions,
     loanCorrections: loanChanges.loans,
     cardCorrections: cardChanges,

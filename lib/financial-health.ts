@@ -44,10 +44,13 @@ export function calculateFinancialHealth(input: {
 
 export function calculateFinancialOverview(input: Parameters<typeof calculateFinancialHealth>[0] & {
   cash: number
+  thirdPartyFunds?: number
+  ownCash?: number
   overdraftDebt: number
 }) {
   const plan = calculateFinancialHealth(input)
-  const netPosition = input.cash - input.overdraftDebt
+  const ownCash = input.ownCash ?? input.cash
+  const netPosition = ownCash - input.overdraftDebt
   const liquidityStatus = netPosition < 0 ? "negative" : netPosition === 0 ? "zero" : "positive"
   const status: FinancialHealthStatus = plan.status === "en_deficit" || netPosition < 0
     ? "en_deficit"
@@ -63,6 +66,8 @@ export function calculateFinancialOverview(input: Parameters<typeof calculateFin
       currency: "CLP" as const,
       basis: "latest_recorded_balances" as const,
       cash: input.cash,
+      thirdPartyFunds: input.thirdPartyFunds ?? 0,
+      ownCash,
       overdraftDebt: input.overdraftDebt,
       netPosition,
       status: liquidityStatus,

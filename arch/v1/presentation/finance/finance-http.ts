@@ -19,6 +19,7 @@ import { recurringTemplateRepository } from "../../infrastructure/database/prism
 import { installmentPlanRepository } from "../../infrastructure/database/prisma/installment.infrastructure.ts"
 import { budgetPeriodRepository } from "../../infrastructure/database/prisma/budget-period.infrastructure.ts"
 import { incomeSourceRepository } from "../../infrastructure/database/prisma/income-source.infrastructure.ts"
+import { thirdPartyFundRepository } from "../../infrastructure/database/prisma/third-party-fund.infrastructure.ts"
 import { bankReconciliationStore } from "../../infrastructure/database/prisma/bank-reconciliation.infrastructure.ts"
 import { currentBudgetPeriod } from "../../application/finance-use-cases/budget-period-use-cases.ts"
 import { todayKey } from "../../../shared/today.ts"
@@ -42,6 +43,7 @@ export const financeDeps = {
   exchangeRates: exchangeRateProvider,
   bankReconciliation: bankReconciliationStore,
   incomeSources: incomeSourceRepository,
+  thirdPartyFunds: thirdPartyFundRepository,
 }
 
 const requestStore = cache((): MemoStore => new Map())

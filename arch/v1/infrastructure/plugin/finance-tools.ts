@@ -392,7 +392,7 @@ const handlers: Handlers = {
     return {
       period: { year: input.year, month: input.month, range },
       currency: "CLP",
-      ...calculateFinancialOverview({ cash: summary.activeCash, thirdPartyFunds: summary.thirdPartyFunds, ownCash: summary.ownCash, overdraftDebt: summary.overdraftDebt, income: budget.income, spent: budget.spent, committed: budget.committed, reimbursementAdjustment: budget.reimbursementAdjustment }),
+      ...calculateFinancialOverview({ cash: summary.inBank, thirdPartyFunds: summary.thirdPartyFunds, ownCash: summary.ownCash, overdraftDebt: summary.overdraftDebt, income: budget.income, spent: budget.spent, committed: budget.committed, reimbursementAdjustment: budget.reimbursementAdjustment }),
       spendable: budget.spendable,
       notice: "El plan descuenta reembolsos vinculados y reserva compromisos sin registrar pagos. Los gastos USD sin dólar observado quedan fuera. spendable.amount es margen para gastar, no efectivo. liquidity refleja los últimos saldos registrados, no una proyección; netPosition usa ownCash, que descuenta la plata de terceros.",
     }

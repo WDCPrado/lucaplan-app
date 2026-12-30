@@ -186,7 +186,7 @@ export const pluginTools = {
 
   lucaplan_listar_cuentas: read(
     "Listar cuentas y saldos",
-    "Identifica la cuenta por banco, tipo y últimos dígitos. Comprueba reconciledUntil (último corte conciliado), distinto de lastSyncedAt (sincronización). Revisa buckets y asOf para conocer los saldos registrados y su fecha. Separa caja, línea y cupos nacional e internacional. Si hay varias cuentas posibles, pregunta cuál corresponde.",
+    "Identifica la cuenta por banco, tipo y últimos dígitos. Comprueba reconciledUntil (último corte conciliado), distinto de lastSyncedAt (sincronización). Revisa buckets y asOf para conocer los saldos registrados y su fecha. Si viene thirdParty, lo que hay en el banco es thirdParty.inBank y lo disponible, thirdParty.ownCash. Separa caja, línea y cupos nacional e internacional. Si hay varias cuentas posibles, pregunta cuál corresponde.",
     empty
   ),
   lucaplan_crear_cuenta: write(

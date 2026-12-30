@@ -73,13 +73,13 @@ export function LiquidityDetailModal({
 }
 
 export function LiquidityDetail({ summary }: { summary: LiquidityDTO }) {
-  const { activeCash: cash, overdraftDebt, thirdPartyFunds, unreflectedDeposits, ownCash, rows } = summary
+  const { inBank, overdraftDebt, thirdPartyFunds, unreflectedDeposits, ownCash, rows } = summary
   return (
     <div className="@container flex flex-col gap-4">
       <dl>
         <div className={row}>
           <dt className="text-callout text-ink-2">Cuentas corrientes</dt>
-          <dd className="font-semibold whitespace-nowrap">{formatCLP(cash + unreflectedDeposits)}</dd>
+          <dd className="font-semibold whitespace-nowrap">{formatCLP(inBank)}</dd>
         </div>
         {(thirdPartyFunds > 0 || unreflectedDeposits > 0) && (
           <>
@@ -94,7 +94,7 @@ export function LiquidityDetail({ summary }: { summary: LiquidityDTO }) {
               <dd className="font-semibold whitespace-nowrap">{formatCLP(-thirdPartyFunds || 0)}</dd>
             </div>
             <div className={row}>
-              <dt className="text-callout font-semibold">Caja propia</dt>
+              <dt className="text-callout font-semibold">Disponible</dt>
               <dd className={cn("font-semibold whitespace-nowrap", ownCash < 0 && "text-destructive")}>
                 {formatCLP(ownCash)}
               </dd>

@@ -76,7 +76,7 @@ import type { PeriodRange } from "../../../shared/billing-cycle.ts"
 import { rangeOf, getBudgetPeriod, scopeBudgetPeriod, type BudgetPeriodDeps } from "./budget-period-use-cases.ts"
 import { todayKey } from "../../../shared/today.ts"
 
-import { accountCustody, currencyPositions } from "./financial-position.ts"
+import { accountCash, accountCustody, currencyPositions } from "./financial-position.ts"
 import type { ThirdPartyFund, ThirdPartyFundRepository } from "../../domain/finance/third-party-fund.domain.ts"
 
 const CLP = "CLP" as const
@@ -107,6 +107,7 @@ type ReadDeps = {
 
 export type MonthlySummaryDTO = {
   activeCash: number
+  inBank: number
   thirdPartyFunds: number
   unreflectedDeposits: number
   ownCash: number
@@ -134,7 +135,7 @@ export type AccountDTO = {
   lastSyncedAt: string | null
   reconciledUntil?: string | null
   buckets?: BucketDTO[]
-  thirdParty?: { reserved: number; unreflected: number; inBank: number; ownCash: number }
+  thirdParty?: { reserved: number; unreflected: number; inBank: number; ownCash: number; hiddenOverdraft: number }
 }
 
 export type BucketDTO = {
@@ -349,6 +350,7 @@ function liquidityInPesos(accounts: Account[], buckets: BalanceBucket[], funds: 
   const { ownCash } = position
   return {
     activeCash: position.cash,
+    inBank: Money.of(position.cash, CLP).add(Money.of(unreflectedDeposits, CLP)).toMajor(),
     thirdPartyFunds,
     unreflectedDeposits,
     ownCash,
@@ -371,9 +373,8 @@ export async function getCurrentLiquidity(
   return {
     ...liquidityInPesos(accounts, buckets, funds),
     rows: accounts.flatMap(account => {
-      const { activeCash, overdraftDebt, thirdPartyFunds, unreflectedDeposits } =
+      const { inBank, overdraftDebt, thirdPartyFunds } =
         liquidityInPesos([account], byAccount.get(account.id) ?? [], funds)
-      const inBank = activeCash + unreflectedDeposits
       if (!inBank && !overdraftDebt && !thirdPartyFunds) return []
       return [{ id: account.id, name: account.name, inBank, overdraftDebt, thirdPartyFunds }]
     }),
@@ -462,6 +463,8 @@ export async function listAccounts(
   return visibleAccounts(accounts).map((a: Account): AccountDTO => {
     const bank = bankById.get(a.bankId)
     const custody = accountCustody(a, allBuckets, funds)
+    const hasLine = allBuckets.some((b) => b.accountId === a.id && b.kind === "overdraft")
+    const hiddenOverdraft = hasLine ? 0 : accountCash(a, allBuckets).overdraftUsed.toMajor()
     return {
       id: a.id,
       bankId: a.bankId,
@@ -480,7 +483,7 @@ export async function listAccounts(
       buckets: bucketsByAccount.get(a.id) ?? [],
       ...((custody.reserved.isPositive || custody.unreflected.isPositive) && {
         thirdParty: { reserved: custody.reserved.toMajor(), unreflected: custody.unreflected.toMajor(),
-          inBank: custody.inBank.toMajor(), ownCash: custody.ownCash.toMajor() },
+          inBank: custody.inBank.toMajor(), ownCash: custody.ownCash.toMajor(), hiddenOverdraft },
       }),
     }
   })

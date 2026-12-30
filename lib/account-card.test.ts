@@ -276,7 +276,7 @@ test("Dada una cuenta con plata de terceros, cuando cambio entre banco y disponi
   const { Money } = await import("../arch/v1/domain/finance/money.ts")
   const cuenta = { registrado: 30_000, porConfirmar: 5_000_000, ajeno: 5_000_000 }
   const clp = (n: number) => Money.of(n, "CLP")
-  const vista = async () => {
+  const vista = async (cuenta: { registrado: number; ajeno: number }) => {
     const [dto] = await listAccounts({
       accounts: { listByUser: async () => [{ ...account, userId: "u", externalId: null, currency: "CLP", accountType: "checking", balance: clp(cuenta.registrado) }] },
       banks: { listByUser: async () => [] },
@@ -288,10 +288,11 @@ test("Dada una cuenta con plata de terceros, cuando cambio entre banco y disponi
     } as unknown as Parameters<typeof listAccounts>[0], "u")
     const monto = (view: "bank" | "available") => {
       const texto = textoDe(renderToStaticMarkup(createElement(AccountCard, { account: dto, view })))
-      return Number(/(?:En el banco|Disponible) \$([\d.]+)/.exec(texto)![1].replaceAll(".", ""))
+      return Number(/(?:En el banco|Disponible) (-?\$[\d.]+)/.exec(texto)![1].replace(/[$.]/g, ""))
     }
     return { banco: monto("bank"), disponible: monto("available") }
   }
-  const salida = await vista()
+  const salida = await vista(cuenta)
   assert.deepEqual(restriccionesVista(cuenta, salida), [])
+  assert.deepEqual(await vista({ registrado: -100_000, ajeno: 1_000_000 }), { banco: 900_000, disponible: -100_000 })
 })

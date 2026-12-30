@@ -101,13 +101,13 @@ export function AccountInfoModal({
     >
       {account && (
         <div className="flex flex-col gap-6">
-          {account.thirdParty && <BalanceViewSwitch value={view} onChange={onViewChange} />}
+          {!!account.thirdParty?.reserved && <BalanceViewSwitch value={view} onChange={onViewChange} />}
           <div className="flex flex-col gap-2">
             <FlyingAccountCard account={account} view={view} open={selected !== null} />
-            {!!account.thirdParty?.unreflected && (
+            {view === "bank" && !!account.thirdParty?.unreflected && (
               <p className="text-caption text-ink-2">
-                Incluye {formatMoney(account.thirdParty.unreflected, account.currency as CurrencyCode)} que registraste y que la
-                cartola aún no confirma. Los demás movimientos del banco aparecen al conciliar.
+                Incluye {formatMoney(account.thirdParty.unreflected, account.currency as CurrencyCode)} que registraste a mano.
+                {canReconcile && " Falta confirmarlo con la cartola; los demás movimientos del banco aparecen al conciliar."}
               </p>
             )}
           </div>

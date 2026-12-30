@@ -622,7 +622,7 @@ export function Dashboard({
                     onClick={() => setLiquidityOpen(true)}
                   />
                   <ThirdPartyButton overview={thirdParty} onClick={() => setThirdPartyOpen(true)} />
-                  {accounts.some((a) => a.thirdParty) && (
+                  {accounts.some((a) => a.thirdParty?.reserved) && (
                     <div className="mb-4">
                       <BalanceViewSwitch value={balanceView} onChange={setBalanceView} />
                     </div>

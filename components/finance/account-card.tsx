@@ -161,7 +161,7 @@ export function AccountCard({
   const { thirdParty } = account
   const available = !!thirdParty && view === "available"
   const balance = thirdParty
-    ? available ? thirdParty.ownCash : thirdParty.inBank
+    ? (available ? thirdParty.ownCash : thirdParty.inBank) - thirdParty.hiddenOverdraft
     : cash?.available ?? account.balance
   const currency = (cash?.currency ?? account.currency) as CurrencyCode
   const overdraft = buckets.find((b) => b.kind === "overdraft")

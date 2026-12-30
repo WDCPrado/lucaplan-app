@@ -240,7 +240,7 @@ export async function getPeriodPlan(
   return {
     period: { year, month, range, today },
     notice:
-      "Solo lectura: planificar no crea movimientos, no registra pagos ni cambia saldos. CLP y USD van separados y no se suman. El presupuesto es un tope del mes, no un gasto adicional. La línea de sobregiro y el cupo de tarjeta no son caja. cash y otherBalances son lo que hay en el banco; ownCash y ownOtherBalances descuentan thirdPartyFunds, la plata de terceros por devolver.",
+      "Solo lectura: planificar no crea movimientos, no registra pagos ni cambia saldos. CLP y USD van separados y no se suman. El presupuesto es un tope del mes, no un gasto adicional. La línea de sobregiro y el cupo de tarjeta no son caja. cash y otherBalances son lo que hay en el banco; ownCash y ownOtherBalances suman los abonos registrados que ese saldo aún no incluye y descuentan thirdPartyFunds, la plata de terceros por devolver.",
     positionToday: currencyPositions(visibleAccounts(accounts), buckets, funds),
     byCurrency: CURRENCIES.map((currency) => {
       const c = totals(currency)

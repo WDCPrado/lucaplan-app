@@ -5,6 +5,7 @@ import { accountCharges, chargeGroupOf, isCharge } from "@/lib/account-charges"
 import { formatCLP, formatDateHeader } from "@/lib/finance-format"
 import { cn } from "@/lib/utils"
 import type { TransactionDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
+import { IconTile } from "./blocks"
 import { CategoryIcon } from "./category-icons"
 import { MovementRow } from "./movement-row"
 
@@ -53,11 +54,15 @@ export function AccountActivity({
             </p>
           )}
           <div aria-hidden className="mx-0.5 mt-3 flex h-3 gap-0.5">
-            {groups.map((g, i) => (
+            {groups.map((g) => (
               <i
                 key={g.id}
-                className="min-w-1 -skew-x-[14deg] bg-primary transition-opacity duration-200 motion-reduce:transition-none"
-                style={{ flex: g.amount, opacity: group ? (g === group ? 1 : 0.2) : Math.max(0.25, 1 - i * 0.15) }}
+                className="min-w-1 -skew-x-[14deg] transition-opacity duration-200 motion-reduce:transition-none"
+                style={{
+                  flex: g.amount,
+                  backgroundColor: g.color ?? "var(--ink-3)",
+                  opacity: group && g !== group ? 0.2 : 1,
+                }}
               />
             ))}
           </div>
@@ -74,7 +79,9 @@ export function AccountActivity({
                 onClick={() => setPicked(g === group ? null : g.id)}
                 className="press flex min-h-13 shrink-0 items-center gap-2.5 rounded-md bg-secondary px-3.5 text-left aria-pressed:bg-primary aria-pressed:text-primary-foreground"
               >
-                <CategoryIcon icon={g.icon} size={18} />
+                <IconTile color={g.color ?? undefined}>
+                  <CategoryIcon icon={g.icon} size={18} />
+                </IconTile>
                 <span className="text-callout font-semibold">
                   {g.name}
                   <span className={cn("block text-caption font-normal", g !== group && "text-ink-2")}>

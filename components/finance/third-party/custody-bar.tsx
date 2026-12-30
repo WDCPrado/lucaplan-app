@@ -5,9 +5,10 @@ import type { ThirdPartyAccountDTO } from "@/arch/v1/application/finance-use-cas
 
 export function CustodyBar({ account }: { account: ThirdPartyAccountDTO }) {
   const own = Math.max(0, account.ownCash)
+  const missing = Math.min(account.shortfall, account.reserved)
   const parts = [
-    { label: "De terceros, en la cuenta", amount: account.reserved - account.shortfall, color: "bg-committed-bar" },
-    { label: "De terceros, falta", amount: account.shortfall, color: "bar-overflow bg-spent-high" },
+    { label: "De terceros, en la cuenta", amount: account.reserved - missing, color: "bg-committed-bar" },
+    { label: "De terceros, falta", amount: missing, color: "bar-overflow bg-spent-high" },
     { label: "Caja propia", amount: own, color: "bg-remaining" },
   ].filter((part) => part.amount > 0)
   if (!parts.length) return null

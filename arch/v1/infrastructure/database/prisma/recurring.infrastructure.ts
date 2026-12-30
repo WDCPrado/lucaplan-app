@@ -1,6 +1,7 @@
 import { Prisma, type RecurringTemplate as TemplateRow } from "./generated/client.ts"
 import { prisma } from "./client.ts"
 import { Money, type CurrencyCode } from "../../../domain/finance/money.ts"
+import { ThirdPartyMovementLockedError } from "../../../domain/finance/third-party-fund.domain.ts"
 import { BANK_ORIGINS, type Direction } from "../../../domain/finance/finance.domain.ts"
 import {
   canPayPeriod,
@@ -283,6 +284,10 @@ export const recurringTemplateRepository: RecurringTemplateRepository = {
     )
   },
   async setPeriodPaid(templateId, periodKey, paid) {
+    if (!paid && (await prisma.thirdPartyEntry.count({
+      where: { voidedAt: null, transaction: { recurringTemplateId: templateId, periodKey } },
+    })))
+      throw new ThirdPartyMovementLockedError()
     const { count } = await prisma.transaction.updateMany({
       where: {
         recurringTemplateId: templateId,

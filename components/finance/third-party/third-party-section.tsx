@@ -147,7 +147,7 @@ export function ThirdPartySection({
         {failure}
       </section>
     )
-  if (!data || (!credit && !data.funds.length)) return null
+  if (!data || ((!credit || data.blocked) && !data.funds.length)) return null
   if (data.blocked)
     return (
       <section className="flex min-w-0 flex-col gap-2">

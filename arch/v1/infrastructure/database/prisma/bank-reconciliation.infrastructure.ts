@@ -16,6 +16,7 @@ import { Prisma } from "./generated/client.ts"
 import { periodOfDay, periodRange, type PeriodMode } from "../../../../shared/billing-cycle.ts"
 import { domainErrorStatus } from "../../../application/domain-error-status.ts"
 import { ReconciliationNotSavedError } from "../../../domain/finance/bank-reconciliation.domain.ts"
+import type { BudgetedReimbursement } from "../../../domain/finance/reimbursement.domain.ts"
 import { budgetPeriodSettings } from "./budget-period.infrastructure.ts"
 
 const json = (value: unknown) =>
@@ -54,20 +55,18 @@ export function reconciliationLinks(m: {
 
 type PeriodSettings = Awaited<ReturnType<typeof budgetPeriodSettings>>
 
-function manualAdjustmentRange(
+function budgetedReimbursements(
   effects: { treatment: string; mode: string; year: number; month: number }[],
   { overrides, holidays }: PeriodSettings
-) {
-  const ranges = effects
-    .filter((e) => e.treatment === "manual")
-    .map((e) => periodRange(e.year, e.month, e.mode as PeriodMode, overrides, holidays))
-  if (!ranges.length) return {}
-  return {
-    dateRange: {
-      start: ranges.map((r) => r.start).sort().at(-1)!,
-      end: ranges.map((r) => r.end).sort()[0],
-    },
-  }
+): { budgetedReimbursements?: BudgetedReimbursement[] } {
+  return effects.length
+    ? {
+        budgetedReimbursements: effects.map((e) => ({
+          manual: e.treatment === "manual",
+          period: periodRange(e.year, e.month, e.mode as PeriodMode, overrides, holidays),
+        })),
+      }
+    : {}
 }
 
 async function moveDate(
@@ -99,7 +98,8 @@ function notSaved(error: unknown): unknown {
   if (domainErrorStatus(error) !== null) return error
   const text = error instanceof Error ? error.message : ""
   const protectedBy = /(?:REIMBURSEMENT|THIRD_PARTY)_PROTECTED: ([^\n`"\\]+)/.exec(text)?.[1]?.trim()
-  console.error("conciliación deshecha", (error as { code?: string })?.code ?? (error as Error)?.name, protectedBy ?? "")
+  const frames = error instanceof Error ? (error.stack ?? "").split("\n").filter((line) => /^\s+at /.test(line)).join("\n") : ""
+  console.error("conciliación deshecha", (error as { code?: string })?.code ?? (error as Error)?.name, protectedBy ?? frames)
   return new ReconciliationNotSavedError(protectedBy, error)
 }
 
@@ -144,7 +144,7 @@ function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
         }),
         db.category.findMany({
           where: { userId },
-          select: { id: true, type: true },
+          select: { id: true, type: true, isActive: true },
           orderBy: { id: "asc" },
         }),
         db.emailBankLink.findMany({
@@ -288,7 +288,7 @@ function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
             incomeSourceId: m.incomeSourceId,
             cardInstallment: m.installmentItem?.plan.kind === "card",
             updatedAt: m.updatedAt.toISOString(),
-            ...manualAdjustmentRange(m.reimbursementsPaid.flatMap((r) => r.budgetEffects), periods),
+            ...budgetedReimbursements(m.reimbursementsPaid.flatMap((r) => r.budgetEffects), periods),
           })),
           categories,
           loanPlans: loans.map((p) => ({
@@ -589,7 +589,8 @@ export const bankReconciliationStore: BankReconciliationStore = {
         { isolationLevel: "Serializable", timeout: 30000 }
       ).catch((error) => {
         if (rolledBack.error) throw rolledBack.error
-        throw (error as { code?: string }).code === "P2034" ? notSaved(error) : error
+        const conflict = (error as { code?: string }).code === "P2034" || (error as Error).message === "TransactionWriteConflict"
+        throw conflict ? notSaved(error) : error
       })
     }),
 }

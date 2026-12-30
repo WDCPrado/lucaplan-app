@@ -1,6 +1,7 @@
 
 import { equivalentBankText } from "./bank-text.ts"
 import type { CreditKind, InternalKind } from "./finance.domain.ts"
+import type { BudgetedReimbursement } from "./reimbursement.domain.ts"
 import { THIRD_PARTY_KIND } from "./third-party-fund.domain.ts"
 import { isFromBank, type RecurringTemplate } from "./recurring.domain.ts"
 
@@ -28,7 +29,7 @@ export type ReconciliationMovement = {
   creditKind?: CreditKind | null
   internalKind?: InternalKind | null
   incomeSourceId?: string | null
-  dateRange?: { start: string; end: string }
+  budgetedReimbursements?: BudgetedReimbursement[]
 }
 export type ReconciliationState = {
   accountType: string
@@ -44,7 +45,7 @@ export type ReconciliationState = {
     reconciledAt: string | null
   }[]
   movements: ReconciliationMovement[]
-  categories: { id: string; type: string }[]
+  categories: { id: string; type: string; isActive?: boolean }[]
   loanPlans?: ReconciliationLoanPlan[]
   cardPlans?: ReconciliationCardPlan[]
 }
@@ -229,7 +230,7 @@ export class StalePreviewError extends Error {
 export class ReconciliationNotSavedError extends Error {
   constructor(reason?: string, cause?: unknown) {
     super(
-      `No se guardó nada de esta conciliación${reason ? `: ${reason}` : ". Vuelve a previsualizar antes de aplicarla"}`,
+      `No se guardó nada en este intento${reason ? `: ${reason}` : ". Vuelve a previsualizar antes de aplicarla"}`,
       { cause }
     )
     this.name = "ReconciliationNotSavedError"

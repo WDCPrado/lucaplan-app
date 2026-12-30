@@ -115,7 +115,7 @@ try {
   await prisma.$executeRawUnsafe(`ALTER TABLE bank_reconciliation ADD CONSTRAINT falla_de_prueba CHECK (false) NOT VALID`)
   try {
     const { error } = await llamar("lucaplan_aplicar_conciliacion", aplicar)
-    assert.match(error!, /^Rechazado sin cambios: No se guardó nada de esta conciliación/, "una falla al final se informa como no guardada")
+    assert.match(error!, /^Rechazado sin cambios: No se guardó nada en este intento/, "una falla al final se informa como no guardada")
     assert.doesNotMatch(error!, /incierto|prisma|constraint/i)
   } finally {
     await prisma.$executeRawUnsafe(`ALTER TABLE bank_reconciliation DROP CONSTRAINT falla_de_prueba`)
@@ -155,6 +155,37 @@ try {
   const planDespues = await plan()
   assert.deepEqual(planDespues.map((p, i) => p.recibido - planAntes[i].recibido), [1970000, 1970000], "solo entran el sueldo y el otro ingreso, no los $5.000.000 ajenos")
   assert.deepEqual(planDespues.map((p) => p.compras), [0, 0], "el gasto reembolsado sigue neto en cero")
+  const segunda = await prisma.financialAccount.create({
+    data: {
+      userId, bankId: bank.id, name: "Cruce de período", accountType: "checking", currency: "CLP", provider: "bancochile", balance: 0,
+      buckets: { create: { userId, kind: "cash", currency: "CLP", available: 0 } },
+    },
+    include: { buckets: true },
+  })
+  const viejo = await prisma.transaction.create({ data: {
+    userId, accountId: segunda.id, bucketId: segunda.buckets[0].id, categoryId: gasto.id, transactionDate: new Date("2026-10-31"), description: "Compra de fin de mes",
+    amount: 11000, currency: "CLP", direction: "debit", status: "confirmed", origin: "email", externalId: `email:${randomUUID()}`, bankReceivedAt: new Date("2026-10-31T15:00:00Z"),
+  } })
+  const { reimbursementId } = await escribir("lucaplan_registrar_reembolso", { expenseId: viejo.id, accountId: segunda.id, date: "2026-10-31", amount: 7000, description: "Devolución de fin de mes", evidence: "Comprobante ficticio" })
+  const modos = [["calendar", 2026, 10], ["card_cycle", 2026, 11]] as const
+  await prisma.reimbursementBudgetEffect.deleteMany({ where: { reimbursementId } })
+  await prisma.reimbursementBudgetEffect.createMany({ data: modos.map(([mode, year, month]) => ({ reimbursementId, mode, year, month, categoryId: gasto.id, treatment: "automatic" })) })
+  const otra = await prisma.category.create({ data: { userId, name: `Otra de prueba ${randomUUID()}`, type: "expense" } })
+  const mover = (categoryId: string | null) => ({
+    accountId: segunda.id, snapshotAt: "2026-11-30T15:00:00Z", source: "cartola:ficticia", includedSameDayIds: [], retentions: [], additions: [],
+    buckets: [{ kind: "cash", currency: "CLP", limit: 0, used: 0, available: 5000 }],
+    corrections: [{ transactionId: viejo.id, date: "2026-11-30", description: "Compra de fin de mes", amount: 11000, currency: "CLP", categoryId, evidence: "Fila de la cartola" }],
+  })
+  assert.match((await llamar("lucaplan_previsualizar_conciliacion", mover(null))).error!, /categoría de gasto activa/, "la previsualización avisa lo que la base rechazaría")
+  await prisma.category.update({ where: { id: otra.id }, data: { isActive: false } })
+  assert.match((await llamar("lucaplan_previsualizar_conciliacion", mover(otra.id))).error!, /categoría de gasto activa/)
+  await prisma.category.update({ where: { id: otra.id }, data: { isActive: true } })
+  const { previewToken } = await ok("lucaplan_previsualizar_conciliacion", mover(otra.id))
+  await escribir("lucaplan_aplicar_conciliacion", { ...mover(otra.id), previewToken })
+  const efectos = await prisma.reimbursementBudgetEffect.findMany({ where: { reimbursementId }, orderBy: { mode: "asc" } })
+  assert.deepEqual(efectos.map((e) => [e.mode, e.year, e.month, e.categoryId]), [["calendar", 2026, 11, otra.id], ["card_cycle", 2026, 12, otra.id]], "cruza de mes y de ciclo con su nueva categoría")
+  await prisma.bank.update({ where: { id: bank.id }, data: { accounts: { delete: { id: segunda.id } } } })
+  await prisma.category.delete({ where: { id: otra.id } })
   console.log("Conciliación por MCP con fondos y reembolsos vinculados OK")
 } finally {
   await prisma.pluginOperation.deleteMany({ where: { clientId: { in: clientes } } })

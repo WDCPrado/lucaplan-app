@@ -114,7 +114,6 @@ export function domainErrorStatus(e: unknown): number | null {
     e instanceof RecurringPeriodBankPaidError ||
     e instanceof StaleAccountDeletionError ||
     e instanceof StalePreviewError ||
-    e instanceof ReconciliationNotSavedError ||
     e instanceof BankAlreadyLinkedError ||
     e instanceof OnboardingCompletedError ||
     e instanceof ConcurrentCategorySaveError ||
@@ -148,6 +147,7 @@ export function domainErrorStatus(e: unknown): number | null {
     e instanceof EmailReauthRequiredError ||
     e instanceof EmailSetupStateError ||
     e instanceof StatementReadError ||
+    e instanceof ReconciliationNotSavedError ||
     e instanceof AccountBalanceError ||
     e instanceof BankLabelRequiredError ||
     e instanceof SelfTargetError ||

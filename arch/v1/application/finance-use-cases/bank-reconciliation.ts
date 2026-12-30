@@ -6,6 +6,7 @@ import { EmailSetupStateError } from "../../domain/finance/email-connection.doma
 import { NotOwnerError } from "../../domain/finance/finance.domain.ts"
 import { Money } from "../../domain/finance/money.ts"
 import { THIRD_PARTY_KIND } from "../../domain/finance/third-party-fund.domain.ts"
+import { budgetedExpenseRejection } from "../../domain/finance/reimbursement.domain.ts"
 import { planLoanCorrections } from "./loan-reconciliation.ts"
 import { planCardCorrections } from "./card-reconciliation.ts"
 import { linkRecurringCharges } from "./recurring-additions.ts"
@@ -174,8 +175,12 @@ export function planBankReconciliation(
       )
     if (c.date > cutoffDay || !precise(c.amount, c.currency))
       reject("Fecha posterior al corte o precisión inválida")
-    if (old.dateRange && c.date !== old.date && (c.date < old.dateRange.start || c.date > old.dateRange.end))
-      reject("El gasto tiene un reembolso con el tope ajustado a mano. Revisa ese ajuste antes de moverlo a otro período")
+    const budgeted = budgetedExpenseRejection(old.budgetedReimbursements ?? [], {
+      date: c.date,
+      categoryChanged: c.categoryId !== old.categoryId,
+      category: state.categories.find((k) => k.id === c.categoryId) ?? null,
+    })
+    if (budgeted) reject(budgeted)
     const expense = old.direction === "debit" || old.creditKind === "reimbursement" || old.creditKind === "reversal"
     if (
       c.categoryId &&

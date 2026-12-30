@@ -117,7 +117,7 @@ argumento con `.describe()`. Agrupadas así:
 | Recurrentes | `listar_recurrentes`, `candidatos_pago_recurrente` | `crear_recurrente` (desde un movimiento), `planificar_recurrente` (sin cobro previo), `editar_recurrente`, `activar_recurrente`, `eliminar_recurrente`, `marcar_pago_recurrente`, `vincular_pago_recurrente`; `crear_recurrente`, `planificar_recurrente` y `editar_recurrente` aceptan `url` opcional (enlace de pago) |
 | Cuotas | `listar_planes_cuotas`, `ver_plan_cuotas`, `candidatos_pago_cuota` | `crear_plan_cuotas`, `confirmar_plan_proyectado`, `editar_cuota`, `categorizar_plan_cuotas`, `eliminar_plan_cuotas`, `pagar_cuota`, `vincular_pago_cuota`, `desvincular_pago_cuota`, `mover_pago_cuota` |
 | Planificación | `planificar_periodo` | — |
-| Avisos del banco | `consultar_avisos_banco`, `leer_evidencia_avisos`, `listar_avisos_pendientes`, `revisar_aviso` | `corregir_aviso`, `reintentar_aviso_luna`, `marcar_aviso_revisado` |
+| Avisos del banco | `consultar_avisos_banco`, `leer_evidencia_avisos`, `listar_avisos_pendientes`, `revisar_aviso` | `corregir_aviso`, `reintentar_aviso_luna`, `marcar_aviso_revisado`, `marcar_avisos_revisados` |
 | Configuración | `ver_configuracion` | — |
 | Pantallas | `mostrar` | — |
 
@@ -263,9 +263,66 @@ y de compartir frases con OpenAI. La consulta no modifica el historial ni usa cr
    Si los permisos o el aviso cambian después de enviar la solicitud a Luna, el recibo queda
    en estado `uncertain`. Se descarta la propuesta y se conserva la clave para evitar otro cobro.
 
+**Marcar varios.** `lucaplan_marcar_avisos_revisados` recibe `items`, de 1 a 20 avisos con los mismos
+campos que la herramienta individual. Los avisos y las claves no se repiten dentro del lote. Usa el
+mismo permiso `bank_notices:manage`, no llama a Luna y no crea movimientos ni cambia saldos.
+
+```json
+{
+  "items": [
+    {
+      "noticeId": "aviso-sintetico-1",
+      "revision": 0,
+      "permissionVersion": "<64 caracteres hexadecimales de la lista>",
+      "confirmed": true,
+      "operationId": "lote-sintetico-1"
+    }
+  ]
+}
+```
+
+Los avisos se procesan en orden y cada uno comprueba de nuevo el permiso, la revisión y el titular.
+`items` devuelve su `status` y, si no se ocultó, el motivo en `message`:
+
+| `status` | Significado | Qué hacer |
+| --- | --- | --- |
+| `dismissed` | Se ocultó, o ya se había ocultado con esa misma clave. | Nada. |
+| `rejected` | No cambió. El resto del lote continúa. | Seguir `message`. Suele bastar con volver a listar y reutilizar la clave. |
+| `uncertain` | No se pudo confirmar el resultado. El lote se detiene. | Consultar `lucaplan_ver_operacion`. No repetirlo. |
+| `skipped` | No se intentó porque uno anterior quedó incierto. | Reenviarlo con la misma clave, sin el incierto. |
+
+El lote rechaza un aviso ambiguo: lecturas contradictorias, o sin monto, moneda o fecha, si la persona
+no lo corrigió. En la práctica acepta abonos, órdenes y avisos corregidos. Un aviso que no se pudo leer
+o sin cuenta reconocida se resuelve de a uno, porque el servidor no tiene con qué identificarlo.
+
+Ocultar un aviso no cambia la revisión de los demás. Corregirlo sí cambia la suya: vuelve a listar antes
+de incluirlo. Como la lista se acorta, la página siguiente se pide otra vez desde `offset: 0`.
+
 La lectura de correo comparte el límite de 20 consultas por persona cada 10 minutos. La
 constancia de lectura solo cuenta resultados. El recibo de una escritura permite recuperar su
 resultado con el mismo permiso de gestión. Ninguno guarda las frases enviadas al asistente.
+
+### Límite al renovar la conexión
+
+ChatGPT pide un token antes de cada herramienta. `POST /api/auth/oauth2/token` tiene su propio
+[límite](../arch/v1/infrastructure/auth/client-limits.ts):
+
+- En Railway con `X-Real-IP` válida, 120 por minuto para cada IP. Las IPv6 cuentan por red `/64`.
+  Se siguen hasta 1.000 clientes activos y los nuevos pasan al caso siguiente.
+- En los demás casos se conserva el de la biblioteca: 20, hasta una pausa de 60 segundos sin
+  aceptados. En Railway, quienes llegan sin una IP válida lo comparten.
+
+Al superarlo responde 429 y ChatGPT puede mostrar `-32603` sin llegar a `/api/mcp`. El límite no usa
+`client_id` porque a esa altura nadie lo ha verificado: bastaría inventar uno para evitarlo o
+para bloquear a otra persona. La IP se usa en memoria y no se guarda. El registro de asistentes, los
+códigos de acceso y las demás rutas conservan sus topes.
+
+Railway [documenta](https://docs.railway.com/networking/public-networking/specs-and-limits)
+`X-Real-IP` como la IP del cliente. [Su soporte](https://station.railway.com/questions/trusted-x-real-ip-guarantees-and-private-fde0d3a5) indica que descarta la que envíe el cliente, salvo en
+una conexión desde la red de Cloudflare con `CF-Connecting-IP`: ahí usa ese valor, que es lo que permite
+reconocer a las personas detrás de `lucaplan.cl`. Quien llegue directo a Railway desde esa red
+podría inventarlo y obtener más intentos, pero el token sigue siendo necesario. `X-Forwarded-For` no
+se usa porque trae varios saltos sin garantía de orden.
 
 ## Respuestas y errores
 

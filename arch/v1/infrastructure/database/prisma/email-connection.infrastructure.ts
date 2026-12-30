@@ -1088,6 +1088,10 @@ export function makeEmailConnectionDeps(): EmailConnectionDeps {
     luna: openaiEmailReader,
     lunaReads,
     lunaAvailable,
+    countReaders: (rows) => {
+      for (const { mode, origin, review, cause, count } of rows)
+        console.info(JSON.stringify({ level: "info", message: "mailbox_readers", mode, origin, review, cause, count }))
+    },
     withBankLock: (userId, work) => prisma.$transaction(async db => {
       await lockBank(db,userId)
       return work(makeEmailSetupStore(db))

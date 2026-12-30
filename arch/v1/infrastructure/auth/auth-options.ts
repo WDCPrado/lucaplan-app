@@ -17,6 +17,7 @@ import {
   localSessionOptions,
   PASSWORD_DISABLED_PATHS,
 } from "./login-code.ts"
+import { createTokenLimit } from "./client-limits.ts"
 import { createPasskeyPlugin, PASSKEY_DISABLED_PATHS } from "./passkey.ts"
 import { createResendLoginCodeMailer } from "../email/resend/login-code.mailer.ts"
 import { integrationDeps } from "../database/prisma/integration-deps.ts"
@@ -38,11 +39,14 @@ const demoOrigin = prDemoAccount() && process.env.RAILWAY_PUBLIC_DOMAIN
   ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`
   : undefined
 
+const tokenLimit = createTokenLimit()
+
 const pluginScopes = [...PLUGIN_OAUTH_SCOPES]
 
 export const authOptions = {
   baseURL: demoOrigin ?? canonical?.issuer,
   advanced: localSessionOptions(canonical?.origin),
+  rateLimit: tokenLimit.rateLimit,
   disabledPaths: [
     ...PASSWORD_DISABLED_PATHS,
     ...PASSKEY_DISABLED_PATHS,
@@ -119,6 +123,7 @@ export const authOptions = {
   trustedOrigins: demoOrigin ? [demoOrigin] : [],
   emailAndPassword: { enabled: false },
   plugins: [
+    tokenLimit.plugin,
     createLoginCodePlugin(
       createResendLoginCodeMailer({
         credentials: async () => ({

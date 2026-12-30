@@ -114,6 +114,21 @@ export type PendingReading = StoredReading & {
   correctedAccountId: string | null
 }
 
+export function isAmbiguousReading(
+  notice: Pick<
+    PendingReading,
+    "reason" | "amount" | "currency" | "date" | "correctedAccountId"
+  >
+) {
+  if (notice.correctedAccountId) return false
+  return (
+    notice.reason === "conflict" ||
+    !notice.amount ||
+    !notice.currency ||
+    !notice.date
+  )
+}
+
 export interface MailboxReadingStore {
   pendingPage?(
     userId: string,

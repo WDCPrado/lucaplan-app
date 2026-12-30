@@ -390,6 +390,8 @@ const handlers: Handlers = {
     manageAssistantNotice(actor, { ...input, action: "retry" }),
   lucaplan_marcar_aviso_revisado: (_, input, actor) =>
     manageAssistantNotice(actor, { ...input, action: "dismiss" }),
+  lucaplan_marcar_avisos_revisados: (_, { items: [notice] }, actor) =>
+    manageAssistantNotice(actor, { ...notice, action: "dismiss", clearOnly: true }),
   lucaplan_eliminar_categoria: async (userId, input) => {
     await deleteCategory(deps, userId, input.categoryId)
     return { ok: true }

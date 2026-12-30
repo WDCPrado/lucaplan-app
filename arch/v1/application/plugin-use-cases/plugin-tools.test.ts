@@ -15,7 +15,10 @@ import type { PendingReading } from "../../domain/finance/mailbox-reading.ts"
 import type { EmailConnectionDeps } from "../finance-use-cases/email-connection-use-cases.ts"
 import type { LunaInput } from "../finance-use-cases/luna-email-reader.ts"
 import { noticeKey, readingPermissionVersion } from "../finance-use-cases/mailbox-intake.ts"
+import { NotOwnerError } from "../../domain/finance/finance.domain.ts"
 import { managePendingNotice } from "./pending-notices.ts"
+import { PluginAuthenticationError } from "./plugin-auth-use-cases.ts"
+import { PluginRejection } from "./plugin-tools.ts"
 
 type Executor = {
   execute(
@@ -995,7 +998,7 @@ function prepararReintentoReal() {
     confirmCredits: true, operationId: "reintento-con-creditos",
   })
   return {
-    owner, deps, operations, input,
+    owner, deps, operations, input, emailDeps, pendiente: pending,
     get lecturas() { return lecturas },
     cambiar: (borde: "revision" | "permiso") => {
       if (borde === "revision") pending = { ...pending, revision: pending.revision + 1 }
@@ -1102,4 +1105,369 @@ test("Dado un aviso o permiso cambiado antes del reintento, cuando se rechaza y 
     const salida = await observarReintentoReal("antes", borde)
     assert.deepEqual(restriccionesCobroReintento("antes", salida), [], `${borde}: ${JSON.stringify(salida)}`)
   }
+})
+
+const MARCAR_VARIOS = "lucaplan_marcar_avisos_revisados"
+type EstadoAviso = "dismissed" | "rejected" | "uncertain" | "skipped"
+type ResultadoLote = Record<EstadoAviso, number> & {
+  items: { noticeId: string; operationId: string; status: EstadoAviso; message?: string }[]
+}
+const avisoDelLote = (n: number) => ({
+  noticeId: `aviso-${n}`,
+  revision: n,
+  permissionVersion: "a".repeat(64),
+  confirmed: true,
+  operationId: `clave-aviso-${n}`,
+})
+const lote = (cantidad: number) => Array.from({ length: cantidad }, (_, i) => avisoDelLote(i + 1))
+
+async function marcarVarios(deps: Deps, items: ReturnType<typeof avisoDelLote>[], owner = noticeManager) {
+  const salida = await run(deps, owner, MARCAR_VARIOS, { items })
+  assert.ok(
+    salida && typeof salida === "object" && !Array.isArray(salida) && Array.isArray(salida.items),
+    "El lote debe entregar un resultado por aviso"
+  )
+  return salida as unknown as ResultadoLote
+}
+const estados = (salida: ResultadoLote) => salida.items.map((item) => item.status)
+const conteos = ({ dismissed, rejected, uncertain, skipped }: ResultadoLote) => ({ dismissed, rejected, uncertain, skipped })
+
+type Desenlace = "oculto" | "rechazado" | "incierto"
+type LoteObservado = {
+  resultado: ResultadoLote
+  ejecutados: string[]
+  simultaneos: number
+  recibos: (PluginOperation["status"] | null)[]
+}
+
+function restriccionesLoteAvisos(
+  entrada: { avisos: ReturnType<typeof avisoDelLote>[]; desenlaces: Desenlace[] },
+  { resultado, ejecutados, simultaneos, recibos }: LoteObservado
+) {
+  const violaciones: string[] = []
+  const incierto = entrada.desenlaces.indexOf("incierto")
+  const intentado = (i: number) => incierto === -1 || i <= incierto
+  const identidad = ({ noticeId, operationId }: { noticeId: string; operationId: string }) => [noticeId, operationId]
+  if (!isDeepStrictEqual(resultado.items.map(identidad), entrada.avisos.map(identidad)))
+    violaciones.push("Cada aviso recibe su resultado en el orden pedido")
+  const estado = { oculto: "dismissed", rechazado: "rejected", incierto: "uncertain" } as const
+  if (resultado.items.some((item, i) => item.status !== (intentado(i) ? estado[entrada.desenlaces[i]] : "skipped")))
+    violaciones.push("Un rechazo no detiene el lote y un resultado incierto salta los siguientes")
+  if ((["dismissed", "rejected", "uncertain", "skipped"] as const).some(
+    (nombre) => resultado[nombre] !== resultado.items.filter((item) => item.status === nombre).length
+  )) violaciones.push("Los conteos coinciden con los resultados")
+  if (simultaneos !== 1 || !isDeepStrictEqual(ejecutados, entrada.avisos.filter((_, i) => intentado(i)).map((a) => a.noticeId)))
+    violaciones.push("Cada aviso intentado se ejecuta una vez, en orden y de a uno")
+  const recibo = { oculto: "completed", rechazado: null, incierto: "uncertain" } as const
+  if (recibos.some((actual, i) => actual !== (intentado(i) ? recibo[entrada.desenlaces[i]] : null)))
+    violaciones.push("Solo lo oculto o incierto conserva su clave")
+  return violaciones
+}
+
+test("Modelo · un lote de avisos sigue tras un rechazo y se detiene tras un resultado incierto", () => {
+  const avisos = lote(4)
+  const entrada = { avisos, desenlaces: ["oculto", "rechazado", "incierto", "oculto"] as Desenlace[] }
+  const items = (["dismissed", "rejected", "uncertain", "skipped"] as const).map((status, i) => ({
+    noticeId: `aviso-${i + 1}`, operationId: `clave-aviso-${i + 1}`, status,
+  }))
+  const solucion: LoteObservado = {
+    resultado: { items, dismissed: 1, rejected: 1, uncertain: 1, skipped: 1 },
+    ejecutados: ["aviso-1", "aviso-2", "aviso-3"],
+    simultaneos: 1,
+    recibos: ["completed", null, "uncertain", null],
+  }
+  if (!isDeepStrictEqual(restriccionesLoteAvisos(entrada, solucion), []))
+    throw new Error("El lote resuelto a mano debe cumplir las reglas")
+  if (!isDeepStrictEqual(restriccionesLoteAvisos(entrada, {
+    ...solucion, ejecutados: ["aviso-1", "aviso-2", "aviso-3", "aviso-4"],
+  }), ["Cada aviso intentado se ejecuta una vez, en orden y de a uno"]))
+    throw new Error("El modelo debe detectar un aviso ejecutado después de uno incierto")
+})
+
+test("Dado un lote de avisos confirmados, cuando unos se ocultan, otros se rechazan o uno queda incierto, entonces cada uno recibe su resultado en orden y repetir el lote no vuelve a ejecutar los ocultos ni el incierto", async () => {
+  const opciones: Desenlace[] = ["oculto", "rechazado", "incierto"]
+  let combinaciones: Desenlace[][] = [[]]
+  for (let tamano = 1; tamano <= 4; tamano++) {
+    combinaciones = combinaciones.flatMap((previos) => opciones.map((opcion) => [...previos, opcion]))
+    for (const desenlaces of combinaciones) {
+      const { deps, operations } = setup()
+      const avisos = lote(tamano)
+      const ejecutados: string[] = []
+      let activos = 0
+      let simultaneos = 0
+      deps.executor.execute = async (_owner, tool, args) => {
+        assert.equal(tool, MARCAR_VARIOS)
+        const [aviso, ...otros] = args.items as { noticeId: string }[]
+        assert.equal(otros.length, 0)
+        ejecutados.push(aviso.noticeId)
+        simultaneos = Math.max(simultaneos, ++activos)
+        await new Promise((resolve) => setImmediate(resolve))
+        activos--
+        const desenlace = desenlaces[avisos.findIndex((a) => a.noticeId === aviso.noticeId)]
+        if (desenlace === "rechazado") throw new PluginRejection("El aviso cambió")
+        if (desenlace === "incierto") throw new Error("conexión perdida")
+        return { noticeId: aviso.noticeId, dismissed: true }
+      }
+      const observar = async (): Promise<LoteObservado> => ({
+        resultado: await marcarVarios(deps, avisos),
+        ejecutados: [...ejecutados],
+        simultaneos,
+        recibos: await Promise.all(avisos.map(async (a) =>
+          (await operations.get(key(a.operationId, noticeManager)))?.status ?? null
+        )),
+      })
+      const primera = await observar()
+      assert.deepEqual(restriccionesLoteAvisos({ avisos, desenlaces }, primera), [], desenlaces.join(", "))
+      ejecutados.length = 0
+      const segunda = await observar()
+      assert.deepEqual(estados(segunda.resultado), estados(primera.resultado), desenlaces.join(", "))
+      assert.deepEqual(
+        segunda.ejecutados,
+        primera.resultado.items.filter((item) => item.status === "rejected").map((item) => item.noticeId),
+        desenlaces.join(", ")
+      )
+    }
+  }
+})
+
+test("Dado varios avisos por ocultar, cuando el lote trae de 1 a 20 avisos distintos y confirmados, entonces se procesa; vacío, con 21, repetido o sin confirmar se rechaza entero sin reservar ni ocultar nada", async () => {
+  for (const cantidad of [1, 20]) {
+    const { deps, calls } = setup()
+    assert.equal((await marcarVarios(deps, lote(cantidad))).dismissed, cantidad)
+    assert.equal(calls.length, cantidad)
+  }
+  const [primero, segundo] = lote(2)
+  for (const items of [
+    [],
+    lote(21),
+    [primero, { ...segundo, noticeId: primero.noticeId }],
+    [primero, { ...segundo, operationId: primero.operationId }],
+    [primero, { ...segundo, confirmed: false }],
+  ]) {
+    const { deps, calls, operations } = setup()
+    await assert.rejects(run(deps, noticeManager, MARCAR_VARIOS, { items }), { status: 400 })
+    assert.equal(calls.length, 0)
+    assert.equal(operations.claims, 0)
+  }
+})
+
+test("Dado un chat con permiso para gestionar avisos, cuando oculta dos, entonces cada uno queda con su propio recibo consultable; sin ese permiso no oculta nada ni ve los recibos", async () => {
+  const { deps, calls, operations } = setup()
+  const owner = { ...actor, scopes: ["finance:read", "bank_notices:manage"] }
+  const sinPermiso = { ...actor, scopes: ["finance:read", "finance:write", "bank_notices:read"] }
+  const avisos = lote(2)
+  await assert.rejects(run(deps, sinPermiso, MARCAR_VARIOS, { items: avisos }), {
+    status: 403, requiredScope: "bank_notices:manage",
+  })
+  assert.equal(calls.length, 0)
+  assert.equal(operations.claims, 0)
+  await marcarVarios(deps, avisos, owner)
+  assert.deepEqual(calls, avisos.map(({ noticeId, revision, permissionVersion, confirmed }) => ({
+    actor: owner, tool: MARCAR_VARIOS,
+    args: { items: [{ noticeId, revision, permissionVersion, confirmed }] },
+  })))
+  for (const { operationId } of avisos) {
+    const recibo = await run(deps, owner, "lucaplan_ver_operacion", { operationId })
+    assert.ok(recibo && typeof recibo === "object" && !Array.isArray(recibo))
+    assert.deepEqual([recibo.operationId, recibo.toolName, recibo.status], [operationId, MARCAR_VARIOS, "completed"])
+    await assert.rejects(run(deps, sinPermiso, "lucaplan_ver_operacion", { operationId }), { status: 403 })
+  }
+})
+
+test("Dado un aviso del lote que cambió o no es mío, cuando se rechaza, entonces explica el motivo, los demás se ocultan y puedo reintentarlo corregido con la misma clave", async () => {
+  for (const { error, motivo } of [
+    { error: new PluginRejection("El aviso cambió"), motivo: /El aviso cambió/ },
+    { error: new NotOwnerError(), motivo: /no existe o no pertenece a tu cuenta/ },
+  ]) {
+    const { deps } = setup()
+    const ocultar = deps.executor.execute
+    deps.executor.execute = async (owner, tool, args) => {
+      const [aviso] = args.items as { noticeId: string; revision: number }[]
+      if (aviso.noticeId === "aviso-2" && aviso.revision === 2) throw error
+      return ocultar(owner, tool, args)
+    }
+    const avisos = lote(3)
+    const salida = await marcarVarios(deps, avisos)
+    assert.deepEqual(estados(salida), ["dismissed", "rejected", "dismissed"])
+    assert.match(salida.items[1].message ?? "", motivo)
+    const corregido = await marcarVarios(deps, [{ ...avisos[1], revision: 3 }])
+    assert.deepEqual(estados(corregido), ["dismissed"])
+  }
+})
+
+test("Dado una clave ya usada para otros datos u otra acción, cuando aparece en el lote, entonces solo ese aviso se rechaza, el recibo anterior queda intacto y el lote sigue", async () => {
+  for (const cambio of [{ inputHash: "otros-datos" }, { toolName: "lucaplan_marcar_aviso_revisado" }]) {
+    const { deps, calls, operations } = setup()
+    const avisos = lote(3)
+    await marcarVarios(deps, [avisos[1]])
+    const clave = key(avisos[1].operationId, noticeManager)
+    const original = await operations.get(clave)
+    assert.ok(original)
+    const previo = { ...original, ...cambio }
+    operations.records.set(keyText(clave), previo)
+    calls.length = 0
+    const salida = await marcarVarios(deps, avisos)
+    assert.deepEqual(estados(salida), ["dismissed", "rejected", "dismissed"])
+    assert.ok(salida.items[1].message)
+    assert.deepEqual(await operations.get(clave), previo)
+    assert.equal(calls.length, 2)
+  }
+})
+
+test("Dado un aviso del lote cuyo resultado no se puede asegurar, cuando se procesa o se reintenta, entonces queda incierto sin ejecutarse otra vez, los siguientes no se intentan y no se filtran detalles internos", async () => {
+  const secreto = "postgresql://usuario:clave-SECRETA@db.interna"
+  for (const causa of ["error inesperado", "recibo previo pendiente", "recibo previo incierto", "recibo sin guardar", "recibo ya finalizado"]) {
+    const { deps, calls, operations } = setup()
+    const avisos = lote(3)
+    const clave = key(avisos[1].operationId, noticeManager)
+    if (causa.startsWith("recibo previo")) {
+      await marcarVarios(deps, [avisos[1]])
+      const previo = await operations.get(clave)
+      assert.ok(previo)
+      operations.records.set(keyText(clave), {
+        ...previo, status: causa.endsWith("pendiente") ? "pending" : "uncertain", result: null, finishedAt: null,
+      })
+    }
+    if (causa === "error inesperado") {
+      const ocultar = deps.executor.execute
+      deps.executor.execute = async (owner, tool, args) => {
+        const resultado = await ocultar(owner, tool, args)
+        if ((args.items as { noticeId: string }[])[0].noticeId === "aviso-2") throw new Error(secreto)
+        return resultado
+      }
+    }
+    const guardar = operations.finish.bind(operations)
+    if (causa === "recibo sin guardar" || causa === "recibo ya finalizado")
+      operations.finish = async (input, outcome) => {
+        if (input.operationId !== clave.operationId) return guardar(input, outcome)
+        if (causa === "recibo sin guardar") throw new Error(secreto)
+        return false
+      }
+    for (const intento of ["primero", "reintento"]) {
+      const salida = await marcarVarios(deps, avisos)
+      assert.deepEqual(estados(salida), ["dismissed", "uncertain", "skipped"], `${causa}: ${intento}`)
+      assert.deepEqual(conteos(salida), { dismissed: 1, rejected: 0, uncertain: 1, skipped: 1 })
+      assert.equal(JSON.stringify(salida).includes(secreto), false)
+      operations.finish = guardar
+    }
+    assert.deepEqual(
+      calls.map((call) => (call.args.items as { noticeId: string }[])[0].noticeId).sort(),
+      ["aviso-1", "aviso-2"],
+      causa
+    )
+    assert.equal(await operations.get(key(avisos[2].operationId, noticeManager)), null)
+    assert.equal(JSON.stringify([...operations.records.values()]).includes(secreto), false)
+  }
+})
+
+const avisoClaro = {
+  reason: "unmatched" as const, amount: "19827", currency: "CLP",
+  date: new Date("2026-12-21T12:00:00Z"), correctedAccountId: null,
+}
+
+test("Dado un aviso por revisar, cuando sus lecturas se contradicen o le falta monto, moneda o fecha, entonces es ambiguo, salvo que yo ya lo haya corregido", async () => {
+  const dominio: { isAmbiguousReading?(notice: unknown): boolean } = await import(
+    new URL("../../domain/finance/mailbox-reading.ts", import.meta.url).href
+  )
+  assert.equal(typeof dominio.isAmbiguousReading, "function", "Falta la regla de aviso ambiguo")
+  const casos = [
+    ["sin movimiento asociado y completo", {}, false],
+    ["abono completo", { reason: "credit" }, false],
+    ["orden completa", { reason: "order" }, false],
+    ["lectura no disponible y completo", { reason: "unavailable" }, false],
+    ["marcado incompleto pero con todos los datos", { reason: "incomplete" }, false],
+    ["contradictorio con todos los datos", { reason: "conflict" }, true],
+    ["sin monto", { amount: undefined }, true],
+    ["sin moneda", { currency: undefined }, true],
+    ["sin fecha", { date: undefined }, true],
+    ["contradictorio y ya corregido", { reason: "conflict", correctedAccountId: "cuenta-ficticia" }, false],
+    ["sin datos y ya corregido", { amount: undefined, currency: undefined, date: undefined, correctedAccountId: "cuenta-ficticia" }, false],
+  ] as const
+  assert.deepEqual(
+    casos.filter(([, cambio, ambiguo]) => dominio.isAmbiguousReading?.({ ...avisoClaro, ...cambio }) !== ambiguo).map(([caso]) => caso),
+    []
+  )
+})
+
+function prepararAvisosReales(cambios: Record<string, Partial<PendingReading>>) {
+  const f = prepararReintentoReal()
+  const ocultos: string[] = []
+  f.emailDeps.store.readings = {
+    getPending: async (_userId: string, _mailboxId: string, id: string) =>
+      Object.hasOwn(cambios, id) ? { ...f.pendiente, ...avisoClaro, ...cambios[id], id } : null,
+    dismiss: async (_userId: string, _mailboxId: string, id: string) => { ocultos.push(id) },
+  } as unknown as EmailConnectionDeps["store"]["readings"]
+  const { revision, permissionVersion } = f.input()
+  const ocultar = (noticeId: string, extra: { clearOnly?: true; revision?: number; permissionVersion?: string }) => {
+    const pedido = { noticeId, revision, permissionVersion, action: "dismiss" as const, ...extra }
+    return managePendingNotice(f.emailDeps, f.owner.userId, pedido)
+  }
+  return { ...f, ocultos, revision, permissionVersion, ocultar }
+}
+
+test("Dado un aviso ambiguo, cuando se oculta en lote, entonces se rechaza sin cambios; de a uno sí puedo ocultarlo, y uno claro o corregido se oculta en lote", async () => {
+  const { ocultar, ocultos } = prepararAvisosReales({
+    contradictorio: { reason: "conflict" },
+    "sin-monto": { amount: undefined },
+    claro: {},
+    corregido: { reason: "conflict", correctedAccountId: "cuenta-ficticia" },
+  })
+  for (const id of ["claro", "corregido"]) await ocultar(id, { clearOnly: true })
+  assert.deepEqual(ocultos, ["claro", "corregido"])
+  for (const id of ["contradictorio", "sin-monto"]) {
+    await assert.rejects(ocultar(id, { clearOnly: true }), PluginRejection, id)
+    assert.equal(ocultos.includes(id), false)
+    await ocultar(id, {})
+    assert.equal(ocultos.at(-1), id)
+  }
+})
+
+test("Dado un lote con un aviso ambiguo, otro que cambió y otro con el permiso anterior, cuando se procesa, entonces solo se ocultan los claros y vigentes", async () => {
+  const f = prepararAvisosReales({
+    claro: {}, contradictorio: { reason: "conflict" }, cambiado: {}, "permiso-anterior": {}, ultimo: {},
+  })
+  f.deps.executor.execute = async (_owner, tool, args) => {
+    assert.equal(tool, MARCAR_VARIOS)
+    const [{ noticeId, revision, permissionVersion }] = args.items as ReturnType<typeof avisoDelLote>[]
+    const resultado = await f.ocultar(noticeId, { clearOnly: true, revision, permissionVersion })
+    return JSON.parse(JSON.stringify(resultado)) as PluginJsonValue
+  }
+  const pedido = (noticeId: string, cambio = {}) => ({
+    noticeId, revision: f.revision, permissionVersion: f.permissionVersion,
+    confirmed: true, operationId: `clave-${noticeId}`, ...cambio,
+  })
+  const salida = await marcarVarios(f.deps, [
+    pedido("claro"),
+    pedido("contradictorio"),
+    pedido("cambiado", { revision: f.revision - 1 }),
+    pedido("permiso-anterior", { permissionVersion: "b".repeat(64) }),
+    pedido("ultimo"),
+  ], f.owner)
+  assert.deepEqual(estados(salida), ["dismissed", "rejected", "rejected", "rejected", "dismissed"])
+  assert.deepEqual(conteos(salida), { dismissed: 2, rejected: 3, uncertain: 0, skipped: 0 })
+  assert.deepEqual(f.ocultos, ["claro", "ultimo"])
+})
+
+test("Dado que retiro la autorización del asistente a mitad del lote, cuando siguen los demás avisos, entonces se rechazan sin ocultarse y puedo reintentarlos con la misma clave al volver a autorizar", async () => {
+  const f = prepararAvisosReales({ primero: {}, segundo: {}, tercero: {} })
+  let autorizado = true
+  f.emailDeps.isPaused = async () => {
+    if (!autorizado) throw new PluginAuthenticationError()
+    return false
+  }
+  f.deps.executor.execute = async (_owner, _tool, args) => {
+    const [{ noticeId }] = args.items as ReturnType<typeof avisoDelLote>[]
+    const resultado = await f.ocultar(noticeId, { clearOnly: true })
+    autorizado = false
+    return JSON.parse(JSON.stringify(resultado)) as PluginJsonValue
+  }
+  const lote = ["primero", "segundo", "tercero"].map((noticeId) => ({
+    noticeId, revision: f.revision, permissionVersion: f.permissionVersion,
+    confirmed: true, operationId: `clave-${noticeId}`,
+  }))
+  const salida = await marcarVarios(f.deps, lote, f.owner)
+  assert.deepEqual(estados(salida), ["dismissed", "rejected", "rejected"])
+  assert.deepEqual(f.ocultos, ["primero"])
+  autorizado = true
+  assert.equal(estados(await marcarVarios(f.deps, lote.slice(1), f.owner))[0], "dismissed")
 })

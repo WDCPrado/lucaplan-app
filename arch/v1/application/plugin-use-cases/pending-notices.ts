@@ -2,6 +2,7 @@ import {
   issueLabel,
   type NoticeCorrection,
 } from "../../../../lib/mailbox-reading-schemas.ts"
+import { isAmbiguousReading } from "../../domain/finance/mailbox-reading.ts"
 import type { PluginToolInput } from "../../../../lib/schemas/plugin.ts"
 import {
   EmailConnectionNotFoundError,
@@ -22,13 +23,14 @@ import {
   lunaEnabled,
 } from "../finance-use-cases/mailbox-reading-use-cases.ts"
 import { transferIssuers } from "../finance-use-cases/transfer-notice.ts"
+import { PluginAuthenticationError } from "./plugin-auth-use-cases.ts"
 import { PluginRejection } from "./plugin-tools.ts"
 
 type Choice = PluginToolInput<"lucaplan_revisar_aviso">
 type Action =
   | { action: "inspect" }
   | { action: "retry" }
-  | { action: "dismiss" }
+  | { action: "dismiss"; clearOnly?: boolean }
   | ({ action: "correct" } & NoticeCorrection)
 
 export async function authorizedNoticeSources(
@@ -141,6 +143,22 @@ export async function managePendingNotice(
   userId: string,
   input: Choice & Action
 ) {
+  try {
+    return await manageNotice(deps, userId, input)
+  } catch (error) {
+    if (input.action === "dismiss" && error instanceof PluginAuthenticationError)
+      throw new PluginRejection(
+        "Se retiró la autorización del asistente. Vuelve a conectar Luca Plan"
+      )
+    throw error
+  }
+}
+
+async function manageNotice(
+  deps: EmailConnectionDeps,
+  userId: string,
+  input: Choice & Action
+) {
   const source = (await authorizedNoticeSources(deps, userId)).find(
     (s) => s.permissionVersion === input.permissionVersion
   )
@@ -164,6 +182,10 @@ export async function managePendingNotice(
     )
   const { noticeId, revision, permissionVersion } = input
   if (input.action === "dismiss") {
+    if (input.clearOnly && isAmbiguousReading(notice))
+      throw new PluginRejection(
+        "El aviso tiene datos contradictorios o incompletos. Revísalo y resuélvelo de a uno"
+      )
     await changeMailboxReading(deps, userId, {
       mailboxId,
       dismissId: noticeId,

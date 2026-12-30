@@ -7,6 +7,7 @@ import type {
 import { NotOwnerError } from "../../domain/finance/finance.domain.ts"
 import {
   pluginTools,
+  type PluginToolInput,
   type PluginToolName,
 } from "../../../../lib/schemas/plugin.ts"
 import { canonicalJson } from "../../../shared/canonical-json.ts"
@@ -26,6 +27,8 @@ export class PluginToolError extends Error {
     this.requiredScope = requiredScope
   }
 }
+
+class UncertainOperationError extends PluginToolError {}
 
 export class PluginReferenceError extends NotOwnerError {
   constructor(field: string) {
@@ -142,12 +145,24 @@ export async function executePluginTool(
       )
     }
   }
+  if (toolName === "lucaplan_marcar_avisos_revisados")
+    return dismissNotices(
+      deps,
+      actor,
+      input as PluginToolInput<typeof toolName>
+    )
   const { operationId, ...args } = input
-  const key = {
-    userId: actor.userId,
-    clientId: actor.clientId,
-    operationId: operationId as string,
-  }
+  return executeOnce(deps, actor, toolName, operationId as string, args)
+}
+
+async function executeOnce(
+  deps: Deps,
+  actor: PluginActor,
+  toolName: PluginToolName,
+  operationId: string,
+  args: Record<string, unknown>
+): Promise<PluginJsonValue> {
+  const key = { userId: actor.userId, clientId: actor.clientId, operationId }
   const inputHash = deps.hash(canonicalJson(args))
   const claim = await deps.operations.claim({ ...key, toolName, inputHash })
   if (!claim.claimed) {
@@ -165,7 +180,7 @@ export async function executePluginTool(
         `Ya hay una solicitud de lectura con la clave ${key.operationId}. Conserva esa clave para evitar otro cobro.`,
         409
       )
-    throw new PluginToolError(
+    throw new UncertainOperationError(
       `La operación ${key.operationId} está ${claim.operation.status}. Consulta lucaplan_ver_operacion y comprueba los datos; no repitas la escritura con otra clave`,
       409
     )
@@ -200,7 +215,7 @@ export async function executePluginTool(
         },
       })
       .catch(() => false)
-    throw new PluginToolError(
+    throw new UncertainOperationError(
       retry
         ? `Resultado incierto: ${creditWarning}`
         : `Resultado incierto: la escritura empezó y no se pudo confirmar qué se guardó. Consulta lucaplan_ver_operacion con operationId ${key.operationId} y revisa los datos afectados; no repitas la escritura con otra clave`,
@@ -211,7 +226,7 @@ export async function executePluginTool(
     if (!(await deps.operations.finish(key, { status: "completed", result })))
       throw new Error("Recibo ya finalizado")
   } catch {
-    throw new PluginToolError(
+    throw new UncertainOperationError(
       toolName === "lucaplan_reintentar_aviso_luna"
         ? "No se pudo guardar el recibo de Luna. Conserva la misma clave para evitar otro cobro."
         : "El cambio se ejecutó pero no se pudo guardar su recibo. No repitas la escritura; consulta lucaplan_ver_operacion y revisa los datos",
@@ -219,4 +234,51 @@ export async function executePluginTool(
     )
   }
   return result
+}
+
+async function dismissNotices(
+  deps: Deps,
+  actor: PluginActor,
+  { items }: PluginToolInput<"lucaplan_marcar_avisos_revisados">
+): Promise<PluginJsonValue> {
+  const count = { dismissed: 0, rejected: 0, uncertain: 0, skipped: 0 }
+  const results: {
+    noticeId: string
+    operationId: string
+    status: keyof typeof count
+    message?: string
+  }[] = []
+  for (const { operationId, ...notice } of items) {
+    const { noticeId } = notice
+    let status: keyof typeof count = "skipped"
+    let message = "No se intentó porque el resultado de un aviso anterior es incierto"
+    if (!count.uncertain)
+      try {
+        await executeOnce(
+          deps,
+          actor,
+          "lucaplan_marcar_avisos_revisados",
+          operationId,
+          { items: [notice] }
+        )
+        status = "dismissed"
+      } catch (error) {
+        const known = error instanceof PluginToolError
+        status =
+          known && !(error instanceof UncertainOperationError)
+            ? "rejected"
+            : "uncertain"
+        message = known
+          ? error.message
+          : `Resultado incierto. Consulta lucaplan_ver_operacion con operationId ${operationId}`
+      }
+    count[status]++
+    results.push({
+      noticeId,
+      operationId,
+      status,
+      ...(status === "dismissed" ? {} : { message }),
+    })
+  }
+  return { items: results, ...count }
 }

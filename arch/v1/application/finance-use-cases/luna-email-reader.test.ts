@@ -120,14 +120,15 @@ function provider(
 function restriccionesFragmento(
   consentimiento: boolean,
   input: LunaInput,
-  privados: string[] = []
+  privados: string[] = [],
+  frase = /te devolvimos\b[\s\S]*\bpor la compra/i
 ) {
   const errores: string[] = []
   if (!consentimiento && input.fragment !== undefined)
     errores.push("Sin permiso no se envían frases del correo")
   if (consentimiento) {
-    if (!input.fragment?.match(/te devolvimos\b[\s\S]*\bpor la compra/i))
-      errores.push("La devolución conserva su frase y su orden")
+    if (!input.fragment?.match(frase))
+      errores.push("La operación conserva su frase y su orden")
     if (!input.evidence.some((ficha) => input.fragment?.includes(ficha.id)))
       errores.push("El fragmento remite a las fichas del aviso")
     if (
@@ -254,6 +255,58 @@ test("Dado consentimiento del fragmento, cuando el banco dice «Te devolvimos el
   ].join("\n")
   const enviado = await entradaLuna(message(body, "ASUNTO RESERVADO"), true)
   assert.deepEqual(restriccionesFragmento(true, enviado, privados), [])
+})
+
+test("Dado un aviso con texto libre dentro de la operación, cuando se comparte el fragmento, entonces excluye nombres en mayúsculas o minúsculas y referencias inventadas", async () => {
+  for (const texto of [
+    "josefina lagos",
+    "JOSEFINA LAGOS",
+    "joSeFiNa lagos",
+    "para pagar arriendo privado",
+    "[monto e77]",
+  ]) {
+    const input = await entradaLuna(
+      message(
+        `Recibiste $13.457 ${texto}.\nFecha: 28/12/2026\nCuenta corriente 12345678`
+      ),
+      true
+    )
+    const privados = [
+      "josefina",
+      "lagos",
+      "arriendo",
+      "privado",
+      "e77",
+      "13.457",
+      "12345678",
+    ]
+    assert.deepEqual(
+      restriccionesFragmento(true, input, privados, /recibiste/i),
+      []
+    )
+    assert.doesNotMatch(
+      JSON.stringify(input),
+      /josefina|lagos|arriendo|privado|e77|13[.]457|12345678/i
+    )
+  }
+})
+
+test("Dado un aviso que niega una transferencia, cuando el lector recibe la frase, entonces la negación sigue junto a la operación", async () => {
+  const input = await entradaLuna(
+    message(
+      "No se ha realizado la transferencia.\nMonto: $13.457\nFecha: 28/12/2026"
+    ),
+    true
+  )
+  assert.deepEqual(
+    restriccionesFragmento(
+      true,
+      input,
+      [],
+      /no se ha realizado la transferencia/i
+    ),
+    []
+  )
 })
 
 test("Dado un abono inequívoco o una devolución efectiva, cuando Luna propone registrarlo como cargo, entonces rechaza el gasto aunque monto, fecha y cuenta estén respaldados", async () => {

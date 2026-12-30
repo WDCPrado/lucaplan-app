@@ -267,6 +267,28 @@ La lectura de correo comparte el límite de 20 consultas por persona cada 10 min
 constancia de lectura solo cuenta resultados. El recibo de una escritura permite recuperar su
 resultado con el mismo permiso de gestión. Ninguno guarda las frases enviadas al asistente.
 
+### Límite al renovar la conexión
+
+ChatGPT pide un token antes de cada herramienta. `POST /api/auth/oauth2/token` tiene su propio
+[límite](../arch/v1/infrastructure/auth/client-limits.ts):
+
+- En Railway con `X-Real-IP` válida, 120 por minuto para cada IP. Las IPv6 cuentan por red `/64`.
+  Se siguen hasta 1.000 clientes activos y los nuevos pasan al caso siguiente.
+- En los demás casos se conserva el de la biblioteca: 20, hasta una pausa de 60 segundos sin
+  aceptados. En Railway, quienes llegan sin una IP válida lo comparten.
+
+Al superarlo responde 429 y ChatGPT puede mostrar `-32603` sin llegar a `/api/mcp`. El límite no usa
+`client_id` porque a esa altura nadie lo ha verificado: bastaría inventar uno para evitarlo o
+para bloquear a otra persona. La IP se usa en memoria y no se guarda. El registro de asistentes, los
+códigos de acceso y las demás rutas conservan sus topes.
+
+Railway [documenta](https://docs.railway.com/networking/public-networking/specs-and-limits)
+`X-Real-IP` como la IP del cliente. [Su soporte](https://station.railway.com/questions/trusted-x-real-ip-guarantees-and-private-fde0d3a5) indica que descarta la que envíe el cliente, salvo en
+una conexión desde la red de Cloudflare con `CF-Connecting-IP`: ahí usa ese valor, que es lo que permite
+reconocer a las personas detrás de `lucaplan.cl`. Quien llegue directo a Railway desde esa red
+podría inventarlo y obtener más intentos, pero el token sigue siendo necesario. `X-Forwarded-For` no
+se usa porque trae varios saltos sin garantía de orden.
+
 ## Respuestas y errores
 
 - `content` lleva un resumen corto legible y `structuredContent` los datos, siempre como

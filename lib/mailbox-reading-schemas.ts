@@ -101,8 +101,11 @@ const reviewMessages: Record<string, string> = {
   corrected: "Guardaste una corrección manual para este aviso.",
 }
 
+export const isReviewCode = (code: string) =>
+  Object.hasOwn(reviewMessages, code)
+
 export function issueLabel(code: string): string {
-  return Object.hasOwn(reviewMessages, code)
+  return isReviewCode(code)
     ? reviewMessages[code]
     : "Revisa los datos de este aviso con tu cartola."
 }

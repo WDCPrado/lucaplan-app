@@ -33,7 +33,7 @@ import type {
   EmailSetupStore,
 } from "./email-connection-use-cases.ts"
 import { refundOperation } from "../../domain/finance/luna-email-evidence.ts"
-import { readWithModes } from "./mailbox-readers.ts"
+import { readerOutcome, readWithModes, type ReaderOutcome, type Readings } from "./mailbox-readers.ts"
 import { readLunaEmail } from "./luna-email-reader.ts"
 import {
   transferIssuer,
@@ -236,7 +236,8 @@ export async function classifyNotice(
   eligible: boolean,
   purpose: "ingest" | "retry" = "ingest",
   guard?: () => Promise<void>,
-  includeContext = false
+  includeContext = false,
+  observe?: (readings: Readings) => void
 ): Promise<ReaderResult> {
   const body = financialFields(htmlToText(message.htmlBody))
   const state = noticeState(body)
@@ -259,7 +260,8 @@ export async function classifyNotice(
         includeContext
       )
     },
-    purpose
+    purpose,
+    observe
   )
   if (read.kind === "event" && refundOperation.test(body))
     return { kind: "review", reason: "conflict", issues: ["refund"] }
@@ -357,12 +359,19 @@ export async function prepareReadings(
       : deps
   discarded += candidates.length - unique.length
   const version = readingPermissionVersion(mailbox, local)
+  const counts = new Map<string, ReaderOutcome & { count: number }>()
+  const count = (outcome: ReaderOutcome) => {
+    const key = Object.values(outcome).join("|")
+    const row = counts.get(key) ?? { ...outcome, count: 0 }
+    counts.set(key, { ...row, count: row.count + 1 })
+  }
   async function read(c: (typeof todo)[number]) {
     const includeContext =
       !!mailbox.lunaContextSince &&
       (scope !== "live" || c.message.receivedAt >= mailbox.lunaContextSince)
-    const run = () =>
-      classifyNotice(
+    const run = async () => {
+      let readings: Readings | undefined
+      const result = await classifyNotice(
         readers,
         c.message,
         c.bank,
@@ -371,8 +380,14 @@ export async function prepareReadings(
         c.eligible,
         "ingest",
         () => verifyPermission(deps, mailbox, local),
-        includeContext
+        includeContext,
+        (read) => {
+          readings = read
+        }
       )
+      if (c.eligible && readings) count(readerOutcome(c.mode, readings, result))
+      return result
+    }
     const pendingReads = readers.lunaReads
     if (!pendingReads || !readers.luna || c.mode === "rules") return run()
     const { from, subject, receivedAt, htmlBody } = c.message
@@ -425,6 +440,10 @@ export async function prepareReadings(
       batches.set(bank, batch)
     }
   }
+  if (counts.size)
+    try {
+      deps.countReaders?.([...counts.values()])
+    } catch {}
   return { batches, pending, discarded }
 }
 

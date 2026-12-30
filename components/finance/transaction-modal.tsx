@@ -55,7 +55,9 @@ import { InstallmentModal } from "./installment-modal"
 import { AssignToInstallmentModal } from "./assign-to-installment-modal"
 import { CategoryIcon } from "./category-icons"
 import { Segmented } from "./segmented"
+import { categoryAmounts } from "@/lib/plan-bars"
 import { ProgressBar } from "./blocks"
+import { usePeriodClosed } from "./movement-icon"
 import { spendingColors } from "@/lib/spending-colors"
 import { ReimbursementSection } from "./reimbursements/reimbursement-section"
 import { IncomeSourceLink } from "./income-sources/income-source-link"
@@ -116,6 +118,7 @@ function CategoryBudgetLine({
 }: {
   category: CategoryDTO | undefined
 }) {
+  const closed = usePeriodClosed()
   const line = category ? categoryUsageLine(category) : null
   if (!category || !line) return null
   return (
@@ -136,7 +139,7 @@ function CategoryBudgetLine({
       {line.color && (
         <ProgressBar
           spending
-          committed={category.committed}
+          committed={categoryAmounts(category, closed).reserved}
           value={category.used}
           max={category.limit}
           label={`Gastado de ${category.name} este mes`}

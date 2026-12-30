@@ -34,6 +34,8 @@ export function MovementLookupProvider({
   return <MovementLookup.Provider value={value}>{children}</MovementLookup.Provider>
 }
 
+export const usePeriodClosed = () => useContext(MovementLookup)?.closed ?? false
+
 const FRAME = "M22 2H31A11 11 0 0 1 42 13V31A11 11 0 0 1 31 42H13A11 11 0 0 1 2 31V13A11 11 0 0 1 13 2Z"
 
 function UsageFrame({ category, closed }: { category: CategoryDTO; closed: boolean }) {

@@ -40,7 +40,7 @@ para consultar la caja actual. Mantén los tres conceptos separados aun cuando l
 - Con [fondos de terceros](../third-party-funds.md), la billetera muestra lo que hay en el banco; el selector entre «En el banco» y «Disponible» está solo dentro de la
   tarjeta. Una fila bajo el saldo neto abre el detalle. En su barra, el naranjo es lo ajeno cubierto, el rojo lo que falta y el verde lo propio. La línea usada va en su propia fila.
 - La tarjeta activa abre sus gastos del período por categoría y por día. El saldo y el cupo se leen en
-  la propia tarjeta, sin repetirse debajo. Con más cuentas, se puede tocar la tarjeta posterior,
+  la propia tarjeta, sin repetirse debajo. La barra de cargos y el ícono de cada etiqueta llevan el color de su categoría; sin categoría, gris. Con más cuentas, se puede tocar la tarjeta posterior,
   usar las flechas o deslizar horizontalmente. El color se conserva entre posiciones.
   Con una cuenta se omite el paginador. Sin cuentas, se ofrece conectar un banco.
 

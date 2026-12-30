@@ -17,6 +17,7 @@ const mov = (cambios: Partial<Tx>): Tx => ({
   categoryId: "comida",
   categoryName: "Comida",
   categoryIcon: null,
+  categoryColor: null,
   ...cambios,
 })
 
@@ -33,7 +34,7 @@ function restriccionesCargos(incluidos: Record<string, number>, sinPesos: number
 }
 
 test("Modelo · los cargos de una tarjeta se reparten por categoría sin perder ni sumar de más", () => {
-  const grupo = (id: string, amount: number) => ({ id, name: id, icon: null, amount })
+  const grupo = (id: string, amount: number) => ({ id, name: id, icon: null, color: null, amount })
   const aMano = { total: 700, unconverted: 0, groups: [grupo("super", 500), grupo("comida", 200)] }
   if (!isDeepStrictEqual(restriccionesCargos({ super: 500, comida: 200 }, 0, aMano), [])) throw new Error("El modelo rechaza el reparto correcto")
   const conPago = { ...aMano, total: 900 }

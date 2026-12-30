@@ -45,6 +45,12 @@ GMAIL_WEBHOOK_URL=https://lucaplan.cl/api/email-connection/webhook/gmail
 
 La entrega autenticada despierta la lectura de historial desde el último cursor guardado. El webhook responde 204 al terminar y 503 si hay que reintentar. Un 401 indica credenciales de entrega inválidas y un 403, una suscripción inesperada. Si se pierde un aviso, **Sincronizar** relee el período reciente. Si Google revoca el permiso, reconecta el mismo correo. Los cuerpos se procesan en memoria y se descartan.
 
+## Si faltan avisos de un banco
+
+En **Cuentas → Conectar banco → Revisar configuración → Avisos**, elige el buzón vinculado y el mes desde el que faltan movimientos. Se incluyen los mensajes archivados. No hace falta quitar la cuenta ni reiniciar la bienvenida. Si el permiso de Gmail dejó de estar vigente, reconecta el mismo buzón antes de buscar.
+
+El primer ciclo de sincronización o renovación actualiza el seguimiento anterior de Recibidos. Si Google entrega el cuerpo por partes y una parte falta, se lee la alternativa disponible. Cuando no se puede recuperar ninguna versión de un cuerpo separado, se conserva el cursor para reintentar. Los adjuntos del usuario quedan fuera. El [contrato de lectura](bank-email-contract.md) detalla qué se incluye en cada búsqueda y qué se deja pendiente.
+
 ## Cambiar dónde llegan los avisos
 
 Actualiza primero el destinatario en tu banco. En **Inicio → Conectar banco → Cambiar correo** elige otro buzón activo o autoriza uno nuevo y confirma el traslado. La cuenta y las tarjetas asociadas mantienen el historial, los saldos y los pagos internos. El buzón anterior queda disponible para los demás bancos. **Desconectar** es una acción diferente. Deja de leer el correo y oculta las cuentas, sin borrar movimientos; al conectar de nuevo la misma cuenta vuelve su historia.

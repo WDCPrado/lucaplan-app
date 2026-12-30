@@ -52,6 +52,19 @@ export async function seed({ prisma, userId, checkingId }: DemoContext) {
   const activo = await prisma.emailMailbox.create({
     data: { userId, emailProvider: "outlook", emailAddress: "finanzas.demo@outlook.com", status: "active", ...tokenFalso(), lastSyncedAt: new Date() },
   })
+  const receivedAt = new Date()
+  await prisma.emailNoticeRead.createMany({
+    data: [
+      { messageKey: "demo-abono", reason: "credit", senderBank: "MACHBANK", amount: "18500" },
+      { messageKey: "demo-orden", reason: "order", senderBank: "Banco BICE", amount: "35000" },
+      { messageKey: "demo-duda", reason: "conflict", senderBank: "Banco de Chile" },
+    ].map((record, index) => ({
+      mailboxId: activo.id,
+      ...record,
+      receivedAt: new Date(receivedAt.getTime() - index * 3_600_000),
+      ...(record.amount && { targetBank: "Banco de Chile", last4: "5001", currency: "CLP", date: receivedAt }),
+    })),
+  })
   const gmail = await prisma.emailMailbox.create({
     data: { userId, emailProvider: "gmail", emailAddress: "avisos.demo@gmail.com", status: "active", ...tokenFalso() },
   })

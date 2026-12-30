@@ -171,8 +171,14 @@ hay un argumento para cambiar de perfil.
 
 **Quién y qué correo.** La persona sale del token verificado. El servidor elige los buzones por sus
 vínculos activos; `email`, `userId` y `mailboxId` se rechazan. Solo se piden los remitentes exactos
-del catálogo de los bancos conectados en ese buzón, y solo en Recibidos. Un banco desconectado, a
-medio configurar o con un borrado de cuenta pendiente no se lee.
+del catálogo de los bancos conectados en ese buzón. Gmail incluye archivados. Si la persona
+autorizó otros emisores en **Lectura de avisos**, también se consultan sus avisos de transferencia
+desde esa autorización. Se exige destino verificable en ese buzón. Una orden no se muestra como
+abono. Para los avisos de MACH se verifica la cuenta receptora que se vinculó en **Traspasos
+propios**. La terminación de la tarjeta de débito y el comentario del emisor no prueban el destino.
+Dos copias contradictorias se excluyen del resultado. La consulta usa reglas locales y no activa
+Luna. Si se revoca el permiso durante la consulta o hay una solicitud de borrado pendiente se
+detiene la lectura.
 
 **Permiso.** Exige `bank_notices:read`. Las conexiones anteriores no lo tienen y reciben
 `insufficient_scope` con sus permisos actuales más el nuevo; no se amplían solas. En el consentimiento

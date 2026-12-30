@@ -8,6 +8,7 @@ import { emailCallbackError } from "@/lib/email-callback-error"
 import { ResponsiveModal } from "@/components/ui/responsive-modal"
 import { Button } from "@/components/ui/button"
 import { OwnTransfersEntry } from "./own-transfers/own-transfers-entry"
+import type { ReviewConfigurationContext } from "./review-configuration"
 import {
   OutlookBankConnection,
   SOURCE_LINK_KEY,
@@ -18,10 +19,12 @@ export function SyncBancoChileButton({
   outlookResult,
   outlookReason,
   pendingTransfers = 0,
+  configuration,
 }: {
   outlookResult?: string | null
   outlookReason?: string | null
   pendingTransfers?: number
+  configuration?: ReviewConfigurationContext
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
@@ -115,6 +118,7 @@ export function SyncBancoChileButton({
             resumeLinkId={resumeLinkId}
             onReload={reloadOutlook}
             onImportingChange={setLocked}
+            configuration={configuration}
           >
             <OwnTransfersEntry key="own-transfers" pending={pendingTransfers} />
           </OutlookBankConnection>

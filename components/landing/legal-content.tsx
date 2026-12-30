@@ -7,7 +7,7 @@ function H(props: { children: ReactNode }) {
   )
 }
 
-const UPDATED = "Última actualización: julio de 2026"
+const UPDATED = "Última actualización: diciembre de 2026"
 
 export const LEGAL = {
   terminos: {
@@ -44,13 +44,22 @@ export const LEGAL = {
           (por ejemplo, Outlook o Gmail, según los proveedores disponibles en la
           aplicación) autorizas a Luca Plan un permiso delegado de solo lectura,
           que puedes revocar en cualquier momento desde la cuenta de tu
-          proveedor de correo. La sincronización puede recibir el contenido de
-          otros mensajes antes de filtrar por remitente. Luca Plan solo importa
-          avisos de bancos conectados. Nunca recibe ni almacena tus claves
-          bancarias, no puede enviar,
-          mover ni eliminar correos, y no puede operar sobre tus cuentas.
+          proveedor de correo. Luca Plan filtra los avisos de tus bancos
+          conectados. En Gmail incluye los archivados. Si solicitas recuperar
+          avisos anteriores, también busca en las carpetas de Outlook. Puedes
+          autorizar por separado los comprobantes de transferencias que otros
+          bancos envían a tus cuentas. El listado de emisores está en Lectura
+          de avisos. Puedes retirar esta autorización en esa misma pantalla.
+          Luca Plan nunca recibe tus claves bancarias ni puede enviar, mover o
+          eliminar correos ni operar sobre tus cuentas.
         </p>
-        <H>4. Categorización con IA</H>
+        <H>4. Lectura y categorización con IA</H>
+        <p>
+          Por defecto, Luca Plan usa reglas para leer los avisos. Puedes
+          activar el lector de OpenAI por correo, junto con las reglas o por
+          separado. El cambio se aplica a los nuevos avisos. Solo se analizan
+          avisos anteriores con ese lector cuando lo solicitas expresamente.
+        </p>
         <p>
           Luca Plan puede clasificar automáticamente tus movimientos usando
           inteligencia artificial. Esta clasificación es una sugerencia y puede
@@ -127,9 +136,11 @@ export const LEGAL = {
           financieros: los movimientos y saldos que se extraen de las
           notificaciones bancarias de tu correo que autorizas a leer, y los
           movimientos, categorías y presupuestos que registras manualmente. El
-          contenido de los correos se procesa en memoria y no se almacena; solo
-          se guarda el evento financiero extraído (monto, fecha, comercio e
-          instrumento). (c) Datos de uso: preferencias y correcciones de
+          contenido de los correos se procesa en memoria. Guardamos los datos
+          del movimiento y una referencia para evitar duplicados. Los avisos
+          por revisar conservan el motivo, el emisor y la fecha. Cuando se
+          identifica la cuenta de destino también se guardan el banco,
+          los últimos cuatro dígitos, el monto y la moneda. (c) Datos de uso: preferencias y correcciones de
           categorización, que se usan para mejorar la clasificación de tus
           propios movimientos.
         </p>
@@ -151,11 +162,18 @@ export const LEGAL = {
           transmiten. (b) Proveedor de IA: para categorizar, se envían
           descripciones y montos de movimientos, junto a los nombres y
           descripciones de tus categorías; no se envían tus credenciales ni
-          identificadores bancarios. (c) Asistentes que tú conectas: si
+          identificadores bancarios. Si activas el lector Luna, enviamos
+          a OpenAI el nombre del banco, palabras seleccionadas de un
+          vocabulario financiero y etiquetas que representan datos del aviso.
+          Las etiquetas se resuelven en Luca Plan. El lector no recibe el
+          correo completo, nombres de personas, montos, números de cuenta ni
+          claves. Puedes apagarlo en Lectura de avisos.
+          (c) Asistentes que tú conectas: si
           autorizas uno, recibe los datos que consulte. Solo si aceptas aparte el
           permiso de avisos, recibe también fecha, monto, comercio o contraparte y
-          cuenta enmascarada de los avisos de tus bancos conectados, nunca el
-          correo completo. Puedes revocarlo en cualquier momento. No vendemos tus datos ni los usamos para
+          cuenta enmascarada de los avisos de tus bancos conectados, incluidos
+          los abonos de otros emisores que autorices. El asistente no recibe
+          el correo completo. Puedes revocarlo en cualquier momento. No vendemos tus datos ni los usamos para
           publicidad.
         </p>
         <H>5. Conservación y supresión</H>

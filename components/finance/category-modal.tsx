@@ -53,6 +53,7 @@ export function CategoryModal({
   category,
   lockedType,
   remainingToAllocate,
+  allowDelete = true,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -61,6 +62,7 @@ export function CategoryModal({
   category?: CategoryDTO | null
   lockedType?: "income" | "expense" | null
   remainingToAllocate?: number | null
+  allowDelete?: boolean
 }) {
   const router = useRouter()
   const formId = `category-${useId()}`
@@ -369,7 +371,7 @@ export function CategoryModal({
           </FinanceField>
         </fieldset>
       </form>
-      {category && (
+      {category && allowDelete && (
         <div className="mt-6">
           <ModalDangerRow
             disabled={busy}

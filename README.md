@@ -47,9 +47,11 @@ aviso del banco → Outlook o Gmail → adaptador del banco → movimiento → I
 1. **El banco avisa.** Cada compra o transferencia llega por correo a tu buzón de Outlook o Gmail.
 2. **Luca Plan se entera.** Microsoft Graph o Google Pub/Sub le avisan por webhook (si tu servidor tiene HTTPS
    público) o traes lo nuevo con el botón **Sincronizar**. El acceso es de solo lectura.
-3. **Un adaptador por banco lee el aviso.** Se enruta por remitente y de cada correo se extrae
-   cuánto, cuándo, a qué cuenta o tarjeta y qué efecto tiene. Si falta algo, el correo se omite:
-   nunca se adivina. Del correo salen **gastos** y ajustes internos de tarjeta, línea o cuentas propias.
+3. **Cada buzón empieza con reglas.** En **Cuentas → Conectar banco → Lectura de avisos** se
+   puede activar Luna por separado o junto con las reglas. Los desacuerdos quedan por revisar.
+   Del correo salen **gastos** y ajustes internos de tarjeta, línea o cuentas propias.
+   Un aviso de abono puede venir del banco del pagador. Se verifica el banco y número de la
+   cuenta que recibe y se deja el aviso para revisar, sin agregar un ingreso.
    En **Cuentas → Conectar banco → Traspasos propios** puedes confirmar tus destinos y revisar gastos anteriores.
    El comprobante saliente basta para reconocer el traspaso por banco y número de cuenta.
    En **Ingresos** declaras lo que esperas recibir. Los abonos se registran al conciliar la cartola; un reembolso recibido también se puede registrar
@@ -77,8 +79,12 @@ Un mismo buzón puede alimentar varios bancos. Los pendientes están en
 
 - **Permiso mínimo.** OAuth 2.0 con PKCE y `Mail.Read` o `gmail.readonly`. Luca Plan no puede enviar, mover ni borrar
   correos.
-- **Alcance del permiso.** Outlook puede enviar el cuerpo de otros mensajes antes de filtrar por
-  remitente. Solo se importan avisos de bancos conectados.
+- **Emisores.** El correo queda asociado a sus bancos vinculados. Puedes autorizar por separado
+  transferencias de otros emisores conocidos y buscar las anteriores. El listado y el permiso
+  se muestran por buzón en **Lectura de avisos**.
+- **Recuperación.** Desde **Conectar banco → Revisar configuración** revisa tus cuentas, ajusta
+  las categorías existentes y recupera gastos o pagos que falten. Incluye Gmail archivado y
+  mensajes movidos en Outlook. Conserva los movimientos registrados y sus conciliaciones.
 - **Cuentas detectadas solas.** Al conectar, propone tus cuentas y tarjetas desde los propios
   avisos. La carga inicial trae los **últimos 3 meses** (si el banco casi no se usa, retrocede
   hasta 6 para encontrar algo) y la IA los categoriza.

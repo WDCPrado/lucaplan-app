@@ -119,9 +119,11 @@ export function unreflectedDeposits(
 }
 
 export function custodyPosition(input: { bankBalance: Money; unreflected: Money; reserved: Money }) {
-  const ownCash = input.bankBalance.add(input.unreflected).subtract(input.reserved)
+  const inBank = input.bankBalance.add(input.unreflected)
+  const ownCash = inBank.subtract(input.reserved)
   return {
     ...input,
+    inBank,
     ownCash,
     shortfall: ownCash.isNegative ? ownCash.negate() : Money.zero(ownCash.currency),
   }

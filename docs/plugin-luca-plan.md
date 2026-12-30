@@ -272,6 +272,9 @@ marca quedan como fijados a mano hasta que se vuelva a igualar.
 
 - Todas las escrituras llevan un `operationId` elegido por el cliente. Las lecturas (incluidas la
   planificación y la previsualización) no lo consumen.
+- **La conciliación es todo o nada.** Si la base rechaza algo a mitad, la transacción se deshace y responde «Rechazado sin cambios: No se
+  guardó nada en este intento» con el motivo. Una previsualización aplicada deja un recibo por `previewToken`: repetir los mismos datos y
+  token con otra `operationId` devuelve ese recibo y no aplica dos veces. Si los datos cambiaron, pide otra previsualización.
 - **Rechazo vs incierto.** Si el caso de uso rechaza antes de escribir (propiedad, validación o regla
   de negocio), la respuesta empieza con "Rechazado sin cambios" y la reserva se libera: la misma
   `operationId` puede reusarse con datos corregidos. Si el error ocurre después de empezar a

@@ -123,7 +123,7 @@ export function ThirdPartyModal({
 
 function accountHero(account: ThirdPartyAccountDTO): ModalHero {
   return {
-    label: "Caja propia",
+    label: "Disponible",
     amount: money(account.ownCash, account.currency),
     tone: account.ownCash < 0 ? "alert" : "remaining",
     note: accountTitle(account),
@@ -160,13 +160,13 @@ function AccountBreakdown({ account }: { account: ThirdPartyAccountDTO }) {
     <div className="flex flex-col gap-3">
       <dl>
         <div className={dataRow}>
-          <dt className="text-ink-2">Saldo en el banco</dt>
-          <dd>{money(account.bankBalance, currency)}</dd>
+          <dt className="text-ink-2">En el banco</dt>
+          <dd>{money(account.inBank, currency)}</dd>
         </div>
         {account.unreflected > 0 && (
           <div className={dataRow}>
-            <dt className="text-ink-2">Abonos que aún no están en ese saldo</dt>
-            <dd>+{money(account.unreflected, currency)}</dd>
+            <dt className="pl-3 text-ink-3">De eso, registrado a mano</dt>
+            <dd>{money(account.unreflected, currency)}</dd>
           </div>
         )}
         <div className={dataRow}>
@@ -174,7 +174,7 @@ function AccountBreakdown({ account }: { account: ThirdPartyAccountDTO }) {
           <dd>{money(-account.reserved || 0, currency)}</dd>
         </div>
         <div className={cn(dataRow, "mt-1 border-t border-border pt-2.5 text-body")}>
-          <dt className="font-semibold">Caja propia</dt>
+          <dt className="font-semibold">Disponible</dt>
           <dd className={cn(account.ownCash < 0 && "text-destructive")}>{money(account.ownCash, currency)}</dd>
         </div>
         <div className={dataRow}>

@@ -185,6 +185,7 @@ try {
   await rechaza("lucaplan_registrar_fondo_terceros", { ...registro, reference: "t", accountId: tarjeta.id }, /cupo o una línea no son dinero/)
   actual = await posicion(principal)
   assert.deepEqual([actual.unreflected, actual.ownCash], [640000, propiaAntes], "un abono sin reflejar no cambia la caja propia")
+  assert.equal(actual.inBank, actual.bankBalance + 640000, "pero ya está en el banco")
   assert.equal(await plan(), sinTerceros)
 
   const snapshotAt = new Date(Date.now() - 60_000).toISOString()

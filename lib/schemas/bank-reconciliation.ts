@@ -306,7 +306,7 @@ export const statementDocumentSchema = z.strictObject({
       )
     )
     .max(2000)
-    .describe("Una fila por movimiento de esta cuenta. Excluye encabezados, subtotales, saldos y resúmenes de pago."),
+    .describe("Una fila por movimiento de esta cuenta. Excluye encabezados, subtotales, el saldo de cada fila y resúmenes de pago. Si un salto de página parte una fila, une la fecha y glosa con el monto que quedó en la otra página; no envíes filas sin monto."),
 })
 export type StatementDocument = z.infer<typeof statementDocumentSchema>
 

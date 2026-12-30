@@ -1,3 +1,4 @@
+import { inPeriod, type PeriodRange } from "../../../shared/billing-cycle.ts"
 import type { PeriodMode } from "../../../shared/billing-cycle.ts"
 import { toClp } from "./exchange.domain.ts"
 import { Money, type CurrencyCode } from "./money.ts"
@@ -86,4 +87,22 @@ export function compareReimbursement(expense: Money, credit: Money, clpPerUsd: n
     creditClp: creditClp.toMajor(),
     differenceClp: creditClp.subtract(expenseClp).toMajor(),
   }
+}
+
+export type BudgetedReimbursement = { manual: boolean; period: PeriodRange }
+
+export function budgetedExpenseRejection(
+  reimbursements: readonly BudgetedReimbursement[],
+  change: { date: string; categoryChanged: boolean; category: { type: string; isActive?: boolean } | null }
+): string | null {
+  if (!reimbursements.length) return null
+  const manual = reimbursements.filter((r) => r.manual)
+  if (manual.some((r) => !inPeriod(change.date, r.period)))
+    return "El gasto tiene un reembolso con el tope ajustado a mano. Revisa ese ajuste antes de moverlo a otro período"
+  if (!change.categoryChanged) return null
+  if (manual.length)
+    return "El gasto tiene un reembolso con el tope ajustado a mano. Revisa ese ajuste antes de cambiar su categoría"
+  return change.category?.type === "expense" && change.category.isActive !== false
+    ? null
+    : "Un gasto con reembolso necesita una categoría de gasto activa"
 }

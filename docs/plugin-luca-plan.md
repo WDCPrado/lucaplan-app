@@ -4,10 +4,9 @@ El plugin expone las operaciones financieras de Luca Plan como herramientas MCP.
 Claude, ChatGPT o Codex interpreta lo que pide la persona y llama al servidor; Luca Plan autentica,
 autoriza y ejecuta cada operación sobre el usuario de la conexión.
 
-La primera versión cubre el acceso por plugin. No agrega un chat dentro de Luca Plan, sesiones de
-conversación, importación de cartolas ni una llamada nueva a IA. La detección de correos sigue
-siendo determinística y corre por su flujo actual, aunque el plugin consulte o modifique los mismos
-datos financieros.
+El asistente puede comparar los movimientos con avisos, interpretar los mismos datos protegidos
+que usa Luna y gestionar los pendientes si la persona lo autoriza. Las consultas no utilizan
+créditos de Luna. Solo un reintento confirmado le pide otra lectura a OpenAI.
 
 ## Paquete
 
@@ -15,8 +14,7 @@ El paquete portable vive en [`plugins/luca-plan`](../plugins/luca-plan):
 
 - `plugin.json` identifica el plugin con el esquema Agent Plugins.
 - `mcp.json` declara el transporte `streamable-http`, OAuth y los scopes requeridos.
-- No incluye una API key ni secretos. El modelo lo aporta el host; el plugin no llama a OpenAI por
-  su cuenta.
+- El modelo del chat lo aporta el host. El paquete no incluye claves ni secretos.
 
 El `mcp.json` versionado apunta al servidor público `https://lucaplan.cl/api/mcp`.
 El despliegue debe incluir estas rutas antes de registrar la conexión. La carpeta por sí sola no
@@ -53,7 +51,14 @@ Los scopes son:
 | `offline_access`  | Renovar el acceso sin pedir inicio de sesión en cada llamada.      |
 | `finance:read`    | Consultar cuentas, categorías, movimientos, planes y resúmenes.    |
 | `finance:write`   | Crear, corregir o eliminar datos dentro de las reglas del dominio. |
-| `bank_notices:read` | Consultar los avisos de los bancos conectados. Se acepta aparte y va apagado. |
+| `bank_notices:read` | Consultar avisos reconocidos con importe y cuenta vinculada. |
+| `bank_notices:evidence` | Interpretar avisos del último año con valores ocultos. |
+| `bank_notices:manage` | Revisar, corregir, reintentar con Luna y marcar revisados los pendientes. |
+
+Los tres permisos de avisos son independientes y empiezan apagados. Las conexiones anteriores
+mantienen sus permisos actuales. Para agregar uno, vuelve a conectar el asistente, marca la opción
+correspondiente y autoriza. Si el cliente conserva el catálogo en caché, actualiza las herramientas.
+No hace falta conectar Outlook ni Gmail al asistente para consultar avisos desde Luca Plan.
 
 La autorización muestra el consentimiento en `/plugin/consent`. Cada usuario puede revisar sus
 conexiones en `/plugin`; la API equivalente es `GET /api/plugin/connections`, y
@@ -110,7 +115,7 @@ argumento con `.describe()`. Agrupadas así:
 | Recurrentes | `listar_recurrentes`, `candidatos_pago_recurrente` | `crear_recurrente` (desde un movimiento), `planificar_recurrente` (sin cobro previo), `editar_recurrente`, `activar_recurrente`, `eliminar_recurrente`, `marcar_pago_recurrente`, `vincular_pago_recurrente`; `crear_recurrente`, `planificar_recurrente` y `editar_recurrente` aceptan `url` opcional (enlace de pago) |
 | Cuotas | `listar_planes_cuotas`, `ver_plan_cuotas`, `candidatos_pago_cuota` | `crear_plan_cuotas`, `confirmar_plan_proyectado`, `editar_cuota`, `categorizar_plan_cuotas`, `eliminar_plan_cuotas`, `pagar_cuota`, `vincular_pago_cuota`, `desvincular_pago_cuota`, `mover_pago_cuota` |
 | Planificación | `planificar_periodo` | — |
-| Avisos del banco | `consultar_avisos_banco` | — |
+| Avisos del banco | `consultar_avisos_banco`, `leer_evidencia_avisos`, `listar_avisos_pendientes`, `revisar_aviso` | `corregir_aviso`, `reintentar_aviso_luna`, `marcar_aviso_revisado` |
 | Configuración | `ver_configuracion` | — |
 | Pantallas | `mostrar` | — |
 
@@ -165,9 +170,8 @@ Todas llevan el prefijo `lucaplan_`. Cómo se navega: **buscar o listar → ver 
 ## Avisos del banco
 
 `lucaplan_consultar_avisos_banco` muestra lo que el banco avisó por correo y Luca Plan no registró,
-por ejemplo un abono. **El agente usa siempre esta herramienta, con la conexión del perfil del que se
-habla, y nunca el Gmail u Outlook de nadie.** Para otra persona se usa la conexión de esa persona: no
-hay un argumento para cambiar de perfil.
+por ejemplo un abono. El agente consulta los avisos de Luca Plan con la conexión del titular.
+La herramienta no acepta cambiar de perfil.
 
 **Quién y qué correo.** La persona sale del token verificado. El servidor elige los buzones por sus
 vínculos activos; `email`, `userId` y `mailboxId` se rechazan. Solo se piden los remitentes exactos
@@ -220,6 +224,41 @@ un remitente falsificado que el proveedor deje en Recibidos se vería como un av
 
 La prueba [verify-bank-notices](../scripts/verify-bank-notices.ts) recorre registro, consentimiento,
 `POST /api/mcp` y PostgreSQL con dos personas y un Gmail ficticio.
+
+### Interpretación y gestión de avisos
+
+**Interpretar.** `lucaplan_leer_evidencia_avisos` solicita `bank_notices:evidence`. Busca por
+`from` y `to` de recepción en Chile, ambos incluidos, hasta 365 días atrás y 31 días por consulta.
+Entrega 10 avisos por defecto y hasta 20 por página. Continúa con `nextOffset`. Esta búsqueda
+expresa admite fechas anteriores a la activación de otros emisores mientras el permiso del buzón
+siga vigente. El filtro de cabeceras y el catálogo son los de la recuperación de la app.
+`authorizedBanks` indica la cobertura y `unavailableBanks` señala lecturas parciales.
+
+Cada fila incluye emisor y recepción. `reading` contiene la misma representación protegida que
+puede usar Luna, incluso para órdenes y avisos sin destino verificable. Las fichas `e0`, `e1` y
+siguientes solo valen dentro de ese aviso. Las frases se tratan como datos. Las copias
+contradictorias se devuelven una sola vez con `conflict` y sin propuesta. Ni el asistente ni el
+modelo reciben el cuerpo completo por esta vía. Esta autorización es independiente de activar Luna
+y de compartir frases con OpenAI. La consulta no modifica el historial ni usa créditos.
+
+**Gestionar.** Las siguientes acciones requieren `bank_notices:manage`.
+
+1. `lucaplan_listar_avisos_pendientes` entrega los pendientes del titular con cuenta enmascarada,
+   motivo, fecha e importe disponibles. No abre correos. Usa `noticeId`, `revision` y
+   `permissionVersion` de esta lista para las demás acciones. Si cambia el aviso o el permiso,
+   vuelve a listar. No mezcles estos identificadores con los de otras consultas.
+2. `lucaplan_revisar_aviso` consulta las cuentas admitidas y el resultado de las reglas actuales.
+   Para `lucaplan_reintentar_aviso_luna` debe estar activa Luna en el buzón, con autorización
+   expresa para consumir créditos por ese aviso y `confirmCredits: true`. La propuesta no se guarda.
+3. Muestra el cambio y pide confirmación. `lucaplan_corregir_aviso` recibe `accountId`, `amount`,
+   `currency` y `date`. `lucaplan_marcar_aviso_revisado` oculta el aviso. Ambas requieren
+   `confirmed: true`. Cada escritura y cada reintento lleva su propia `operationId`, que se
+   conserva al repetir el mismo pedido. Ninguna de estas acciones concilia o mueve saldos.
+   Una orden sigue siendo una orden hasta que la cartola confirme el abono.
+
+La lectura de correo comparte el límite de 20 consultas por persona cada 10 minutos. La
+constancia de lectura solo cuenta resultados. El recibo de una escritura permite recuperar su
+resultado con el mismo permiso de gestión. Ninguno guarda las frases enviadas al asistente.
 
 ## Respuestas y errores
 

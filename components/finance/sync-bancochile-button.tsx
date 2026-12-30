@@ -35,7 +35,7 @@ export function SyncBancoChileButton({
   const callbackHandled = useRef(false)
   const latestRequest = useRef(0)
 
-  async function loadStatus() {
+  async function loadStatus(source?: "notices") {
     const request = ++latestRequest.current
     setLoadError(false)
     try {
@@ -47,9 +47,13 @@ export function SyncBancoChileButton({
       if (request === latestRequest.current) setOutlookStatus(status)
     } catch {
       if (request === latestRequest.current) {
-        setOutlookStatus(null)
         setLoadError(true)
+        if (source !== "notices") setOutlookStatus(null)
       }
+      if (source === "notices")
+        throw new Error(
+          "No se pudieron actualizar tus bancos y correos. Vuelve a intentarlo."
+        )
     }
   }
 
@@ -77,9 +81,9 @@ export function SyncBancoChileButton({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- evento único del callback OAuth
   }, [outlookResult, outlookReason])
 
-  async function reloadOutlook() {
+  async function reloadOutlook(source?: "notices") {
     setResumeLinkId(null)
-    await loadStatus()
+    await loadStatus(source)
     router.refresh()
   }
 
@@ -97,17 +101,23 @@ export function SyncBancoChileButton({
 
       <ResponsiveModal
         open={open}
+        layout="dialog"
+        dismissOnInteractOutside={false}
         onOpenChange={setOpen}
         dismissible={!locked}
         title="Conectar banco"
         className="wrap-anywhere"
       >
-        {loadError ? (
+        {loadError && !outlookStatus ? (
           <div className="flex flex-col items-start gap-2">
             <p role="alert" className="text-callout text-destructive">
               No se pudieron cargar tus bancos y correos.
             </p>
-            <Button type="button" variant="secondary" onClick={loadStatus}>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => void loadStatus()}
+            >
               Reintentar
             </Button>
             <OwnTransfersEntry pending={pendingTransfers} />

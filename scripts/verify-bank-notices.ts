@@ -60,12 +60,16 @@ const { conectarAsistente } = await import("./mcp-oauth.ts")
 const conectar = (pide: string, acepta?: string, registrado?: string) =>
   conectarAsistente(origin, "demo@lucaplan.cl", pide, acepta, registrado)
 
-async function consultar(token: string, args: object = {}) {
+const rango = { from: civil(dia(20)), to: civil(dia(1)) }
+const consultar = (token: string, args: object = {}) =>
+  llamar(token, "lucaplan_consultar_avisos_banco", { ...rango, ...args })
+
+async function llamar(token: string, name: string, args: object = {}) {
   const response = await handlePluginMcp(new Request(resource, {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json, text/event-stream" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {
-      name: "lucaplan_consultar_avisos_banco", arguments: { from: civil(dia(20)), to: civil(dia(1)), ...args },
+      name, arguments: args,
     } }),
   }))
   return { status: response.status, result: response.status === 200 ? (await response.json()).result : null }
@@ -140,7 +144,16 @@ try {
   const { scopes } = await prisma.oAuthClient.findUniqueOrThrow({ where: { clientId: previa.client_id } })
   assert.deepEqual(scopes, [...VIEJOS, "bank_notices:read"])
 
-  const sinMarcar = await conectar(`${FINANZAS} bank_notices:read`, FINANZAS)
+  for (const cambio of ["20261230211500_notice_context_and_management", "20261230213000_notice_evidence_scope"]) {
+    const migration = readFileSync(new URL(`../prisma/migrations/${cambio}/migration.sql`, import.meta.url), "utf8")
+    for (let vez = 0; vez < 2; vez++)
+      for (const sentencia of migration.split(";").filter((s) => s.trim().startsWith("UPDATE")))
+        await prisma.$executeRawUnsafe(sentencia)
+  }
+  const opcionales = ["bank_notices:read", "bank_notices:manage", "bank_notices:evidence"]
+  const permitidos = await prisma.oAuthClient.findUniqueOrThrow({ where: { clientId: previa.client_id } })
+  assert.deepEqual(permitidos.scopes, [...VIEJOS, ...opcionales])
+  const sinMarcar = await conectar(`${FINANZAS} ${opcionales.join(" ")}`, FINANZAS)
   clientes.push(sinMarcar.client_id)
   let pedido = ""
   for (const { token } of [sinMarcar, previa]) {
@@ -149,6 +162,18 @@ try {
     assert.match(result._meta["mcp/www_authenticate"][0], /insufficient_scope/)
     pedido = /scope="([^"]*)"/.exec(result._meta["mcp/www_authenticate"][0])![1]
     assert.deepEqual(pedido.split(" ").sort(), ["bank_notices:read", ...FINANZAS.split(" ")].sort())
+  }
+  const listar = "lucaplan_listar_avisos_pendientes"
+  const leer = "lucaplan_leer_evidencia_avisos"
+  const inspeccionar = "lucaplan_revisar_aviso"
+  const corregir = "lucaplan_corregir_aviso"
+  const ocultar = "lucaplan_marcar_aviso_revisado"
+  const reintentar = "lucaplan_reintentar_aviso_luna"
+  for (const { token } of [sinMarcar, previa]) {
+    for (const tool of [listar, leer, inspeccionar, corregir, ocultar, reintentar]) {
+      const denial = (await llamar(token, tool)).result
+      assert.match(denial._meta["mcp/www_authenticate"][0], /insufficient_scope/)
+    }
   }
   assert.equal(usados.size, 0, "sin permiso no se abre ningún correo")
 
@@ -192,6 +217,64 @@ try {
   })) })
   assert.match((await consultar(token)).result.content[0].text, /Demasiadas consultas/)
   await prisma.pluginOperation.deleteMany({ where: { userId: demo.id, clientId: client_id } })
+
+  for (const tool of [leer, listar])
+    assert.match((await llamar(token, tool)).result._meta["mcp/www_authenticate"][0], /insufficient_scope/)
+
+  const interpreter = await conectar(`${FINANZAS} bank_notices:evidence`)
+  clientes.push(interpreter.client_id)
+  assert.equal((await llamar(interpreter.token, listar)).result.isError, true)
+  for (const extra of [{ limit: 21 }, { limit: 0 }, { offset: -1 }, { mailboxId: mailbox }, { from: civil(dia(367)) }])
+    assert.equal((await llamar(interpreter.token, leer, { ...rango, ...extra })).result.isError, true)
+  const fichas = (await llamar(interpreter.token, leer, rango)).result
+  assert.ok(!fichas.isError, fichas.content?.[0]?.text)
+  const vista = fichas.structuredContent.result
+  assert.equal(vista.total, 2)
+  assert.ok(vista.items.every((i: { reading: { bank: string } }) => i.reading.bank === "machbank"))
+  assert.doesNotMatch(JSON.stringify(fichas), /Clienta|120[.]?000|30[.]?000|99488776549|example\.test|permiso-demo|htmlBody|subject/)
+  const registro = await prisma.pluginOperation.findFirstOrThrow({ where: { clientId: interpreter.client_id, status: "completed" } })
+  assert.deepEqual(registro.result, { returned: 2 })
+
+  await store.save(otra.id, ajena.mailbox.id, [{ ...manual, reason: "incomplete" }])
+  const [privado] = (await store.pending(otra.id, ajena.mailbox.id)).pending
+  const gestor = await conectar(`${FINANZAS} bank_notices:manage`)
+  clientes.push(gestor.client_id)
+  const gestiona = (nombre: string, datos: object = {}) => llamar(gestor.token, nombre, datos).then((r) => r.result)
+  assert.equal((await gestiona(leer, rango)).isError, true)
+  assert.equal((await gestiona(listar, { mailboxId: mailbox })).isError, true)
+  const pendientes = await gestiona(listar)
+  assert.ok(!pendientes.isError, pendientes.content?.[0]?.text)
+  const filas = pendientes.structuredContent.result.items
+  const ficha = filas.find((fila: { noticeId: string }) => fila.noticeId === aviso.id)
+  assert.ok(ficha?.corrected)
+  assert.ok(!JSON.stringify(pendientes).includes(privado.id))
+  assert.doesNotMatch(JSON.stringify(pendientes), /messageKey|mailboxId|permiso-otra|htmlBody|@example.test/)
+  const seleccion = { noticeId: aviso.id, revision: ficha.revision, permissionVersion: ficha.permissionVersion }
+  assert.equal((await gestiona(inspeccionar, { ...seleccion, noticeId: privado.id })).isError, true)
+  const revisar = await gestiona(inspeccionar, seleccion)
+  assert.ok(!revisar.isError, revisar.content?.[0]?.text)
+  assert.equal(revisar.structuredContent.result.correctedAccountId, mia.account.id)
+  const datos = { ...seleccion, amount: 32900, currency: "CLP", date: civil(dia(3)), accountId: mia.account.id, operationId: "correccion-demo" }
+  assert.equal((await gestiona(corregir, datos)).isError, true)
+  const confirmado = { ...datos, confirmed: true }
+  assert.equal((await gestiona(corregir, { ...confirmado, accountId: ajena.account.id })).isError, true)
+  assert.equal((await gestiona(reintentar, { ...seleccion, confirmCredits: true, operationId: "sin-luna" })).isError, true)
+  const correccion = await gestiona(corregir, confirmado)
+  assert.ok(!correccion.isError, correccion.content?.[0]?.text)
+  assert.deepEqual((await gestiona(corregir, confirmado)).structuredContent, correccion.structuredContent)
+  const actualizado = await store.getPending(demo.id, mailbox, aviso.id)
+  assert.equal(actualizado?.amount, "32900")
+  assert.equal(actualizado?.revision, ficha.revision + 1)
+  const marcar = { ...seleccion, confirmed: true, operationId: "revisado-demo" }
+  assert.equal((await gestiona(ocultar, marcar)).isError, true)
+  const visto = await gestiona(ocultar, { ...marcar, revision: actualizado.revision })
+  assert.ok(!visto.isError, visto.content?.[0]?.text)
+  assert.equal(await store.getPending(demo.id, mailbox, aviso.id), null)
+  assert.deepEqual([...usados], ["permiso-demo"])
+  assert.equal(await estado(), antes, "revisar por agente no mueve saldos, ingresos ni cursores")
+  const acceso = (await pluginConnectionStore.list(demo.id)).find((c) => c.clientId === gestor.client_id)!
+  assert.equal(await pluginConnectionStore.revoke(demo.id, acceso.id), true)
+  assert.equal((await llamar(gestor.token, listar)).status, 401)
 
   await prisma.emailBankLink.updateMany({ where: { mailboxId: mia.mailbox.id }, data: { status: "pending_setup" } })
   assert.equal((await consultar(token)).result.structuredContent.result.total, 0, "desconectada no se lee")

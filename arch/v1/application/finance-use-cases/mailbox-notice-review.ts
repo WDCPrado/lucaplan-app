@@ -237,7 +237,8 @@ async function reread(
     retry ? mode : "rules",
     true,
     retry ? "retry" : "ingest",
-    guard
+    guard,
+    retry && !!mailbox.lunaContextSince
   )
 }
 
@@ -266,7 +267,10 @@ export async function reviewMailboxNotice(
   }
   if (
     input.action === "inspect" &&
-    (details.issues.length ||
+    (notice.correctedAccountId ||
+      details.issues.some(
+        (issue) => issue === "copies" || issue === "duplicate"
+      ) ||
       notice.reason === "order" ||
       notice.reason === "credit")
   ) {

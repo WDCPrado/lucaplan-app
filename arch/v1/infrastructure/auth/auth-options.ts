@@ -5,6 +5,7 @@ import { oauthProvider } from "@better-auth/oauth-provider"
 import { createAuthMiddleware, APIError } from "better-auth/api"
 import { getPluginConfig } from "./plugin-config.ts"
 import { pluginIssuedAt, getPluginGrant } from "./plugin-request.ts"
+import { PLUGIN_OAUTH_SCOPES } from "../../domain/plugin/plugin.domain.ts"
 import { pluginConsentSchema } from "../../../../lib/schemas/plugin-auth.ts"
 import { prisma } from "../database/prisma/client.ts"
 import { categoryRepository } from "../database/prisma/finance.infrastructure.ts"
@@ -37,14 +38,7 @@ const demoOrigin = prDemoAccount() && process.env.RAILWAY_PUBLIC_DOMAIN
   ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`
   : undefined
 
-const pluginScopes = [
-  "openid",
-  "email",
-  "offline_access",
-  "finance:read",
-  "finance:write",
-  "bank_notices:read",
-]
+const pluginScopes = [...PLUGIN_OAUTH_SCOPES]
 
 export const authOptions = {
   baseURL: demoOrigin ?? canonical?.issuer,

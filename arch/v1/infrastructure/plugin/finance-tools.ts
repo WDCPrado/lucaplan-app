@@ -115,7 +115,7 @@ import {
 import { InstallmentPlanNotFoundError } from "../../domain/finance/installment.domain.ts"
 import { listBankNotices } from "../../application/plugin-use-cases/bank-notices.ts"
 import { getChatView } from "./chat-view/chat-view-data.ts"
-import { bankNoticesDeps, readBankNotices } from "./bank-notices.infrastructure.ts"
+import { bankNoticesDeps, listAssistantNotices, manageAssistantNotice, readAssistantEvidence, readBankNotices } from "./bank-notices.infrastructure.ts"
 import {
   getPluginTransaction,
   searchPluginTransactions,
@@ -378,6 +378,18 @@ const handlers: Handlers = {
   lucaplan_mostrar: (userId, input) => getChatView(deps, userId, input),
   lucaplan_consultar_avisos_banco: (userId, input, actor) =>
     readBankNotices(actor, () => listBankNotices(bankNoticesDeps(actor), userId, input)),
+  lucaplan_leer_evidencia_avisos: (_, input, actor) =>
+    readAssistantEvidence(actor, input),
+  lucaplan_listar_avisos_pendientes: (_, input, actor) =>
+    listAssistantNotices(actor, input),
+  lucaplan_revisar_aviso: (_, input, actor) =>
+    manageAssistantNotice(actor, { ...input, action: "inspect" }),
+  lucaplan_corregir_aviso: (_, input, actor) =>
+    manageAssistantNotice(actor, { ...input, action: "correct" }),
+  lucaplan_reintentar_aviso_luna: (_, input, actor) =>
+    manageAssistantNotice(actor, { ...input, action: "retry" }),
+  lucaplan_marcar_aviso_revisado: (_, input, actor) =>
+    manageAssistantNotice(actor, { ...input, action: "dismiss" }),
   lucaplan_eliminar_categoria: async (userId, input) => {
     await deleteCategory(deps, userId, input.categoryId)
     return { ok: true }

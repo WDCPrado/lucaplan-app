@@ -1,13 +1,7 @@
 import { z } from "zod"
+import { PLUGIN_OAUTH_SCOPES } from "../../arch/v1/domain/plugin/plugin.domain.ts"
 
-export const pluginOAuthScopeSchema = z.enum([
-  "openid",
-  "email",
-  "offline_access",
-  "finance:read",
-  "finance:write",
-  "bank_notices:read",
-])
+export const pluginOAuthScopeSchema = z.enum(PLUGIN_OAUTH_SCOPES)
 
 export const pluginConsentSchema = z.strictObject({
   accept: z.boolean(),

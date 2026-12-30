@@ -310,7 +310,7 @@ function ConnectStep({
   const [loadError, setLoadError] = useState(false)
   const handled = useRef(false)
 
-  async function loadStatus() {
+  async function loadStatus(source?: "notices") {
     try {
       const res = await fetch("/api/email-connection/status", {
         cache: "no-store",
@@ -318,6 +318,8 @@ function ConnectStep({
       if (!res.ok) throw new Error()
       setStatus(await res.json())
     } catch {
+      if (source === "notices")
+        throw new Error("No se pudieron actualizar los avisos. Vuelve a intentarlo.")
       setStatus(null)
       setLoadError(true)
     }

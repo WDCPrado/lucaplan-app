@@ -64,6 +64,7 @@ export type ReadingReason =
 export type ReadingPreference = {
   readingMode: ReadingMode
   lunaSince: Date | null
+  lunaContextSince?: Date | null
   transfersSince: Date | null
 }
 
@@ -88,6 +89,7 @@ export type ReadingStatus = {
   mode: ReadingMode
   externalTransfers: boolean
   lunaAvailable: boolean
+  lunaContext?: boolean
   pending: ReadingSummary[]
   pendingCount: number
 }
@@ -112,6 +114,14 @@ export type PendingReading = StoredReading & {
 }
 
 export interface MailboxReadingStore {
+  pendingPage?(
+    userId: string,
+    sources: { mailboxId: string; senders: string[] }[],
+    page: { offset: number; limit: number }
+  ): Promise<{
+    pendingCount: number
+    pending: { mailboxId: string; summary: ReadingSummary }[]
+  }>
   getPending?(
     userId: string,
     mailboxId: string,
@@ -137,7 +147,12 @@ export interface MailboxReadingStore {
     expected: ReadingPreference,
     updated: ReadingPreference
   ): Promise<void>
-  dismiss(userId: string, mailboxId: string, id: string): Promise<void>
+  dismiss(
+    userId: string,
+    mailboxId: string,
+    id: string,
+    revision?: number
+  ): Promise<void>
   pending(
     userId: string,
     mailboxId: string

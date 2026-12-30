@@ -207,7 +207,7 @@ export function OutlookBankConnection({
 }: {
   children?: React.ReactNode
   status: OutlookStatus | null
-  onReload: () => Promise<void>
+  onReload: (source?: "notices") => Promise<void>
   onImported?: () => void
   resumeLinkId?: string | null
   onImportingChange?: (v: boolean) => void
@@ -904,7 +904,7 @@ export function OutlookBankConnection({
         )}
       </ResponsiveModal>
 
-      <MailboxReading status={status} onReload={onReload} disabled={busy} />
+      <MailboxReading status={status} onReload={() => onReload("notices")} disabled={busy} />
 
       <Collapsible>
         <CollapsibleTrigger className="group flex min-h-11 w-full items-center gap-3 py-2 text-left hover:bg-secondary">

@@ -109,6 +109,17 @@ export async function executePluginTool(
       operationId: input.operationId as string,
     })
     if (!receipt) return null
+    if (
+      Object.hasOwn(pluginTools, receipt.toolName) &&
+      pluginTools[receipt.toolName as PluginToolName].scope ===
+        "bank_notices:manage" &&
+      !actor.scopes.includes("bank_notices:manage")
+    )
+      throw new PluginToolError(
+        "Para ver el resultado vuelve a conectar Luca Plan y autoriza gestionar los avisos.",
+        403,
+        "bank_notices:manage"
+      )
     return {
       operationId: receipt.operationId,
       toolName: receipt.toolName,

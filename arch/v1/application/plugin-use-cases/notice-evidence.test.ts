@@ -11,11 +11,11 @@ import type {
 import type { LunaInput } from "../../domain/finance/luna-email-evidence.ts"
 import type { EmailConnectionDeps } from "../finance-use-cases/email-connection-use-cases.ts"
 import { readLunaEmail } from "../finance-use-cases/luna-email-reader.ts"
+import { listNoticeEvidence } from "./notice-evidence.ts"
 
 const ahora = new Date("2026-12-30T15:00:00Z")
 const propietario = "persona-sintetica"
 const pagina = { from: "2026-12-01", to: "2026-12-30", offset: 0, limit: 10 }
-const casoDeUso = new URL("./notice-evidence.ts", import.meta.url)
 type Pagina = typeof pagina
 type Resultado = {
   items: { senderBank: string; receivedAt: string; reading: LunaInput | null }[]
@@ -30,15 +30,7 @@ async function consultar(
   input: Pagina = pagina,
   now = ahora
 ): Promise<Resultado> {
-  const modulo: {
-    listNoticeEvidence(
-      deps: EmailConnectionDeps,
-      userId: string,
-      page: Pagina,
-      now?: Date
-    ): Promise<Resultado>
-  } = await import(casoDeUso.href)
-  return modulo.listNoticeEvidence(deps, userId, input, now)
+  return listNoticeEvidence(deps, userId, input, now)
 }
 
 function restriccionesEvidencia(
@@ -555,7 +547,6 @@ test(escenarios[5], async () => {
 })
 
 test(escenarios[6], async () => {
-  await import(casoDeUso.href)
   for (const permiso of ["buzón", "banco", "externos"] as const) {
     const f = preparar([externo()])
     f.mailbox.transfersSince = new Date("2026-12-22T12:00:00Z")

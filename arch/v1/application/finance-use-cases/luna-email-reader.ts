@@ -42,6 +42,7 @@ import {
 } from "./bancochile-email-map.ts"
 import { machTransactionId } from "./machbank-email-map.ts"
 import { normalizeAccount } from "../../domain/finance/own-transfer.ts"
+import { lunaEmailFragment } from "./luna-email-fragment.ts"
 
 export type {
   LunaProvider,
@@ -65,6 +66,7 @@ const words = (value: string) =>
     ?.filter((word) => vocabulary.has(word))
     .slice(0, 160) ?? []
 type LocalEvidence = LunaEvidence & {
+  line?: number
   amount?: Money
   date?: Date
   ref?: string
@@ -84,8 +86,13 @@ function evidenceAmount(raw: string): Money | null {
   return /^\$\s*(?:\d+|\d{1,3}(?:\.\d{3})+)$/.test(clp) ? parseClp(clp) : null
 }
 
-function prepare(message: BankEmailMessage, bank: string) {
+function prepare(
+  message: BankEmailMessage,
+  bank: string,
+  includeContext: boolean
+) {
   if (
+    !transferIssuers.some((issuer) => issuer.key === bank) ||
     message.htmlBody.length > 160_000 ||
     message.subject.length > 1000 ||
     !Number.isFinite(message.receivedAt.getTime())
@@ -100,9 +107,10 @@ function prepare(message: BankEmailMessage, bank: string) {
     "\n"
   )
   const evidence: LocalEvidence[] = []
+  let lineIndex: number | undefined
   let invalidDate = false
   const add = (entry: Omit<LocalEvidence, "id">) =>
-    evidence.push({ ...entry, id: `e${evidence.length}` })
+    evidence.push({ ...entry, line: lineIndex, id: `e${evidence.length}` })
   if (destination)
     add({
       kind: "account",
@@ -113,7 +121,8 @@ function prepare(message: BankEmailMessage, bank: string) {
     })
   let scope: LunaEvidence["scope"] = "general"
   let previous = ""
-  for (const line of fieldText.split("\n")) {
+  for (const [index, line] of fieldText.split("\n").entries()) {
+    lineIndex = index
     const normalized = normalize(line)
     if (
       /^(?:(?:datos|cuenta)(?: de(?:l)?)? )?(?:destino|destinatario)\b/.test(
@@ -192,6 +201,11 @@ function prepare(message: BankEmailMessage, bank: string) {
       : /cuenta/i.test(previous) && /^[\d .*-]+$/.test(line)
         ? parseAccountRef(labeled)
         : null
+    if (ref && destination && scope === "destination") {
+      const target = evidence[0]
+      if (target.ref === normalizeAccount(ref) && target.line === undefined)
+        target.line = index
+    }
     if (ref && !(destination && scope === "destination"))
       add({ kind: "account", scope, words: labelContext, currency: null, ref })
     const card = /tarjeta|terminad|[*•Xx]{2}/i.test(line)
@@ -243,7 +257,23 @@ function prepare(message: BankEmailMessage, bank: string) {
       currency,
     })),
   }
-  return { input, evidence, text: financialText, original: text, destination }
+  if (includeContext) {
+    const fragment = lunaEmailFragment(fieldText, evidence, vocabulary)
+    if (fragment) input.fragment = fragment
+  }
+  return {
+    input,
+    evidence,
+    text: financialText,
+    original: text,
+    destination,
+  }
+}
+
+export function noticeEvidence(message: BankEmailMessage, senderBank: string) {
+  const prepared = prepare(message, senderBank, true)
+  if (!prepared || hasSplitAmount(prepared.text)) return null
+  return prepared.input
 }
 
 const descriptions = {
@@ -260,11 +290,10 @@ export async function readLunaEmail(
   provider: LunaProvider,
   message: BankEmailMessage,
   senderBank: string,
-  guard?: () => Promise<void>
+  guard?: () => Promise<void>,
+  includeContext = false
 ): Promise<ReaderResult> {
-  if (!transferIssuers.some((issuer) => issuer.key === senderBank))
-    return { kind: "review", reason: "incomplete" }
-  const prepared = prepare(message, senderBank)
+  const prepared = prepare(message, senderBank, includeContext)
   if (!prepared) return { kind: "review", reason: "incomplete" }
   if (hasSplitAmount(prepared.text))
     return { kind: "review", reason: "incomplete", issues: ["amount"] }
@@ -273,7 +302,7 @@ export async function readLunaEmail(
   if (proposal.kind === "skip") return { kind: "skip" }
   if (proposal.kind === "conflict" || proposal.kind === "incomplete")
     return { kind: "review", reason: proposal.kind }
-  const problem = lunaEvidenceProblem(prepared.input, proposal)
+  const problem = lunaEvidenceProblem(prepared.input, proposal, prepared.text)
   if (problem) return { kind: "review", reason: problem }
   const find = (id: string | null) =>
     prepared.evidence.find((entry) => entry.id === id)

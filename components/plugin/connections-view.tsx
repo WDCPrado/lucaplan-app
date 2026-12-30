@@ -154,6 +154,17 @@ export function ConnectionsView({
                   correo.
                 </p>
               )}
+              {connection.scopes.includes("bank_notices:evidence") && (
+                <p className="text-callout">
+                  Interpretar avisos bancarios del último año con datos ocultos.
+                </p>
+              )}
+              {connection.scopes.includes("bank_notices:manage") && (
+                <p className="text-callout">
+                  Revisar y corregir avisos pendientes, marcarlos revisados y
+                  solicitar reintentos con Luna.
+                </p>
+              )}
               {(connection.scopes.includes("openid") ||
                 connection.scopes.includes("email")) && (
                 <p className="text-callout text-ink-2">

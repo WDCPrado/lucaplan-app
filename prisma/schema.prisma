@@ -299,6 +299,7 @@ model EmailMailbox {
   discardedCount        Int             @default(0) // correos que ningún banco del catálogo reclama
   readingMode           String          @default("rules")
   lunaSince             DateTime?
+  lunaContextSince      DateTime?
   transfersSince        DateTime?
   createdAt             DateTime        @default(now())
   updatedAt             DateTime        @updatedAt

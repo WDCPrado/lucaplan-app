@@ -41,20 +41,25 @@ llevan la etiqueta **Ajuste de saldo** y quedan fuera del total del día.
 
 ### Permisos y lectura de avisos
 
-En **Cuentas → Conectar banco → Lectura de avisos**, cada buzón tiene dos decisiones independientes.
+En **Cuentas → Conectar banco → Lectura de avisos**, cada buzón controla qué se lee y cómo se interpreta.
 
 - **Lector.** Comienza solo con reglas. Si se activa Luna, el servidor envía a OpenAI el banco, palabras
   de un vocabulario cerrado y fichas identificadas por etiquetas. Las fichas indican tipo de dato,
   moneda y si pertenece al origen o al destino. El texto completo, los montos, las fechas, las cuentas,
   los comercios y los nombres permanecen locales. El servidor reconstruye la propuesta con datos
   existentes en el aviso. Esta opción es independiente de la categorización habitual de movimientos.
+- **Frase de la operación.** El permiso adicional empieza apagado, también para quienes ya usan Luna.
+  Conserva el orden de la frase y sus negaciones. Los valores se sustituyen por etiquetas, los términos
+  ajenos al vocabulario se ocultan y se omiten los comentarios y el pie. Por ejemplo, «te devolvimos
+  [monto e0] por la compra» protege el importe sin confundir la devolución con un cargo. Si no se
+  puede preparar un fragmento seguro, solo se usan las fichas. Apagar Luna también retira este permiso.
 - **Otros emisores.** La autorización permite reconocer comprobantes que un banco envía por una
   transferencia a otro. El [catálogo](../arch/v1/application/finance-use-cases/transfer-notice.ts)
   admite Banco de Chile, MACHBANK, BICE, BCI, Banco Falabella, Santander y Tapp de Caja Los Andes.
   Verifica dirección de correo y asunto. Agregar un emisor de comprobantes no habilita importar
   sus gastos. Un formato nuevo necesita evidencia de prueba y un alta explícita en el catálogo.
 
-Ambas opciones se aplican desde su activación. Solo la búsqueda explícita del historial permite
+Cada opción se aplica desde su activación. La recuperación o un reintento explícito permiten
 usar el lector y los emisores autorizados con mensajes anteriores. Para un buzón vigente siguen
 sirviendo los permisos de lectura [Mail.Read](https://learn.microsoft.com/en-us/graph/permissions-reference#mailread)
 o [gmail.readonly](https://developers.google.com/workspace/gmail/api/auth/scopes).
@@ -77,9 +82,16 @@ terminación de la cuenta, la fecha, la moneda y el monto. Al retirar el buzón 
 referencias. Las transacciones permanecen.
 
 En **Por revisar**, cada aviso indica qué dato falta o difiere entre lectores cuando hay evidencia.
-Si un aviso anterior carece de detalle, **Revisar aviso** busca exclusivamente el original por
+Cuando faltaban datos o hubo una discrepancia, **Revisar aviso** busca exclusivamente el original por
 emisor, instante de recepción y huella. Se aplican las reglas actuales sin usar créditos. Una
-diferencia antigua entre lectores no se atribuye a un campo que no quedó registrado.
+diferencia antigua entre lectores no se atribuye a un campo que no quedó registrado. Las copias
+contradictorias, duplicados, correcciones guardadas y transferencias ya identificadas conservan su
+detalle. Al editar se conserva la versión del aviso y del permiso que se abrió. Una actualización
+simultánea exige volver a revisar antes de guardar u ocultar.
+
+Los [asistentes conectados](plugin-luca-plan.md#interpretación-y-gestión-de-avisos) pueden consultar
+las evidencias de esos mismos emisores con su propio permiso. El consentimiento para un asistente no
+activa Luna ni autoriza el acceso general al correo.
 
 **Reintentar con Luna** requiere que esté activa para ese buzón y que la persona confirme el
 uso de créditos para ese aviso. La propuesta no se guarda automáticamente. El permiso se

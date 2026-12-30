@@ -339,7 +339,7 @@ export const pluginTools = {
   ),
   lucaplan_listar_fondos_terceros: read(
     "Listar fondos de terceros",
-    "Úsala para saber cuánta plata del banco es de otras personas y cuánta es propia. Por cuenta y moneda trae bankBalance (saldo del banco), unreflected (abonos registrados que ese saldo aún no incluye), reserved (por devolver), ownCash (caja propia, puede ser negativa), shortfall (lo que falta para devolver todo) y overdraftUsed (línea en uso, que es otra cosa). Cada fondo trae recibido (received), devuelto (returned), usado en gastos del tercero (spent), pendiente (outstanding) y status pending|partial|returned|voided. No sumes CLP y USD.",
+    "Úsala para saber cuánta plata del banco es de otras personas y cuánta es propia. Por cuenta y moneda trae inBank (lo que hay en el banco: úsalo como saldo real), que suma bankBalance (último saldo registrado) y unreflected (abonos ya recibidos que ese saldo aún no incluye), reserved (por devolver), ownCash (caja propia, puede ser negativa), shortfall (lo que falta para devolver todo) y overdraftUsed (línea en uso, que es otra cosa). Cada fondo trae recibido (received), devuelto (returned), usado en gastos del tercero (spent), pendiente (outstanding) y status pending|partial|returned|voided. No sumes CLP y USD.",
     empty
   ),
   lucaplan_ver_fondo_terceros: read(

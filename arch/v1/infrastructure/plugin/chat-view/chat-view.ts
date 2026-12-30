@@ -1037,7 +1037,7 @@ function accountFigures(account: AccountDTO) {
     }
   return {
     cash: {
-      amount: cash?.available ?? account.balance,
+      amount: account.thirdParty?.inBank ?? cash?.available ?? account.balance,
       currency: (cash?.currency ?? account.currency) as CurrencyCode,
     },
     overdraft: overdraft && overdraft.limit > 0 ? overdraft : undefined,

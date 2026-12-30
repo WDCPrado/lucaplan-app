@@ -134,7 +134,7 @@ export type AccountDTO = {
   lastSyncedAt: string | null
   reconciledUntil?: string | null
   buckets?: BucketDTO[]
-  thirdParty?: { reserved: number; unreflected: number; ownCash: number }
+  thirdParty?: { reserved: number; unreflected: number; inBank: number; ownCash: number }
 }
 
 export type BucketDTO = {
@@ -371,10 +371,11 @@ export async function getCurrentLiquidity(
   return {
     ...liquidityInPesos(accounts, buckets, funds),
     rows: accounts.flatMap(account => {
-      const { activeCash, overdraftDebt, thirdPartyFunds } =
+      const { activeCash, overdraftDebt, thirdPartyFunds, unreflectedDeposits } =
         liquidityInPesos([account], byAccount.get(account.id) ?? [], funds)
-      if (!activeCash && !overdraftDebt && !thirdPartyFunds) return []
-      return [{ id: account.id, name: account.name, activeCash, overdraftDebt, thirdPartyFunds }]
+      const inBank = activeCash + unreflectedDeposits
+      if (!inBank && !overdraftDebt && !thirdPartyFunds) return []
+      return [{ id: account.id, name: account.name, inBank, overdraftDebt, thirdPartyFunds }]
     }),
   }
 }
@@ -477,8 +478,9 @@ export async function listAccounts(
       lastSyncedAt: bank?.lastSyncedAt?.toISOString() ?? null,
       reconciledUntil: a.reconciledUntil?.toISOString() ?? null,
       buckets: bucketsByAccount.get(a.id) ?? [],
-      ...(custody.reserved.isPositive && {
-        thirdParty: { reserved: custody.reserved.toMajor(), unreflected: custody.unreflected.toMajor(), ownCash: custody.ownCash.toMajor() },
+      ...((custody.reserved.isPositive || custody.unreflected.isPositive) && {
+        thirdParty: { reserved: custody.reserved.toMajor(), unreflected: custody.unreflected.toMajor(),
+          inBank: custody.inBank.toMajor(), ownCash: custody.ownCash.toMajor() },
       }),
     }
   })

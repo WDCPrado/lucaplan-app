@@ -303,7 +303,7 @@ const handlers: Handlers = {
     follow(userId, () => unlinkReimbursement(userId, input.reimbursementId)),
   lucaplan_listar_fondos_terceros: async (userId) => ({
     notice:
-      "ownCash = bankBalance + unreflected − reserved, por cuenta y moneda; no sumes CLP y USD. Puede ser negativo sin que la línea esté en uso: overdraftUsed va aparte y un cupo no es dinero. Los fondos no cuentan como ingreso, reembolso, gasto ni presupuesto.",
+      "inBank = bankBalance + unreflected es lo que hay en el banco y ownCash = inBank − reserved es lo disponible, por cuenta y moneda; no sumes CLP y USD. Puede ser negativo sin que la línea esté en uso: overdraftUsed va aparte y un cupo no es dinero. Los fondos no cuentan como ingreso, reembolso, gasto ni presupuesto.",
     ...(await listThirdPartyFunds(deps, userId)),
   }),
   lucaplan_ver_fondo_terceros: (userId, input) => getThirdPartyFund(deps, userId, input.fundId),

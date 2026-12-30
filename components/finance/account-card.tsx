@@ -5,6 +5,7 @@ import { formatMoney } from "@/lib/finance-format"
 import { cardBackground } from "@/lib/bank-cards"
 import { LOGO_PATH } from "@/lib/logo"
 import { cn } from "@/lib/utils"
+import { Segmented } from "./segmented"
 import { SyncStatusLine } from "./sync-status-line"
 
 function CapacityBar({ usedPct }: { usedPct: number }) {
@@ -120,19 +121,48 @@ export function CardFace({
   )
 }
 
+export type BalanceView = "bank" | "available"
+
+export function BalanceViewSwitch({
+  value,
+  onChange,
+}: {
+  value: BalanceView
+  onChange: (value: BalanceView) => void
+}) {
+  return (
+    <Segmented
+      label="Qué saldo mostrar"
+      value={value}
+      onChange={onChange}
+      options={[
+        { value: "bank", label: "En el banco" },
+        { value: "available", label: "Disponible" },
+      ]}
+      className="w-full"
+    />
+  )
+}
+
 export function AccountCard({
   account,
+  view = "bank",
   onClick,
   actionLabel,
 }: {
   account: AccountDTO
+  view?: BalanceView
   onClick?: () => void
   actionLabel?: string
 }) {
   const connected = account.provider !== "manual"
   const buckets = account.buckets ?? []
   const cash = buckets.find((b) => b.kind === "cash")
-  const balance = cash?.available ?? account.balance
+  const { thirdParty } = account
+  const available = !!thirdParty && view === "available"
+  const balance = thirdParty
+    ? available ? thirdParty.ownCash : thirdParty.inBank
+    : cash?.available ?? account.balance
   const currency = (cash?.currency ?? account.currency) as CurrencyCode
   const overdraft = buckets.find((b) => b.kind === "overdraft")
   const overdraftAmount = (amount: number) => formatMoney(amount, overdraft!.currency as CurrencyCode)
@@ -202,7 +232,7 @@ export function AccountCard({
         </div>
       ) : (
         <div className="relative">
-          <div className="text-caption text-white">Saldo</div>
+          <div className="text-caption text-white">{available ? "Disponible" : thirdParty ? "En el banco" : "Saldo"}</div>
           <div
             className={cn(
               "text-title font-semibold [text-shadow:0_1px_3px_rgb(0_0_0/0.45)]",
@@ -211,13 +241,11 @@ export function AccountCard({
           >
             {formatMoney(balance, currency)}
           </div>
-          {account.thirdParty && (
-            <div className="tabular mt-1 flex flex-wrap gap-x-3 text-caption text-white">
-              <span className="whitespace-nowrap">De terceros {formatMoney(account.thirdParty.reserved, currency)}</span>
-              {account.thirdParty.unreflected > 0 && (
-                <span className="whitespace-nowrap">Por entrar {formatMoney(account.thirdParty.unreflected, currency)}</span>
-              )}
-              <span className="font-semibold whitespace-nowrap">Caja propia {formatMoney(account.thirdParty.ownCash, currency)}</span>
+          {!!thirdParty?.reserved && (
+            <div className="tabular mt-1 text-caption text-white">
+              {available ? "Sin contar" : "Debes"}{" "}
+              <span className="whitespace-nowrap">{formatMoney(thirdParty.reserved, currency)}</span>{" "}
+              {available ? "de terceros" : "a terceros"}
             </div>
           )}
           {overdraft && overdraft.limit > 0 && (

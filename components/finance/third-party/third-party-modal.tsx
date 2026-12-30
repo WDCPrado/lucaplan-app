@@ -160,13 +160,13 @@ function AccountBreakdown({ account }: { account: ThirdPartyAccountDTO }) {
     <div className="flex flex-col gap-3">
       <dl>
         <div className={dataRow}>
-          <dt className="text-ink-2">Saldo en el banco</dt>
-          <dd>{money(account.bankBalance, currency)}</dd>
+          <dt className="text-ink-2">En el banco</dt>
+          <dd>{money(account.inBank, currency)}</dd>
         </div>
         {account.unreflected > 0 && (
           <div className={dataRow}>
-            <dt className="text-ink-2">Abonos que aún no están en ese saldo</dt>
-            <dd>+{money(account.unreflected, currency)}</dd>
+            <dt className="pl-3 text-ink-3">De eso, por confirmar con la cartola</dt>
+            <dd>{money(account.unreflected, currency)}</dd>
           </div>
         )}
         <div className={dataRow}>

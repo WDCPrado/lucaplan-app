@@ -1,6 +1,8 @@
 "use client"
 
 import { DISCONNECT_BANK } from "@/lib/bank-setup-guidance"
+import { formatMoney } from "@/lib/finance-format"
+import type { CurrencyCode } from "@/arch/v1/domain/finance/money"
 import { cn } from "@/lib/utils"
 import * as React from "react"
 import { useState } from "react"
@@ -23,6 +25,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
+import { BalanceViewSwitch, type BalanceView } from "./account-card"
 import { FlyingAccountCard } from "./flying-account-card"
 import { OwnTransfersEntry } from "./own-transfers/own-transfers-entry"
 import {
@@ -36,6 +39,8 @@ export function AccountInfoModal({
   account: selected,
   transactions,
   periodName,
+  view,
+  onViewChange,
   onOpenTx,
   onOpenChange,
   children,
@@ -43,6 +48,8 @@ export function AccountInfoModal({
   account: AccountDTO | null
   transactions: TransactionDTO[]
   periodName: string
+  view: BalanceView
+  onViewChange: (view: BalanceView) => void
   onOpenTx: (tx: TransactionDTO) => void
   children?: React.ReactNode
   onOpenChange: (o: boolean) => void
@@ -94,7 +101,16 @@ export function AccountInfoModal({
     >
       {account && (
         <div className="flex flex-col gap-6">
-          <FlyingAccountCard account={account} open={selected !== null} />
+          {account.thirdParty && <BalanceViewSwitch value={view} onChange={onViewChange} />}
+          <div className="flex flex-col gap-2">
+            <FlyingAccountCard account={account} view={view} open={selected !== null} />
+            {!!account.thirdParty?.unreflected && (
+              <p className="text-caption text-ink-2">
+                Incluye {formatMoney(account.thirdParty.unreflected, account.currency as CurrencyCode)} que registraste y que la
+                cartola aún no confirma. Los demás movimientos del banco aparecen al conciliar.
+              </p>
+            )}
+          </div>
 
           <AccountActivity
             key={`gastos-${account.id}`}

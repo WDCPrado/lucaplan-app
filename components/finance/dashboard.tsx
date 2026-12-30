@@ -17,6 +17,7 @@ import { PeriodSummary } from "./month-status"
 import { ReviewSection } from "./review-section"
 import { PlanSheet } from "./plan-sheet"
 import { AccountWallet } from "./account-wallet"
+import { BalanceViewSwitch, type BalanceView } from "./account-card"
 import { MovementLookupProvider } from "./movement-icon"
 import { MovementRow } from "./movement-row"
 import { CategoryIcon } from "./category-icons"
@@ -150,6 +151,7 @@ export function Dashboard({
   const router = useRouter()
   const [onboarding, setOnboarding] = useState(!onboardingStatus.completed)
   const [liquidityOpen, setLiquidityOpen] = useState(false)
+  const [balanceView, setBalanceView] = useState<BalanceView>("bank")
   const [thirdPartyOpen, setThirdPartyOpen] = useState(false)
   const [detail, setDetail] = useState<CategoryDTO | null>(null)
   const [detailTx, setDetailTx] = useState<TransactionDTO | null>(openTx)
@@ -620,7 +622,12 @@ export function Dashboard({
                     onClick={() => setLiquidityOpen(true)}
                   />
                   <ThirdPartyButton overview={thirdParty} onClick={() => setThirdPartyOpen(true)} />
-                  <AccountWallet accounts={accounts} onOpen={setInfoAccountId} />
+                  {accounts.some((a) => a.thirdParty) && (
+                    <div className="mb-4">
+                      <BalanceViewSwitch value={balanceView} onChange={setBalanceView} />
+                    </div>
+                  )}
+                  <AccountWallet accounts={accounts} view={balanceView} onOpen={setInfoAccountId} />
                 </div>
               ) : (
                 <p className="max-w-sm text-callout text-ink-2">
@@ -642,6 +649,8 @@ export function Dashboard({
         account={infoAccount}
         transactions={transactions}
         periodName={monthName(period.month).toLowerCase()}
+        view={balanceView}
+        onViewChange={setBalanceView}
         onOpenTx={setDetailTx}
         onOpenChange={(o) => !o && setInfoAccountId(null)}
       >

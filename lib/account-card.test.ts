@@ -251,3 +251,47 @@ test("Las dos tarjetas de crédito de la portada se distinguen y se respeta el c
       "#872365"
     )
 })
+
+function restriccionesVista(
+  cuenta: { registrado: number; porConfirmar: number; ajeno: number },
+  vista: { banco: number; disponible: number }
+) {
+  const errores: string[] = []
+  if (vista.banco - cuenta.porConfirmar !== cuenta.registrado) errores.push("El banco incluye el abono que falta confirmar")
+  if (vista.disponible + cuenta.ajeno !== vista.banco) errores.push("Lo disponible es el banco sin la plata ajena")
+  return errores
+}
+
+test("Modelo · lo que hay en el banco incluye la plata ajena y lo disponible no", () => {
+  const cuenta = { registrado: 30_000, porConfirmar: 5_000_000, ajeno: 5_000_000 }
+  if (!isDeepStrictEqual(restriccionesVista(cuenta, { banco: 5_030_000, disponible: 30_000 }), [])) throw new Error("vista correcta rechazada")
+  if (!isDeepStrictEqual(restriccionesVista(cuenta, { banco: 30_000, disponible: 30_000 }), [
+    "El banco incluye el abono que falta confirmar", "Lo disponible es el banco sin la plata ajena",
+  ])) throw new Error("aceptó esconder la plata que ya entró")
+})
+
+test("Dada una cuenta con plata de terceros, cuando cambio entre banco y disponible, entonces la tarjeta muestra el total real o solo lo mío", async () => {
+  const { AccountCard } = await import("../components/finance/account-card.tsx")
+  const { listAccounts } = await import("../arch/v1/application/finance-use-cases/finance-read.ts")
+  const { Money } = await import("../arch/v1/domain/finance/money.ts")
+  const cuenta = { registrado: 30_000, porConfirmar: 5_000_000, ajeno: 5_000_000 }
+  const clp = (n: number) => Money.of(n, "CLP")
+  const vista = async () => {
+    const [dto] = await listAccounts({
+      accounts: { listByUser: async () => [{ ...account, userId: "u", externalId: null, currency: "CLP", accountType: "checking", balance: clp(cuenta.registrado) }] },
+      banks: { listByUser: async () => [] },
+      balanceBuckets: { listByUser: async () => [] },
+      thirdPartyFunds: { listByUser: async () => [{
+        id: "f", userId: "u", accountId: account.id, party: "Ana", purpose: "Viaje", currency: "CLP", createdAt: new Date(),
+        entries: [{ id: "e", fundId: "f", transactionId: "t", kind: "received", amount: clp(cuenta.ajeno), date: "2026-12-30", description: "", evidence: "x", channel: "app", origin: "receipt", createdAt: new Date(), voidedAt: null, voidReason: null }],
+      }] },
+    } as unknown as Parameters<typeof listAccounts>[0], "u")
+    const monto = (view: "bank" | "available") => {
+      const texto = textoDe(renderToStaticMarkup(createElement(AccountCard, { account: dto, view })))
+      return Number(/(?:En el banco|Disponible) \$([\d.]+)/.exec(texto)![1].replaceAll(".", ""))
+    }
+    return { banco: monto("bank"), disponible: monto("available") }
+  }
+  const salida = await vista()
+  assert.deepEqual(restriccionesVista(cuenta, salida), [])
+})

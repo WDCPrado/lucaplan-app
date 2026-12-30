@@ -46,7 +46,11 @@ export type TransferNotice = {
 export type ReaderResult =
   | { kind: "event"; event: EmailEvent }
   | { kind: "transfer"; transfer: TransferNotice }
-  | { kind: "review"; reason: "conflict" | "unavailable" | "incomplete" }
+  | {
+      kind: "review"
+      reason: "conflict" | "unavailable" | "incomplete"
+      issues?: string[]
+    }
   | { kind: "skip" }
 
 export type ReadingReason =
@@ -73,6 +77,9 @@ export type ReadingSummary = {
   currency: string | null
   date: string | null
   receivedAt: string
+  issues?: string[]
+  revision?: number
+  corrected?: boolean
 }
 
 export type ReadingStatus = {
@@ -87,6 +94,7 @@ export type ReadingStatus = {
 
 export type StoredReading = {
   messageKey: string
+  issues?: string[]
   reason: ReadingReason | "processed"
   senderBank: string
   targetBank?: string
@@ -97,7 +105,32 @@ export type StoredReading = {
   receivedAt: Date
 }
 
+export type PendingReading = StoredReading & {
+  id: string
+  revision: number
+  correctedAccountId: string | null
+}
+
 export interface MailboxReadingStore {
+  getPending?(
+    userId: string,
+    mailboxId: string,
+    id: string
+  ): Promise<PendingReading | null>
+  correct?(
+    userId: string,
+    mailboxId: string,
+    id: string,
+    revision: number,
+    correction: {
+      correctedAccountId: string
+      targetBank: string
+      last4: string
+      amount: string
+      currency: string
+      date: Date
+    }
+  ): Promise<void>
   change(
     userId: string,
     mailboxId: string,

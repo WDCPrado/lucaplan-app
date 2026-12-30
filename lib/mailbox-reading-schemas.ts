@@ -5,6 +5,99 @@ import { READING_MODES } from "../arch/v1/domain/finance/mailbox-reading.ts"
 
 const readingId = z.string().min(1).max(128)
 
+const noticeSelection = z.strictObject({
+  mailboxId: readingId,
+  noticeId: readingId,
+  revision: z.int().nonnegative(),
+  permissionVersion: z.string().regex(/^[0-9a-f]{64}$/),
+})
+
+export const noticeCorrection = z
+  .strictObject({
+    accountId: z.string().trim().min(1, "Elige una cuenta.").max(128),
+    amount: z
+      .number()
+      .positive("Ingresa un monto mayor que cero.")
+      .max(999_999_999_999, "El monto es demasiado alto."),
+    currency: z.enum(["CLP", "USD"]),
+    date: z.iso
+      .date("Elige una fecha válida.")
+      .refine(
+        (date) => date >= "2000-01-01" && date <= todayKey(),
+        "Elige una fecha entre el año 2000 y hoy."
+      ),
+  })
+  .superRefine((data, ctx) => {
+    const digits = data.currency === "CLP" ? 0 : 2
+    if (Number(data.amount.toFixed(digits)) !== data.amount)
+      ctx.addIssue({
+        code: "custom",
+        path: ["amount"],
+        message: digits ? "Usa hasta dos decimales." : "Ingresa pesos enteros.",
+      })
+  })
+
+export const noticeReview = z.discriminatedUnion("action", [
+  noticeSelection.extend({ action: z.literal("inspect") }),
+  noticeSelection.extend({ action: z.literal("retry") }),
+  noticeCorrection.safeExtend({
+    ...noticeSelection.shape,
+    action: z.literal("correct"),
+  }),
+])
+
+export type NoticeReview = z.infer<typeof noticeReview>
+export type NoticeCorrection = z.infer<typeof noticeCorrection>
+
+const reviewMessages: Record<string, string> = {
+  amount: "No se pudo verificar un monto único en la moneda del aviso.",
+  date: "Falta una fecha válida o hay fechas distintas.",
+  account: "Falta el número completo de la cuenta de destino.",
+  bank: "No se pudo identificar el banco de destino.",
+  banks: "Hay dos bancos de destino distintos en el aviso.",
+  state: "No queda claro si el banco ordenó o recibió la transferencia.",
+  instrument: "No se pudo identificar la cuenta o tarjeta del cargo.",
+  unmatched:
+    "El destino no coincide con una única cuenta vinculada a este correo. Revisa también Traspasos propios.",
+  cash_account: "No se identificó la cuenta desde la que se pagó la tarjeta.",
+  copies:
+    "Hay copias distintas del mismo correo. Compara los datos con la cartola.",
+  duplicate:
+    "Hay un movimiento parecido. Revisa la cartola antes de registrarlo otra vez.",
+  discount:
+    "El correo menciona un descuento y el monto del cargo no es seguro.",
+  reader_amount: "Las reglas y Luna leyeron montos o monedas diferentes.",
+  reader_date: "Las reglas y Luna leyeron fechas diferentes.",
+  reader_account:
+    "Las reglas y Luna identificaron cuentas o bancos diferentes.",
+  reader_kind: "Las reglas y Luna no coinciden en el tipo de operación.",
+  reader_conflict:
+    "Luna detectó datos contradictorios. Contrástalos con la cartola.",
+  not_recognized:
+    "No se reconoció el formato del aviso. Revisa los datos en la cartola.",
+  previous_conflict:
+    "La lectura anterior detectó una diferencia sin guardar qué dato cambió.",
+  previous_incomplete:
+    "La lectura anterior quedó incompleta. Ahora puedes comprobar los datos detectados.",
+  unavailable: "Luna no respondió. Puedes volver a intentarlo.",
+  not_found:
+    "No se encontró el correo original. Puedes completar los datos con tu cartola.",
+  provider:
+    "No se pudo consultar el correo. Revisa la conexión o completa los datos con tu cartola.",
+  restricted:
+    "Este emisor no está autorizado para este correo. Revisa los permisos de lectura.",
+  order:
+    "El comprobante solo confirma una orden. Verifica el abono en la cartola.",
+  credit: "El banco informó un abono. Comprueba que aparezca en tu cartola.",
+  corrected: "Guardaste una corrección manual para este aviso.",
+}
+
+export function issueLabel(code: string): string {
+  return Object.hasOwn(reviewMessages, code)
+    ? reviewMessages[code]
+    : "Revisa los datos de este aviso con tu cartola."
+}
+
 export const readingConfiguration = z
   .strictObject({
     mailboxId: readingId,

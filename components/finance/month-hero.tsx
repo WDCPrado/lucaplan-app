@@ -55,6 +55,7 @@ export function MonthHero({
   const figure = past ? bars[index].amount : closed ? budget.spent : spendable.amount
   const amount = formatCLP(Math.abs(figure))
   const deficit = closed ? closingDeficit(budget) : 0
+  const measured = spendable.amount + budget.spent + budget.committed
 
   const label = past
     ? figure < 0 ? "Te devolvieron" : "Gastaste"
@@ -119,6 +120,12 @@ export function MonthHero({
               Tus ingresos dejan un margen de {formatCLP(spendable.margin)}
             </p>
           )}
+          {!closed && !past && spendable.amount < 0 && budget.globalLimit !== null && measured !== budget.globalLimit && (
+            <p className="mt-3 text-callout text-ink-2">
+              {spendable.limitedBy === "plan" ? "Tus topes por categoría" : "Tus ingresos"} suman{" "}
+              <strong className="whitespace-nowrap text-foreground">{formatCLP(measured)}</strong>
+            </p>
+          )}
           {budget.exchangeRateUnavailable && (
             <p className="mt-2 text-callout text-ink-2">USD excluidos por falta de tipo de cambio.</p>
           )}
@@ -132,7 +139,7 @@ export function MonthHero({
               className="mt-5 max-w-md"
             />
           )}
-          <dl className="mt-3 flex max-w-md flex-wrap justify-between gap-x-4 gap-y-2">
+          <dl className="mt-3 flex max-w-md flex-wrap justify-between gap-x-2 gap-y-2 @min-[20rem]:gap-x-4">
             {[
               ["Gastado", budget.spent],
               [closed ? "Por conciliar" : "Comprometido", budget.committed],
@@ -140,7 +147,7 @@ export function MonthHero({
             ].map(([name, value]) => (
               <div key={name}>
                 <dt className="text-callout text-ink-2">{name}</dt>
-                <dd className="text-title font-semibold whitespace-nowrap">{formatCLP(Number(value))}</dd>
+                <dd className="text-callout font-semibold whitespace-nowrap @min-[20rem]:text-title">{formatCLP(Number(value))}</dd>
               </div>
             ))}
           </dl>

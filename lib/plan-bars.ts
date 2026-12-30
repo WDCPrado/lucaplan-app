@@ -8,6 +8,20 @@ export function limitShares(value: number, committed: number, max: number) {
   return { spent, committed: Math.min(share(committed), 100 - spent), over: value > Math.max(0, max) }
 }
 
+export function overflowShares(value: number, committed: number, max: number) {
+  const cap = Math.max(0, max)
+  const spent = Math.max(0, value)
+  const total = spent + Math.max(0, committed)
+  if (total <= cap) return null
+  const share = (n: number) => (n / total) * 100
+  const spentInside = Math.min(spent, cap)
+  const inside = { spent: share(spentInside), committed: share(cap - spentInside) }
+  return {
+    inside,
+    over: { spent: share(spent - spentInside), committed: share(total - spent - (cap - spentInside)) },
+  }
+}
+
 export function categoryAmounts(
   category: Pick<CategoryDTO, "available" | "free" | "committed">,
   closed: boolean

@@ -246,7 +246,11 @@ export function Dashboard({
             (!closed && paceLeft === null && capped && c.free < 0)
           ? "warn"
           : "default"
-    const meta = capped ? `Tope ${formatCLP(c.limit)}` : "Sin tope"
+    const meta = !capped
+      ? "Sin tope"
+      : over
+        ? `${formatCLP(c.used)} de ${formatCLP(c.limit)}`
+        : `Tope ${formatCLP(c.limit)}`
     return (
       <button
         key={c.id}

@@ -2,7 +2,7 @@ import * as React from "react"
 import { ChevronDown, ChevronRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
 
-import { limitShares } from "@/lib/plan-bars"
+import { limitShares, overflowShares } from "@/lib/plan-bars"
 import { spendingColors } from "@/lib/spending-colors"
 import { cn } from "@/lib/utils"
 
@@ -287,6 +287,7 @@ export function ProgressBar({
   const { spent, committed: reserved, over } = limitShares(value, committed, max)
   const t = over ? "alert" : tone
   const ariaMax = Math.max(1, max)
+  const overflow = spending ? overflowShares(value, committed, max) : null
   return (
     <div
       {...(decorative
@@ -298,15 +299,35 @@ export function ProgressBar({
             "aria-valuemax": ariaMax,
             "aria-valuenow": Math.max(0, Math.min(value, ariaMax)),
           })}
-      className={cn("mx-0.5 flex h-2.5 -skew-x-[14deg] gap-0.5 overflow-hidden bg-track", className)}
+      className={cn(
+        "mx-0.5 flex -skew-x-[14deg] gap-0.5",
+        overflow ? "h-4 items-end" : "h-2.5 overflow-hidden bg-track",
+        className
+      )}
     >
-      <i
-        style={{ width: spent + "%" }}
-        className={cn("bar-grow block", spending ? spendingColors(value, max).bar : t === "alert" ? "bg-destructive-bar" : t === "warn" ? "bg-warning-bar" : "bg-bar")}
-      />
-      {reserved > 0 && <i style={{ width: reserved + "%" }} className={cn("bar-grow block bg-committed-bar", spending && "ml-auto origin-right!")} />}
+      {overflow ? (
+        <>
+          <OverflowPart share={overflow.inside.spent} className={cn("h-2.5", spendingColors(value, max).bar, overflow.over.spent > 0 && "opacity-50")} />
+          <OverflowPart share={overflow.inside.committed} className="h-2.5 bg-committed-bar opacity-50" />
+          <OverflowPart share={overflow.over.spent} className="bar-overflow h-4 bg-spent-high" />
+          <OverflowPart share={overflow.over.committed} className="bar-overflow h-4 bg-committed-bar" />
+        </>
+      ) : (
+        <>
+          <i
+            style={{ width: spent + "%" }}
+            className={cn("bar-grow block", spending ? spendingColors(value, max).bar : t === "alert" ? "bg-destructive-bar" : t === "warn" ? "bg-warning-bar" : "bg-bar")}
+          />
+          {reserved > 0 && <i style={{ width: reserved + "%" }} className={cn("bar-grow block bg-committed-bar", spending && "ml-auto origin-right!")} />}
+        </>
+      )}
     </div>
   )
+}
+
+function OverflowPart({ share, className }: { share: number; className: string }) {
+  if (share <= 0) return null
+  return <i style={{ flex: `${share} 1 0%` }} className={cn("bar-grow block min-w-0.5", className)} />
 }
 
 const MAX_SEGMENTS = 36

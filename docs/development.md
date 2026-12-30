@@ -105,7 +105,7 @@ Rigen para todo lo nuevo; una pantalla existente se adapta cuando se toca.
 Construye la pantalla en la app. Si se pide un prototipo separado, hazlo funcional con datos
 en memoria en `app/design/<slug>/page.tsx` y enlázalo en [el índice](../app/design/page.tsx).
 Mantén los mocks fuera de la home. Itera en código y pasa el prototipo a Figma solo si se pide
-tras aprobar la vista. La revisión visual la hace el usuario en el entorno local y en el del PR.
+tras aprobar la vista. La revisión visual la hace el usuario en el entorno local.
 
 ### Notas de verificación
 
@@ -134,8 +134,8 @@ los dos trabajos y sus comandos. Para reproducir ambos en Docker existe `pnpm ve
 
 En PR internos hacia `development`, Railway construye [una imagen por trabajo](../checks/Dockerfile)
 en `lucaplan-runners`. Cada servicio elige el trabajo con `CHECK` y falla la construcción si falla
-el trabajo. El entorno base `checks` sirve de plantilla y omite las verificaciones. El despliegue
-del entorno de PR comprueba el build de la app.
+el trabajo. El entorno base `checks` sirve de plantilla y omite las verificaciones. El build de la
+app se comprueba en el despliegue de `development`, después del merge.
 
 En PR desde forks hacia `development`, [Contribuciones externas](../.github/workflows/validate-pr.yml)
 ejecuta los dos trabajos y `docker build .` en GitHub con permisos de lectura y sin conservar las
@@ -146,7 +146,8 @@ Para probar por separado la migración histórica de planes por modo usa
 
 ### Entornos de PR en Railway con datos falsos
 
-Railway crea los entornos desde `development` con app y PostgreSQL propios. Mantén las tareas
+Están apagados desde el 2026-12-29 porque demoran en desplegar: se prueba en el entorno local del
+worktree. Si se vuelven a encender, Railway crea los entornos desde `development` con app y PostgreSQL propios. Mantén las tareas
 programadas y las credenciales reales exclusivamente en producción. Configura `BETTER_AUTH_URL`
 como `https://${{RAILWAY_PUBLIC_DOMAIN}}` en las demos.
 

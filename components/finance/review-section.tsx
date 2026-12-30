@@ -23,7 +23,7 @@ export function ReviewSection({
     rows.push({ title: "Sobre el tope de gasto", value: monthOverspend, onClick: onOpenPlan })
   if (capsOverspend > 0 && over.length > 0)
     rows.push({
-      title: over.length === 1 ? `${over[0].name}: ${over[0].limit > 0 ? "tope superado" : "gasto sin tope"}` : `${over.length} categorías sobre su tope`,
+      title: over.length === 1 ? `${over[0].name}: ${over[0].limit > 0 ? "tope superado" : "gasto sin tope"}` : `${over.length} topes superados`,
       value: capsOverspend,
       onClick: () => onOpenCategory(over[0].id),
     })

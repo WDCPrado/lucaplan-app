@@ -83,11 +83,12 @@ function search(senders: Set<string>, since: Date, until?: Date) {
 }
 
 export function createGmailApi(send: RequestGmail, wait = sleep) {
-  async function request(path: string, init?: RequestInit) {
+  async function request(path: string, init?: RequestInit, guard?: MailReadGuard) {
     for (const delay of RETRY_DELAYS_MS) {
       const res = await send(path, init)
       if (!(await rateLimited(res))) return res
       await wait(delay + Math.random() * delay)
+      await guard?.()
     }
     return send(path, init)
   }
@@ -97,7 +98,7 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
     params.set("maxResults", "100")
     for (let page = 0; page < MAX_PAGES; page++) {
       await guard?.()
-      const res = await request(`${resource}?${params}`)
+      const res = await request(`${resource}?${params}`, undefined, guard)
       if (resource === "history" && res.status === 404) throw new EmailDeltaExpiredError()
       const data = await gmailJson<Page>(res)
       const refs = resource === "messages"
@@ -140,14 +141,15 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
     }
   }
 
-  async function get(id: string, format: "metadata" | "full") {
+  async function get(id: string, format: "metadata" | "full", guard?: MailReadGuard) {
     const params = new URLSearchParams({ format })
     if (format === "metadata") {
       params.append("metadataHeaders", "From")
       params.append("metadataHeaders", "Subject")
+      params.append("metadataHeaders", "Message-ID")
       params.set("fields", "id,labelIds,internalDate,payload/headers")
     }
-    const res = await request(`messages/${encodeURIComponent(id)}?${params}`)
+    const res = await request(`messages/${encodeURIComponent(id)}?${params}`, undefined, guard)
     if (res.status === 404) return null
     const raw = await gmailJson<GmailMessage>(res)
     if (raw.id !== id) return null
@@ -161,7 +163,7 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
       const attachmentId = part.body?.attachmentId
       if (!attachmentId) continue
       await guard?.()
-      const res = await request(`messages/${encodeURIComponent(raw.id)}/attachments/${encodeURIComponent(attachmentId)}`)
+      const res = await request(`messages/${encodeURIComponent(raw.id)}/attachments/${encodeURIComponent(attachmentId)}`, undefined, guard)
       if (res.status === 404) continue
       const body = await gmailJson<{ data?: string }>(res)
       if (typeof body.data !== "string") throw new Error("Gmail no entregó el cuerpo del mensaje")
@@ -175,7 +177,7 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
   async function metadata(ids: string[], senders: Set<string>, since?: Date, until?: Date, accepts?: MailFilter, guard?: MailReadGuard) {
     if (!senders.size) return []
     return inBatches(ids, async (id) => {
-      const raw = await get(id, "metadata")
+      const raw = await get(id, "metadata", guard)
       const meta = raw && gmailMetadata(raw)
       if (!meta || !senders.has(meta.from) || (accepts && !accepts(meta))) return null
       if (since && meta.receivedAt < since) return null
@@ -188,7 +190,7 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
     let read = 0
     onProgress?.({ read, total: matches.length })
     return inBatches(matches, async (meta) => {
-      const full = await get(meta.id, "full")
+      const full = await get(meta.id, "full", guard)
       onProgress?.({ read: ++read, total: matches.length })
       const current = full && gmailMetadata(full)
       if (!full || !current || current.from !== meta.from || +current.receivedAt !== +meta.receivedAt || current.subject !== meta.subject || (accepts && !accepts(current)))
@@ -202,7 +204,7 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
       since: Date,
       until: Date,
       senders: string[],
-      accepts: (metadata: Pick<BankEmailMessage, "from" | "subject" | "receivedAt">) => boolean,
+      accepts: MailFilter,
       guard?: MailReadGuard
     ) {
       const allowed = allowedSenders(senders)
@@ -212,12 +214,12 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
       const seen = new Set<string>()
       const pages = new Set<string>()
       const messages: BankEmailMessage[] = []
-      const matches = (meta: Pick<BankEmailMessage, "from" | "subject" | "receivedAt">) =>
+      const matches = (meta: GmailMetadata) =>
         allowed.has(meta.from) && Number.isFinite(+meta.receivedAt) &&
         meta.receivedAt >= since && meta.receivedAt < until && accepts(meta)
       for (;;) {
         await guard?.()
-        const data = await gmailJson<Page>(await request(`messages?${params}`))
+        const data = await gmailJson<Page>(await request(`messages?${params}`, undefined, guard))
         const ids: string[] = []
         for (const ref of data.messages ?? []) {
           if (!ref.id) throw new Error("Gmail no entregó el identificador del mensaje")
@@ -225,12 +227,12 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
           seen.add(ref.id)
         }
         const candidates = await inBatches(ids, async (id) => {
-          const raw = await get(id, "metadata")
+          const raw = await get(id, "metadata", guard)
           const meta = raw && gmailMetadata(raw)
           return meta && matches(meta) ? meta : null
         }, guard)
         messages.push(...await inBatches(candidates, async (meta) => {
-          const raw = await get(meta.id, "full")
+          const raw = await get(meta.id, "full", guard)
           const current = raw && gmailMetadata(raw)
           if (!raw || !current || current.from !== meta.from || +current.receivedAt !== +meta.receivedAt ||
             current.subject !== meta.subject || !matches(current)) return null

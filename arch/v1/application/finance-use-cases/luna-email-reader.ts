@@ -28,6 +28,7 @@ import {
   parseTransferDestination,
 } from "./bank-email-map.ts"
 import {
+  hasSplitAmount,
   noticeState,
   transferDestination,
   transferIssuers,
@@ -258,13 +259,16 @@ const descriptions = {
 export async function readLunaEmail(
   provider: LunaProvider,
   message: BankEmailMessage,
-  senderBank: string
+  senderBank: string,
+  guard?: () => Promise<void>
 ): Promise<ReaderResult> {
   if (!transferIssuers.some((issuer) => issuer.key === senderBank))
     return { kind: "review", reason: "incomplete" }
   const prepared = prepare(message, senderBank)
   if (!prepared) return { kind: "review", reason: "incomplete" }
-  const proposal = lunaProposal(await provider.read(prepared.input))
+  if (hasSplitAmount(prepared.text))
+    return { kind: "review", reason: "incomplete", issues: ["amount"] }
+  const proposal = lunaProposal(await provider.read(prepared.input, guard))
   if (!proposal) return { kind: "review", reason: "unavailable" }
   if (proposal.kind === "skip") return { kind: "skip" }
   if (proposal.kind === "conflict" || proposal.kind === "incomplete")

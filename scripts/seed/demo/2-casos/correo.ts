@@ -55,9 +55,9 @@ export async function seed({ prisma, userId, checkingId }: DemoContext) {
   const receivedAt = new Date()
   await prisma.emailNoticeRead.createMany({
     data: [
+      { messageKey: "demo-duda", reason: "conflict", senderBank: "Banco de Chile", issues: ["reader_amount"] },
       { messageKey: "demo-abono", reason: "credit", senderBank: "MACHBANK", amount: "18500" },
       { messageKey: "demo-orden", reason: "order", senderBank: "Banco BICE", amount: "35000" },
-      { messageKey: "demo-duda", reason: "conflict", senderBank: "Banco de Chile" },
     ].map((record, index) => ({
       mailboxId: activo.id,
       ...record,

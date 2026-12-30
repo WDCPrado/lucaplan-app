@@ -129,7 +129,7 @@ test("Outlook recorre más de cuarenta páginas de transferencias con cinco lect
   assert.equal(page, 41)
   assert.equal(result.length, 328)
   assert.equal(new Set(result.map((item) => item.id)).size, 328)
-  assert.ok(maximum <= 5)
+  assert.ok(maximum <= 4)
 })
 
 for (const senders of [[banco], undefined, []]) {
@@ -210,7 +210,44 @@ for (const method of ["transferencias", "avisos"] as const) {
       const rechazo = await read.then(() => null, (error: Error) => error.message)
       assert.equal(rechazo, "Permiso revocado")
       assert.equal(pages, 1)
-      assert.equal(bodies.length, revokeAt === "tanda" ? 5 : 0)
+      assert.equal(bodies.length, revokeAt === "tanda" ? 4 : 0)
     })
   }
 }
+
+test("Outlook revisa la identidad en los metadatos y vuelve a comprobarla al recibir el aviso", async (t) => {
+  const full: string[] = []
+  const chosen = "<elegido@example.test>"
+  mailbox(t, url => {
+    const id = url.pathname.split("/").at(-1)!
+    if (url.pathname.includes("/mailFolders/")) return Response.json({ id, childFolderCount: 0 })
+    if (url.pathname === "/v1.0/me/messages") {
+      assert.ok(url.searchParams.get("$select")?.split(",").includes("internetMessageId"))
+      return Response.json({ value: ["otro", "cambiado", "elegido"].map(k => ({
+        ...message(k), internetMessageId: k === "otro" ? "<otro@example.test>" : chosen,
+      })) })
+    }
+    full.push(id)
+    return Response.json({ ...message(id), internetMessageId: id === "cambiado" ? "<otro@example.test>" : chosen, body:{content:"comprobante"} })
+  })
+  const result = await msgraphMailProvider.listTransferMessages!("identidad", since, until, [banco], m => m.internetMessageId === chosen)
+  assert.deepEqual(restriccionesAvisos(["elegido"], result), [])
+  assert.deepEqual(full.sort(), ["cambiado","elegido"])
+})
+
+test("Outlook recupera nueve avisos sin superar el máximo de cuatro consultas simultáneas del buzón", async t => {
+  const ids = Array.from({ length: 9 }, (_, i) => String(i))
+  let active = 0
+  mailbox(t, async url => {
+    const id = url.pathname.split("/").at(-1)!
+    if (url.pathname.includes("/mailFolders/")) return Response.json({ id })
+    if (id === "messages") return Response.json({ value: ids.map(message) })
+    const throttled = ++active > 4
+    await new Promise<void>(resolve => setImmediate(resolve))
+    active--
+    if (throttled) return new Response(null, {status:429})
+    return Response.json({...message(id), body:{content:"comprobante"}})
+  })
+  const all = await msgraphMailProvider.listTransferMessages!("limite", since, until, [banco], accepts)
+  assert.deepEqual(restriccionesAvisos(ids, all), [])
+})

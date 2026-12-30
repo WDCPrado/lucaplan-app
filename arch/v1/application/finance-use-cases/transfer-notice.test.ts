@@ -170,3 +170,37 @@ test("Dado dos bancos de destino explícitos que se contradicen, cuando se lee e
     assert.deepEqual(restriccionesDestino("sin abono", leer(mach, titulo, `${recibida} ${secondDestination} Cuenta destino 123456789`)), [])
   }
 })
+
+test("Una invitación a entrar a la app no identifica el banco y otra cuenta en el mensaje no resuelve un destino ambiguo", () => {
+  for (const body of [
+    "Acabas de recibir una transferencia. Fecha 21/12/2026. Cuenta destino 123456789 Monto $19.827. Ingresa a tu cuenta MACHBANK.",
+    "Acabas de recibir una transferencia. Fecha 21/12/2026. Cuenta destino 123456789 Monto $19.827. Ingresa a tu cuenta: MACHBANK.",
+    "Acabas de recibir una transferencia. Fecha 21/12/2026. Monto $19.827. Ingresa a tu cuenta: Banco de Chile 123456789.",
+    "Acabas de recibir una transferencia. Fecha 21/12/2026. Cuenta destino 123456789 Monto $19.827. Código 4321 del banco MACHBANK.",
+    "Acabas de recibir una transferencia. Fecha 21/12/2026. Banco destino Banco BICE Cuenta destino 123456789 Monto $19.827 a tu cuenta en Banco de Chile 5678901",
+  ]) assert.deepEqual(restriccionesDestino("sin abono", leer(mach, titulo, body)), [])
+})
+
+test("Separar las cifras de un monto no reduce el abono al primer grupo de pesos", () => {
+  for (const amount of ["19. 827", "19.<span>827</span>", "19.827. 000", "19<span>827</span>", "19&nbsp;827", "19 827"]) {
+    assert.deepEqual(restriccionesDestino("sin abono", leer(mach, titulo, recibida.replace("19.827", amount))), [])
+  }
+})
+
+test("Una segunda sección de destino no oculta el banco ni la cuenta indicados antes", () => {
+  for (const extra of ["Banco destino Banco BICE", "Cuenta destino 99887766"]) {
+    assert.deepEqual(restriccionesDestino("sin abono",
+      leer(mach, titulo, recibida.replace("Banco destino", extra + ". Datos de destino: Banco destino"))), [])
+  }
+})
+
+test("Con el monto y destino completos, una fecha en la línea siguiente o una invitación a la app conservan el abono correcto", () => {
+  for (const [body, bank] of [
+    ["Banco destino Banco de Chile Cuenta destino 123456789 Monto $19.827<br>21/12/2026", "bancochile"],
+    ["Fecha 21/12/2026 Banco destino MACHBANK Cuenta destino 123456789 Monto $19.827. Ingresa a tu cuenta: MACHBANK.", "machbank"],
+    ["Fecha 21/12/2026 Cuenta destino:123456789 del banco Banco de Chile. Monto $19.827", "bancochile"],
+  ]) {
+    assert.deepEqual(restriccionesDestino(bank + " 123456789 credit 19827 CLP 2026-12-21",
+      leer(mach,titulo,"Acabas de recibir una transferencia. " + body)), [])
+  }
+})

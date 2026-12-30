@@ -140,7 +140,9 @@ export const LEGAL = {
           del movimiento y una referencia para evitar duplicados. Los avisos
           por revisar conservan el motivo, el emisor y la fecha. Cuando se
           identifica la cuenta de destino también se guardan el banco,
-          los últimos cuatro dígitos, el monto y la moneda. (c) Datos de uso: preferencias y correcciones de
+          los últimos cuatro dígitos, el monto y la moneda. Si corriges un
+          aviso, guardamos la referencia a la cuenta que elegiste, el monto,
+          la moneda y la fecha corregidos. (c) Datos de uso: preferencias y correcciones de
           categorización, que se usan para mejorar la clasificación de tus
           propios movimientos.
         </p>

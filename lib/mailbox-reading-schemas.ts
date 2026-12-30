@@ -55,6 +55,8 @@ const reviewMessages: Record<string, string> = {
   account: "Falta el número completo de la cuenta de destino.",
   bank: "No se pudo identificar el banco de destino.",
   banks: "Hay dos bancos de destino distintos en el aviso.",
+  sections:
+    "Hay más de una sección de destino. Revisa el banco y la cuenta en la cartola.",
   state: "No queda claro si el banco ordenó o recibió la transferencia.",
   instrument: "No se pudo identificar la cuenta o tarjeta del cargo.",
   unmatched:
@@ -79,6 +81,8 @@ const reviewMessages: Record<string, string> = {
     "La lectura anterior detectó una diferencia sin guardar qué dato cambió.",
   previous_incomplete:
     "La lectura anterior quedó incompleta. Ahora puedes comprobar los datos detectados.",
+  bank_text:
+    "El texto adicional del correo parecía indicar otro banco. Ahora se distingue del banco de destino.",
   unavailable: "Luna no respondió. Puedes volver a intentarlo.",
   not_found:
     "No se encontró el correo original. Puedes completar los datos con tu cartola.",

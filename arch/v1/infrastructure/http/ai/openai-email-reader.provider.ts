@@ -78,13 +78,14 @@ export function createOpenaiEmailReader(
   request: typeof fetch = fetch
 ): LunaProvider {
   return {
-    async read(input: LunaInput): Promise<unknown> {
+    async read(input: LunaInput, guard): Promise<unknown> {
       const content = JSON.stringify(input)
       if (content.length > 40_000)
         throw new Error("Luna: evidencia demasiado grande")
       const cfg = await config()
       if (!supportsLuna(cfg.baseUrl))
         throw new Error("Luna requiere la API de OpenAI")
+      await guard?.()
       const response = await request(
         "https://api.openai.com/v1/chat/completions",
         {

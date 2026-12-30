@@ -10,6 +10,7 @@ import {
   type EmailMailbox,
 } from "../../domain/finance/email-connection.domain.ts"
 import type { PendingReading } from "../../domain/finance/mailbox-reading.ts"
+import { Money } from "../../domain/finance/money.ts"
 import type { NoticeReviewDetails } from "../../domain/finance/notice-review.ts"
 import type { EmailConnectionDeps } from "./email-connection-use-cases.ts"
 import type { LunaInput } from "./luna-email-reader.ts"
@@ -745,5 +746,106 @@ test("Dado permisos retirados durante la descarga o la respuesta de Luna, cuando
     assert.equal(result.error?.name, "EmailSetupStateError")
     assert.equal(f.luna.length, stage === "descarga" ? 0 : 1)
     assert.equal(f.writes.length, 0)
+  }
+})
+
+test("Cuando una tarjeta tiene cupo en dólares, la corrección usa esa moneda sin confundirla con la cuenta corriente ni con el cupo nacional", async () => {
+  const f = preparar()
+  f.record({
+    senderBank: "Banco de Chile",
+    reason: "conflict",
+    issues: ["reader_amount"],
+  })
+  f.deps.store.listInstruments = async () => ({
+    accounts: [
+      {
+        id: "tarjeta",
+        accountType: "credit_card",
+        currency: "CLP",
+        externalRef: "4321",
+        cardLast4: "4321",
+      },
+    ],
+    buckets: (["CLP", "USD"] as const).map((currency) => ({
+      id: currency,
+      accountId: "tarjeta",
+      kind: currency === "CLP" ? "credit_national" : "credit_international",
+      currency,
+      limitAmount: Money.of(1000, currency),
+      used: Money.zero(currency),
+      available: Money.of(1000, currency),
+    })),
+  })
+  const opened = await ejecutar(f, pedido(f))
+  assert.deepEqual(
+    restriccionesRevision({ action: "inspect", blocked: false }, opened),
+    []
+  )
+  assert.deepEqual(
+    detalles(opened).accounts.map((a) => a.currency),
+    ["CLP", "USD"]
+  )
+  const result = await ejecutar(f, {
+    ...correccion(f),
+    action: "correct",
+    accountId: "tarjeta",
+    currency: "USD",
+    date: "2026-12-21",
+    amount: 19.87,
+  })
+  assert.deepEqual(
+    restriccionesRevision({ action: "correct", blocked: false }, result),
+    []
+  )
+  assert.equal(f.pending.amount, "19.87")
+  assert.equal(f.pending.currency, "USD")
+})
+
+test("Cuando se pausa la lectura al volver a consultar el pendiente, el reintento se detiene antes de usar créditos", async () => {
+  const f = preparar()
+  const store = f.deps.store.readings!
+  const previous = store.getPending!
+  let calls = 0
+  store.getPending = async (...args) => {
+    const row = await previous(...args)
+    if (++calls === 2) f.pause()
+    return row
+  }
+  const result = await ejecutar(f, pedido(f, "retry"))
+  assert.deepEqual(
+    restriccionesRevision(
+      { action: "retry", blocked: false, interrupted: true },
+      result
+    ),
+    []
+  )
+  assert.equal(f.luna.length, 0)
+  assert.equal(f.writes.length, 0)
+})
+
+test("Al revisar un aviso antiguo se explica la frase del pie sin atribuir a Luna una diferencia que nunca se guardó", async () => {
+  for (const reason of ["incomplete", "conflict"] as const) {
+    const f = preparar()
+    f.record({ reason })
+    f.messages([
+      {
+        ...aviso,
+        htmlBody: aviso.htmlBody.replace(
+          " DATOS PRIVADOS DEL MENSAJE",
+          ". Ingresa a tu cuenta desde la app."
+        ),
+      },
+    ])
+    const result = await ejecutar(f, pedido(f))
+    assert.deepEqual(
+      restriccionesRevision({ action: "inspect", blocked: false }, result),
+      []
+    )
+    assert.deepEqual(detalles(result).issues, [
+      reason === "incomplete" ? "bank_text" : "previous_conflict",
+      "credit",
+    ])
+    assert.equal(detalles(result).suggestion?.accountId, "cuenta-chile")
+    assert.equal(f.luna.length, 0)
   }
 })

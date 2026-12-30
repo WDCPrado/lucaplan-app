@@ -143,3 +143,17 @@ test("Una cuenta incompleta, una fecha imposible o dos montos no producen un abo
     )
   }
 })
+
+test("Una orden recién recibida aún no acredita un abono", () => {
+ const cuerpo=recibida.replace("Acabas de recibir una transferencia","Acabas de recibir una orden de transferencia")
+ assert.deepEqual(restriccionesDestino("bancochile 123456789 order 19827 CLP 2026-12-21",leer(mach,titulo,cuerpo)),[])
+})
+
+test("Un destino incompleto no hereda el origen ni se empareja por prefijo",()=>{
+ for(const cuerpo of [
+  "Recibiste una transferencia Monto $5000 Fecha 20/12/2026 Datos de origen Número de cuenta 12345678 Banco destino Banco de Chile Cuenta destino ***8888",
+  recibida.replace("00-12345-6789","12345678 999"),
+  recibida.replace("00-12345-6789","12345678****"),
+  recibida.replace("00-12345-6789","12345678ABC"),
+ ]) assert.deepEqual(restriccionesDestino("sin abono",leer(mach,titulo,cuerpo)),[])
+})

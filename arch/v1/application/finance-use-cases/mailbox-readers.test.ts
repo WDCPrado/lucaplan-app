@@ -360,7 +360,7 @@ test("Dado dos lecturas de un gasto, cuando difieren en cuenta, fecha, monto, mo
       const luna = evento({
         amount: Money.fromMinor(pesos + diferencia, "CLP"),
       })
-      const esperado = diferencia === 0 ? reglas : conflicto
+      const esperado: ReaderResult = diferencia === 0 ? reglas : conflicto
       assert.deepEqual(
         restriccionesLectura(
           { resultado: esperado, lectores: [] },

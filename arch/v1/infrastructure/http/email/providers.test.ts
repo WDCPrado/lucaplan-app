@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { isDeepStrictEqual } from "node:util"
 import { test } from "node:test"
 import type {
   BankEmailMessage,
@@ -222,3 +223,80 @@ test("una consulta que falla no queda cacheada", async () => {
   assert.equal(await mail.startDelta("mbx-out", new Date()), "outlook-delta")
   assert.equal(intentos, 2)
 })
+
+function restriccionesResultado(esperado: unknown, real: unknown) {
+  return esperado === real ? [] : ["El router sustituyó el resultado del proveedor"]
+}
+
+function restriccionesFallo(motivo: string, error: unknown) {
+  return error instanceof Error && error.message === motivo
+    ? [] : ["El router ocultó la falta de soporte del proveedor"]
+}
+
+test("Modelo · el router conserva la identidad del resultado del proveedor", () => {
+  const resultado: unknown[] = []
+  if (!isDeepStrictEqual(restriccionesResultado(resultado, resultado), []))
+    throw new Error("Se conserva la misma respuesta")
+  if (!isDeepStrictEqual(restriccionesResultado(resultado, []), ["El router sustituyó el resultado del proveedor"]))
+    throw new Error("Copiar la respuesta cambia su identidad")
+})
+
+test("Modelo · un proveedor sin búsqueda histórica falla de forma explícita", () => {
+  if (!isDeepStrictEqual(restriccionesFallo("Sin soporte", new Error("Sin soporte")), []))
+    throw new Error("El error explica la falta de soporte")
+  if (!isDeepStrictEqual(restriccionesFallo("Sin soporte", null), ["El router ocultó la falta de soporte del proveedor"]))
+    throw new Error("Una respuesta vacía no debe ocultar el error")
+})
+
+test("la búsqueda histórica conserva buzón, rango, remitentes y validador al pasar al proveedor", async () => {
+  const registry = registryOf([])
+  const since = new Date("2026-07-01")
+  const until = new Date("2026-08-01")
+  const senders = ["banco@example.test"]
+  const accepts = () => true
+  const result: BankEmailMessage[] = []
+  registry[1].mail.listTransferMessages = async (...args) => {
+    assert.deepEqual(args, ["mbx-gm", since, until, senders, accepts])
+    return result
+  }
+  const mail = makeMailRouter(async () => "gmailish", registry)
+  const real = await mail.listTransferMessages!("mbx-gm", since, until, senders, accepts)
+  assert.deepEqual(restriccionesResultado(result, real), [])
+  assert.equal(real, result)
+})
+
+test("un proveedor sin búsqueda histórica falla sin iniciar la sincronización habitual", async () => {
+  const calls: string[] = []
+  const mail = router(calls)
+  const pending = mail.listTransferMessages!("mbx-out", new Date("2026-07-01"), new Date("2026-08-01"), ["banco@example.test"], () => true)
+  const error: unknown = await pending.catch((error: unknown) => error)
+  assert.deepEqual(restriccionesFallo("El proveedor no admite buscar transferencias históricas", error), [])
+  await assert.rejects(pending, /no admite buscar transferencias/)
+  assert.deepEqual(calls, [])
+})
+
+for (const filtered of [false, true]) {
+  test(`El router ${filtered ? "propaga el filtro de metadatos" : "conserva los argumentos anteriores cuando no hay filtro"}`, async () => {
+    const registry = registryOf([])
+    const since = new Date("2026-07-01")
+    const until = new Date("2026-08-01")
+    const senders = ["banco@example.test"]
+    const progress = () => {}
+    const accepts = () => true
+    const calls: unknown[][] = []
+    registry[0].mail.listMessagesSince = async (...args) => { calls.push(args); return [] }
+    registry[0].mail.runDelta = async (...args) => { calls.push(args); return { messages: [], deltaLink: "next" } }
+    registry[0].mail.fetchMessage = async (...args) => { calls.push(args); return null }
+    const mail = makeMailRouter(async () => "outlook", registry)
+    await mail.listMessagesSince("mbx-out", since, until, senders, progress, filtered ? accepts : undefined)
+    await mail.runDelta("mbx-out", "delta", senders, filtered ? accepts : undefined)
+    const result = await mail.fetchMessage("mbx-out", "message", filtered ? accepts : undefined)
+    assert.deepEqual(restriccionesResultado(null, result), [])
+    const extra = filtered ? [accepts] : []
+    assert.deepEqual(calls, [
+      ["mbx-out", since, until, senders, progress, ...extra],
+      ["mbx-out", "delta", senders, ...extra],
+      ["mbx-out", "message", ...extra],
+    ])
+  })
+}

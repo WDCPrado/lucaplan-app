@@ -14,7 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - env:
+      - id: origen
+        env:
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           HEAD_BRANCH: ${{ github.head_ref }}
           TITLE: ${{ github.event.pull_request.title }}
@@ -24,14 +25,16 @@ jobs:
           if [[ "$HEAD_BRANCH" == development ]]; then
             [[ "$TITLE" =~ ^release:\ v[0-9]+\.[0-9]+\.[0-9]+$ ]]
             awk '/^## Notas[[:space:]]*$/{f=1;next} /^## /{f=0} f' <<< "$BODY" | grep -q '[^[:space:]]'
+          else
+            echo "directo=true" >> "$GITHUB_OUTPUT"
           fi
-      - if: github.head_ref != 'development'
+      - if: steps.origen.outputs.directo == 'true'
         uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - if: github.head_ref != 'development'
+      - if: steps.origen.outputs.directo == 'true'
         run: sh checks/verificar.sh
-      - if: github.head_ref != 'development'
+      - if: steps.origen.outputs.directo == 'true'
         run: docker build .
   publicar:
     if: github.event.pull_request.merged && github.head_ref == 'development' && github.event.pull_request.head.repo.full_name == github.repository

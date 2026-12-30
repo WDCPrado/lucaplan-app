@@ -1,6 +1,7 @@
-import type {
-  ReaderResult,
-  ReadingMode,
+import {
+  compareReadings,
+  type ReadingMode,
+  type ReaderResult,
 } from "../../domain/finance/mailbox-reading.ts"
 export type { ReaderResult } from "../../domain/finance/mailbox-reading.ts"
 
@@ -9,5 +10,13 @@ export async function readWithModes(
   rules: () => ReaderResult,
   luna: () => Promise<ReaderResult>
 ): Promise<ReaderResult> {
-  throw new Error("Lectores todavía sin combinar")
+  const first = mode === "luna" ? null : rules()
+  if (mode === "rules" && first) return first
+  let second: ReaderResult
+  try {
+    second = await luna()
+  } catch {
+    second = { kind: "review", reason: "unavailable" }
+  }
+  return first ? compareReadings(first, second) : second
 }

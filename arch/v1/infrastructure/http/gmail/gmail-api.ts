@@ -1,11 +1,15 @@
-import { EmailDeltaExpiredError, type ReadProgress } from "../../../domain/finance/email-connection.domain.ts"
-import { gmailMessage, gmailMetadata, type GmailMessage, type GmailMetadata } from "./gmail-message.ts"
+import { EmailDeltaExpiredError, type BankEmailMessage, type MailFilter, type ReadProgress } from "../../../domain/finance/email-connection.domain.ts"
+import { gmailBodyParts, gmailMessage, gmailMetadata, type GmailMessage, type GmailMetadata } from "./gmail-message.ts"
 
 type RequestGmail = (path: string, init?: RequestInit) => Promise<Response>
 type Ref = { id: string }
 type Page = {
   messages?: Ref[]
-  history?: { messagesAdded?: { message: Ref }[] }[]
+  history?: {
+    messagesAdded?: { message: Ref }[]
+    labelsAdded?: { message: Ref; labelIds?: string[] }[]
+    labelsRemoved?: { message: Ref; labelIds?: string[] }[]
+  }[]
   historyId?: string
   nextPageToken?: string
 }
@@ -13,6 +17,7 @@ type Page = {
 const MAX_PAGES = 40
 const MAX_MESSAGES = 2000
 const PARALLEL_READS = 5
+const EXCLUDED_LABELS = ["TRASH", "SPAM", "DRAFT", "SENT", "CHAT"]
 const RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 16_000, 32_000]
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
@@ -68,9 +73,10 @@ function search(senders: Set<string>, since: Date, until?: Date) {
   const terms = [
     `{${Array.from(senders, (s) => `from:${s}`).join(" ")}}`,
     `after:${Math.floor(since.getTime() / 1000) - 1}`,
+    "-in:trash -in:spam -in:drafts -in:sent -in:chats",
   ]
   if (until) terms.push(`before:${Math.floor(until.getTime() / 1000) + 1}`)
-  return new URLSearchParams({ labelIds: "INBOX", q: terms.join(" ") })
+  return new URLSearchParams({ q: terms.join(" ") })
 }
 
 export function createGmailApi(send: RequestGmail, wait = sleep) {
@@ -92,7 +98,12 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
       const data = await gmailJson<Page>(res)
       const refs = resource === "messages"
         ? data.messages ?? []
-        : (data.history ?? []).flatMap((h) => (h.messagesAdded ?? []).map((m) => m.message))
+        : (data.history ?? []).flatMap((h) => [
+          ...(h.messagesAdded ?? []).map((m) => m.message),
+          ...[...(h.labelsAdded ?? []), ...(h.labelsRemoved ?? [])]
+            .filter((change) => change.labelIds?.some((label) => label === "INBOX" || EXCLUDED_LABELS.includes(label)))
+            .map((change) => change.message),
+        ])
       for (const ref of refs) {
         if (!ref.id) throw new Error("Gmail no entregó el identificador del mensaje")
         ids.add(ref.id)
@@ -111,51 +122,114 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
   async function get(id: string, format: "metadata" | "full") {
     const params = new URLSearchParams({ format })
     if (format === "metadata") {
-      params.set("metadataHeaders", "From")
+      params.append("metadataHeaders", "From")
+      params.append("metadataHeaders", "Subject")
       params.set("fields", "id,labelIds,internalDate,payload/headers")
     }
     const res = await request(`messages/${encodeURIComponent(id)}?${params}`)
     if (res.status === 404) return null
     const raw = await gmailJson<GmailMessage>(res)
-    return raw.id === id && raw.labelIds?.includes("INBOX") ? raw : null
+    if (raw.id !== id) return null
+    return !(raw.labelIds ?? []).some((label) => EXCLUDED_LABELS.includes(label)) ? raw : null
   }
 
-  async function metadata(ids: string[], senders: Set<string>, since?: Date, until?: Date) {
+  async function messageWithBody(raw: GmailMessage) {
+    if (!raw.payload || !raw.id) return null
+    const separateBodies = gmailBodyParts(raw.payload).filter((part) => part.body?.attachmentId && !part.body.data)
+    for (const part of separateBodies) {
+      const attachmentId = part.body?.attachmentId
+      if (!attachmentId) continue
+      const res = await request(`messages/${encodeURIComponent(raw.id)}/attachments/${encodeURIComponent(attachmentId)}`)
+      if (res.status === 404) continue
+      const body = await gmailJson<{ data?: string }>(res)
+      if (typeof body.data !== "string") throw new Error("Gmail no entregó el cuerpo del mensaje")
+      part.body = { data: body.data }
+    }
+    const message = gmailMessage(raw)
+    if (!message && separateBodies.length) throw new Error("Gmail no entregó el cuerpo del mensaje")
+    return message
+  }
+
+  async function metadata(ids: string[], senders: Set<string>, since?: Date, until?: Date, accepts?: MailFilter) {
     if (!senders.size) return []
     return inBatches(ids, async (id) => {
       const raw = await get(id, "metadata")
       const meta = raw && gmailMetadata(raw)
-      if (!meta || !senders.has(meta.from)) return null
+      if (!meta || !senders.has(meta.from) || (accepts && !accepts(meta))) return null
       if (since && meta.receivedAt < since) return null
       if (until && meta.receivedAt > until) return null
       return meta
     })
   }
 
-  function messagesFor(matches: GmailMetadata[], onProgress?: (progress: ReadProgress) => void) {
+  function messagesFor(matches: GmailMetadata[], onProgress?: (progress: ReadProgress) => void, accepts?: MailFilter) {
     let read = 0
     onProgress?.({ read, total: matches.length })
     return inBatches(matches, async (meta) => {
       const full = await get(meta.id, "full")
       onProgress?.({ read: ++read, total: matches.length })
-      const message = full && gmailMessage(full)
-      if (!message || message.from !== meta.from || +message.receivedAt !== +meta.receivedAt)
+      const current = full && gmailMetadata(full)
+      if (!full || !current || current.from !== meta.from || +current.receivedAt !== +meta.receivedAt || current.subject !== meta.subject || (accepts && !accepts(current)))
         return null
-      return message
+      return messageWithBody(full)
     })
   }
 
   return {
+    async listTransferMessages(
+      since: Date,
+      until: Date,
+      senders: string[],
+      accepts: (metadata: Pick<BankEmailMessage, "from" | "subject" | "receivedAt">) => boolean
+    ) {
+      const allowed = allowedSenders(senders)
+      if (!allowed.size) return []
+      const params = search(allowed, since, until)
+      params.set("maxResults", "100")
+      const seen = new Set<string>()
+      const pages = new Set<string>()
+      const messages: BankEmailMessage[] = []
+      const matches = (meta: Pick<BankEmailMessage, "from" | "subject" | "receivedAt">) =>
+        allowed.has(meta.from) && Number.isFinite(+meta.receivedAt) &&
+        meta.receivedAt >= since && meta.receivedAt < until && accepts(meta)
+      for (;;) {
+        const data = await gmailJson<Page>(await request(`messages?${params}`))
+        const ids: string[] = []
+        for (const ref of data.messages ?? []) {
+          if (!ref.id) throw new Error("Gmail no entregó el identificador del mensaje")
+          if (!seen.has(ref.id)) ids.push(ref.id)
+          seen.add(ref.id)
+        }
+        const candidates = await inBatches(ids, async (id) => {
+          const raw = await get(id, "metadata")
+          const meta = raw && gmailMetadata(raw)
+          return meta && matches(meta) ? meta : null
+        })
+        messages.push(...await inBatches(candidates, async (meta) => {
+          const raw = await get(meta.id, "full")
+          const current = raw && gmailMetadata(raw)
+          if (!raw || !current || current.from !== meta.from || +current.receivedAt !== +meta.receivedAt ||
+            current.subject !== meta.subject || !matches(current)) return null
+          return messageWithBody(raw)
+        }))
+        if (!data.nextPageToken) return messages
+        if (pages.has(data.nextPageToken)) throw new Error("Gmail repitió una página de mensajes")
+        pages.add(data.nextPageToken)
+        params.set("pageToken", data.nextPageToken)
+      }
+    },
+
     async listMessagesSince(
       since: Date,
       until?: Date,
       senders: string[] = [],
-      onProgress?: (progress: ReadProgress) => void
+      onProgress?: (progress: ReadProgress) => void,
+      accepts?: MailFilter
     ) {
       const allowed = allowedSenders(senders)
       if (!allowed.size) return []
       const { ids } = await list("messages", search(allowed, since, until))
-      return messagesFor(await metadata(ids, allowed, since, until), onProgress)
+      return messagesFor(await metadata(ids, allowed, since, until, accepts), onProgress, accepts)
     },
 
     async lastMessageDate(senders: string[], since: Date, until: Date) {
@@ -181,22 +255,27 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
       return cursor(profile.historyId)
     },
 
-    async runDelta(deltaLink: string, senders: string[] = []) {
-      const { ids, historyId } = await list("history", new URLSearchParams({
-        startHistoryId: deltaLink,
-        historyTypes: "messageAdded",
-        labelId: "INBOX",
-      }))
+    async runDelta(deltaLink: string, senders: string[] = [], accepts?: MailFilter) {
+      const params = new URLSearchParams({ startHistoryId: deltaLink })
+      for (const type of ["messageAdded", "labelAdded", "labelRemoved"]) params.append("historyTypes", type)
+      const { ids, historyId } = await list("history", params)
       const next = cursor(historyId)
-      const messages = await messagesFor(await metadata(ids, allowedSenders(senders)))
+      const messages = await messagesFor(await metadata(ids, allowedSenders(senders), undefined, undefined, accepts), undefined, accepts)
       return { messages, deltaLink: next }
+    },
+
+    async fetchMessage(id: string, accepts: MailFilter) {
+      const raw = await get(id, "metadata")
+      const meta = raw && gmailMetadata(raw)
+      if (!meta || !accepts(meta)) return null
+      return (await messagesFor([meta], undefined, accepts))[0] ?? null
     },
 
     async watch(topic: string) {
       const res = await request("watch", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ topicName: topic, labelIds: ["INBOX"], labelFilterBehavior: "include" }),
+        body: JSON.stringify({ topicName: topic, labelIds: EXCLUDED_LABELS.filter((label) => label !== "CHAT"), labelFilterBehavior: "exclude" }),
       })
       const { expiration } = await gmailJson<{ expiration: string }>(res)
       const expiresAt = new Date(Number(expiration))

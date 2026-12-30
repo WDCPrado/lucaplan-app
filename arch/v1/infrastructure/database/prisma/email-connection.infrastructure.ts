@@ -1,3 +1,8 @@
+import { makeMailboxReadingStore } from "./mailbox-readings.infrastructure.ts"
+import { integrationDeps } from "./integration-deps.ts"
+import { openaiConfigured } from "../../http/ai/openai-config.ts"
+import { openaiEmailReader, supportsLuna } from "../../http/ai/openai-email-reader.provider.ts"
+import { numberHash } from "./transfer-identifiers.ts"
 import { lockBank, readDirectory } from "./own-transfer.infrastructure.ts"
 import { creditOwnTransfer, transferForEmail } from "./email-transfer.ts"
 import { ownCreditEffect } from "../../../domain/finance/transfer-review.ts"
@@ -76,6 +81,9 @@ function toMailbox(row: any): EmailMailbox {
     id: row.id,
     userId: row.userId,
     emailProvider: row.emailProvider,
+    readingMode: row.readingMode === "both" || row.readingMode === "luna" ? row.readingMode : "rules",
+    lunaSince: row.lunaSince ?? null,
+    transfersSince: row.transfersSince ?? null,
     emailAddress: row.emailAddress,
     status: row.status as EmailMailboxStatus,
     createdAt: row.createdAt,
@@ -158,6 +166,11 @@ export const emailMailboxRepository: EmailMailboxRepository & {
         OR: [
           { subscriptionExpiresAt: null },
           { subscriptionExpiresAt: { lt: before } },
+          {
+            emailProvider: "gmail",
+            subscriptionId: { startsWith: "gmail:" },
+            NOT: { subscriptionId: { startsWith: "gmail:mailbox:" } },
+          },
         ],
       },
     })
@@ -511,6 +524,15 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
   const atomic = (run: (db: Prisma.TransactionClient) => Promise<void>) =>
     tx ? run(tx) : prisma.$transaction(run)
   return {
+    readings: makeMailboxReadingStore(client),
+    async transferAccounts(userId) {
+      const { targets } = await readDirectory(client, userId)
+      return (bank, number) => {
+        const hash = numberHash(userId, number)
+        const matches = targets.filter(t => t.bankKey === bank && t.numberHash === hash)
+        return matches.length === 1 ? matches[0].accountId : null
+      }
+    },
     async confirmSetup(input: EmailConfirmPersistInput) {
       return prisma.$transaction(
         async (db) => {
@@ -783,7 +805,7 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
       return { accounts, buckets }
     },
 
-    async upsertMovements(userId, movements: ResolvedEmailMovement[]) {
+    async upsertMovements(userId, movements: ResolvedEmailMovement[], onlyMissing = false) {
       const directory = movements.some((m) => m.destination)
         ? await readDirectory(client, userId)
         : null
@@ -816,6 +838,7 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
                   },
                 },
               })
+              if (onlyMissing && previous) return
               const decision = decideEmailNotice(
                 noticeKey(m),
                 previous && { reconciled: !!previous.reconciliation },
@@ -954,8 +977,13 @@ export const emailSetupStore = makeEmailSetupStore()
 const g = globalThis as unknown as { lucaplanEmailScans?: ScanCache }
 const emailScans = (g.lucaplanEmailScans ??= new Map())
 
+export const lunaAvailable = async () =>
+  supportsLuna(integrationDeps.env.OPENAI_BASE_URL) && openaiConfigured(integrationDeps).catch(() => false)
+
 export function makeEmailConnectionDeps(): EmailConnectionDeps {
   return {
+    luna: openaiEmailReader,
+    lunaAvailable,
     withBankLock: (userId, work) => prisma.$transaction(async db => {
       await lockBank(db,userId)
       return work(makeEmailSetupStore(db))
@@ -978,4 +1006,3 @@ export function makeEmailConnectionDeps(): EmailConnectionDeps {
     notifyConnectionError: async (userId, message) => { await sendPushToUser(pushDeps, userId, message) },
   }
 }
-

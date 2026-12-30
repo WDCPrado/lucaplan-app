@@ -75,8 +75,11 @@ export function gmailPushConfigured() {
 }
 
 export const gmailMailProvider: BankMailProvider = {
-  listMessagesSince(mailboxId, since, until, senders, onProgress) {
-    return api(mailboxId).listMessagesSince(since, until, senders, onProgress)
+  listTransferMessages(mailboxId, since, until, senders, accepts) {
+    return api(mailboxId).listTransferMessages(since, until, senders, accepts)
+  },
+  listMessagesSince(mailboxId, since, until, senders, onProgress, accepts) {
+    return api(mailboxId).listMessagesSince(since, until, senders, onProgress, accepts)
   },
   lastMessageDate(mailboxId, senders, since, until) {
     return api(mailboxId).lastMessageDate(senders, since, until)
@@ -84,11 +87,11 @@ export const gmailMailProvider: BankMailProvider = {
   startDelta(mailboxId) {
     return api(mailboxId).startDelta()
   },
-  runDelta(mailboxId, deltaLink, senders) {
-    return api(mailboxId).runDelta(deltaLink, senders)
+  runDelta(mailboxId, deltaLink, senders, accepts) {
+    return api(mailboxId).runDelta(deltaLink, senders, accepts)
   },
-  async fetchMessage() {
-    return null
+  async fetchMessage(mailboxId, messageId, accepts) {
+    return accepts ? api(mailboxId).fetchMessage(messageId, accepts) : null
   },
   async ensureSubscription(mailboxId) {
     const topic = process.env.GMAIL_PUBSUB_TOPIC?.trim()
@@ -96,7 +99,7 @@ export const gmailMailProvider: BankMailProvider = {
     if (!gmailPushConfigured())
       throw new Error("La configuración de avisos de Gmail está incompleta")
     const expiresAt = await api(mailboxId).watch(topic)
-    return { subscriptionId: `gmail:${mailboxId}`, expiresAt }
+    return { subscriptionId: `gmail:mailbox:${mailboxId}`, expiresAt }
   },
   async deleteSubscription(mailboxId) {
     const mailbox = await prisma.emailMailbox.findUnique({

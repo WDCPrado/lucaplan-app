@@ -31,7 +31,7 @@ const SUBJECT_ABONOS = [
 ]
 
 
-function parseOperacionId(text: string): string | null {
+export function parseOperacionId(text: string): string | null {
   const m = text.match(/n[uú]mero de operaci[oó]n[\s:|*-]*([A-Za-z0-9]{5,})/i)
   return m ? m[1] : null
 }

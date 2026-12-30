@@ -39,6 +39,18 @@ function transactionCode(text: string): string | null {
   return raw?.match(/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i)?.[0].toLowerCase() ?? null
 }
 
+export function machTransactionId(text: string, title: string): string | null {
+  const subject = normalizeSubject(title)
+  if (subject.startsWith(SUBJECT_TRANSFERENCIA_PREFIX))
+    return idDigits(labeled(text, "c[oó]digo de confirmaci[oó]n"), 6)
+  if (subject.startsWith(SUBJECT_BIP_PREFIX)) return transactionCode(text)
+  if (/^tu compra con mach(?:bank)?\b/.test(subject))
+    return /visa\s+d[eé]bito/i.test(text)
+      ? idDigits(labeled(text, "identificador visa"), 6)
+      : transactionCode(text)
+  return null
+}
+
 function nameAfterPrefix(subject: string, prefixLength: number): string | null {
   return transferName(subject.trim().slice(prefixLength))
 }
@@ -51,7 +63,8 @@ export function parseMachbankEmail(msg: BankEmailMessage): ParsedEmail {
   const subject = normalizeSubject(msg.subject)
   const text = htmlToText(msg.htmlBody)
   const date = parseDate(text, msg.receivedAt)
-  const mainAccountCharge = (amount: Money, description: string, txnId: string | null) =>
+  const txnId = machTransactionId(text, subject)
+  const mainAccountCharge = (amount: Money, description: string) =>
     emailEvent({
       date,
       txnId,
@@ -79,7 +92,7 @@ export function parseMachbankEmail(msg: BankEmailMessage): ParsedEmail {
     )
     return emailEvent({
       date,
-      txnId: idDigits(labeled(text, "c[oó]digo de confirmaci[oó]n"), 6),
+      txnId,
       tefId: null,
       kind: "expense",
       source: "transferencia",
@@ -106,8 +119,7 @@ export function parseMachbankEmail(msg: BankEmailMessage): ParsedEmail {
       if (!amount) return { ok: false, reason: "sin_monto" }
       return mainAccountCharge(
         amount,
-        cleanupName((labeled(text, "\\bcomercio") ?? "").replace(/^mensaje$/i, "")) ?? "Compra con MACH",
-        transactionCode(text)
+        cleanupName((labeled(text, "\\bcomercio") ?? "").replace(/^mensaje$/i, "")) ?? "Compra con MACH"
       )
     }
     if (!/visa\s+d[eé]bito/i.test(text))
@@ -122,7 +134,7 @@ export function parseMachbankEmail(msg: BankEmailMessage): ParsedEmail {
     const comercio = cleanupName(labeled(text, "comercio") ?? "")
     return emailEvent({
       date,
-      txnId: idDigits(labeled(text, "identificador visa"), 6),
+      txnId,
       tefId: null,
       kind: "expense",
       source: "cargo_cuenta",
@@ -162,7 +174,7 @@ export function parseMachbankEmail(msg: BankEmailMessage): ParsedEmail {
       return { ok: false, reason: "plantilla_desconocida" }
     const amount = parseClp(labeled(text, "\\bmonto") ?? "")
     if (!amount) return { ok: false, reason: "sin_monto" }
-    return mainAccountCharge(amount, "Recarga bip!QR", transactionCode(text))
+    return mainAccountCharge(amount, "Recarga bip!QR")
   }
 
   if (subject.startsWith(SUBJECT_GIRO)) {
@@ -173,7 +185,7 @@ export function parseMachbankEmail(msg: BankEmailMessage): ParsedEmail {
       return { ok: false, reason: "plantilla_desconocida" }
     const amount = parseClp(labeled(text, "\\bmonto") ?? "")
     if (!amount) return { ok: false, reason: "sin_monto" }
-    return mainAccountCharge(amount, "Giro en cajero", null)
+    return mainAccountCharge(amount, "Giro en cajero")
   }
 
   if (subject.startsWith(SUBJECT_ABONO_PREFIX))

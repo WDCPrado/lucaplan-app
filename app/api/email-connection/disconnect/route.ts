@@ -1,3 +1,4 @@
+import { withLock } from "@/arch/shared/mutex"
 import { withUser } from "@/arch/v1/presentation/finance/finance-http"
 import { EmailSetupStateError } from "@/arch/v1/domain/finance/email-connection.domain"
 import {
@@ -14,16 +15,24 @@ export async function POST(req: Request) {
     bankId?: string
     mailboxId?: string
   }
-  return withUser(req, async (userId) => {
-    const deps = makeEmailConnectionDeps()
-    if (body.linkId) await disconnectBankLink(deps, userId, body.linkId, body.pendingOnly === true)
-    else if (body.bankId) await disconnectBankById(deps, userId, body.bankId)
-    else if (body.mailboxId)
-      await disconnectMailbox(deps, userId, body.mailboxId)
-    else
-      throw new EmailSetupStateError(
-        "Indica el banco o el correo a desconectar"
-      )
-    return { ok: true }
-  })
+  return withUser(req, (userId) =>
+    withLock(`email:${userId}`, async () => {
+      const deps = makeEmailConnectionDeps()
+      if (body.linkId)
+        await disconnectBankLink(
+          deps,
+          userId,
+          body.linkId,
+          body.pendingOnly === true
+        )
+      else if (body.bankId) await disconnectBankById(deps, userId, body.bankId)
+      else if (body.mailboxId)
+        await disconnectMailbox(deps, userId, body.mailboxId)
+      else
+        throw new EmailSetupStateError(
+          "Indica el banco o el correo a desconectar"
+        )
+      return { ok: true }
+    })
+  )
 }

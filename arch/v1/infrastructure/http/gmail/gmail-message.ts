@@ -16,7 +16,7 @@ export type GmailMessage = {
   snippet?: string
 }
 
-export type GmailMetadata = Pick<BankEmailMessage, "id" | "from" | "receivedAt">
+export type GmailMetadata = Pick<BankEmailMessage, "id" | "from" | "subject" | "receivedAt">
 
 function header(part: Part, name: string): string | null {
   const values = part.headers?.filter((h) => h.name.toLowerCase() === name)
@@ -32,7 +32,7 @@ export function gmailMetadata(raw: GmailMessage): GmailMetadata | null {
   const named = /^(?:"(?:[^"\\\r\n]|\\.)*"\s*|[^"<>@,;:\r\n]*)<([^<>]+)>$/.exec(value)
   const from = (named?.[1] ?? value).trim().toLowerCase()
   if (!/^[a-z0-9._%+'-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(from)) return null
-  return { id: raw.id, from, receivedAt }
+  return { id: raw.id, from, subject: header(raw.payload, "subject") ?? "", receivedAt }
 }
 
 function decode(bytes: Buffer, charset?: string) {
@@ -43,35 +43,34 @@ function decode(bytes: Buffer, charset?: string) {
   }
 }
 
-function bodyText(part: Part): { text: string; html: boolean } | null {
+export function gmailBodyParts(part: Part): Part[] {
   if (
-    part.filename || part.body?.attachmentId ||
+    part.filename ||
     part.headers?.some((h) =>
       h.name.toLowerCase() === "content-disposition" && /^\s*attachment\b/i.test(h.value)
     )
-  ) return null
-
+  ) return []
   const type = part.mimeType?.toLowerCase()
-  if (type?.startsWith("multipart/")) {
-    let plain = null
-    for (const child of part.parts ?? []) {
-      const body = bodyText(child)
-      if (body?.html) return body
-      plain ??= body
-    }
-    return plain
-  }
+  if (type?.startsWith("multipart/")) return (part.parts ?? []).flatMap(gmailBodyParts)
+  return type === "text/html" || type === "text/plain" ? [part] : []
+}
 
-  if (type !== "text/html" && type !== "text/plain") return null
-  const data = part.body?.data
-  if (!data || !/^[\w-]+={0,2}$/.test(data)) return null
-  const charset = header(part, "content-type")?.match(/charset\s*=\s*["']?([^"';\s]+)/i)?.[1]
-  try {
-    const text = decode(Buffer.from(data, "base64url"), charset)
-    return text.trim() ? { text, html: type === "text/html" } : null
-  } catch {
-    return null
+function bodyText(part: Part): { text: string; html: boolean } | null {
+  let plain = null
+  for (const leaf of gmailBodyParts(part)) {
+    const data = leaf.body?.data
+    if (!data || !/^[\w-]+={0,2}$/.test(data)) continue
+    const charset = header(leaf, "content-type")?.match(/charset\s*=\s*["']?([^"';\s]+)/i)?.[1]
+    try {
+      const text = decode(Buffer.from(data, "base64url"), charset)
+      if (!text.trim()) continue
+      if (leaf.mimeType?.toLowerCase() === "text/html") return { text, html: true }
+      plain ??= { text, html: false }
+    } catch {
+      continue
+    }
   }
+  return plain
 }
 
 export function gmailMessage(raw: GmailMessage): BankEmailMessage | null {

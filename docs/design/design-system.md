@@ -10,13 +10,16 @@ para consultar la caja actual. Mantén los tres conceptos separados aun cuando l
   totales del plan y una barra por día. Debajo van las categorías, los movimientos del día elegido
   y la billetera, en ese orden en móvil y en columnas en escritorio.
 - En el gráfico, el azul claro es lo gastado, el blanco el día elegido y el verde lo que se puede
-  gastar por día, contando hoy. La línea punteada reparte la base del período en partes iguales.
+  gastar por día, contando hoy. La línea punteada reparte la base del período en partes iguales
+  y termina en el último día gastado. Bajo el gráfico, a la izquierda va cuánto llevas contra ese ritmo y a la derecha, en
+  verde, lo que puedes gastar al día: es el único monto diario a la vista.
   Las [reglas](../../lib/month-bars.ts) dejan fuera los pagos que saldan recurrentes o cuotas, los gastos sin categoría y las categorías
   con el ritmo apagado. La cifra lo aclara con «dentro del ritmo». Una
   compra fuera de lo común se corta con una marca y su monto exacto aparece al elegir el día.
 - Las barras de tope y de cuotas son rectas e inclinadas, como la marca. En un tope, lo gastado
   parte a la izquierda en verde, amarillo o rojo según el tercio del tope que lleva; lo libre queda al medio y lo
-  comprometido, en naranjo, al final. En las cuotas hay un tramo por cuota: pagadas en
+  comprometido, en naranjo, al final. Pasado el tope, la barra se corta donde estaba y lo que sobra sigue más alto, a
+  escala: en rojo lo gastado y en naranjo lo comprometido. La fila dice cuánto se gastó de cuánto. En las cuotas hay un tramo por cuota: pagadas en
   tinta y las que toca pagar en naranjo.
 - La barra superior lleva la marca, el período y Buscar. En escritorio suma el cambio de tema, las secciones y la
   cuenta. En el teléfono las secciones flotan abajo y la cuenta está en Ajustes.
@@ -30,7 +33,8 @@ para consultar la caja actual. Mantén los tres conceptos separados aun cuando l
   tienen tope y, si hay algún tope definido, las sin tope con gasto o compromiso. Las demás van en
   el grupo «Sin tope», con su cuenta, que parte cerrado al entrar. Solo los movimientos del día
   muestran cinco filas y «Ver más».
-- La franja muestra gastado, comprometido y tope. Los ingresos del período van en Cuentas, con lo que falta
+- La franja muestra gastado, comprometido y tope. Si el disponible se mide contra otro monto (la suma de los topes por
+  categoría o los ingresos), una línea lo dice. Los ingresos del período van en Cuentas, con lo que falta
   por recibir, y abren Ajustar plan, donde está su desglose y el reparto de los topes. El saldo neto está
   encima de la billetera y abre el detalle de cuentas.
 - La tarjeta activa abre sus gastos del período por categoría y por día. El saldo y el cupo se leen en

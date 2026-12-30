@@ -90,11 +90,11 @@ export function Hero({ signupOpen }: { signupOpen: boolean }) {
             onFocus={stop}
           />
           <figcaption className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-callout">
-            <Legend mark={<i className="w-3.5 border-t-2 border-dashed border-pace" />} name={`Ritmo de ${formatCLP(daily)} al día`}>
+            <Legend mark={<i className="w-3.5 border-t-2 border-dashed border-pace" />} name="Contra tu ritmo">
               {index < 0 || diff === 0 ? "Vas justo" : `Vas ${formatCLP(Math.abs(diff))} ${diff > 0 ? "sobre" : "bajo"}`}
             </Legend>
             <Legend mark={<i className="size-3 rounded-xs bg-remaining" />} name="Puedes gastar">
-              {formatCLP(allowance)} al día
+              <span className="text-remaining">{formatCLP(allowance)} al día</span>
             </Legend>
             <button
               type="button"

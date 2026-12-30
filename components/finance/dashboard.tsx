@@ -236,6 +236,8 @@ export function Dashboard({
           ? [formatCLP(c.used), "Gastado"]
           : over
             ? [formatCLP(-c.available), "Sobre el tope"]
+            : amounts.free < 0
+              ? [formatCLP(-amounts.free), "Te faltarían"]
             : [<>quedan <span className="tabular">{formatCLP(free)}</span></>, ""]
     const tone: "alert" | "warn" | "default" =
       noMargin ||
@@ -246,7 +248,11 @@ export function Dashboard({
             (!closed && paceLeft === null && capped && c.free < 0)
           ? "warn"
           : "default"
-    const meta = capped ? `Tope ${formatCLP(c.limit)}` : "Sin tope"
+    const meta = !capped
+      ? "Sin tope"
+      : over
+        ? `${formatCLP(c.used)} de ${formatCLP(c.limit)}`
+        : `Tope ${formatCLP(c.limit)}`
     return (
       <button
         key={c.id}

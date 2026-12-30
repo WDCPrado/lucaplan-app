@@ -386,6 +386,7 @@
 @keyframes bar-grow {
   from { scale: 0 1; }
 }
+.bar-overflow { animation-delay: 360ms; }
 .hero-tip {
   transition: left 160ms var(--ease-out), transform 160ms var(--ease-out);
 }

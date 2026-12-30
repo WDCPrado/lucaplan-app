@@ -55,6 +55,8 @@ export function MonthHero({
   const figure = past ? bars[index].amount : closed ? budget.spent : spendable.amount
   const amount = formatCLP(Math.abs(figure))
   const deficit = closed ? closingDeficit(budget) : 0
+  const measured = spendable.limitedBy === "plan" ? budget.allocated : budget.income
+  const showsMeasured = !closed && budget.globalLimit !== null && measured !== budget.globalLimit
 
   const label = past
     ? figure < 0 ? "Te devolvieron" : "Gastaste"
@@ -114,9 +116,15 @@ export function MonthHero({
               Pasan al mes siguiente <strong className="whitespace-nowrap text-foreground">{formatCLP(deficit)}</strong> de déficit
             </p>
           )}
-          {!closed && spendable.limitedBy === "plan" && spendable.margin > Math.max(0, spendable.amount) && (
+          {!closed && !showsMeasured && spendable.limitedBy === "plan" && spendable.margin > Math.max(0, spendable.amount) && (
             <p className="mt-3 text-callout text-ink-2">
               Tus ingresos dejan un margen de {formatCLP(spendable.margin)}
+            </p>
+          )}
+          {showsMeasured && (
+            <p className="mt-3 text-callout text-ink-2">
+              {spendable.limitedBy === "plan" ? "Tus topes por categoría" : "Tus ingresos"} suman{" "}
+              <strong className="whitespace-nowrap text-foreground">{formatCLP(measured)}</strong>
             </p>
           )}
           {budget.exchangeRateUnavailable && (
@@ -132,7 +140,7 @@ export function MonthHero({
               className="mt-5 max-w-md"
             />
           )}
-          <dl className="mt-3 flex max-w-md flex-wrap justify-between gap-x-4 gap-y-2">
+          <dl className="mt-3 flex max-w-md flex-wrap justify-between gap-x-2 gap-y-2 @min-[20rem]:gap-x-4">
             {[
               ["Gastado", budget.spent],
               [closed ? "Por conciliar" : "Comprometido", budget.committed],
@@ -140,7 +148,7 @@ export function MonthHero({
             ].map(([name, value]) => (
               <div key={name}>
                 <dt className="text-callout text-ink-2">{name}</dt>
-                <dd className="text-title font-semibold whitespace-nowrap">{formatCLP(Number(value))}</dd>
+                <dd className="text-callout font-semibold whitespace-nowrap @min-[20rem]:text-title">{formatCLP(Number(value))}</dd>
               </div>
             ))}
           </dl>
@@ -164,9 +172,9 @@ export function MonthHero({
             onPreview={setPreview}
             onSelect={(i) => onSelectDay(days[i])}
           />
-          <figcaption className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-callout">
+          <figcaption className="mt-3 flex flex-wrap justify-between gap-x-4 gap-y-2 text-callout">
             {lastIndex >= 0 && pace > 0 && (
-              <Legend mark={<i className="w-3.5 border-t-2 border-dashed border-pace" />} name={closed ? "Ritmo del período" : `Ritmo de ${formatCLP(pace)} al día`}>
+              <Legend mark={<i className="w-3.5 border-t-2 border-dashed border-pace" />} name={closed ? "Ritmo del período" : "Contra tu ritmo"}>
                 {closed
                   ? `${formatCLP(pace)} al día`
                   : diff === 0
@@ -175,8 +183,8 @@ export function MonthHero({
               </Legend>
             )}
             {!closed && allowance > 0 && (
-              <Legend mark={<i className="size-3 rounded-xs bg-remaining" />} name="Puedes gastar">
-                {formatCLP(allowance)} al día
+              <Legend mark={<i className="size-3 rounded-xs bg-remaining" />} name="Puedes gastar" className="ml-auto">
+                <span className="text-remaining">{formatCLP(allowance)} al día</span>
               </Legend>
             )}
           </figcaption>

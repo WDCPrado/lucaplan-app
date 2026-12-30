@@ -142,6 +142,9 @@ function days(chart) {
   })
   const pace = el("span", "pace")
   pace.style.bottom = chart.pace + "%"
+  const free = chart.bars.filter((b) => b.free).length
+  const showsPace = chart.pace > 0 && free < bars.length
+  pace.style.right = "calc(18px + (100% - 18px) * " + free / bars.length + ")"
   const input = el("input")
   Object.assign(input, { type: "range", min: 1, max: bars.length, value: Math.max(chart.selected, 0) + 1 })
   input.setAttribute("aria-label", "Día del período")
@@ -155,8 +158,8 @@ function days(chart) {
   pick()
   return [
     tip,
-    el("div", "days", ...bars, chart.pace > 0 ? pace : null, input),
-    el("div", "axis", el("span", "", chart.start), chart.pace > 0 ? el("span", "", "Línea: ritmo parejo") : null, el("span", "", chart.end)),
+    el("div", "days", ...bars, showsPace ? pace : null, input),
+    el("div", "axis", el("span", "", chart.start), showsPace ? el("span", "", "Línea: ritmo parejo") : null, el("span", "", chart.end)),
   ]
 }
 function countUp(node, amount) {

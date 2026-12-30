@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { isDeepStrictEqual } from "node:util"
-import { installmentsDue, limitShares } from "./plan-bars.ts"
+import { installmentsDue, limitShares, overflowShares } from "./plan-bars.ts"
 
 type Tope = { gastado: number; comprometido: number; tope: number }
 type Barra = { spent: number; committed: number; over: boolean }
@@ -64,4 +64,36 @@ test("Las cuotas naranjas son las atrasadas más la de este mes y ninguna futura
   assert.equal(installmentsDue({ projected: false, items: facturada }, periodo), 2)
   const cicloEnero = { start: "2026-12-23", end: "2027-01-21" }
   assert.equal(installmentsDue({ projected: false, items: parteEnEnero }, cicloEnero), 1)
+})
+
+type Exceso = ReturnType<typeof overflowShares>
+
+function restriccionesExceso({ gastado, comprometido, tope }: Tope, s: Exceso): string[] {
+  const total = gastado + comprometido
+  if (total <= tope) return s === null ? [] : ["bajo el tope no hay exceso"]
+  if (s === null) return ["pasado el tope se ve el exceso"]
+  const errores: string[] = []
+  const cerca = (a: number, b: number) => Math.abs(a - b) < 1e-6
+  const tramos = [s.inside.spent, s.inside.committed, s.over.spent, s.over.committed]
+  if (tramos.some((t) => t < 0)) errores.push("ningún tramo es negativo")
+  if (!cerca(tramos.reduce((a, b) => a + b, 0), 100)) errores.push("los tramos llenan la barra")
+  if (!cerca((s.inside.spent + s.inside.committed) * total, tope * 100)) errores.push("la marca queda en el tope")
+  if (!cerca((s.inside.spent + s.over.spent) * total, gastado * 100)) errores.push("lo gastado se ve completo")
+  if (s.over.spent > 1e-9 && s.inside.committed > 1e-9) errores.push("lo gastado ocupa el tope primero")
+  return errores
+}
+
+test("Modelo · el exceso parte donde estaba el tope", () => {
+  const caso = { gastado: 150, comprometido: 50, tope: 100 }
+  if (!isDeepStrictEqual(restriccionesExceso(caso, { inside: { spent: 50, committed: 0 }, over: { spent: 25, committed: 25 } }), [])) throw new Error("El modelo rechaza la barra correcta")
+  if (!isDeepStrictEqual(restriccionesExceso(caso, { inside: { spent: 75, committed: 0 }, over: { spent: 0, committed: 25 } }), ["la marca queda en el tope"])) throw new Error("El modelo acepta mover la marca")
+})
+
+test("Una categoría pasada muestra a escala el tope y lo que se pasó", () => {
+  for (const tope of [0, 1, 100, 90001])
+    for (const gastado of [0, 1, 99, 100, 101, 370221])
+      for (const comprometido of [0, 1, 100, 200000]) {
+        const caso = { gastado, comprometido, tope }
+        assert.deepEqual(restriccionesExceso(caso, overflowShares(gastado, comprometido, tope)), [], JSON.stringify(caso))
+      }
 })

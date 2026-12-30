@@ -29,6 +29,7 @@ export function DayBars({
   onFocus?: () => void
 }) {
   const active = lastIndex >= 0
+  const spentDays = bars.filter((bar) => bar.spent).length
   const position = ((Math.max(index, 0) + 0.5) / days.length) * 100
   const height = (value: number) => Math.min(1, Math.max(0, value) / top) * 100
   const clamp = (i: number) => Math.min(lastIndex, Math.max(0, i))
@@ -100,10 +101,10 @@ export function DayBars({
             />
           </span>
         ))}
-        {pace > 0 && (
+        {pace > 0 && spentDays > 0 && (
           <span
-            className="absolute inset-x-0 border-t-2 border-dashed border-pace"
-            style={{ bottom: `${height(pace)}%` }}
+            className="absolute left-0 border-t-2 border-dashed border-pace"
+            style={{ bottom: `${height(pace)}%`, width: `${(spentDays / days.length) * 100}%` }}
           />
         )}
       </div>
@@ -124,12 +125,12 @@ export function DayBars({
   )
 }
 
-export function Legend({ mark, name, children }: { mark: ReactNode; name: string; children: ReactNode }) {
+export function Legend({ mark, name, className, children }: { mark: ReactNode; name: string; className?: string; children: ReactNode }) {
   return (
-    <span className="grid grid-cols-[auto_auto] items-center gap-x-2">
+    <span className={cn("grid grid-cols-[auto_auto] items-center gap-x-2", className)}>
       {mark}
       <span className="text-ink-2">{name}</span>
-      <strong className="col-start-2 text-body whitespace-nowrap">{children}</strong>
+      <strong className="col-start-2 text-body whitespace-nowrap max-[22rem]:text-callout">{children}</strong>
     </span>
   )
 }

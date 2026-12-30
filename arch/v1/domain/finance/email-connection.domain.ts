@@ -62,6 +62,8 @@ export type BankEmailMessage = {
 
 export type ReadProgress = { read: number; total: number }
 
+export type MailReadGuard = () => Promise<void>
+
 export type MailFilter = (metadata: Pick<BankEmailMessage, "from" | "subject" | "receivedAt">) => boolean
 
 export interface BankMailProvider {
@@ -70,7 +72,8 @@ export interface BankMailProvider {
     since: Date,
     until: Date,
     senders: string[],
-    accepts: MailFilter
+    accepts: MailFilter,
+    guard?: MailReadGuard
   ): Promise<BankEmailMessage[]>
   listMessagesSince(
     mailboxId: string,
@@ -78,7 +81,8 @@ export interface BankMailProvider {
     until?: Date,
     senders?: string[],
     onProgress?: (progress: ReadProgress) => void,
-    accepts?: MailFilter
+    accepts?: MailFilter,
+    guard?: MailReadGuard
   ): Promise<BankEmailMessage[]>
   lastMessageDate(
     mailboxId: string,

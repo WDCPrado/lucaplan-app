@@ -1,4 +1,4 @@
-import { EmailDeltaExpiredError, type BankEmailMessage, type MailFilter, type ReadProgress } from "../../../domain/finance/email-connection.domain.ts"
+import { EmailDeltaExpiredError, type BankEmailMessage, type MailFilter, type MailReadGuard, type ReadProgress } from "../../../domain/finance/email-connection.domain.ts"
 import { gmailBodyParts, gmailMessage, gmailMetadata, type GmailMessage, type GmailMetadata } from "./gmail-message.ts"
 
 type RequestGmail = (path: string, init?: RequestInit) => Promise<Response>
@@ -21,9 +21,12 @@ const EXCLUDED_LABELS = ["TRASH", "SPAM", "DRAFT", "SENT", "CHAT"]
 const RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 16_000, 32_000]
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
-async function inBatches<T, U>(items: T[], read: (item: T) => Promise<U | null>) {
+class GmailListLimitError extends Error {}
+
+async function inBatches<T, U>(items: T[], read: (item: T) => Promise<U | null>, guard?: MailReadGuard) {
   const result: U[] = []
   for (let i = 0; i < items.length; i += PARALLEL_READS) {
+    await guard?.()
     const batch = await Promise.all(items.slice(i, i + PARALLEL_READS).map(read))
     for (const item of batch) if (item !== null) result.push(item)
   }
@@ -89,10 +92,11 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
     return send(path, init)
   }
 
-  async function list(resource: "messages" | "history", params: URLSearchParams) {
+  async function list(resource: "messages" | "history", params: URLSearchParams, guard?: MailReadGuard) {
     const ids = new Set<string>()
     params.set("maxResults", "100")
     for (let page = 0; page < MAX_PAGES; page++) {
+      await guard?.()
       const res = await request(`${resource}?${params}`)
       if (resource === "history" && res.status === 404) throw new EmailDeltaExpiredError()
       const data = await gmailJson<Page>(res)
@@ -100,8 +104,11 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
         ? data.messages ?? []
         : (data.history ?? []).flatMap((h) => [
           ...(h.messagesAdded ?? []).map((m) => m.message),
-          ...[...(h.labelsAdded ?? []), ...(h.labelsRemoved ?? [])]
-            .filter((change) => change.labelIds?.some((label) => label === "INBOX" || EXCLUDED_LABELS.includes(label)))
+          ...(h.labelsAdded ?? [])
+            .filter((change) => change.labelIds?.includes("INBOX"))
+            .map((change) => change.message),
+          ...(h.labelsRemoved ?? [])
+            .filter((change) => change.labelIds?.some((label) => label === "SPAM" || label === "TRASH"))
             .map((change) => change.message),
         ])
       for (const ref of refs) {
@@ -109,14 +116,28 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
         ids.add(ref.id)
         if (ids.size > MAX_MESSAGES) {
           if (resource === "history") throw new EmailDeltaExpiredError()
-          throw new Error("Se excedió el límite de mensajes de Gmail")
+          throw new GmailListLimitError("Se excedió el límite de mensajes de Gmail")
         }
       }
       if (!data.nextPageToken) return { ids: [...ids], historyId: data.historyId }
       params.set("pageToken", data.nextPageToken)
     }
     if (resource === "history") throw new EmailDeltaExpiredError()
-    throw new Error("Se excedió el límite de páginas de Gmail")
+    throw new GmailListLimitError("Se excedió el límite de páginas de Gmail")
+  }
+
+  async function messageIds(senders: Set<string>, since: Date, until?: Date, guard?: MailReadGuard): Promise<string[]> {
+    try {
+      return (await list("messages", search(senders, since, until), guard)).ids
+    } catch (error) {
+      if (!(error instanceof GmailListLimitError)) throw error
+      const end = until ?? new Date()
+      if (+end <= +since) throw error
+      const middle = Math.floor((+since + +end) / 2)
+      const first = await messageIds(senders, since, new Date(middle), guard)
+      const last = await messageIds(senders, new Date(middle + 1), end, guard)
+      return [...new Set([...first, ...last])]
+    }
   }
 
   async function get(id: string, format: "metadata" | "full") {
@@ -133,12 +154,13 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
     return !(raw.labelIds ?? []).some((label) => EXCLUDED_LABELS.includes(label)) ? raw : null
   }
 
-  async function messageWithBody(raw: GmailMessage) {
+  async function messageWithBody(raw: GmailMessage, guard?: MailReadGuard) {
     if (!raw.payload || !raw.id) return null
     const separateBodies = gmailBodyParts(raw.payload).filter((part) => part.body?.attachmentId && !part.body.data)
     for (const part of separateBodies) {
       const attachmentId = part.body?.attachmentId
       if (!attachmentId) continue
+      await guard?.()
       const res = await request(`messages/${encodeURIComponent(raw.id)}/attachments/${encodeURIComponent(attachmentId)}`)
       if (res.status === 404) continue
       const body = await gmailJson<{ data?: string }>(res)
@@ -150,7 +172,7 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
     return message
   }
 
-  async function metadata(ids: string[], senders: Set<string>, since?: Date, until?: Date, accepts?: MailFilter) {
+  async function metadata(ids: string[], senders: Set<string>, since?: Date, until?: Date, accepts?: MailFilter, guard?: MailReadGuard) {
     if (!senders.size) return []
     return inBatches(ids, async (id) => {
       const raw = await get(id, "metadata")
@@ -159,10 +181,10 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
       if (since && meta.receivedAt < since) return null
       if (until && meta.receivedAt > until) return null
       return meta
-    })
+    }, guard)
   }
 
-  function messagesFor(matches: GmailMetadata[], onProgress?: (progress: ReadProgress) => void, accepts?: MailFilter) {
+  function messagesFor(matches: GmailMetadata[], onProgress?: (progress: ReadProgress) => void, accepts?: MailFilter, guard?: MailReadGuard) {
     let read = 0
     onProgress?.({ read, total: matches.length })
     return inBatches(matches, async (meta) => {
@@ -171,8 +193,8 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
       const current = full && gmailMetadata(full)
       if (!full || !current || current.from !== meta.from || +current.receivedAt !== +meta.receivedAt || current.subject !== meta.subject || (accepts && !accepts(current)))
         return null
-      return messageWithBody(full)
-    })
+      return messageWithBody(full, guard)
+    }, guard)
   }
 
   return {
@@ -180,7 +202,8 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
       since: Date,
       until: Date,
       senders: string[],
-      accepts: (metadata: Pick<BankEmailMessage, "from" | "subject" | "receivedAt">) => boolean
+      accepts: (metadata: Pick<BankEmailMessage, "from" | "subject" | "receivedAt">) => boolean,
+      guard?: MailReadGuard
     ) {
       const allowed = allowedSenders(senders)
       if (!allowed.size) return []
@@ -193,6 +216,7 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
         allowed.has(meta.from) && Number.isFinite(+meta.receivedAt) &&
         meta.receivedAt >= since && meta.receivedAt < until && accepts(meta)
       for (;;) {
+        await guard?.()
         const data = await gmailJson<Page>(await request(`messages?${params}`))
         const ids: string[] = []
         for (const ref of data.messages ?? []) {
@@ -204,14 +228,14 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
           const raw = await get(id, "metadata")
           const meta = raw && gmailMetadata(raw)
           return meta && matches(meta) ? meta : null
-        })
+        }, guard)
         messages.push(...await inBatches(candidates, async (meta) => {
           const raw = await get(meta.id, "full")
           const current = raw && gmailMetadata(raw)
           if (!raw || !current || current.from !== meta.from || +current.receivedAt !== +meta.receivedAt ||
             current.subject !== meta.subject || !matches(current)) return null
-          return messageWithBody(raw)
-        }))
+          return messageWithBody(raw, guard)
+        }, guard))
         if (!data.nextPageToken) return messages
         if (pages.has(data.nextPageToken)) throw new Error("Gmail repitió una página de mensajes")
         pages.add(data.nextPageToken)
@@ -224,12 +248,13 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
       until?: Date,
       senders: string[] = [],
       onProgress?: (progress: ReadProgress) => void,
-      accepts?: MailFilter
+      accepts?: MailFilter,
+      guard?: MailReadGuard
     ) {
       const allowed = allowedSenders(senders)
       if (!allowed.size) return []
-      const { ids } = await list("messages", search(allowed, since, until))
-      return messagesFor(await metadata(ids, allowed, since, until, accepts), onProgress, accepts)
+      const ids = await messageIds(allowed, since, until, guard)
+      return messagesFor(await metadata(ids, allowed, since, until, accepts, guard), onProgress, accepts, guard)
     },
 
     async lastMessageDate(senders: string[], since: Date, until: Date) {

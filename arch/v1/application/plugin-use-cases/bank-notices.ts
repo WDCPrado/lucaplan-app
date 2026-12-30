@@ -36,6 +36,7 @@ const DAY = 86_400_000
 const LATE_DAYS = 3
 
 export type BankNoticesDeps = {
+  assertAuthorized(): Promise<void>
   links: Pick<EmailBankLinkRepository, "listByUser">
   mail: Pick<BankMailProvider, "listMessagesSince" | "listTransferMessages">
   store: Pick<EmailSetupStore, "listInstruments" | "transferAccounts">
@@ -177,6 +178,7 @@ export async function listBankNotices(
   now = new Date()
 ) {
   assertRange(input, todayKey(now))
+  await deps.assertAuthorized()
   await assertReading(deps, userId)
   const registry = deps.registry ?? BANK_EMAIL_REGISTRY
 
@@ -189,6 +191,7 @@ export async function listBankNotices(
     await assertReading(deps, userId)
     if (permissionKey(await connections()) !== expected)
       throw new PluginRejection("Cambió el permiso de lectura. Revisa tus conexiones y vuelve a consultar.")
+    await deps.assertAuthorized()
   }
   const connected = await Promise.all(links.map(async (link) => {
     const { accounts } = await deps.store.listInstruments(link.bankId!)
@@ -213,7 +216,7 @@ export async function listBankNotices(
     await checkPermission()
     try {
       if (mailbox.status === "reauth_required") throw new EmailReauthRequiredError()
-      messages = await deps.mail.listMessagesSince(mailbox.id, since, until, senders)
+      messages = await deps.mail.listMessagesSince(mailbox.id, since, until, senders, undefined, undefined, checkPermission)
     } catch {
       for (const bank of banks) unavailable.add(bank.name)
       continue
@@ -228,7 +231,7 @@ export async function listBankNotices(
           const accepts = (message: Pick<BankEmailMessage, "from" | "subject" | "receivedAt">) =>
             message.receivedAt >= authorizedSince && message.receivedAt <= until &&
             externalSenders.includes(message.from.trim().toLowerCase()) && Boolean(transferIssuer(message))
-          messages = [...messages, ...(await deps.mail.listTransferMessages(mailbox.id, authorizedSince, until, externalSenders, accepts)).filter(accepts)]
+          messages = [...messages, ...(await deps.mail.listTransferMessages(mailbox.id, authorizedSince, until, externalSenders, accepts, checkPermission)).filter(accepts)]
         }
       } catch {
         for (const bank of banks) unavailable.add(bank.name)

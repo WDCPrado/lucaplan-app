@@ -103,6 +103,10 @@ export function financialFields(text: string): string {
   return text.split(/\b(?:mensaje|comentario|observaci[oó]n(?:es)?|dedicatoria)\b/i, 1)[0]
 }
 
+export function hasDiscountAmount(text: string) {
+  return /\bdescuentos?\b[^\d$\n]{0,32}\s*(?:(?:US|CLP)?\$|USD|CLP)\s*\d|(?:\$|USD|CLP)\s*\d[\d.,]*\s+(?:de\s+)?descuentos?\b/i.test(text)
+}
+
 export function normalizeSubject(subject: string): string {
   return subject.replace(/\s+/g, " ").trim().toLowerCase()
 }

@@ -22,6 +22,7 @@ import {
 import {
   htmlToText,
   financialFields,
+  hasDiscountAmount,
   groupMailCopies,
   messageIdentity,
   normalizeSubject,
@@ -51,9 +52,11 @@ export type Charge = Receipt & { parsed: ParsedEmail }
 export async function readingStatus(
   store: MailboxReadingStore,
   mailbox: EmailMailbox,
+  links: EmailBankLink[],
   lunaAvailable: boolean
 ): Promise<ReadingStatus> {
   return {
+    permissionVersion: readingPermissionVersion(mailbox, links),
     mode: mailbox.readingMode ?? "rules",
     lunaAvailable,
     externalTransfers: !!mailbox.transfersSince,
@@ -64,14 +67,17 @@ export async function readingStatus(
 
 export function eligibleSubject(bank: string, raw: string) {
   const subject = normalizeSubject(raw).normalize("NFD").replace(/\p{M}/gu, "")
+  const bicePayment =
+    bank === "bice" && subject.startsWith("enviamos tu pago a ")
   if (
-    /(?:clave|token|[cóo]digo de seguridad|oferta|descuento|publicidad|promocion|simulacion)/.test(
+    /\b(?:claves?|tokens?|codigos? de seguridad|descuentos?|publicidad(?:es)?|promocion(?:es)?|simulacion(?:es)?|fraudes?)\b/.test(
       subject
-    )
+    ) ||
+    (!bicePayment && /\bofertas?\b/.test(subject))
   )
     return false
   if (bank === "bancochile")
-    return /^(?:(?:aviso de |notificacion de )?(?:cargo en cuenta|compra con tarjeta|transferencia a terceros|transferencias de fondos a |(?:comprobante (?:de )?)?pago (?:de )?(?:tarjeta|linea|credito consumo))|.*\bpago\b.*(?:tarjeta|linea) de credito)/.test(
+    return /^(?:(?:aviso de |notificacion de )?(?:cargo en cuenta|compra con tarjeta|transferencia a terceros|transferencias de fondos a |(?:comprobante (?:de )?)?pago (?:de )?(?:tarjeta|linea|credito consumo))|.*\bpago\b.*(?:tarjeta|linea) de credito|(?:tarjeta|linea) de credito\b.*\bpago\b)/.test(
       subject
     )
   if (bank === "machbank")
@@ -79,8 +85,11 @@ export function eligibleSubject(bank: string, raw: string) {
       subject
     )
   if (bank === "bice")
-    return /^(?:hicimos la transferencia|enviamos tu pago a |confirmacion del pago de tarjeta de credito)/.test(
-      subject
+    return (
+      bicePayment ||
+      /^(?:hicimos la transferencia|confirmacion del pago de tarjeta de credito)/.test(
+        subject
+      )
     )
   return false
 }
@@ -111,7 +120,10 @@ export function liveMailFilter(
   }
 }
 
-function activeLinks(mailbox: EmailMailbox, links: EmailBankLink[]) {
+export function readingPermissionVersion(
+  mailbox: EmailMailbox,
+  links: EmailBankLink[]
+) {
   const ids = links
     .filter(
       (link) =>
@@ -120,8 +132,29 @@ function activeLinks(mailbox: EmailMailbox, links: EmailBankLink[]) {
         link.status === "active" &&
         link.bankId
     )
-    .map((link) => JSON.stringify([link.id, link.bankId, link.bankProvider]))
-  return JSON.stringify(ids.sort())
+    .map((link) =>
+      JSON.stringify([
+        link.id,
+        link.bankId,
+        link.bankProvider,
+        link.createdAt,
+        link.sourceChangedAt,
+      ])
+    )
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        mailbox.userId,
+        mailbox.id,
+        mailbox.emailProvider,
+        mailbox.emailAddress,
+        mailbox.readingMode ?? "rules",
+        mailbox.lunaSince,
+        mailbox.transfersSince,
+        ids.sort(),
+      ])
+    )
+    .digest("hex")
 }
 
 export async function verifyPermission(
@@ -134,12 +167,9 @@ export async function verifyPermission(
   const active = currentLinks ?? (await deps.links.listByMailbox(expected.id))
   if (
     !current ||
-    current.userId !== expected.userId ||
-    activeLinks(expected, active) !== activeLinks(expected, links) ||
     current.status === "reauth_required" ||
-    current.readingMode !== expected.readingMode ||
-    current.lunaSince?.getTime() !== expected.lunaSince?.getTime() ||
-    current.transfersSince?.getTime() !== expected.transfersSince?.getTime() ||
+    readingPermissionVersion(current, active) !==
+      readingPermissionVersion(expected, links) ||
     (await deps.isPaused?.(expected.userId))
   )
     throw new EmailSetupStateError(
@@ -182,6 +212,8 @@ async function classify(
   const body = financialFields(htmlToText(message.htmlBody))
   const state = noticeState(body)
   if (state === "rejected") return { kind: "skip" }
+  if (!issuer && hasDiscountAmount(body))
+    return { kind: "review", reason: "conflict" }
   if (!issuer && state === "order")
     return { kind: "review", reason: "incomplete" }
   const read = await readWithModes(
@@ -277,15 +309,40 @@ export async function prepareReadings(
       ? { ...deps, luna: undefined }
       : deps
   discarded += candidates.length - unique.length
+  const version = readingPermissionVersion(mailbox, local)
+  async function read(c: (typeof todo)[number]) {
+    const run = () =>
+      classify(readers, c.message, c.bank, c.issuer, c.mode, c.eligible)
+    const pendingReads = readers.lunaReads
+    if (!pendingReads || !readers.luna || c.mode === "rules") return run()
+    const { from, subject, receivedAt, htmlBody } = c.message
+    const key = createHash("sha256")
+      .update(
+        JSON.stringify([
+          version,
+          c.record.messageKey,
+          from,
+          subject,
+          receivedAt,
+          htmlBody,
+        ])
+      )
+      .digest("hex")
+    const existing = pendingReads.get(key)
+    if (existing) return existing
+    const reading = run()
+    pendingReads.set(key, reading)
+    try {
+      return await reading
+    } finally {
+      pendingReads.delete(key)
+    }
+  }
   for (let i = 0; i < todo.length; i += 4) {
     const group = todo.slice(i, i + 4)
     if (group.some((c) => c.mode !== "rules"))
       await verifyPermission(deps, mailbox, local)
-    const results = await Promise.all(
-      group.map((c) =>
-        classify(readers, c.message, c.bank, c.issuer, c.mode, c.eligible)
-      )
-    )
+    const results = await Promise.all(group.map(read))
     for (const [index, read] of results.entries()) {
       const { record, bank } = group[index]
       if (read.kind === "review" || read.kind === "transfer") {

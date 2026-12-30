@@ -105,6 +105,13 @@ export function lunaProposal(value: unknown): LunaProposal | null {
   return row as LunaProposal
 }
 
+export function transactionAmount(entry: LunaEvidence) {
+  return (
+    entry.kind === "amount" &&
+    !entry.words.some((word) => ["saldo", "cupo", "disponible"].includes(word))
+  )
+}
+
 export function lunaEvidenceProblem(
   input: LunaInput,
   proposal: LunaProposal
@@ -117,18 +124,23 @@ export function lunaEvidenceProblem(
   const instrument = get(proposal.instrument)
   if (amount?.kind !== "amount" || date?.kind !== "date" || !instrument)
     return "incomplete"
+  if (input.ambiguous)
+    return proposal.kind === "credit" || proposal.kind === "order"
+      ? "incomplete"
+      : "conflict"
+  if (!transactionAmount(amount)) return "incomplete"
   if (
-    amount.words.includes("saldo") ||
-    amount.words.includes("cupo") ||
-    amount.words.includes("disponible")
+    input.evidence.some(
+      (row) => transactionAmount(row) && row.currency !== amount.currency
+    ) &&
+    !(proposal.source === "pago_tarjeta" && amount.currency === "USD")
   )
-    return "incomplete"
+    return "conflict"
   const words = input.words.join(" ")
   const credit = proposal.kind === "credit"
   const order = proposal.kind === "order"
   if (input.noticeState === "conflict") return "conflict"
   if (credit || order) {
-    if (input.ambiguous) return "incomplete"
     if (input.noticeState && input.noticeState !== proposal.kind)
       return "conflict"
     if (
@@ -185,10 +197,7 @@ export function lunaEvidenceProblem(
       )
     )
       return "incomplete"
-    if (
-      paid.words.some((word) => ["saldo", "cupo", "disponible"].includes(word))
-    )
-      return "incomplete"
+    if (!transactionAmount(paid)) return "incomplete"
     if (
       proposal.paymentTarget !==
       (amount.currency === "USD" ? "credit_international" : "credit_national")

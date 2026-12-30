@@ -111,3 +111,34 @@ test("Gmail no consulta el buzón al buscar transferencias sin remitentes autori
   assert.deepEqual(restriccionesAvisos([], result), [])
   assert.deepEqual(result, [])
 })
+
+for (const method of ["transferencias", "avisos"] as const) {
+  for (const revokeAt of ["listado", "metadatos", "cuerpo", "página"] as const) {
+    test(`Gmail ${method}: revocar tras ${revokeAt} detiene la siguiente tanda`, async () => {
+      let revoked = false
+      const calls: string[] = []
+      const api = createGmailApi(async path => {
+        calls.push(path)
+        const url = new URL(path, "https://gmail.test")
+        if (url.pathname === "/messages") {
+          if (revokeAt === "listado" || revokeAt === "página") revoked = true
+          return Response.json({ messages: revokeAt === "página" ? [] : [{ id: "1" }], ...(revokeAt === "página" && { nextPageToken: "segunda" }) })
+        }
+        const full = url.searchParams.get("format") === "full"
+        if ((full && revokeAt === "cuerpo") || (!full && revokeAt === "metadatos")) revoked = true
+        return Response.json({ id: "1", internalDate: String(+since), payload: {
+          headers: [{ name: "From", value: banco }, { name: "Subject", value: "Transferencia enviada" }],
+          mimeType: "text/plain", ...(full && { body: { attachmentId: "cuerpo" } }),
+        } })
+      })
+      const guard = async () => { if (revoked) throw new Error("Permiso revocado") }
+      const read = method === "transferencias"
+        ? api.listTransferMessages(since, until, [banco], accepts, guard)
+        : api.listMessagesSince(since, until, [banco], undefined, accepts, guard)
+      await assert.rejects(read, /Permiso revocado/)
+      assert.equal(calls.some(path => path.includes("attachments")), false)
+      if (revokeAt === "metadatos") assert.equal(calls.some(path => path.includes("format=full")), false)
+      if (revokeAt === "listado" || revokeAt === "página") assert.equal(calls.length, 1)
+    })
+  }
+}

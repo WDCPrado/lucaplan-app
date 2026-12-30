@@ -1,11 +1,11 @@
 import { liveMailFilter, pendingRecords, prepareReadings, readingStatus, verifyPermission, type MailScope } from "./mailbox-intake.ts"
 import { noticeSenders } from "./transfer-notice.ts"
 import type { LunaProvider } from "./luna-email-reader.ts"
-import { sameEvent, type StoredReading, type ReadingStatus, type MailboxReadingStore } from "../../domain/finance/mailbox-reading.ts"
+import { sameEvent, type ReaderResult, type StoredReading, type ReadingStatus, type MailboxReadingStore } from "../../domain/finance/mailbox-reading.ts"
 import { accountIdentities, digitsKind, type DigitsKind, findConflicts, last4Of, sourceForEvent, sourceInstruments } from "./email-source.ts"
 import { compareInstrument, possibleCopy, type PriorNotice } from "../../domain/finance/email-source.ts"
 import { Money, type CurrencyCode } from "../../domain/finance/money.ts"
-import { LockBusyError } from "../../../shared/mutex.ts"
+import { LockBusyError, withLockWaiting } from "../../../shared/mutex.ts"
 import type { PushMessage } from "../../domain/notifications/push.domain.ts"
 import { todayKey } from "../../../shared/today.ts"
 import { SCAN_LOOKBACK_MONTHS } from "../../../../lib/onboarding-schemas.ts"
@@ -128,6 +128,8 @@ export type EmailStoredBucket = {
 }
 
 export type ResolvedEmailMovement = {
+  balanceEffect?: "apply" | "history"
+  bucketKind?: BucketKind
   destination?: EmailEvent["destination"]
   bankReceivedAt?: Date
   accountId: string
@@ -173,6 +175,7 @@ export interface EmailSetupStore {
 
 export type EmailConnectionDeps = {
   luna?: LunaProvider
+  lunaReads?: Map<string, Promise<ReaderResult>>
   lunaAvailable?: () => Promise<boolean>
   sources?: EmailSourceStore
   withBankLock?: <T>(userId: string, work: (store?: EmailSetupStore) => Promise<T>) => Promise<T>
@@ -1074,8 +1077,9 @@ export async function importMailboxMessages(
       pending = await store.readings.save(mailbox.userId, mailbox.id, records)
   }
   if (batches.size || readings.pending.length) {
-    if (deps.withBankLock) await deps.withBankLock(mailbox.userId, run)
-    else await run()
+    const save = () => deps.withBankLock ? deps.withBankLock(mailbox.userId, run) : run()
+    if (history) await withLockWaiting(`email:${mailbox.userId}`, save)
+    else await save()
   }
   if (!history) {
     for (const [link, since] of suggestions)
@@ -1251,6 +1255,13 @@ export async function syncUserMailboxes(
   return total
 }
 
+function emailBalanceEffect(event: EmailEvent, bucket: EmailStoredBucket | undefined, link: EmailBankLink): "apply" | "history" {
+  const cutoff = bucket?.reconciledAt ?? link.lastBalanceReconciledAt
+  return event.receivedAt.getTime() <= (cutoff?.getTime() ?? 0) ||
+    (bucket?.reconciledAt && event.date.toISOString().slice(0, 10) < todayKey(bucket.reconciledAt))
+    ? "history" : "apply"
+}
+
 async function importIntoLink(
   deps: EmailConnectionDeps,
   link: EmailBankLink,
@@ -1302,6 +1313,8 @@ async function importIntoLink(
     resolved.push({
       accountId: target.accountId,
       bucketId: target.bucketId,
+      bucketKind: buckets.find(b => b.id === target.bucketId)?.kind,
+      balanceEffect: emailBalanceEffect(event, buckets.find(b => b.id === target.bucketId), link),
       externalId: debtExternalId,
       ...(event.destination && { destination: event.destination }),
       bankReceivedAt: event.receivedAt,
@@ -1318,6 +1331,8 @@ async function importIntoLink(
       resolved.push({
         accountId: cashTarget.accountId,
         bucketId: cashTarget.bucketId,
+        bucketKind: buckets.find(b => b.id === cashTarget.bucketId)?.kind,
+        balanceEffect: emailBalanceEffect(event, buckets.find(b => b.id === cashTarget.bucketId), link),
         externalId: cashExternalId,
         bankReceivedAt: event.receivedAt,
         date: event.date,
@@ -1331,6 +1346,7 @@ async function importIntoLink(
     }
   }
 
+  resolved.sort((a, b) => a.date.toISOString().slice(0, 10).localeCompare(b.date.toISOString().slice(0, 10)) || (a.bankReceivedAt?.getTime() ?? 0) - (b.bankReceivedAt?.getTime() ?? 0))
   const { createdExternalIds, ambiguousExternalIds, ownExternalIds = [] } = await deps.store.upsertMovements(
     link.userId,
     resolved,
@@ -1341,7 +1357,6 @@ async function importIntoLink(
     record(event, ambiguous.has(event) ? "conflict" : "processed")
   skipped += ambiguousExternalIds.length
 
-  const reconciledAt = link.lastBalanceReconciledAt?.getTime() ?? 0
   const current = ownExternalIds.length
     ? (await deps.store.listInstruments(link.bankId!)).buckets
     : buckets
@@ -1352,9 +1367,7 @@ async function importIntoLink(
     const event = byExternalId.get(mov.externalId)
     if (!event) continue
     if (
-      !createdSet.has(mov.externalId) ||
-      event.receivedAt.getTime() <= (buckets.find(b => b.id === mov.bucketId)?.reconciledAt?.getTime() ?? reconciledAt) ||
-      (buckets.find(b => b.id === mov.bucketId)?.reconciledAt && mov.date.toISOString().slice(0,10) < todayKey(buckets.find(b => b.id === mov.bucketId)!.reconciledAt!))
+      !createdSet.has(mov.externalId) || mov.balanceEffect === "history"
     )
       continue
     if (event.cashLeg && mov.externalId === `${event.externalId}:cash`) {
@@ -1676,7 +1689,7 @@ export async function getEmailConnectionView(
   const now = Date.now()
   const readings = deps.store.readings
   const available = readings && mailboxes.length ? await deps.lunaAvailable?.() ?? false : false
-  const preferences = readings ? await Promise.all(mailboxes.map(m => readingStatus(readings, m, available))) : []
+  const preferences = readings ? await Promise.all(mailboxes.map(m => readingStatus(readings, m, links, available))) : []
   return {
     mailboxes: mailboxes.map((m, index) => ({
       ...(preferences[index] && { reading: preferences[index] }),

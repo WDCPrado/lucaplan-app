@@ -359,6 +359,59 @@ test("El pago de tarjeta conserva deuda pagada, tarjeta y salida de caja", async
   })
 })
 
+test("Una compra con un descuento aparte se revisa aunque Luna señale el descuento como gasto", async () => {
+  const result = await readLunaEmail(
+    provider((input) =>
+      choose(input, {
+        source: "compra_tarjeta",
+        amount:
+          input.evidence.filter((row) => row.kind === "amount").at(-1)?.id ??
+          null,
+        instrument:
+          input.evidence.find((row) => row.kind === "card")?.id ?? null,
+      })
+    ),
+    message(
+      "Compra con tarjeta\nTarjeta ****4321\nMonto de la compra $10.000\nDescuento $5.000\nFecha: 28/12/2026",
+      "Compra con tarjeta"
+    ),
+    "bancochile"
+  )
+  assert.deepEqual(
+    restriccionesLectura({ kind: "review", reason: "conflict" }, result),
+    []
+  )
+})
+
+test("Un pago en dólares con dos cargos posibles en pesos queda para revisión", async () => {
+  const result = await readLunaEmail(
+    provider((input) =>
+      choose(input, {
+        kind: "internal_payment",
+        source: "pago_tarjeta",
+        amount:
+          input.evidence.find((row) => row.currency === "USD")?.id ?? null,
+        cashAmount:
+          input.evidence.find((row) => row.currency === "CLP")?.id ?? null,
+        instrument:
+          input.evidence.find((row) => row.kind === "card")?.id ?? null,
+        cashAccount:
+          input.evidence.find((row) => row.kind === "account")?.id ?? null,
+        paymentTarget: "credit_international",
+      })
+    ),
+    message(
+      "Pago de tarjeta internacional\nTarjeta ****4321\nOrigen\nCuenta corriente 12345678\nMonto pagado USD 17,43\nMonto pagado pesos $16.759\nMonto pagado pesos $15.000\nFecha: 28/12/2026",
+      "Pago de tarjeta"
+    ),
+    "bancochile"
+  )
+  assert.deepEqual(
+    restriccionesLectura({ kind: "review", reason: "conflict" }, result),
+    []
+  )
+})
+
 test("Un saldo disponible jamás reemplaza el monto pagado", async () => {
   const body =
     "Cargo en cuenta\nCuenta corriente 12345678\nSaldo disponible $13.457\nFecha 28/12/2026"

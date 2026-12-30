@@ -1,5 +1,4 @@
 import { verifyJwsAccessToken } from "better-auth/oauth2"
-import { auth } from "./auth.ts"
 import { getPluginConfig } from "./plugin-config.ts"
 import { prisma } from "../database/prisma/client.ts"
 import {
@@ -9,17 +8,38 @@ import {
 import type { PluginConnectionStore } from "../../domain/plugin/plugin-auth.domain.ts"
 import type { PluginActor } from "../../domain/plugin/plugin.domain.ts"
 
+type VerifiedClaims = Awaited<ReturnType<typeof verifyJwsAccessToken>>
+const actorClaims = new WeakMap<PluginActor, VerifiedClaims>()
+
+export async function assertPluginActorAuthorized(
+  actor: PluginActor
+): Promise<void> {
+  const claims = actorClaims.get(actor)
+  if (!claims) throw new PluginAuthenticationError()
+  await authorizeCurrentClaims(claims)
+}
+
 export async function getPluginActor(headers: Headers): Promise<PluginActor> {
   const value = headers.get("authorization")
   const match = value?.match(/^Bearer ([A-Za-z0-9_.-]+)$/i)
   if (!match) throw new PluginAuthenticationError()
   try {
     const config = getPluginConfig()
+    const { auth } = await import("./auth.ts")
     const claims = await verifyJwsAccessToken(match[1], {
       jwksFetch: () => auth.api.getJwks(),
       jwksCacheKey: auth,
       verifyOptions: { issuer: config.issuer, audience: config.resource },
     })
+    return await authorizeCurrentClaims(claims)
+  } catch {
+    throw new PluginAuthenticationError()
+  }
+}
+
+async function authorizeCurrentClaims(claims: VerifiedClaims): Promise<PluginActor> {
+  try {
+    const config = getPluginConfig()
     if (typeof claims.sub !== "string" || typeof claims.azp !== "string")
       throw new PluginAuthenticationError()
     const [user, client, consent, revocation] = await Promise.all([
@@ -41,11 +61,13 @@ export async function getPluginActor(headers: Headers): Promise<PluginActor> {
         },
       }),
     ])
-    return authorizePluginClaims(
+    const actor = authorizePluginClaims(
       claims,
       { user, client, consent, revokedAt: revocation?.revokedAt ?? null },
       { ...config, now: new Date() }
     )
+    actorClaims.set(actor, claims)
+    return actor
   } catch {
     throw new PluginAuthenticationError()
   }

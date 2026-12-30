@@ -208,11 +208,12 @@ async function readAcceptedMessage(mailboxId: string, metadata: GraphMessage, ac
   return accepts(message) ? message : null
 }
 
-async function excludedFolders(mailboxId: string) {
+async function excludedFolders(mailboxId: string, guard?: () => Promise<void>) {
   type Folder = { id: string; childFolderCount?: number }
   const excluded = new Set<string>()
   const pending: Folder[] = []
   for (const name of ["deleteditems", "junkemail", "drafts"]) {
+    await guard?.()
     const res = await graphFetch(mailboxId, `${GRAPH}/me/mailFolders/${name}?$select=id,childFolderCount`)
     if (res.status === 404) continue
     if (!res.ok) throw new Error(`Microsoft Graph respondió ${res.status}`)
@@ -228,6 +229,7 @@ async function excludedFolders(mailboxId: string) {
     while (url) {
       if (pages.has(url)) throw new Error("Graph repitió una página de carpetas")
       pages.add(url)
+      await guard?.()
       const data: { value: Folder[]; "@odata.nextLink"?: string } = await graphJson(mailboxId, url)
       pending.push(...data.value)
       url = data["@odata.nextLink"]
@@ -238,10 +240,10 @@ async function excludedFolders(mailboxId: string) {
 
 
 export const msgraphMailProvider: BankMailProvider = {
-  async listTransferMessages(mailboxId, since, until, senders, accepts) {
+  async listTransferMessages(mailboxId, since, until, senders, accepts, guard) {
     const allowed = new Set(senders.map((sender) => sender.trim().toLowerCase()).filter(Boolean))
     if (!allowed.size) return []
-    const excluded = await excludedFolders(mailboxId)
+    const excluded = await excludedFolders(mailboxId, guard)
     const first = new URL(`${GRAPH}/me/messages`)
     first.searchParams.set("$filter", `${fromAnyOf([...allowed])} and receivedDateTime ge ${since.toISOString()} and receivedDateTime lt ${until.toISOString()} and isDraft eq false`)
     first.searchParams.set("$select", METADATA_SELECT)
@@ -260,6 +262,7 @@ export const msgraphMailProvider: BankMailProvider = {
     while (url) {
       if (pages.has(url)) throw new Error("Graph repitió una página de mensajes")
       pages.add(url)
+      await guard?.()
       const data: GraphPage = await graphJson(mailboxId, url)
       const candidates = data.value.filter((message) => {
         if (seen.has(message.id)) return false
@@ -267,6 +270,7 @@ export const msgraphMailProvider: BankMailProvider = {
         return matches(message)
       })
       for (let i = 0; i < candidates.length; i += PARALLEL_READS) {
+        await guard?.()
         const batch = await Promise.all(candidates.slice(i, i + PARALLEL_READS).map(async (meta) => {
           const raw = await readMessage(mailboxId, meta.id, `${MESSAGE_SELECT},parentFolderId,isDraft`)
           if (!raw || !matches(raw) || raw.from?.emailAddress?.address !== meta.from?.emailAddress?.address ||
@@ -279,7 +283,7 @@ export const msgraphMailProvider: BankMailProvider = {
     }
     return messages
   },
-  async listMessagesSince(mailboxId, since, until, senders, _onProgress, accepts) {
+  async listMessagesSince(mailboxId, since, until, senders, _onProgress, accepts, guard) {
     const first = new URL(`${GRAPH}/me/mailFolders/inbox/messages`)
     first.searchParams.set(
       "$filter",
@@ -292,6 +296,7 @@ export const msgraphMailProvider: BankMailProvider = {
     const messages: BankEmailMessage[] = []
     let url: string | undefined = first.toString()
     for (let page = 0; url && page < MAX_PAGES; page++) {
+      await guard?.()
       const data: GraphPage = await graphJson<GraphPage>(mailboxId, url)
       if (!accepts) messages.push(...data.value.map(toBankEmailMessage))
       else {
@@ -300,6 +305,7 @@ export const msgraphMailProvider: BankMailProvider = {
           (!allowed || allowed.has(metadata.from.trim().toLowerCase())) && metadata.receivedAt >= since &&
           (!until || metadata.receivedAt <= until) && accepts(metadata)
         for (let i = 0; i < data.value.length; i += PARALLEL_READS) {
+          await guard?.()
           const batch = await Promise.all(data.value.slice(i, i + PARALLEL_READS).map((metadata) =>
             readAcceptedMessage(mailboxId, metadata, filter)
           ))

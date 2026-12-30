@@ -60,7 +60,7 @@ export function ReadingHistorySection({
   onBusy: (value: boolean) => void
   scope?: "transfers" | "all"
 }) {
-  const cacheKey = `mailbox-history:${mailboxId}:${scope}:${reading.mode}:${reading.externalTransfers}:${reading.lunaAvailable}`
+  const cacheKey = `mailbox-history:${mailboxId}:${scope}:${reading.permissionVersion}:${reading.lunaAvailable}`
   const [resumed] = useState(() => savedHistory(cacheKey))
   const [expanded, setExpanded] = useState(scope === "all" || !!resumed)
   const [until, setUntil] = useState(
@@ -139,13 +139,19 @@ export function ReadingHistorySection({
     setProgress(current)
     persist(current)
     try {
-      while (current.next < months && !stop.current) {
+      let working = false
+      while (
+        current.next < months &&
+        (!stop.current || working) &&
+        mounted.current
+      ) {
         const response = await fetch("/api/email-connection/reading/history", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(
             readingHistory.parse({
               mailboxId,
+              permissionVersion: reading.permissionVersion,
               mode: reading.mode,
               useLuna: luna,
               externalTransfers: reading.externalTransfers,
@@ -166,12 +172,19 @@ export function ReadingHistorySection({
                 : "No se pudo leer este mes. Puedes reintentar desde aquí."
             )
           )
-        const result: {
-          examined: number
-          pending: number
-          created: number
-          skipped: number
-        } = await response.json()
+        const result:
+          | { working: true }
+          | {
+              examined: number
+              pending: number
+              created: number
+              skipped: number
+            } = await response.json()
+        if ("working" in result) {
+          working = true
+          continue
+        }
+        working = false
         current = {
           next: current.next + 1,
           examined: current.examined + result.examined,

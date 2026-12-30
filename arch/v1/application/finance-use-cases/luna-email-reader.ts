@@ -8,6 +8,7 @@ import { noticeDate } from "../../domain/finance/notice-date.ts"
 import {
   lunaEvidenceProblem,
   lunaProposal,
+  transactionAmount,
   type LunaEvidence,
   type LunaInput,
   type LunaProvider,
@@ -17,6 +18,7 @@ import {
   emailEvent,
   htmlToText,
   financialFields,
+  hasDiscountAmount,
   parseAccountRef,
   parseClp,
   parseUsd,
@@ -81,10 +83,7 @@ function evidenceAmount(raw: string): Money | null {
   return /^\$\s*(?:\d+|\d{1,3}(?:\.\d{3})+)$/.test(clp) ? parseClp(clp) : null
 }
 
-function prepare(
-  message: BankEmailMessage,
-  bank: string
-) {
+function prepare(message: BankEmailMessage, bank: string) {
   if (
     message.htmlBody.length > 160_000 ||
     message.subject.length > 1000 ||
@@ -131,7 +130,7 @@ function prepare(
       /(?:US\$|USD\$?|CLP\$?|\$)\s*\d[\d.,]*/gi
     )) {
       if (/\b(?:EUR|GBP|UF|UTM|ARS|BRL|PEN)\b|[€£]/i.test(line)) continue
-      const amount = evidenceAmount(match[0])
+      const amount = evidenceAmount(match[0].replace(/[.,]$/, ""))
       if (amount && amount.minor <= BigInt(999_999_999_999))
         add({
           kind: "amount",
@@ -217,27 +216,22 @@ function prepare(
     previous = line
     if (evidence.length > 100) return null
   }
+  const amounts = evidence.filter(transactionAmount)
+  const currencies = new Set(amounts.map((entry) => entry.currency))
   const input: LunaInput = {
     bank,
     noticeState: state === "rejected" ? "conflict" : state,
     ambiguous:
       invalidDate ||
+      hasDiscountAmount(financialText) ||
       new Set(
         evidence
           .filter((entry) => entry.kind === "date")
           .map((entry) => entry.date?.getTime())
       ).size > 1 ||
       new Set(
-        evidence
-          .filter(
-            (entry) =>
-              entry.kind === "amount" &&
-              !entry.words.some((word) =>
-                ["saldo", "cupo", "disponible"].includes(word)
-              )
-          )
-          .map((entry) => `${entry.amount?.currency}:${entry.amount?.minor}`)
-      ).size > 1,
+        amounts.map((entry) => `${entry.currency}:${entry.amount?.minor}`)
+      ).size > currencies.size,
     recipientBank: destination?.bank ?? null,
     words: words(`${message.subject}\n${financialText}`),
     evidence: evidence.map(({ id, kind, scope, words, currency }) => ({

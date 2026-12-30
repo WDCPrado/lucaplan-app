@@ -75,11 +75,11 @@ export function gmailPushConfigured() {
 }
 
 export const gmailMailProvider: BankMailProvider = {
-  listTransferMessages(mailboxId, since, until, senders, accepts) {
-    return api(mailboxId).listTransferMessages(since, until, senders, accepts)
+  listTransferMessages(mailboxId, since, until, senders, accepts, guard) {
+    return api(mailboxId).listTransferMessages(since, until, senders, accepts, guard)
   },
-  listMessagesSince(mailboxId, since, until, senders, onProgress, accepts) {
-    return api(mailboxId).listMessagesSince(since, until, senders, onProgress, accepts)
+  listMessagesSince(mailboxId, since, until, senders, onProgress, accepts, guard) {
+    return api(mailboxId).listMessagesSince(since, until, senders, onProgress, accepts, guard)
   },
   lastMessageDate(mailboxId, senders, since, until) {
     return api(mailboxId).lastMessageDate(senders, since, until)

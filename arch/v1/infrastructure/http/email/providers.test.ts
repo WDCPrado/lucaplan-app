@@ -300,3 +300,19 @@ for (const filtered of [false, true]) {
     ])
   })
 }
+
+test("El router conserva la guarda async en lecturas y recuperación", async () => {
+  const guard = async () => {}
+  const calls: unknown[][] = []
+  const registry = [{ key: "gmail", mail: {
+    listTransferMessages: async (...args: unknown[]) => { calls.push(args); return [] },
+    listMessagesSince: async (...args: unknown[]) => { calls.push(args); return [] },
+  } }] as unknown as import("./providers.ts").EmailProviderRegistry
+  const mail = makeMailRouter(async () => "gmail", registry)
+  const since = new Date("2026-07-01")
+  const until = new Date("2026-08-01")
+  await mail.listTransferMessages!("mailbox", since, until, ["banco@example.test"], () => true, guard)
+  await mail.listMessagesSince("mailbox", since, until, ["banco@example.test"], undefined, undefined, guard)
+  assert.equal(calls.length, 2)
+  assert.equal(calls.every(args => args.at(-1) === guard), true)
+})

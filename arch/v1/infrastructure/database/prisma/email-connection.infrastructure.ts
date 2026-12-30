@@ -73,8 +73,6 @@ function emailKinds(m: {
   }
 }
 
-const CHUNK = 10
-
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function toMailbox(row: any): EmailMailbox {
   return {
@@ -459,7 +457,8 @@ async function nearbyStatementRows(
   db: Prisma.TransactionClient,
   userId: string,
   accountId: string,
-  m: Notice
+  m: Notice,
+  includeClaimed = false
 ) {
   const start = new Date(m.date)
   start.setUTCDate(start.getUTCDate() - STATEMENT_PAIR_DAYS)
@@ -469,7 +468,12 @@ async function nearbyStatementRows(
     where: {
       userId,
       accountId,
-      externalId: null,
+      ...(includeClaimed
+        ? { OR: [
+          { externalId: null },
+          { externalId: { startsWith: "email:" }, currency: m.amount.currency, amount: m.amount.toDecimalString() },
+        ] }
+        : { externalId: null }),
       reconciliation: { not: Prisma.DbNull },
       transactionDate: { gte: start, lte: end },
       direction: m.direction,
@@ -477,6 +481,7 @@ async function nearbyStatementRows(
   })
   return rows.map((c) => ({
     id: c.id,
+    linked: !!c.externalId,
     date: c.transactionDate.toISOString().slice(0, 10),
     direction: m.direction,
     amount: Number(c.amount),
@@ -679,11 +684,13 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
                 null,
                 await nearbyStatementRows(db, input.userId, accountId, m)
               )
-              if (decision.kind === "link")
-                await db.transaction.update({
-                  where: { id: decision.id, userId: input.userId },
+              if (decision.kind === "link") {
+                const linked = await db.transaction.updateMany({
+                  where: { id: decision.id, userId: input.userId, externalId: null },
                   data: { externalId: m.externalId, bankReceivedAt: m.bankReceivedAt },
                 })
+                if (linked.count !== 1) ambiguous++
+              }
               if (decision.kind === "ambiguous") ambiguous++
               if (decision.kind !== "create") continue
             }
@@ -812,100 +819,184 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
       const own = new Set<string>()
       const created = new Set<string>()
       const ambiguous = new Set<string>()
-      const size = directory ? 1 : CHUNK
-      for (let i = 0; i < movements.length; i += size) {
-        await Promise.all(
-          movements.slice(i, i + size).map((m) => {
-            const transfer = transferForEmail(userId, directory, m.accountId, m)
-            const fields = {
-              bankReceivedAt: m.bankReceivedAt,
-              bucketId: m.bucketId,
-              transactionDate: m.date,
-              description: m.description,
-              amount: m.amount.toDecimalString(),
-              currency: m.amount.currency,
-              direction: m.direction,
-              status: "confirmed",
-              pending: false,
-              isInternal: m.isInternal,
-            }
-            return atomic(async (db) => {
-              const previous = await db.transaction.findUnique({
-                where: {
-                  accountId_externalId: {
-                    accountId: m.accountId,
-                    externalId: m.externalId,
-                  },
-                },
-              })
-              if (onlyMissing && previous) return
-              const decision = decideEmailNotice(
-                noticeKey(m),
-                previous && { reconciled: !!previous.reconciliation },
-                previous ? [] : await nearbyStatementRows(db, userId, m.accountId, m)
-              )
-              if (decision.kind === "keep") return
-              if (decision.kind === "link") {
-                await db.transaction.update({
-                  where: { id: decision.id, userId },
-                  data: {
-                    externalId: m.externalId,
-                    bankReceivedAt: m.bankReceivedAt,
-                  },
-                })
-                return
-              }
-              if (decision.kind === "ambiguous") {
-                ambiguous.add(m.externalId)
-                return
-              }
-              const isOwn =
-                decision.kind === "create" && transfer?.kind === "own"
-              await db.transaction.upsert({
-                where: {
-                  accountId_externalId: {
-                    accountId: m.accountId,
-                    externalId: m.externalId,
-                  },
-                },
-                create: {
-                  userId,
-                  accountId: m.accountId,
-                  externalId: m.externalId,
-                  ...fields,
-                  ...emailKinds(m),
-                  ...transfer?.fields,
-                  ...(isOwn && {
-                    isInternal: true,
-                    internalKind: "own_transfer",
-                  }),
-                },
-                update: {
-                  ...fields,
-                  isInternal: m.isInternal || (previous?.isInternal ?? false),
-                  ...(!previous?.destinationHash && transfer?.fields),
-                },
-              })
-              if (decision.kind === "create") created.add(m.externalId)
-              if (isOwn) {
-                own.add(m.externalId)
-                if (transfer.accountId) {
-                  const source = directory?.accounts.find(
-                    (a) => a.id === m.accountId
-                  )
-                  if (!source) throw new Error("Falta el origen del traspaso")
-                  await creditOwnTransfer(
-                    db,
-                    userId,
-                    transfer.accountId,
-                    source.bankKey,
-                    m
-                  )
-                }
-              }
+      const baseId = (id: string) => id.replace(/:(card|cash)$/, "")
+      const idsToCheck = [
+        ...new Set(
+          movements
+            .filter((m) => m.externalId.startsWith("email:"))
+            .flatMap((m) => {
+              const base = baseId(m.externalId)
+              return [base, `${base}:card`, `${base}:cash`]
             })
+        ),
+      ]
+      const existingIdentities = idsToCheck.length
+        ? await client.transaction.findMany({
+            where: { userId, externalId: { in: idsToCheck } },
+            select: { externalId: true, accountId: true },
           })
+        : []
+      const identities = new Map<string, Set<string>>()
+      for (const row of [...existingIdentities, ...movements]) {
+        if (!row.externalId) continue
+        const accounts = identities.get(row.externalId) ?? new Set<string>()
+        accounts.add(row.accountId)
+        identities.set(row.externalId, accounts)
+      }
+      const conflictingBases = new Set<string>()
+      for (const m of movements) {
+        const base = baseId(m.externalId)
+        const accounts = identities.get(m.externalId)!
+        if (
+          accounts.size > 1 ||
+          (m.externalId === base
+            ? identities.has(`${base}:card`) || identities.has(`${base}:cash`)
+            : identities.has(base))
         )
+          conflictingBases.add(base)
+      }
+      const purchases = movements.filter(
+        (m) =>
+          m.balanceEffect !== "history" &&
+          !m.isInternal &&
+          m.direction === "debit" &&
+          (m.bucketKind === "credit_national" || m.bucketKind === "credit_international")
+      )
+      const purchaseSet = new Set(purchases)
+      const payments = purchases.length
+        ? await client.transaction.findMany({
+            where: {
+              userId,
+              direction: "credit",
+              isInternal: true,
+              accountId: { in: [...new Set(purchases.map((m) => m.accountId))] },
+              transactionDate: {
+                gte: new Date(
+                  Math.min(...purchases.map((m) => +new Date(m.date.toISOString().slice(0, 10))))
+                ),
+              },
+            },
+            select: {
+              accountId: true,
+              bucketId: true,
+              currency: true,
+              transactionDate: true,
+              bankReceivedAt: true,
+            },
+          })
+        : []
+      const latestPayment = new Map<string, { day: string; received: number }>()
+      for (const payment of payments) {
+        const key = JSON.stringify([payment.accountId, payment.currency, payment.bucketId])
+        const day = payment.transactionDate.toISOString().slice(0, 10)
+        const received = payment.bankReceivedAt?.getTime() ?? Infinity
+        const latest = latestPayment.get(key)
+        if (!latest || day > latest.day || (day === latest.day && received > latest.received))
+          latestPayment.set(key, { day, received })
+      }
+      for (const m of movements) {
+        if (conflictingBases.has(baseId(m.externalId))) {
+          ambiguous.add(m.externalId)
+          continue
+        }
+        const transfer = transferForEmail(userId, directory, m.accountId, m)
+        const fields = {
+          bankReceivedAt: m.bankReceivedAt,
+          bucketId: m.bucketId,
+          transactionDate: m.date,
+          description: m.description,
+          amount: m.amount.toDecimalString(),
+          currency: m.amount.currency,
+          direction: m.direction,
+          status: "confirmed",
+          pending: false,
+          isInternal: m.isInternal,
+        }
+        await atomic(async (db) => {
+          const previous = await db.transaction.findUnique({
+            where: {
+              accountId_externalId: {
+                accountId: m.accountId,
+                externalId: m.externalId,
+              },
+            },
+          })
+          if (onlyMissing && previous) return
+          const decision = decideEmailNotice(
+            noticeKey(m),
+            previous && { reconciled: !!previous.reconciliation },
+            previous ? [] : await nearbyStatementRows(db, userId, m.accountId, m, true)
+          )
+          if (decision.kind === "keep") return
+          if (decision.kind === "link") {
+            const linked = await db.transaction.updateMany({
+              where: { id: decision.id, userId, accountId: m.accountId, externalId: null },
+              data: {
+                externalId: m.externalId,
+                bankReceivedAt: m.bankReceivedAt,
+              },
+            })
+            if (linked.count !== 1) ambiguous.add(m.externalId)
+            return
+          }
+          if (decision.kind === "ambiguous") {
+            ambiguous.add(m.externalId)
+            return
+          }
+          if (decision.kind === "create" && purchaseSet.has(m)) {
+            const day = m.date.toISOString().slice(0, 10)
+            const later = [m.bucketId, null].some((bucketId) => {
+              const payment = latestPayment.get(
+                JSON.stringify([m.accountId, m.amount.currency, bucketId])
+              )
+              return (
+                payment &&
+                (payment.day > day ||
+                  (payment.day === day &&
+                    (!m.bankReceivedAt || payment.received >= m.bankReceivedAt.getTime())))
+              )
+            })
+            if (later) {
+              ambiguous.add(m.externalId)
+              return
+            }
+          }
+          const isOwn = decision.kind === "create" && transfer?.kind === "own"
+          await db.transaction.upsert({
+            where: {
+              accountId_externalId: {
+                accountId: m.accountId,
+                externalId: m.externalId,
+              },
+            },
+            create: {
+              userId,
+              accountId: m.accountId,
+              externalId: m.externalId,
+              ...fields,
+              ...emailKinds(m),
+              ...transfer?.fields,
+              ...(isOwn && {
+                isInternal: true,
+                internalKind: "own_transfer",
+              }),
+            },
+            update: {
+              ...fields,
+              isInternal: m.isInternal || (previous?.isInternal ?? false),
+              ...(!previous?.destinationHash && transfer?.fields),
+            },
+          })
+          if (decision.kind === "create") created.add(m.externalId)
+          if (isOwn) {
+            own.add(m.externalId)
+            if (transfer.accountId) {
+              const source = directory?.accounts.find((a) => a.id === m.accountId)
+              if (!source) throw new Error("Falta el origen del traspaso")
+              await creditOwnTransfer(db, userId, transfer.accountId, source.bankKey, m)
+            }
+          }
+        })
       }
       const ids = movements.map((m) => m.externalId)
       return {
@@ -974,8 +1065,12 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
 }
 export const emailSetupStore = makeEmailSetupStore()
 
-const g = globalThis as unknown as { lucaplanEmailScans?: ScanCache }
+const g = globalThis as unknown as {
+  lucaplanEmailScans?: ScanCache
+  lucaplanLunaReads?: EmailConnectionDeps["lunaReads"]
+}
 const emailScans = (g.lucaplanEmailScans ??= new Map())
+const lunaReads = (g.lucaplanLunaReads ??= new Map())
 
 export const lunaAvailable = async () =>
   supportsLuna(integrationDeps.env.OPENAI_BASE_URL) && openaiConfigured(integrationDeps).catch(() => false)
@@ -983,6 +1078,7 @@ export const lunaAvailable = async () =>
 export function makeEmailConnectionDeps(): EmailConnectionDeps {
   return {
     luna: openaiEmailReader,
+    lunaReads,
     lunaAvailable,
     withBankLock: (userId, work) => prisma.$transaction(async db => {
       await lockBank(db,userId)

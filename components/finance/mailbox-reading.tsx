@@ -375,7 +375,7 @@ function ReadingForm({
         reading.externalTransfers &&
         mailbox.status === "active" && (
           <ReadingHistorySection
-            key={`${mailbox.id}-${reading.mode}`}
+            key={`${reading.permissionVersion}-${reading.lunaAvailable}`}
             mailboxId={mailbox.id}
             reading={reading}
             disabled={busy || isDirty}

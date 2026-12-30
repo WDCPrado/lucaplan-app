@@ -222,7 +222,7 @@ export function ReviewConfiguration({
                   <div key={item.id} hidden={item.id !== mailbox.id}>
                     {item.status === "active" && item.reading ? (
                       <ReadingHistorySection
-                        key={`${item.id}-${item.reading.mode}-${item.reading.externalTransfers}-${item.reading.lunaAvailable}`}
+                        key={`${item.reading.permissionVersion}-${item.reading.lunaAvailable}`}
                         mailboxId={item.id}
                         reading={item.reading}
                         scope="all"

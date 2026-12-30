@@ -15,7 +15,11 @@ import {
   type EmailConnectionDeps,
 } from "./email-connection-use-cases.ts"
 import { noticeSenders, transferIssuer } from "./transfer-notice.ts"
-import { eligibleSubject, verifyPermission } from "./mailbox-intake.ts"
+import {
+  eligibleSubject,
+  readingPermissionVersion,
+  verifyPermission,
+} from "./mailbox-intake.ts"
 import { historyBoundary, historyMonths } from "../../../shared/mail-history.ts"
 import { routeEmail } from "./bank-email-registry.ts"
 
@@ -112,7 +116,7 @@ export function historyRange(input: ReadingHistory, now: Date) {
   return { since, until }
 }
 
-export async function readMailboxHistory(
+async function authorizedHistory(
   deps: EmailConnectionDeps,
   userId: string,
   input: ReadingHistory,
@@ -145,6 +149,25 @@ export async function readMailboxHistory(
   )
   if (!links.length)
     throw new EmailSetupStateError("Conecta primero un banco a este correo.")
+  if (input.permissionVersion !== readingPermissionVersion(mailbox, links))
+    throw new EmailSetupStateError(
+      "Cambiaron los bancos o el permiso de lectura. Vuelve a confirmar la búsqueda."
+    )
+  return { mailbox, prefs, links, since, until }
+}
+
+export async function readMailboxHistory(
+  deps: EmailConnectionDeps,
+  userId: string,
+  input: ReadingHistory,
+  now = new Date()
+) {
+  const { mailbox, prefs, links, since, until } = await authorizedHistory(
+    deps,
+    userId,
+    input,
+    now
+  )
   if (!deps.mail.listTransferMessages)
     throw new EmailSetupStateError(
       "Este correo no permite consultar avisos anteriores."
@@ -175,7 +198,8 @@ export async function readMailboxHistory(
       since,
       until,
       senders,
-      accepts
+      accepts,
+      () => verifyPermission(deps, mailbox, links)
     )
   ).filter(accepts)
   await verifyPermission(deps, mailbox, links)
@@ -196,5 +220,62 @@ export async function readMailboxHistory(
     pending: result.pending,
     created: result.created.length,
     skipped: result.skipped + result.discarded,
+  }
+}
+
+type HistoryJob = {
+  result: ReturnType<typeof readMailboxHistory>
+  finished: boolean
+  expiry?: ReturnType<typeof setTimeout>
+}
+export type HistoryJobs = Map<string, Map<string, HistoryJob>>
+
+export async function pollMailboxHistory(
+  deps: EmailConnectionDeps,
+  userId: string,
+  input: ReadingHistory,
+  jobs: HistoryJobs,
+  waitMs: number,
+  now = new Date(),
+  keepAlive?: (done: Promise<void>) => void
+) {
+  const key = JSON.stringify(input)
+  const searches = jobs.get(userId) ?? new Map<string, HistoryJob>()
+  const current = searches.get(key)
+  if (!current && [...searches.values()].some((search) => !search.finished))
+    throw new EmailSetupStateError("Ya hay una búsqueda de avisos en curso.")
+  const job: HistoryJob = current ?? {
+    result: readMailboxHistory(deps, userId, input, now),
+    finished: false,
+  }
+  const forget = () => {
+    clearTimeout(job.expiry)
+    if (searches.get(key) !== job) return
+    searches.delete(key)
+    if (!searches.size && jobs.get(userId) === searches) jobs.delete(userId)
+  }
+  if (current) {
+    await authorizedHistory(deps, userId, input, now)
+  } else {
+    jobs.set(userId, searches)
+    searches.set(key, job)
+    const ttl = new Date(input.until).getTime() + 86_400_000 - now.getTime()
+    job.expiry = setTimeout(forget, ttl).unref()
+    const finish = () => {
+      job.finished = true
+    }
+    const done = job.result.then(finish, forget)
+    keepAlive?.(done)
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<{ working: true }>((resolve) => {
+    timer = setTimeout(() => resolve({ working: true }), waitMs)
+  })
+  try {
+    const result = await Promise.race([job.result, timeout])
+    if (!("working" in result)) forget()
+    return result
+  } finally {
+    clearTimeout(timer)
   }
 }

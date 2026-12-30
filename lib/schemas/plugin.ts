@@ -48,6 +48,7 @@ const confirmedNotice = {
   ...operation,
   confirmed: z.literal(true).describe("Solo tras la confirmación de la persona para este aviso"),
 }
+const unique = <T>(values: T[]) => new Set(values).size === values.length
 const manageNotices = "bank_notices:manage" as const satisfies PluginScope
 const name = z.string().trim().min(1).max(200)
 const description = z.string().max(2000)
@@ -1004,7 +1005,7 @@ export const pluginTools = {
   lucaplan_listar_avisos_pendientes: {
     ...read(
       "Listar avisos por revisar",
-      "Lista los pendientes de Lectura de avisos de las conexiones autorizadas, incluidos los ya corregidos. Devuelve noticeId, revision y permissionVersion para cada acción. Al cambiar un aviso vuelve a listar antes de continuar. No abre correos, no usa créditos y no crea movimientos.",
+      "Lista los pendientes de Lectura de avisos de las conexiones autorizadas, incluidos los ya corregidos. Devuelve noticeId, revision y permissionVersion para cada acción. Marcar un aviso no cambia los datos ya listados de los demás. Tras corregir uno, o si uno se rechaza, vuelve a listar para obtener su revision. Para ver más avisos después de ocultar, lista desde offset 0. Para ocultar varios usa lucaplan_marcar_avisos_revisados. No abre correos, no usa créditos y no crea movimientos.",
       z.strictObject(page)
     ),
     scope: manageNotices,
@@ -1041,6 +1042,21 @@ export const pluginTools = {
       { title: "Marcar aviso como revisado", destructive: true },
       "Tras confirmar con la persona, oculta este aviso de los pendientes. No crea movimientos, no concilia, no cambia saldos y no convierte una orden en abono.",
       z.strictObject(confirmedNotice)
+    ),
+    scope: manageNotices,
+  },
+  lucaplan_marcar_avisos_revisados: {
+    ...write(
+      { title: "Marcar varios avisos como revisados", destructive: true },
+      "Oculta de los pendientes hasta 20 avisos distintos que la persona confirmó uno por uno, cada uno con su propia operationId. Devuelve un resultado por aviso: dismissed (oculto), rejected (sin cambios, sigue el motivo de message), uncertain (consulta lucaplan_ver_operacion con su operationId) o skipped (no se intentó tras uno incierto). Si uno queda uncertain, no lo repitas: reenvía solo los skipped con sus mismas claves. Rechaza los avisos con datos contradictorios o sin monto, moneda o fecha, salvo que la persona los haya corregido: resuélvelos de a uno con lucaplan_revisar_aviso y lucaplan_marcar_aviso_revisado. No crea movimientos, no concilia, no cambia saldos y no usa créditos.",
+      z.strictObject({
+        items: z
+          .array(z.strictObject(confirmedNotice))
+          .min(1)
+          .max(20)
+          .refine((items) => unique(items.map((i) => i.noticeId)), "Un aviso está repetido en el lote.")
+          .refine((items) => unique(items.map((i) => i.operationId)), "Cada aviso necesita su propia operationId."),
+      })
     ),
     scope: manageNotices,
   },

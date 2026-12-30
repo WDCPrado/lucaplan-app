@@ -312,7 +312,10 @@ test("Dadas las herramientas, cuando el host las lista, entonces solo borrar o s
   assert.equal(tools.lucaplan_corregir_movimiento.destructive, true)
   for (const [name, tool] of Object.entries(tools)) {
     if (name === "lucaplan_ver_operacion") continue
-    assert.equal("operationId" in tool.inputSchema.shape, !tool.readOnly, name)
+    const { shape } = name === "lucaplan_marcar_avisos_revisados"
+      ? pluginTools[name].inputSchema.shape.items.element
+      : tool.inputSchema
+    assert.equal("operationId" in shape, !tool.readOnly, name)
     if (tool.readOnly) assert.equal(tool.destructive, false, name)
   }
   assert.equal(tools.lucaplan_planificar_periodo.readOnly, true)

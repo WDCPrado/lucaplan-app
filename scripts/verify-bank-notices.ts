@@ -318,6 +318,24 @@ try {
   const visto = await gestiona(ocultar, { ...marcar, revision: actualizado.revision })
   assert.ok(!visto.isError, visto.content?.[0]?.text)
   assert.equal(await store.getPending(demo.id, mailbox, aviso.id), null)
+  const messageKey = "f".repeat(64)
+  await store.save(demo.id, mailbox, [{ ...externo, messageKey, reason: "order", amount: "1000", currency: "CLP", date: dia(5), incomingTransfer: true }])
+  const claro = await prisma.emailNoticeRead.findUniqueOrThrow({ where: { mailboxId_messageKey: { mailboxId: mailbox, messageKey } } })
+  const lote = {
+    items: [discrepancia, privado, claro].map(({ id, revision }) => ({
+      noticeId: id, revision, permissionVersion: ficha.permissionVersion, confirmed: true, operationId: `lote-${id}`,
+    })),
+  }
+  const marcarLote = async (pedido: object) => (await gestiona("lucaplan_marcar_avisos_revisados", pedido))
+  assert.equal((await marcarLote({ items: [...lote.items, lote.items[0]] })).isError, true)
+  const estados = (r: { structuredContent: { result: { items: { status: string }[] } } }) => r.structuredContent.result.items.map((i) => i.status)
+  const marcados = await marcarLote(lote)
+  assert.deepEqual(estados(marcados), ["rejected", "rejected", "dismissed"])
+  assert.deepEqual(estados(await marcarLote(lote)), ["rejected", "rejected", "dismissed"], "repetir el lote no cambia el resultado")
+  assert.ok(await store.getPending(demo.id, mailbox, discrepancia.id), "el aviso ambiguo sigue pendiente")
+  assert.ok(await store.getPending(otra.id, ajena.mailbox.id, privado.id), "el aviso de otra persona sigue pendiente")
+  assert.equal(await store.getPending(demo.id, mailbox, claro.id), null)
+  assert.equal(await prisma.pluginOperation.count({ where: { userId: demo.id, operationId: { startsWith: "lote-" } } }), 1)
   assert.deepEqual([...usados], ["permiso-demo"])
   assert.equal(await estado(), antes, "revisar por agente no mueve saldos, ingresos ni cursores")
   const acceso = (await pluginConnectionStore.list(demo.id)).find((c) => c.clientId === gestor.client_id)!

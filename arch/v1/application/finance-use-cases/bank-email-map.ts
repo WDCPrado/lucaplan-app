@@ -8,36 +8,8 @@ import {
 } from "../../domain/finance/own-transfer.ts"
 
 
-export type EmailInstrumentRef =
-  | { kind: "checking"; ref: string }
-  | { kind: "credit_card"; last4: string }
-  | { kind: "primary_checking" }
-
-export type EmailEventKind = "expense" | "internal_payment"
-
-export type EmailEventSource =
-  | "cargo_cuenta"
-  | "compra_tarjeta"
-  | "transferencia"
-  | "transferencia_fondos"
-  | "pago_tarjeta"
-  | "pago_linea"
-  | "pago_credito_consumo"
-
-export type EmailEvent = {
-  kind: EmailEventKind
-  source: EmailEventSource
-  amount: Money
-  date: Date
-  receivedAt: Date
-  description: string
-  instrument: EmailInstrumentRef | null
-  destination?: { bankKey: string; accountNumber: string; rut: string | null }
-  paymentTarget: "credit_national" | "credit_international" | "overdraft" | null
-  cashLeg: { ref: string; amount: Money } | null
-  tefId: string | null
-  externalId: string
-}
+import type { EmailEvent, EmailEventKind, EmailEventSource, EmailInstrumentRef } from "../../domain/finance/mailbox-reading.ts"
+export type { EmailEvent, EmailEventKind, EmailEventSource, EmailInstrumentRef } from "../../domain/finance/mailbox-reading.ts"
 
 export type EmailSkipReason =
   | "remitente_desconocido"

@@ -37,8 +37,8 @@ para consultar la caja actual. Mantén los tres conceptos separados aun cuando l
   categoría o los ingresos), una línea lo dice. Los ingresos del período van en Cuentas, con lo que falta
   por recibir, y abren Ajustar plan, donde está su desglose y el reparto de los topes. El saldo neto está
   encima de la billetera y abre el detalle de cuentas.
-- Con [fondos de terceros](../third-party-funds.md), un selector sobre la billetera cambia las tarjetas entre «En el banco» y «Disponible», y una fila bajo el saldo neto abre el
-  detalle. En su barra, el naranjo es lo ajeno cubierto, el rojo lo que falta y el verde lo propio. La línea usada va en su propia fila.
+- Con [fondos de terceros](../third-party-funds.md), la billetera muestra lo que hay en el banco; el selector entre «En el banco» y «Disponible» está solo dentro de la
+  tarjeta. Una fila bajo el saldo neto abre el detalle. En su barra, el naranjo es lo ajeno cubierto, el rojo lo que falta y el verde lo propio. La línea usada va en su propia fila.
 - La tarjeta activa abre sus gastos del período por categoría y por día. El saldo y el cupo se leen en
   la propia tarjeta, sin repetirse debajo. Con más cuentas, se puede tocar la tarjeta posterior,
   usar las flechas o deslizar horizontalmente. El color se conserva entre posiciones.

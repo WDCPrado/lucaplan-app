@@ -142,6 +142,7 @@ function days(chart) {
   })
   const pace = el("span", "pace")
   pace.style.bottom = chart.pace + "%"
+  pace.style.right = (chart.bars.filter((b) => b.free).length / bars.length) * 100 + "%"
   const input = el("input")
   Object.assign(input, { type: "range", min: 1, max: bars.length, value: Math.max(chart.selected, 0) + 1 })
   input.setAttribute("aria-label", "Día del período")

@@ -236,6 +236,8 @@ export function Dashboard({
           ? [formatCLP(c.used), "Gastado"]
           : over
             ? [formatCLP(-c.available), "Sobre el tope"]
+            : amounts.free < 0
+              ? [formatCLP(-amounts.free), "Te faltarían"]
             : [<>quedan <span className="tabular">{formatCLP(free)}</span></>, ""]
     const tone: "alert" | "warn" | "default" =
       noMargin ||

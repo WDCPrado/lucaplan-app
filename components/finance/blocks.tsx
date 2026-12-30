@@ -314,11 +314,11 @@ export function ProgressBar({
         </>
       ) : (
         <>
-      <i
-        style={{ width: spent + "%" }}
-        className={cn("bar-grow block", spending ? spendingColors(value, max).bar : t === "alert" ? "bg-destructive-bar" : t === "warn" ? "bg-warning-bar" : "bg-bar")}
-      />
-      {reserved > 0 && <i style={{ width: reserved + "%" }} className={cn("bar-grow block bg-committed-bar", spending && "ml-auto origin-right!")} />}
+          <i
+            style={{ width: spent + "%" }}
+            className={cn("bar-grow block", spending ? spendingColors(value, max).bar : t === "alert" ? "bg-destructive-bar" : t === "warn" ? "bg-warning-bar" : "bg-bar")}
+          />
+          {reserved > 0 && <i style={{ width: reserved + "%" }} className={cn("bar-grow block bg-committed-bar", spending && "ml-auto origin-right!")} />}
         </>
       )}
     </div>

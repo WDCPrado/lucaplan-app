@@ -23,6 +23,7 @@ export function reconciliationLinks(m: {
   installmentPlanAsSource: unknown
   reimbursementsPaid: { amount: Prisma.Decimal }[]
   reimbursementsReceived: { amount: Prisma.Decimal }[]
+  thirdPartyEntries: { kind: string; amount: Prisma.Decimal }[]
 }) {
   return {
     installmentItemId: m.installmentItemId,
@@ -42,6 +43,7 @@ export function reconciliationLinks(m: {
     reimbursementAmount: [
       ...m.reimbursementsPaid,
       ...m.reimbursementsReceived,
+      ...m.thirdPartyEntries.filter((e) => e.kind === "spent"),
     ].reduce((s, r) => s + Number(r.amount), 0),
   }
 }
@@ -79,6 +81,7 @@ function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
           include: {
             reimbursementsPaid: true,
             reimbursementsReceived: true,
+            thirdPartyEntries: { where: { voidedAt: null }, select: { kind: true, amount: true } },
             installmentPlanAsSource: true,
             installmentItem: { select: { plan: { select: { kind: true } } } },
           },

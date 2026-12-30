@@ -90,6 +90,13 @@ function linkDetails(covered: Money, credit: Money, pending: Money, conversion?:
   }
 }
 
+async function paidByThirdParty(db: Prisma.TransactionClient, transactionId: string, currency: CurrencyCode) {
+  const rows = await db.thirdPartyEntry.findMany({
+    where: { transactionId, kind: "spent", voidedAt: null }, select: { amount: true },
+  })
+  return sumMoney(rows.map(row => Number(row.amount)), currency)
+}
+
 async function linkInTransaction(
   db: Prisma.TransactionClient, userId: string,
   input: LinkInput & { currency: CurrencyCode }, explicitConversion = false
@@ -119,6 +126,7 @@ async function linkInTransaction(
   ])
   const expenseFree = Money.of(expense.amount.toString(), expenseCurrency)
     .subtract(sumMoney(expenseLinks.map(link => Number(link.amount)), expenseCurrency))
+    .subtract(await paidByThirdParty(db, expense.id, expenseCurrency))
   const creditFree = Money.of(credit.amount.toString(), input.currency)
     .subtract(sumMoney(creditLinks.map(creditUsed), input.currency))
   const current = expenseLinks.find(link => link.creditId === credit.id)
@@ -257,7 +265,8 @@ export async function listReimbursementCandidates(userId: string, transactionId:
   const currency = source.currency as CurrencyCode
   const free = Money.of(source.amount.toString(), currency).subtract(isCredit
     ? sumMoney(source.reimbursementsReceived.map(creditUsed), currency)
-    : sumMoney(source.reimbursementsPaid.map(link => Number(link.amount)), currency))
+    : sumMoney(source.reimbursementsPaid.map(link => Number(link.amount)), currency)
+      .add(await paidByThirdParty(prisma, source.id, currency)))
   const at = source.transactionDate.getTime()
   const day = 86_400_000
   const [before, after] = isCredit
@@ -274,7 +283,8 @@ export async function listReimbursementCandidates(userId: string, transactionId:
         : { direction: "credit", creditKind: { in: REIMBURSABLE_CREDIT_KINDS } }),
     },
     include: { category: { select: { name: true } }, account: { select: { name: true } },
-      reimbursementsPaid: true, reimbursementsReceived: true },
+      reimbursementsPaid: true, reimbursementsReceived: true,
+      thirdPartyEntries: { where: { kind: "spent", voidedAt: null }, select: { amount: true } } },
   })
   const candidates = await Promise.all(rows.map(async row => {
     const rate = row.currency === currency ? null : await rateOfExpense(rates, (isCredit ? row : source).transactionDate)
@@ -282,7 +292,7 @@ export async function listReimbursementCandidates(userId: string, transactionId:
       id: row.id, date: row.transactionDate.toISOString().slice(0, 10), description: row.description,
       amount: Number(row.amount), currency: row.currency as CurrencyCode,
       linked: isCredit
-        ? row.reimbursementsPaid.reduce((sum, link) => sum + Number(link.amount), 0)
+        ? [...row.reimbursementsPaid, ...row.thirdPartyEntries].reduce((sum, link) => sum + Number(link.amount), 0)
         : row.reimbursementsReceived.reduce((sum, link) => sum + creditUsed(link), 0),
       ...(isCredit ? { categoryName: row.category?.name ?? "" } : { accountName: row.account.name }),
       ...(rate ? { rateDate: rate.date, clpPerUsd: rate.clpPerUsd } : {}),

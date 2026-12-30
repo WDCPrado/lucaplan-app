@@ -61,6 +61,8 @@ import { usePeriodClosed } from "./movement-icon"
 import { spendingColors } from "@/lib/spending-colors"
 import { ReimbursementSection } from "./reimbursements/reimbursement-section"
 import { IncomeSourceLink } from "./income-sources/income-source-link"
+import { ThirdPartySection } from "./third-party/third-party-section"
+import { THIRD_PARTY_KIND } from "@/arch/v1/domain/finance/third-party-fund.domain"
 import {
   categoryUsageLine,
   formatCLP,
@@ -162,7 +164,7 @@ function movementHero(tx: TransactionDTO, account: AccountDTO | undefined): Moda
   return {
     label: movementTitle(tx.description),
     amount: `${income ? "+" : "−"}${amount}`,
-    tone: income ? "remaining" : "plain",
+    tone: income && tx.internalKind !== THIRD_PARTY_KIND ? "remaining" : "plain",
     note: (
       <>
         {tx.amountClp != null && (
@@ -172,7 +174,7 @@ function movementHero(tx: TransactionDTO, account: AccountDTO | undefined): Moda
         {account && <span className="block">{accountLabel(account)}</span>}
         <span className="mt-1 flex flex-wrap gap-x-3 font-semibold text-foreground">
           {status !== "confirmed" && <span>{STATUS_LABEL[status] ?? tx.status}</span>}
-          {tx.isInternal && <span>Ajuste de saldo</span>}
+          {tx.isInternal && <span>{tx.internalKind === THIRD_PARTY_KIND ? "Fondo de terceros" : "Ajuste de saldo"}</span>}
         </span>
       </>
     ),
@@ -209,16 +211,30 @@ export function TransactionModal({
       <div className="empty:hidden">
         <IncomeSourceLink key={activeTx.id} tx={activeTx} />
       </div>
+      <ThirdPartySection
+        key={`fondo-${activeTx.id}`}
+        tx={activeTx}
+        account={account}
+        onSaved={() => onOpenChange(false)}
+      />
     </>
   )
+  const inFund = activeTx?.internalKind === THIRD_PARTY_KIND
   return (
     <ResponsiveModal
       open={tx !== null}
       onOpenChange={onOpenChange}
-      title={activeTx?.editable ? "Editar movimiento" : "Movimiento del banco"}
+      title={activeTx?.editable && !inFund ? "Editar movimiento" : "Movimiento del banco"}
       hero={activeTx ? movementHero(activeTx, account) : undefined}
     >
-      {activeTx && (activeTx.editable ? (
+      {activeTx && (inFund ? (
+        <div className="flex flex-col gap-6">
+          <dl>
+            <ModalDataRow label="Aviso del banco" value={activeTx.description} />
+          </dl>
+          {links}
+        </div>
+      ) : activeTx.editable ? (
         <EditForm key={activeTx.id} tx={activeTx} account={account} accounts={accounts} categories={categories} links={links} onClose={() => onOpenChange(false)} />
       ) : (
         <ConnectedDetail key={activeTx.id} tx={activeTx} account={account} accounts={accounts} categories={categories} links={links} onClose={() => onOpenChange(false)} />

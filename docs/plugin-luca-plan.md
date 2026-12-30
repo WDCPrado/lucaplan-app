@@ -104,6 +104,7 @@ argumento con `.describe()`. Agrupadas así:
 | Conciliación | `proponer_conciliacion`, `previsualizar_conciliacion` | `aplicar_conciliacion` |
 | Categorías | `listar_categorias` | `crear_categoria`, `editar_categoria`, `eliminar_categoria`, `asignar_categoria`, `aprender_categoria` |
 | Movimientos | `buscar_movimientos`, `ver_movimiento` | `corregir_movimiento`, `corregir_metadatos_movimiento`, `eliminar_movimiento`, `registrar_reembolso`, `vincular_reembolso`, `desvincular_reembolso` |
+| Fondos de terceros | `listar_fondos_terceros`, `ver_fondo_terceros` | `clasificar_fondo_terceros`, `registrar_fondo_terceros`, `devolver_fondo_terceros`, `pagar_con_fondo_terceros`, `quitar_fondo_terceros` |
 | Presupuesto | `resumen_mes`, `ver_presupuesto`, `medidor_financiero` | `fijar_presupuesto_global`, `fijar_presupuesto_categoria` |
 | Ingresos | `listar_ingresos` (programados con su estado + abonos sueltos del período) | `crear_ingreso_programado`, `editar_ingreso_programado`, `eliminar_ingreso_programado`, `vincular_abono_ingreso`, `cambiar_tipo_abono` (ingreso ↔ reembolso) |
 | Recurrentes | `listar_recurrentes`, `candidatos_pago_recurrente` | `crear_recurrente` (desde un movimiento), `planificar_recurrente` (sin cobro previo), `editar_recurrente`, `activar_recurrente`, `eliminar_recurrente`, `marcar_pago_recurrente`, `vincular_pago_recurrente`; `crear_recurrente`, `planificar_recurrente` y `editar_recurrente` aceptan `url` opcional (enlace de pago) |
@@ -154,6 +155,9 @@ Todas llevan el prefijo `lucaplan_`. Cómo se navega: **buscar o listar → ver 
   (a lo más `REPLACE_WINDOW_DAYS` = 10 días del vencimiento, o 31 si trae el N° de cuota), el
   generado se borra y queda el del banco. Corregir o desvincular el movimiento le quita la marca:
   ya no es un sustituto.
+- Los [fondos de terceros](third-party-funds.md) apartan plata ajena. `clasificar_fondo_terceros` y `devolver_fondo_terceros` usan
+  un movimiento ya registrado. `pagar_con_fondo_terceros` conecta un gasto entero o en parte y conserva su categoría.
+  `registrar_fondo_terceros` crea solo un abono recibido que falta. Todas piden `evidence` y ninguna transfiere dinero.
 - `ver_configuracion` muestra la misma fuente que usan la app, los cálculos y las notificaciones
   (modo del período, cierres, ritmo, alertas, días de aviso). Es **solo lectura** desde el chat y
   propia de cada persona (`user_setting`).
@@ -390,7 +394,7 @@ restar compromisos. Ambos importes ya descuentan los reembolsos vinculados.
 `lucaplan_medidor_financiero` distingue `planStatus` (ingresos, gastos y compromisos del
 período) de `status` (plan más liquidez). `balance`, `projectedBalance` y porcentajes
 siguen siendo métricas del plan: no se les vuelve a descontar la deuda de la línea.
-`liquidity` contiene caja CLP, línea utilizada y posición neta (caja menos línea), basada
+`liquidity` contiene caja CLP (`cash`), plata de terceros, caja propia (`ownCash`), línea utilizada y posición neta (caja propia menos línea), basada
 en los últimos saldos registrados, incluso si se consulta un período pasado o futuro.
 Una posición negativa implica `en_deficit`; cero o línea utilizada impiden `sano` y
 suponen al menos `al_limite`. `projectedStatus` combina la proyección del plan con esa

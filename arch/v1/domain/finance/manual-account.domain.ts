@@ -20,6 +20,7 @@ export type ManualAccountSnapshot = {
     bankIsManual: boolean
   }
   otherAccountsInBank: number
+  thirdPartyFunds: { id: string; party: string; purpose: string; outstanding: number }[]
   buckets: number
   cards: number
   transactions: {
@@ -60,6 +61,7 @@ export type AccountDeletionImpact = {
     pendingTransactions: number
     buckets: number
     cards: number
+    thirdPartyFunds: ManualAccountSnapshot["thirdPartyFunds"]
     recurring: { id: string; label: string }[]
     installmentPlans: { id: string; description: string; kind: string }[]
     bank: boolean
@@ -141,6 +143,7 @@ export function accountDeletionImpact(
       ).length,
       buckets: s.buckets,
       cards: s.cards,
+      thirdPartyFunds: s.thirdPartyFunds,
       recurring: s.recurring,
       installmentPlans: s.plans,
       bank: s.account.bankIsManual && s.otherAccountsInBank === 0,

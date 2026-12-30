@@ -77,6 +77,11 @@ import {
   StalePreviewError,
   StatementReadError,
 } from "../domain/finance/bank-reconciliation.domain.ts"
+import {
+  ThirdPartyFundError,
+  ThirdPartyFundNotFoundError,
+  ThirdPartyMovementLockedError,
+} from "../domain/finance/third-party-fund.domain.ts"
 import { DataDeletionError } from "../domain/privacy/data-deletion.domain.ts"
 import {
   AmbiguousCategoryNameError,
@@ -147,6 +152,8 @@ export function domainErrorStatus(e: unknown): number | null {
     e instanceof DataDeletionError ||
     e instanceof AmbiguousCategoryNameError ||
     e instanceof InvalidIncomeSourceError ||
+    e instanceof ThirdPartyFundError ||
+    e instanceof ThirdPartyMovementLockedError ||
     e instanceof PluginRejection
   )
     return 422
@@ -157,6 +164,7 @@ export function domainErrorStatus(e: unknown): number | null {
     e instanceof RecurringTemplateNotFoundError ||
     e instanceof InstallmentPlanNotFoundError ||
     e instanceof IncomeSourceNotFoundError ||
+    e instanceof ThirdPartyFundNotFoundError ||
     e instanceof EmailConnectionNotFoundError ||
     e instanceof UserNotFoundError ||
     e instanceof SetupDoneError

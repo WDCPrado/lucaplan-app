@@ -197,6 +197,7 @@ test("Dada una cuenta manual con relaciones cruzadas, cuando la elimino, entonce
       bankName: "Efectivo",
       bankIsManual: true,
     },
+    thirdPartyFunds: [],
     otherAccountsInBank: 0,
     buckets: 0,
     cards: 0,

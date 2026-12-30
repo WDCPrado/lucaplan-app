@@ -21,6 +21,7 @@ import {
   getLinkedTransactionDTO,
   listTransactions,
 } from "@/arch/v1/application/finance-use-cases/finance-read"
+import { listThirdPartyFunds } from "@/arch/v1/application/finance-use-cases/third-party-fund-use-cases"
 import { materializeUserPeriods } from "@/arch/v1/application/finance-use-cases/recurring-use-cases"
 import { getPaceFrequency } from "@/arch/v1/application/finance-use-cases/pace-use-cases"
 import { getBudgetPeriod } from "@/arch/v1/application/finance-use-cases/budget-period-use-cases"
@@ -73,6 +74,7 @@ export default async function DashboardPage({
   const [
     summary,
     accounts,
+    thirdParty,
     budget,
     transactions,
     previousMonthDebt,
@@ -81,6 +83,7 @@ export default async function DashboardPage({
   ] = await Promise.all([
     getCurrentLiquidity(financePageDeps, userId),
     listAccounts(financePageDeps, userId),
+    listThirdPartyFunds(financePageDeps, userId),
     getBudgetView(financePageDeps, userId, year, month, {
       frequency: paceFrequency,
       today,
@@ -110,6 +113,7 @@ export default async function DashboardPage({
         cycle={cycle}
         summary={summary}
         accounts={accounts}
+        thirdParty={thirdParty}
         budget={budget}
         transactions={transactions}
         previousMonthDebt={previousMonthDebt}

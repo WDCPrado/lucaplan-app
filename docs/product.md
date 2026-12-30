@@ -77,6 +77,8 @@ Reglas de dominio — no son detalles de UI; romper una rompe los números:
   Lo pendiente de períodos anteriores se muestra aparte y no suma al período en curso.
 - Sobregiro y cupos de crédito son deuda, no caja disponible.
 - Los movimientos internos no consumen presupuesto.
+- La plata de terceros se [reserva aparte](third-party-funds.md): no es ingreso ni gasto y se descuenta de la caja propia,
+  que puede quedar negativa sin que la línea esté en uso.
 - Al calcular cuánto repartir se descuenta solo el [déficit del período anterior](../arch/v1/domain/finance/budget-period.domain.ts),
   es decir, el gasto realizado que los ingresos no cubrieron. Superar un tope o tener pagos
   pendientes no basta para generar déficit. El [tope que sigue al ingreso](../arch/v1/application/finance-use-cases/follow-income.ts)

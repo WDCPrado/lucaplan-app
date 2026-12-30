@@ -36,6 +36,7 @@ export const INSTRUCTIONS = [
   "Si preguntan cómo va su plata, un presupuesto, una categoría, cuotas, pagos o saldos, usa primero lucaplan_mostrar: abre la pantalla y tú solo agregas una o dos frases.",
   "Si falta un ingreso o cargo, usa lucaplan_consultar_avisos_banco, nunca un correo personal.",
   "La cartola manda sobre el aviso de correo. No inventes filas, saldos ni conversiones. Separa CLP y USD, caja, deuda y cupo.",
+  "La plata de un tercero no es ingreso ni gasto: usa las herramientas de fondos de terceros, con respaldo real y confirmación. Ninguna mueve dinero.",
   "Si una escritura queda incierta, consulta lucaplan_ver_operacion y conserva operationId.",
 ].join(" ")
 

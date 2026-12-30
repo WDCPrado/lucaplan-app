@@ -73,7 +73,7 @@ export function LiquidityDetailModal({
 }
 
 export function LiquidityDetail({ summary }: { summary: LiquidityDTO }) {
-  const { activeCash: cash, overdraftDebt, rows } = summary
+  const { activeCash: cash, overdraftDebt, thirdPartyFunds, unreflectedDeposits, ownCash, rows } = summary
   return (
     <div className="@container flex flex-col gap-4">
       <dl>
@@ -81,6 +81,26 @@ export function LiquidityDetail({ summary }: { summary: LiquidityDTO }) {
           <dt className="text-callout text-ink-2">Cuentas corrientes</dt>
           <dd className="font-semibold whitespace-nowrap">{formatCLP(cash)}</dd>
         </div>
+        {(thirdPartyFunds > 0 || unreflectedDeposits > 0) && (
+          <>
+            {unreflectedDeposits > 0 && (
+              <div className={row}>
+                <dt className="text-callout text-ink-2">Abonos que aún no están en ese saldo</dt>
+                <dd className="font-semibold whitespace-nowrap">+{formatCLP(unreflectedDeposits)}</dd>
+              </div>
+            )}
+            <div className={row}>
+              <dt className="text-callout text-ink-2">Reservado para terceros</dt>
+              <dd className="font-semibold whitespace-nowrap">{formatCLP(-thirdPartyFunds || 0)}</dd>
+            </div>
+            <div className={row}>
+              <dt className="text-callout font-semibold">Caja propia</dt>
+              <dd className={cn("font-semibold whitespace-nowrap", ownCash < 0 && "text-destructive")}>
+                {formatCLP(ownCash)}
+              </dd>
+            </div>
+          </>
+        )}
         <div className={row}>
           <dt className="text-callout text-ink-2">Sobregiro utilizado</dt>
           <dd className="font-semibold whitespace-nowrap">
@@ -93,7 +113,7 @@ export function LiquidityDetail({ summary }: { summary: LiquidityDTO }) {
           <h3 className="text-body font-semibold">Por cuenta</h3>
           <dl>
             {rows.map(
-              ({ id, name, activeCash: balance, overdraftDebt: used }) => (
+              ({ id, name, activeCash: balance, overdraftDebt: used, thirdPartyFunds: reserved }) => (
                 <div key={id} className={row}>
                   <dt className="min-w-0 wrap-anywhere text-ink-2">{name}</dt>
                   <dd className="flex flex-col items-end text-right">
@@ -105,6 +125,14 @@ export function LiquidityDetail({ summary }: { summary: LiquidityDTO }) {
                         )}
                       >
                         {formatCLP(balance)}
+                      </span>
+                    )}
+                    {reserved > 0 && (
+                      <span className="text-callout text-ink-2">
+                        De terceros{" "}
+                        <strong className="font-semibold whitespace-nowrap text-foreground">
+                          {formatCLP(reserved)}
+                        </strong>
                       </span>
                     )}
                     {used > 0 && (

@@ -3,6 +3,13 @@ import type {
   BalanceBucket,
 } from "../../domain/finance/finance.domain.ts"
 import { Money, type CurrencyCode } from "../../domain/finance/money.ts"
+import {
+  custodyPosition,
+  fundTotals,
+  unreflectedDeposits,
+  type ThirdPartyFund,
+} from "../../domain/finance/third-party-fund.domain.ts"
+import { todayKey } from "../../../shared/today.ts"
 
 const CURRENCIES: CurrencyCode[] = ["CLP", "USD"]
 
@@ -14,11 +21,51 @@ export type CurrencyPosition = {
   cardDebt: number
   cardAvailable: number
   otherBalances: number
+  thirdPartyFunds: number
+  ownCash: number
+  ownOtherBalances: number
+}
+
+export function accountCash(
+  account: Pick<Account, "id" | "balance" | "currency">,
+  buckets: BalanceBucket[]
+): { cash: Money; overdraftUsed: Money; overdraftAvailable: Money } {
+  const own = buckets.filter((b) => b.accountId === account.id)
+  const zero = Money.zero(account.currency)
+  const cash = own.find((b) => b.kind === "cash")
+  const line = own.find((b) => b.kind === "overdraft")
+  if (cash)
+    return {
+      cash: cash.available,
+      overdraftUsed: line?.used ?? zero,
+      overdraftAvailable: line?.available ?? zero,
+    }
+  return account.balance.isNegative
+    ? { cash: zero, overdraftUsed: account.balance.negate(), overdraftAvailable: zero }
+    : { cash: account.balance, overdraftUsed: zero, overdraftAvailable: zero }
+}
+
+export function accountCustody(
+  account: Pick<Account, "id" | "balance" | "currency" | "reconciledUntil">,
+  buckets: BalanceBucket[],
+  funds: readonly ThirdPartyFund[]
+) {
+  const own = funds.filter((f) => f.accountId === account.id)
+  return custodyPosition({
+    bankBalance: accountCash(account, buckets).cash,
+    unreflected: unreflectedDeposits(
+      own,
+      account.currency,
+      account.reconciledUntil ? todayKey(account.reconciledUntil) : null
+    ),
+    reserved: own.reduce((sum, f) => sum.add(fundTotals(f).outstanding), Money.zero(account.currency)),
+  })
 }
 
 export function currencyPositions(
   accounts: Account[],
-  buckets: BalanceBucket[]
+  buckets: BalanceBucket[],
+  funds: readonly ThirdPartyFund[] = []
 ): CurrencyPosition[] {
   const pos = new Map(
     CURRENCIES.map((currency) => [
@@ -31,6 +78,9 @@ export function currencyPositions(
         cardDebt: Money.zero(currency),
         cardAvailable: Money.zero(currency),
         otherBalances: Money.zero(currency),
+        thirdPartyFunds: Money.zero(currency),
+        ownCash: Money.zero(currency),
+        ownOtherBalances: Money.zero(currency),
       },
     ])
   )
@@ -44,21 +94,14 @@ export function currencyPositions(
   }
   for (const account of accounts) {
     const own = buckets.filter((b) => b.accountId === account.id)
-    const zero = Money.zero(account.currency)
+    const custody = accountCustody(account, own, funds)
+    add(account.currency, "thirdPartyFunds", custody.reserved)
     if (account.accountType === "checking") {
-      const cash = own.find((b) => b.kind === "cash")
-      const od = own.find((b) => b.kind === "overdraft")
-      if (cash) {
-        add(cash.currency, "cash", cash.available)
-        if (od) {
-          add(od.currency, "overdraftUsed", od.used)
-          add(od.currency, "overdraftAvailable", od.available)
-        }
-      } else if (account.balance.isNegative) {
-        add(account.currency, "overdraftUsed", account.balance.negate())
-      } else {
-        add(account.currency, "cash", account.balance)
-      }
+      const { cash, overdraftUsed, overdraftAvailable } = accountCash(account, own)
+      add(cash.currency, "cash", cash)
+      add(cash.currency, "ownCash", custody.ownCash)
+      add(overdraftUsed.currency, "overdraftUsed", overdraftUsed)
+      add(overdraftAvailable.currency, "overdraftAvailable", overdraftAvailable)
     } else if (account.accountType === "credit_card") {
       const cards = own.filter(
         (b) => b.kind === "credit_national" || b.kind === "credit_international"
@@ -73,8 +116,9 @@ export function currencyPositions(
     } else if (account.accountType === "credit_line") {
       if (account.balance.isNegative)
         add(account.currency, "overdraftUsed", account.balance.negate())
-    } else if (account.balance.compare(zero) !== 0) {
+    } else {
       add(account.currency, "otherBalances", account.balance)
+      add(account.currency, "ownOtherBalances", account.balance.subtract(custody.reserved).add(custody.unreflected))
     }
   }
   return [...pos.values()].map((p) => ({
@@ -85,5 +129,8 @@ export function currencyPositions(
     cardDebt: p.cardDebt.toMajor(),
     cardAvailable: p.cardAvailable.toMajor(),
     otherBalances: p.otherBalances.toMajor(),
+    thirdPartyFunds: p.thirdPartyFunds.toMajor(),
+    ownCash: p.ownCash.toMajor(),
+    ownOtherBalances: p.ownOtherBalances.toMajor(),
   }))
 }

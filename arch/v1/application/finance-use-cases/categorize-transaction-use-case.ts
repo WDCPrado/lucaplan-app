@@ -6,6 +6,7 @@ import {
   type TransactionRepository,
   type Transaction,
 } from "../../domain/finance/finance.domain.ts"
+import { assertNotThirdParty } from "../../domain/finance/third-party-fund.domain.ts"
 import {
   normalizeMovementText,
   type CorrectionRepository,
@@ -39,6 +40,7 @@ export async function categorizeTransaction(
   const tx = await deps.transactions.findById(transactionId)
   if (!tx) throw new AccountNotFoundError(transactionId)
   if (tx.userId !== userId) throw new NotOwnerError()
+  assertNotThirdParty(tx)
   if (!categoryId && tx.recurringTemplateId)
     throw new RecurringCategoryRequiredError()
   const plan = deps.installments

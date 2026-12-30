@@ -21,6 +21,10 @@ import {
   deleteRejection,
   editRejection,
 } from "../../application/finance-use-cases/update-transaction-use-case.ts"
+import {
+  THIRD_PARTY_KIND,
+  ThirdPartyMovementLockedError,
+} from "../../domain/finance/third-party-fund.domain.ts"
 import type { PluginToolInput } from "../../../../lib/schemas/plugin.ts"
 
 const movementSelect = {
@@ -66,6 +70,7 @@ const movementSelect = {
   installmentPlanAsSource: {
     select: { id: true, description: true, installmentsCount: true },
   },
+  thirdPartyEntries: { where: { voidedAt: null }, select: { fundId: true, kind: true, amount: true } },
   reimbursementsPaid: { select: { amount: true } },
   reimbursementsReceived: { select: { amount: true } },
 } satisfies Prisma.TransactionSelect
@@ -77,7 +82,7 @@ type MovementRow = Prisma.TransactionGetPayload<{
 const SOURCE_LABEL = {
   bank_email: "Aviso del banco por correo (provisorio hasta la cartola)",
   bank_statement: "Cartola del banco",
-  receipt: "Comprobante de reembolso (sin saldo conciliado)",
+  receipt: "Abono registrado con comprobante (sin saldo conciliado)",
   recurring: "Recurrente (por cobrar o marcada como pagada a mano)",
   installment: "Cuota registrada por la app",
   manual: "Anterior a la conciliación con cartola",
@@ -99,8 +104,9 @@ function movementView(
           ? "installment"
           : "manual"
   const account = { provider: row.account.provider }
-  const editBlocked = editRejection(account)
-  const deleteBlocked = deleteRejection(
+  const inFund = row.internalKind === THIRD_PARTY_KIND ? new ThirdPartyMovementLockedError().message : null
+  const editBlocked = inFund ?? editRejection(account)
+  const deleteBlocked = inFund ?? deleteRejection(
     account,
     { direction: row.direction as Direction, categoryId: row.categoryId },
     duplicateInstallment
@@ -124,6 +130,13 @@ function movementView(
     isInternal: row.isInternal,
     ...context,
     ...(source === "receipt" ? { affectsCash: false } : {}),
+    thirdParty: row.thirdPartyEntries[0]
+      ? {
+          fundId: row.thirdPartyEntries[0].fundId,
+          kind: row.thirdPartyEntries[0].kind,
+          amount: Number(row.thirdPartyEntries[0].amount),
+        }
+      : null,
     accountId: row.accountId,
     accountName: row.account.name,
     bankName: row.account.bank.name,
@@ -189,10 +202,10 @@ function movementView(
           : null),
       canDelete: deleteBlocked === null,
       deleteBlockedReason: deleteBlocked,
-      canCategorize: true,
-      categorizeNote: linked
+      canCategorize: inFund === null,
+      categorizeNote: inFund ?? (linked
         ? `Cambiar su categoría cambia la de todo el ${linked}; no puede quedar sin categoría`
-        : null,
+        : null),
     },
   }
 }

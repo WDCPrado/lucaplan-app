@@ -4,7 +4,7 @@ export const PRODUCCION: string[] = []
 
 export const DEMO: [area: string, archivos: string[]][] = [
   ["1-base", ["cuenta-demo.ts"]],
-  ["2-casos", ["presupuesto.ts", "recurrentes.ts", "cuentas.ts", "cuotas.ts", "conciliacion.ts", "correo.ts", "plugin.ts"]],
+  ["2-casos", ["presupuesto.ts", "recurrentes.ts", "cuentas.ts", "cuotas.ts", "conciliacion.ts", "correo.ts", "plugin.ts", "terceros.ts"]],
 ]
 
 export function desajustes(dir: URL, lista: string[]): string[] {

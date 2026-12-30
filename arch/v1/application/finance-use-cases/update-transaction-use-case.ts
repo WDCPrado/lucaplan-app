@@ -13,6 +13,7 @@ import {
   ConnectedAccountReadOnlyError,
 } from "../../domain/finance/finance.domain.ts"
 import { Money } from "../../domain/finance/money.ts"
+import { assertNotThirdParty } from "../../domain/finance/third-party-fund.domain.ts"
 import { RecurringCategoryRequiredError } from "../../domain/finance/recurring.domain.ts"
 import {
   InstallmentAmountReadOnlyError,
@@ -46,6 +47,7 @@ async function loadOwned(deps: Deps, userId: string, transactionId: string) {
 
 async function loadEditable(deps: Deps, userId: string, transactionId: string) {
   const loaded = await loadOwned(deps, userId, transactionId)
+  assertNotThirdParty(loaded.tx)
   if (editRejection(loaded.account)) throw new ConnectedAccountReadOnlyError()
   return loaded
 }
@@ -121,6 +123,7 @@ export async function deleteTransaction(
   transactionId: string
 ): Promise<void> {
   const { tx, account } = await loadOwned(deps, userId, transactionId)
+  assertNotThirdParty(tx)
   const duplicate =
     account.provider !== "manual" &&
     tx.direction !== "credit" &&

@@ -1,6 +1,7 @@
 
 import { equivalentBankText } from "./bank-text.ts"
 import type { CreditKind, InternalKind } from "./finance.domain.ts"
+import { THIRD_PARTY_KIND } from "./third-party-fund.domain.ts"
 import { isFromBank, type RecurringTemplate } from "./recurring.domain.ts"
 
 export type ReconciliationMovement = {
@@ -45,6 +46,15 @@ export type ReconciliationState = {
   categories: { id: string; type: string }[]
   loanPlans?: ReconciliationLoanPlan[]
   cardPlans?: ReconciliationCardPlan[]
+}
+
+export function withThirdPartyAsBankMovements(state: ReconciliationState): ReconciliationState {
+  return {
+    ...state,
+    movements: state.movements.map((m) =>
+      m.internalKind === THIRD_PARTY_KIND ? { ...m, isInternal: false, linked: true } : m
+    ),
+  }
 }
 
 export type ReconciliationRecurringTemplate = Omit<

@@ -15,6 +15,7 @@ const fake: Record<string, unknown> = {
       return Object.assign(txs.find((t) => t.id === where.id)!, data)
     },
   },
+  thirdPartyEntry: { findMany: async () => [] },
   expenseReimbursement: {
     findMany: async () => [],
     create: async () => ({ id: "r1" }),

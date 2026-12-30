@@ -132,6 +132,7 @@ const KIND_LABEL: Record<string, string> = {
   overdraft_payment: "Pago de línea",
   own_transfer: "Traspaso propio",
   card_payment: "Pago de tarjeta",
+  third_party: "Fondo de terceros",
 }
 
 const RECURRING_LABEL = "Se vincula a un pago recurrente"

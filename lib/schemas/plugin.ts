@@ -9,6 +9,7 @@ import {
   updateIncomeSourceSchema,
 } from "./income-source.ts"
 import { exactReimbursementAmount, reimbursementCurrency } from "./reimbursement.ts"
+import { oneThirdPartyTarget, thirdPartyEvidence, thirdPartyTarget, voidThirdPartySchema } from "./third-party-fund.ts"
 import { z } from "zod"
 import {
   BANK_NOTICE_HISTORY_DAYS,
@@ -62,6 +63,14 @@ const categoryFields = {
     .describe(
       "Qué significa esta categoría en tu vida; lo usa la categorización automática"
     ),
+}
+const fundEvidence = thirdPartyEvidence.describe(
+  "Respaldo real y breve: comprobante, mensaje o confirmación explícita de la persona. Sin claves ni números de cuenta"
+)
+const fundTarget = {
+  fundId: thirdPartyTarget.fundId.describe("Fondo existente de la misma cuenta (de lucaplan_listar_fondos_terceros)"),
+  party: thirdPartyTarget.party.describe("De quién es la plata, si el fondo es nuevo, p. ej. «Ana Rojas»"),
+  purpose: thirdPartyTarget.purpose.describe("Para qué es, si el fondo es nuevo, p. ej. «arreglo del techo»"),
 }
 const reimbursementAmount = z.number().positive().max(1e12)
 const reimbursementConversion = z
@@ -235,7 +244,7 @@ export const pluginTools = {
   ),
   lucaplan_previsualizar_eliminar_cuenta: read(
     "Previsualizar eliminación de cuenta",
-    "Paso 1 de 2 para eliminar una cuenta MANUAL. No borra nada: calcula qué se borraría (movimientos, buckets, recurrentes, planes de cuotas, el banco si queda vacío) y qué relaciones con otras cuentas se rompen en ambos sentidos. Devuelve confirmationToken, válido 15 minutos y solo para este estado exacto. Muestra el impacto al usuario y pide su confirmación explícita antes de llamar lucaplan_eliminar_cuenta. Rechaza cuentas conectadas por correo.",
+    "Paso 1 de 2 para eliminar una cuenta MANUAL. No borra nada: calcula qué se borraría (movimientos, buckets, recurrentes, planes de cuotas, fondos de terceros cerrados, el banco si queda vacío) y qué relaciones con otras cuentas se rompen en ambos sentidos. Devuelve confirmationToken, válido 15 minutos y solo para este estado exacto. Muestra el impacto al usuario y pide su confirmación explícita antes de llamar lucaplan_eliminar_cuenta. Rechaza cuentas conectadas por correo.",
     z.strictObject({ accountId: ref("Cuenta manual a eliminar") })
   ),
   lucaplan_eliminar_cuenta: write(
@@ -327,6 +336,71 @@ export const pluginTools = {
     { title: "Desvincular reembolso de gasto", destructive: true },
     "Deshace un vínculo de reembolso (el reimbursementId que devolvió lucaplan_vincular_reembolso): restaura el gasto neto de la categoría y, si el abono era reembolso y ya no queda cubierto entero, vuelve a contar como ingreso del plan. No borra ni cambia el gasto ni el abono. Confirma con el usuario antes.",
     z.strictObject({ reimbursementId: ref("Vínculo de reembolso a deshacer"), ...operation })
+  ),
+  lucaplan_listar_fondos_terceros: read(
+    "Listar fondos de terceros",
+    "Úsala para saber cuánta plata del banco es de otras personas y cuánta es propia. Por cuenta y moneda trae bankBalance (saldo del banco), unreflected (abonos registrados que ese saldo aún no incluye), reserved (por devolver), ownCash (caja propia, puede ser negativa), shortfall (lo que falta para devolver todo) y overdraftUsed (línea en uso, que es otra cosa). Cada fondo trae recibido (received), devuelto (returned), usado en gastos del tercero (spent), pendiente (outstanding) y status pending|partial|returned|voided. No sumes CLP y USD.",
+    empty
+  ),
+  lucaplan_ver_fondo_terceros: read(
+    "Ver historial de un fondo de terceros",
+    "Detalle de un fondo: cada abono, devolución y gasto pagado con fecha, monto, movimiento, respaldo y quién lo registró, incluidos los quitados con su motivo. pendingStatement indica que falta confirmarlo con la cartola.",
+    z.strictObject({ fundId: ref("Fondo de lucaplan_listar_fondos_terceros") })
+  ),
+  lucaplan_clasificar_fondo_terceros: write(
+    { title: "Marcar abono como plata de un tercero" },
+    "Marca un abono YA registrado como plata de otra persona: deja de contar como ingreso y se reserva entero. Busca antes el abono con lucaplan_buscar_movimientos y confirma con la persona de quién es y para qué. Usa fundId, o party y purpose para uno nuevo. No sirve para reembolsos de gastos propios, traspasos propios ni préstamos que la persona gastará. No mueve dinero ni cambia saldos. Repetir lo mismo devuelve created false.",
+    z.strictObject({
+      transactionId: ref("Abono confirmado a clasificar"),
+      ...fundTarget,
+      evidence: fundEvidence,
+      ...operation,
+    }).refine(...oneThirdPartyTarget)
+  ),
+  lucaplan_registrar_fondo_terceros: write(
+    { title: "Registrar abono de un tercero que falta" },
+    "Solo si la plata ya llegó y el abono no aparece en lucaplan_buscar_movimientos: lo registra una vez y lo reserva para el tercero. Usa el monto, la fecha y la cuenta del comprobante, nunca un abono esperado ni un cupo. No actualiza el saldo: la cartola lo confirma después sin duplicarlo. Si ya existe uno parecido, se rechaza y debes clasificar ese.",
+    z.strictObject({
+      accountId: ref("Cuenta corriente, de ahorro o billetera donde llegó"),
+      date,
+      amount: positive.max(1e12).describe("Monto recibido, en la moneda de la cuenta"),
+      currency: z.enum(["CLP", "USD"]).describe("Moneda recibida; debe ser la de la cuenta"),
+      description: name.describe("Glosa del abono según el comprobante"),
+      reference: id.optional().describe("Identificador estable del comprobante, si existe"),
+      ...fundTarget,
+      evidence: fundEvidence,
+      ...operation,
+    }).refine(...oneThirdPartyTarget)
+  ),
+  lucaplan_devolver_fondo_terceros: write(
+    { title: "Registrar devolución a un tercero" },
+    "Marca un cargo YA registrado con que se le devolvió plata al tercero, total o parcial: baja lo pendiente y deja de contar como gasto. NO transfiere dinero: la persona ya hizo la transferencia en su banco. Si el cargo no aparece, espera el aviso o concilia la cartola; no lo inventes. Se rechaza si supera lo pendiente o si es de otra cuenta.",
+    z.strictObject({
+      transactionId: ref("Cargo confirmado con que se devolvió"),
+      fundId: ref("Fondo que se devuelve"),
+      evidence: fundEvidence,
+      ...operation,
+    })
+  ),
+  lucaplan_pagar_con_fondo_terceros: write(
+    { title: "Conectar gasto a un fondo de terceros" },
+    "Es un reembolso al revés: conecta un gasto YA registrado que se pagó con plata de un tercero, para lo que esa plata era. Baja lo pendiente del fondo en amount y el gasto neto en su categoría, que se conserva. Puede ser solo una parte del gasto. Si la persona usó la plata ajena para algo propio, NO lo conectes: sigue siendo su gasto y sigue debiendo lo mismo. El gasto debe ser de la misma cuenta del fondo. No mueve dinero. Confirma con la persona cuánto del gasto corresponde al tercero.",
+    z.strictObject({
+      transactionId: ref("Gasto confirmado de la misma cuenta"),
+      fundId: ref("Fondo que paga"),
+      amount: positive.max(1e12).describe("Parte del gasto que paga el fondo, en la moneda del gasto"),
+      evidence: fundEvidence,
+      ...operation,
+    })
+  ),
+  lucaplan_quitar_fondo_terceros: write(
+    { title: "Quitar movimiento de un fondo de terceros", destructive: true },
+    "Corrige una clasificación equivocada: el movimiento vuelve a como estaba y el registro queda en el historial con su motivo. Un abono registrado a mano que la cartola aún no confirmó se anula. No se puede quitar un abono del que ya se devolvió o usó parte. Confirma con la persona antes.",
+    z.strictObject({
+      entryId: ref("Registro del historial (de lucaplan_ver_fondo_terceros)"),
+      reason: voidThirdPartySchema.shape.reason.describe("Por qué se quita"),
+      ...operation,
+    })
   ),
   lucaplan_asignar_categoria: write(
     { title: "Categorizar movimiento", destructive: true },
@@ -497,7 +571,7 @@ export const pluginTools = {
   ),
   lucaplan_medidor_financiero: read(
     "Medidor de salud financiera",
-    "Para saber cuánto se puede gastar, consulta spendable.amount en CLP. Considera gastos y compromisos, incluidas recurrentes aún sin cobro. Sin topes manda el margen. Con topes manda el menor entre margen y plan restante. Puede ser negativo. planStatus describe el presupuesto y status incluye liquidez. liquidity muestra la última caja y línea utilizada, no un saldo histórico ni el cupo de la tarjeta.",
+    "Para saber cuánto se puede gastar, consulta spendable.amount en CLP. Considera gastos y compromisos, incluidas recurrentes aún sin cobro. Sin topes manda el margen. Con topes manda el menor entre margen y plan restante. Puede ser negativo. planStatus describe el presupuesto y status incluye liquidez. liquidity muestra la última caja, la caja propia sin la plata de terceros (ownCash) y la línea utilizada, no un saldo histórico ni el cupo de la tarjeta.",
     z.strictObject(period)
   ),
   lucaplan_ver_presupuesto: read(

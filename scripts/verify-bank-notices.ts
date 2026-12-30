@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { createHash, randomBytes } from "node:crypto"
+import { randomBytes } from "node:crypto"
 import { readFileSync } from "node:fs"
 
 const db = new URL(process.env.DATABASE_URL ?? "http://missing")
@@ -46,46 +46,17 @@ globalThis.fetch = async (input, init) => {
   return Response.json({ messages: correos.map((c) => ({ id: c.id })) })
 }
 
-const { auth } = await import("../arch/v1/infrastructure/auth/auth.ts")
-const { withPluginAuthRequest } = await import("../arch/v1/infrastructure/auth/plugin-request.ts")
 const { pluginConnectionStore } = await import("../arch/v1/infrastructure/auth/plugin-auth.ts")
 const { handlePluginMcp } = await import("../arch/v1/infrastructure/plugin/mcp-handler.ts")
 const { encryptSecret, EMAIL_PURPOSE } = await import("../arch/v1/infrastructure/crypto/secret-crypto.ts")
 const { prisma } = await import("../arch/v1/infrastructure/database/prisma/client.ts")
 
-const post = (path: string, body?: object, cookie = "") => withPluginAuthRequest(() => auth.handler(new Request(`${origin}/api/auth${path}`, {
-  method: body ? "POST" : "GET", headers: { origin, cookie, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined,
-})))
 const FINANZAS = "openid offline_access finance:read"
 const resource = `${origin}/api/mcp`
-const redirect_uri = "https://client.example.com/callback"
+const { conectarAsistente } = await import("./mcp-oauth.ts")
+const conectar = (pide: string, acepta?: string, registrado?: string) =>
+  conectarAsistente(origin, "demo@lucaplan.cl", pide, acepta, registrado)
 
-async function conectar(pide: string, acepta?: string, registrado?: string) {
-  const client_id: string = registrado ?? (await (await post("/oauth2/register", {
-    client_name: "Asistente de prueba", redirect_uris: [redirect_uri], grant_types: ["authorization_code", "refresh_token"],
-    response_types: ["code"], token_endpoint_auth_method: "none", scope: pide,
-  })).json()).client_id
-  const verifier = randomBytes(32).toString("base64url")
-  const authorization = await post("/oauth2/authorize?" + new URLSearchParams({
-    client_id, redirect_uri, response_type: "code", scope: pide, resource, state: "s",
-    code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256",
-  }))
-  const oauth_query = new URL(authorization.headers.get("location")!, origin).searchParams.toString()
-  const email = "demo@lucaplan.cl"
-  assert.equal((await post("/email-otp/send-verification-otp", { email, type: "sign-in", oauth_query })).status, 200)
-  const signedIn = await post("/sign-in/email-otp", { email, otp: "000000", oauth_query })
-  const session = signedIn.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ")
-  const consent = new URL((await signedIn.json()).url, origin)
-  const accepted = await post("/oauth2/consent", { accept: true, oauth_query: consent.searchParams.toString(), ...(acepta && { scope: acepta }) }, session)
-  assert.equal(accepted.status, 200)
-  const code = new URL((await accepted.json()).url).searchParams.get("code")!
-  const res = await withPluginAuthRequest(() => auth.handler(new Request(`${origin}/api/auth/oauth2/token`, {
-    method: "POST", body: new URLSearchParams({ client_id, resource, grant_type: "authorization_code", code, code_verifier: verifier, redirect_uri }),
-  })))
-  const body = await res.json()
-  assert.equal(res.status, 200, body.error_description ?? body.error)
-  return { client_id, token: body.access_token as string }
-}
 async function consultar(token: string, args: object = {}) {
   const response = await handlePluginMcp(new Request(resource, {
     method: "POST",

@@ -26,6 +26,7 @@ import { BudgetLimitModal } from "./budget-limit-modal"
 import { CategoryDetailSheet } from "./category-detail-sheet"
 import { AccountInfoModal } from "./account-info-modal"
 import { LiquidityDetailModal, NetBalanceButton } from "./liquidity-detail-modal"
+import { ThirdPartyButton, ThirdPartyModal } from "./third-party/third-party-modal"
 import { SyncBancoChileButton } from "./sync-bancochile-button"
 import { TransactionModal } from "./transaction-modal"
 import { OnboardingFlow } from "./onboarding/onboarding-flow"
@@ -56,6 +57,7 @@ import type {
   LiquidityDTO,
   TransactionDTO,
 } from "@/arch/v1/application/finance-use-cases/finance-read"
+import type { ThirdPartyOverviewDTO } from "@/arch/v1/application/finance-use-cases/third-party-fund-use-cases"
 
 const resetDayFormat = new Intl.DateTimeFormat("es-CL", {
   weekday: "long",
@@ -74,6 +76,7 @@ type Props = {
   cycle: CycleProps
   summary: LiquidityDTO
   accounts: AccountDTO[]
+  thirdParty: ThirdPartyOverviewDTO
   budget: BudgetViewDTO
   transactions: TransactionDTO[]
   previousMonthDebt: number
@@ -134,6 +137,7 @@ export function Dashboard({
   cycle,
   summary,
   accounts,
+  thirdParty,
   budget,
   transactions,
   previousMonthDebt,
@@ -146,6 +150,7 @@ export function Dashboard({
   const router = useRouter()
   const [onboarding, setOnboarding] = useState(!onboardingStatus.completed)
   const [liquidityOpen, setLiquidityOpen] = useState(false)
+  const [thirdPartyOpen, setThirdPartyOpen] = useState(false)
   const [detail, setDetail] = useState<CategoryDTO | null>(null)
   const [detailTx, setDetailTx] = useState<TransactionDTO | null>(openTx)
   const openTxId = openTx?.id ?? null
@@ -614,6 +619,7 @@ export function Dashboard({
                     summary={summary}
                     onClick={() => setLiquidityOpen(true)}
                   />
+                  <ThirdPartyButton overview={thirdParty} onClick={() => setThirdPartyOpen(true)} />
                   <AccountWallet accounts={accounts} onOpen={setInfoAccountId} />
                 </div>
               ) : (
@@ -631,6 +637,7 @@ export function Dashboard({
         onOpenChange={setLiquidityOpen}
         summary={summary}
       />
+      <ThirdPartyModal open={thirdPartyOpen} onOpenChange={setThirdPartyOpen} overview={thirdParty} />
       <AccountInfoModal
         account={infoAccount}
         transactions={transactions}

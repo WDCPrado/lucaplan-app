@@ -177,10 +177,15 @@ export async function verifyPermission(
     )
 }
 
+export function noticeKey(
+  message: Pick<BankEmailMessage, "id" | "internetMessageId">
+) {
+  return createHash("sha256").update(messageIdentity(message)).digest("hex")
+}
+
 function receipt(message: BankEmailMessage, senderBank: string): Receipt {
-  const id = messageIdentity(message)
   return {
-    messageKey: createHash("sha256").update(id).digest("hex"),
+    messageKey: noticeKey(message),
     senderBank,
     receivedAt: message.receivedAt,
   }
@@ -197,43 +202,64 @@ function readRules(
   if (parsed.ok)
     return parsed.event.instrument
       ? { kind: "event", event: parsed.event }
-      : { kind: "review", reason: "incomplete" }
+      : { kind: "review", reason: "incomplete", issues: ["instrument"] }
+  if (
+    eligibleSubject(bank.key, message.subject) &&
+    (parsed.reason === "sin_monto" || parsed.reason === "sin_instrumento")
+  )
+    return {
+      kind: "review",
+      reason: "incomplete",
+      issues: [parsed.reason === "sin_monto" ? "amount" : "instrument"],
+    }
   return { kind: "skip" }
 }
 
-async function classify(
+export async function classifyNotice(
   deps: EmailConnectionDeps,
   message: BankEmailMessage,
   bank: BankEmailDefinition | null,
   issuer: ReturnType<typeof transferIssuer>,
   mode: ReadingMode,
-  eligible: boolean
+  eligible: boolean,
+  purpose: "ingest" | "retry" = "ingest",
+  guard?: () => Promise<void>
 ): Promise<ReaderResult> {
   const body = financialFields(htmlToText(message.htmlBody))
   const state = noticeState(body)
   if (state === "rejected") return { kind: "skip" }
   if (!issuer && hasDiscountAmount(body))
-    return { kind: "review", reason: "conflict" }
+    return { kind: "review", reason: "conflict", issues: ["discount"] }
   if (!issuer && state === "order")
-    return { kind: "review", reason: "incomplete" }
+    return { kind: "review", reason: "incomplete", issues: ["order"] }
   const read = await readWithModes(
     mode,
     () => readRules(bank, message, !!issuer),
     async () => {
       if (!eligible) return { kind: "skip" }
       if (!deps.luna) return { kind: "review", reason: "unavailable" }
-      return readLunaEmail(deps.luna, message, issuer?.key ?? bank!.key)
-    }
+      return readLunaEmail(deps.luna, message, issuer?.key ?? bank!.key, guard)
+    },
+    purpose
   )
   if (read.kind === "event" && (issuer || !bank))
-    return { kind: "review", reason: "conflict" }
+    return { kind: "review", reason: "conflict", issues: ["reader_kind"] }
   if (
     read.kind === "transfer" &&
     (!issuer || (state === "order" && read.transfer.state === "credit"))
   )
-    return { kind: "review", reason: "conflict" }
+    return { kind: "review", reason: "conflict", issues: ["reader_kind"] }
   if (read.kind === "skip" && eligible)
-    return { kind: "review", reason: "incomplete" }
+    return { kind: "review", reason: "incomplete", issues: ["not_recognized"] }
+  if (read.kind === "review" && !read.issues?.length) {
+    const issue =
+      read.reason === "conflict"
+        ? "reader_conflict"
+        : read.reason === "unavailable"
+          ? "unavailable"
+          : "not_recognized"
+    return { ...read, issues: [issue] }
+  }
   return read
 }
 
@@ -298,7 +324,7 @@ export async function prepareReadings(
     if (!conflict) return [item]
     pending.push({
       ...item.record,
-      result: { kind: "review", reason: "conflict" },
+      result: { kind: "review", reason: "conflict", issues: ["copies"] },
     })
     return []
   })
@@ -312,7 +338,7 @@ export async function prepareReadings(
   const version = readingPermissionVersion(mailbox, local)
   async function read(c: (typeof todo)[number]) {
     const run = () =>
-      classify(readers, c.message, c.bank, c.issuer, c.mode, c.eligible)
+      classifyNotice(readers, c.message, c.bank, c.issuer, c.mode, c.eligible)
     const pendingReads = readers.lunaReads
     if (!pendingReads || !readers.luna || c.mode === "rules") return run()
     const { from, subject, receivedAt, htmlBody } = c.message
@@ -390,7 +416,7 @@ export async function pendingRecords(
     : undefined
   function details(transfer: TransferNotice) {
     const target = transferTarget(transfer, targets, verified)
-    if (!target) return { reason: "unmatched" as const }
+    if (!target) return { reason: "unmatched" as const, issues: ["unmatched"] }
     return {
       reason: transfer.state,
       targetBank: transferIssuers.find((t) => t.key === transfer.bank)?.name,
@@ -404,6 +430,6 @@ export async function pendingRecords(
     ...r,
     ...(result.kind === "transfer"
       ? details(result.transfer)
-      : { reason: result.reason }),
+      : { reason: result.reason, issues: result.issues }),
   }))
 }

@@ -76,6 +76,21 @@ pendientes guardan el motivo y, si se verificó el destino, también el banco re
 terminación de la cuenta, la fecha, la moneda y el monto. Al retirar el buzón se borran estas
 referencias. Las transacciones permanecen.
 
+En **Por revisar**, cada aviso indica qué dato falta o difiere entre lectores cuando hay evidencia.
+Si un aviso anterior carece de detalle, **Revisar aviso** busca exclusivamente el original por
+emisor, instante de recepción y huella. Se aplican las reglas actuales sin usar créditos. Una
+diferencia antigua entre lectores no se atribuye a un campo que no quedó registrado.
+
+**Reintentar con Luna** requiere que esté activa para ese buzón y que la persona confirme el
+uso de créditos para ese aviso. La propuesta no se guarda automáticamente. El permiso se
+comprueba durante la búsqueda y antes de devolver el resultado. Si no se encuentra el mensaje,
+se puede completar a mano con la cartola.
+
+**Guardar corrección** conserva la referencia a la cuenta vinculada elegida, fecha, moneda y
+monto solo en ese aviso. La persona puede volver a editarlo. Una corrección no modifica saldos
+ni movimientos y queda protegida frente a relecturas, incluso una recuperación ya iniciada.
+El motivo original se conserva. Una orden sigue sin confirmar un abono.
+
 ### Recuperación sin reiniciar la cuenta
 
 1. En **Conectar banco → Revisar configuración**, revisa las cuentas vinculadas y crea o edita categorías.
@@ -98,6 +113,8 @@ Se excluyen papelera, spam, borradores, enviados y chats. La próxima sincroniza
 actualiza las [suscripciones](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users/watch)
 que antes solo notificaban Recibidos. En Outlook la búsqueda histórica recorre también mensajes
 movidos de carpeta, fuera de borradores, correo no deseado y papelera.
+Cada tanda solicita hasta cuatro mensajes a la vez por buzón, según el
+[límite de Outlook](https://learn.microsoft.com/en-us/graph/throttling-limits#outlook-service-limits).
 
 ### Traspasos propios
 

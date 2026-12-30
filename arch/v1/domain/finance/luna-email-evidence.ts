@@ -18,7 +18,7 @@ export type LunaInput = {
 }
 
 export interface LunaProvider {
-  read(input: LunaInput): Promise<unknown>
+  read(input: LunaInput, guard?: () => Promise<void>): Promise<unknown>
 }
 
 export type LunaProposal = {

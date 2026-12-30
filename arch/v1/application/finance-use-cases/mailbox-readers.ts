@@ -8,7 +8,8 @@ export type { ReaderResult } from "../../domain/finance/mailbox-reading.ts"
 export async function readWithModes(
   mode: ReadingMode,
   rules: () => ReaderResult,
-  luna: () => Promise<ReaderResult>
+  luna: () => Promise<ReaderResult>,
+  purpose: "ingest" | "retry" = "ingest"
 ): Promise<ReaderResult> {
   const first = mode === "luna" ? null : rules()
   if (mode === "rules" && first) return first
@@ -18,5 +19,12 @@ export async function readWithModes(
   } catch {
     second = { kind: "review", reason: "unavailable" }
   }
-  return first ? compareReadings(first, second) : second
+  if (!first) return second
+  if (
+    purpose === "retry" &&
+    first.kind !== "review" &&
+    (second.kind === "review" || second.kind === "skip")
+  )
+    return second
+  return compareReadings(first, second)
 }

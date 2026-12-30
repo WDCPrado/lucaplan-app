@@ -140,43 +140,54 @@ export function noticeState(body: string) {
   return null
 }
 
+const datePattern =
+  /\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{4}|\d{1,2} (?:de )?[a-z]{3,10}\.? (?:de )?\d{4})\b/g
+
+export function hasSplitAmount(text: string) {
+  return /(?:\$|\b(?:monto(?:\s+(?:transferido|transferencia|recibido))?|clp)\s*:?)\s*\d[\d.,]*\s+(?:[.,]\s*)?\d/i.test(
+    plain(text).replace(datePattern, "fecha")
+  )
+}
+
 export function transferAmount(raw: string) {
   const text = plain(raw)
-  if (/\b(?:usd|us\$|dolar(?:es)?)/i.test(text)) return null
+  if (/\b(?:usd|us\$|dolar(?:es)?)/i.test(text) || hasSplitAmount(text))
+    return null
   const all = [
     ...text.matchAll(
       /\bmonto(?: (?:transferido|transferencia|recibido))?\s*:?\s*(?:clp\s*:?\s*)?\$?\s*([\d.,]+)(?=$|\s|[;:)])/g
     ),
   ]
-  if (
-    all.length !== 1 ||
-    !/^(?:[1-9]\d{0,2}(?:\.\d{3})+|[1-9]\d*)$/.test(all[0][1])
-  )
-    return null
-  const amount = Number(all[0][1].replaceAll(".", ""))
+  if (all.length !== 1) return null
+  const digits = all[0][1].replace(/\.$/, "")
+  if (!/^(?:[1-9]\d{0,2}(?:\.\d{3})+|[1-9]\d*)$/.test(digits)) return null
+  const amount = Number(digits.replaceAll(".", ""))
   return Number.isSafeInteger(amount) && amount > 0
     ? Money.fromMinor(amount, "CLP")
     : null
 }
 
 function transferDate(text: string) {
-  const dates = [
-    ...text.matchAll(
-      /\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{4}|\d{1,2} (?:de )?[a-z]{3,10}\.? (?:de )?\d{4})\b/g
-    ),
-  ].map((m) => noticeDate(m[0]))
+  const dates = [...text.matchAll(datePattern)].map((m) => noticeDate(m[0]))
   if (!dates[0] || dates.some((d) => d?.getTime() !== dates[0]!.getTime()))
     return null
   return dates[0]
 }
 
-export function transferAccount(text: string) {
+function accountDetails(text: string) {
   const sections = plain(
     text.replace(/(?:^|\n)\s*destino\s*:?\s*(?=\n)/gi, " datos de destino ")
   ).split(
     /\b(?:datos de(?:l)? (?:destino|destinatario)|cuenta de destino (?=banco))\b/
   )
-  if (sections.length > 2) return null
+  if (
+    sections.length > 2 ||
+    (sections.length === 2 &&
+      /\b(?:(?:banco|cuenta) (?:de )?destino|cuenta destinatario|hacia la cuenta|tu cuenta\s*:\s*banco de chile\s+\d)/.test(
+        sections[0]
+      ))
+  )
+    return { issue: "sections" } as const
   const destination = sections.at(-1)!
   const refs: Array<string | null> = []
   const labels =
@@ -193,25 +204,65 @@ export function transferAccount(text: string) {
     const ref = field.match(
       /^(\d+(?:[.-]\d+)*)(?=$|[,;:]|\.(?=\s|$)|\s+(?![\d*•]))/
     )
-    if (!ref || /^\d[\d.-]*\s+[\d*•]/.test(field)) return null
+    if (!ref || /^\d[\d.-]*\s+[\d*•]/.test(field))
+      return { issue: "account" } as const
     refs.push(normalizeAccount(ref[1]))
   }
-  if (!refs[0] || new Set(refs).size !== 1) return null
-  return { destination, ref: refs[0] }
+  if (!refs[0] || new Set(refs).size !== 1) return { issue: "account" } as const
+  return { value: { destination, ref: refs[0] } }
+}
+
+export function transferAccount(text: string) {
+  return accountDetails(text).value ?? null
+}
+
+function transferBanks(destination: string, ref: string) {
+  const fields =
+    /\b(banco (?:de )?destino|tu cuenta|del banco|banco(?=\s*:?\s*banco ))\s*:?\s*([a-z][a-z /-]{2,50}?)(?=\s+(?:cuenta|tipo|monto|rut|numero|[0-9])\b|\s+n[º°o]|\s+\d|[.,:;]|$)/g
+  const names = []
+  let ignoredBankText = false
+  for (const match of destination.matchAll(fields)) {
+    const [, label, value] = match
+    const before = destination.slice(0, match.index).trimEnd()
+    const after = destination.slice(match.index + match[0].length).trimStart()
+    const prose =
+      (label === "tu cuenta" &&
+        (!match[0].includes(":") ||
+          value !== "banco de chile" ||
+          !/^\d/.test(after) ||
+          (before && !/[\d.:;]$/.test(before)))) ||
+      (label === "del banco" &&
+        normalizeAccount(before.match(/(?:^|[\s:])(\d[\d.-]*)$/)?.[1] ?? "") !==
+          ref)
+    if (prose) {
+      if (
+        /^\d/.test(after) &&
+        /\b(?:banco|bancochile|bci|mach(?:bank)?|bice)\b/.test(value)
+      )
+        names.push(null)
+      ignoredBankText = true
+      continue
+    }
+    names.push(destinationBank(value))
+  }
+  return { names, ignoredBankText }
+}
+
+function destinationDetails(text: string) {
+  const { value: account, issue } = accountDetails(text)
+  if (!account) return { issue } as const
+  const { names, ignoredBankText } = transferBanks(
+    account.destination,
+    account.ref
+  )
+  if (names.some((name) => !name)) return { issue: "bank" } as const
+  if (new Set(names).size > 1) return { issue: "banks" } as const
+  if (!names[0]) return { issue: "bank" } as const
+  return { value: { bank: names[0], ref: account.ref }, ignoredBankText }
 }
 
 export function transferDestination(text: string) {
-  const account = transferAccount(text)
-  if (!account) return null
-  const { destination, ref } = account
-  const names = [
-    ...destination.matchAll(
-      /\b(?:banco (?:de )?destino|tu cuenta|del banco|banco(?=\s*:?\s*banco ))\s*:?\s*([a-z][a-z /-]{2,50}?)(?=\s+(?:cuenta|tipo|monto|rut|numero|[0-9])\b|\s+n[º°o]|\s+\d|[.,:;]|$)/g
-    ),
-  ].map((m) => destinationBank(m[1]))
-  const bank = names[0]
-  if (!bank || new Set(names).size !== 1) return null
-  return { bank, ref }
+  return destinationDetails(text).value ?? null
 }
 
 export function readTransferNotice(message: BankEmailMessage): ReaderResult {
@@ -220,10 +271,27 @@ export function readTransferNotice(message: BankEmailMessage): ReaderResult {
   const body = plain(original)
   const state = noticeState(body)
   if (state === "rejected") return { kind: "skip" }
-  const destination = transferDestination(original)
+  const destination = destinationDetails(original)
   const amount = transferAmount(original),
     date = transferDate(body)
-  if (!state || !destination || !amount || !date)
-    return { kind: "review", reason: "incomplete" }
-  return { kind: "transfer", transfer: { ...destination, state, date, amount } }
+  if (!state || !destination.value || !amount || !date) {
+    const issues = []
+    if (destination.issue) issues.push(destination.issue)
+    if (!state) issues.push("state")
+    if (!amount) issues.push("amount")
+    if (!date) issues.push("date")
+    return {
+      kind: "review",
+      reason:
+        destination.issue === "banks" || destination.issue === "sections"
+          ? "conflict"
+          : "incomplete",
+      issues,
+    }
+  }
+  return {
+    kind: "transfer",
+    transfer: { ...destination.value, state, date, amount },
+    ...(destination.ignoredBankText && { ignoredBankText: true }),
+  }
 }

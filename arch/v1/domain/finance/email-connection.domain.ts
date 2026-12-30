@@ -64,7 +64,8 @@ export type ReadProgress = { read: number; total: number }
 
 export type MailReadGuard = () => Promise<void>
 
-export type MailFilter = (metadata: Pick<BankEmailMessage, "from" | "subject" | "receivedAt">) => boolean
+export type MailFilter = (metadata: Pick<BankEmailMessage, "from" | "subject" | "receivedAt"> &
+  Partial<Pick<BankEmailMessage, "id" | "internetMessageId">>) => boolean
 
 export interface BankMailProvider {
   listTransferMessages?(

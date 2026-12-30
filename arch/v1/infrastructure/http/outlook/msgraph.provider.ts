@@ -16,8 +16,8 @@ import { outlookConfig, refreshTokens } from "./outlook-oauth.ts"
 
 const GRAPH = "https://graph.microsoft.com/v1.0"
 const MESSAGE_SELECT = "id,subject,from,receivedDateTime,internetMessageId,body"
-const METADATA_SELECT = "id,subject,from,receivedDateTime,parentFolderId,isDraft"
-const PARALLEL_READS = 5
+const METADATA_SELECT = "id,subject,from,receivedDateTime,parentFolderId,isDraft,internetMessageId"
+const PARALLEL_READS = 4
 const PAGE_SIZE = 50
 const MAX_PAGES = 40
 const GRAPH_TIMEOUT_MS = 30_000
@@ -253,7 +253,7 @@ export const msgraphMailProvider: BankMailProvider = {
       const message = toBankEmailMessage(raw)
       return Boolean(raw.receivedDateTime) && allowed.has(message.from.trim().toLowerCase()) &&
         Number.isFinite(+message.receivedAt) && message.receivedAt >= since && message.receivedAt < until &&
-        accepts({ from: message.from, subject: message.subject, receivedAt: message.receivedAt })
+        accepts({ id: message.id, internetMessageId: message.internetMessageId, from: message.from, subject: message.subject, receivedAt: message.receivedAt })
     }
     const messages: BankEmailMessage[] = []
     const seen = new Set<string>()

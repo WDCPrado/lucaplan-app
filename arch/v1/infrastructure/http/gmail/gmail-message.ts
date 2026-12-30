@@ -16,7 +16,7 @@ export type GmailMessage = {
   snippet?: string
 }
 
-export type GmailMetadata = Pick<BankEmailMessage, "id" | "from" | "subject" | "receivedAt">
+export type GmailMetadata = Pick<BankEmailMessage, "id" | "internetMessageId" | "from" | "subject" | "receivedAt">
 
 function header(part: Part, name: string): string | null {
   const values = part.headers?.filter((h) => h.name.toLowerCase() === name)
@@ -32,7 +32,7 @@ export function gmailMetadata(raw: GmailMessage): GmailMetadata | null {
   const named = /^(?:"(?:[^"\\\r\n]|\\.)*"\s*|[^"<>@,;:\r\n]*)<([^<>]+)>$/.exec(value)
   const from = (named?.[1] ?? value).trim().toLowerCase()
   if (!/^[a-z0-9._%+'-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(from)) return null
-  return { id: raw.id, from, subject: header(raw.payload, "subject") ?? "", receivedAt }
+  return { id: raw.id, internetMessageId: header(raw.payload, "message-id"), from, subject: header(raw.payload, "subject") ?? "", receivedAt }
 }
 
 function decode(bytes: Buffer, charset?: string) {
@@ -80,7 +80,6 @@ export function gmailMessage(raw: GmailMessage): BankEmailMessage | null {
   if (!body) return null
   return {
     ...metadata,
-    internetMessageId: header(raw.payload, "message-id"),
     subject: header(raw.payload, "subject") ?? "",
     htmlBody: body.text,
   }

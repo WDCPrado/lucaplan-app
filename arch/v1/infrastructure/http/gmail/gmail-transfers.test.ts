@@ -142,3 +142,41 @@ for (const method of ["transferencias", "avisos"] as const) {
     })
   }
 }
+
+test("Gmail descarga solo el cuerpo elegido aunque dos correos se reciban en el mismo instante", async () => {
+  const full: string[] = []
+  const api = createGmailApi(async (path) => {
+    const url = new URL(path, "https://gmail.test/")
+    if (url.pathname === "/messages") return Response.json({ messages: [{id:"otro"}, {id:"elegido"}] })
+    const id = url.pathname.split("/").at(-1)!
+    if (url.searchParams.get("format") === "full") full.push(id)
+    else assert.ok(url.searchParams.getAll("metadataHeaders").includes("Message-ID"))
+    return Response.json({ id, labelIds: [], internalDate: String(+since),
+      payload: { headers: [
+        {name:"From",value:banco}, {name:"Subject",value:"Transferencia enviada"},
+        {name:"Message-ID",value:"<" + id + "@example.test>"},
+      ], mimeType:"text/plain",body:{data:Buffer.from("comprobante").toString("base64url")} } })
+  })
+  const result = await api.listTransferMessages(since, until, [banco], m => m.internetMessageId === "<elegido@example.test>")
+  assert.deepEqual(restriccionesAvisos(["elegido"], result), [])
+  assert.deepEqual(full, ["elegido"])
+})
+
+test("Al suspender la lectura mientras Gmail pide esperar, nadie vuelve a pedir el cuerpo del aviso", async () => {
+  let suspended = false
+  const attempts: string[] = []
+  const api = createGmailApi(async path => {
+    const url = new URL(path, "https://gmail.test/")
+    if (url.pathname === "/messages") return Response.json({ messages: [{id:"aviso"}] })
+    if (url.searchParams.get("format") === "full") {
+      attempts.push("aviso")
+      return new Response(null, {status:429})
+    }
+    return Response.json({ id:"aviso", internalDate: String(+since), payload: {
+      headers: [{name:"From",value:banco},{name:"Subject",value:"Transferencia enviada"}],
+    }})
+  }, async () => { suspended = true })
+  const guard = async () => { if (suspended) throw new Error("Lectura suspendida") }
+  await assert.rejects(api.listTransferMessages(since, until, [banco], accepts, guard), /Lectura suspendida/)
+  assert.deepEqual(restriccionesAvisos(["aviso"], attempts.map(id => ({id}))), [])
+})

@@ -793,9 +793,16 @@ export function makeEmailSetupStore(tx?: Prisma.TransactionClient): EmailSetupSt
       })
     },
 
-    async listInstruments(bankId) {
+    async listInstruments(bankId, activeForUser) {
       const accountRows = await client.financialAccount.findMany({
-        where: { bankId },
+        where: {
+          bankId,
+          ...(activeForUser && {
+            userId: activeForUser,
+            status: "active",
+            bank: { userId: activeForUser, isActive: true },
+          }),
+        },
       })
       const accounts: EmailStoredAccount[] = accountRows.map((a) => ({
         id: a.id,

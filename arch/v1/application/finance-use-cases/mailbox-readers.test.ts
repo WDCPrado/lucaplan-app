@@ -7,6 +7,11 @@ import { readWithModes, type ReaderResult } from "./mailbox-readers.ts"
 
 const omitido: ReaderResult = { kind: "skip" }
 const conflicto: ReaderResult = { kind: "review", reason: "conflict" }
+const discrepancia = (issue: string): ReaderResult => ({
+  kind: "review",
+  reason: "conflict",
+  issues: [issue],
+})
 const noDisponible: ReaderResult = { kind: "review", reason: "unavailable" }
 const incompleto: ReaderResult = { kind: "review", reason: "incomplete" }
 
@@ -273,7 +278,7 @@ test("Dado dos lecturas que discrepan sobre la operación, cuando una dice gasto
     ]) {
       assert.deepEqual(
         restriccionesLectura(
-          { resultado: conflicto, lectores: [] },
+          { resultado: discrepancia("reader_kind"), lectores: [] },
           await readWithModes(
             "both",
             () => reglas,
@@ -301,7 +306,7 @@ test("Dado dos lecturas que discrepan sobre la operación, cuando una dice gasto
           paymentTarget: "credit_international",
         })
     ),
-    conflicto
+    discrepancia("reader_kind")
   )
 })
 
@@ -320,7 +325,16 @@ test("Dado dos lecturas de un gasto, cuando difieren en cuenta, fecha, monto, mo
   for (const diferencia of diferencias) {
     assert.deepEqual(
       restriccionesLectura(
-        { resultado: conflicto, lectores: [] },
+        {
+          resultado: discrepancia(
+            "amount" in diferencia
+              ? "reader_amount"
+              : "date" in diferencia
+                ? "reader_date"
+                : "reader_account"
+          ),
+          lectores: [],
+        },
         await readWithModes(
           "both",
           () => evento(),
@@ -340,7 +354,12 @@ test("Dado dos lecturas de un gasto, cuando difieren en cuenta, fecha, monto, mo
   ]) {
     assert.deepEqual(
       restriccionesLectura(
-        { resultado: conflicto, lectores: [] },
+        {
+          resultado: discrepancia(
+            distinta.ref === pataCaja.ref ? "reader_amount" : "reader_account"
+          ),
+          lectores: [],
+        },
         await readWithModes(
           "both",
           () => evento({ cashLeg: pataCaja }),
@@ -360,7 +379,8 @@ test("Dado dos lecturas de un gasto, cuando difieren en cuenta, fecha, monto, mo
       const luna = evento({
         amount: Money.fromMinor(pesos + diferencia, "CLP"),
       })
-      const esperado: ReaderResult = diferencia === 0 ? reglas : conflicto
+      const esperado: ReaderResult =
+        diferencia === 0 ? reglas : discrepancia("reader_amount")
       assert.deepEqual(
         restriccionesLectura(
           { resultado: esperado, lectores: [] },
@@ -395,7 +415,18 @@ test("Dado dos lecturas de una transferencia, cuando difieren en estado, banco, 
     ]) {
       assert.deepEqual(
         restriccionesLectura(
-          { resultado: conflicto, lectores: [] },
+          {
+            resultado: discrepancia(
+              "amount" in diferencia
+                ? "reader_amount"
+                : "date" in diferencia
+                  ? "reader_date"
+                  : "state" in diferencia
+                    ? "reader_kind"
+                    : "reader_account"
+            ),
+            lectores: [],
+          },
           await readWithModes(
             "both",
             () => reglas,
@@ -439,4 +470,88 @@ test("Dado un evento reconocido por reglas, cuando Luna declara explícitamente 
       []
     )
   }
+})
+
+test("Si Luna tampoco entiende el comprobante se conservan los datos pendientes detectados por las reglas", async () => {
+  const pending: ReaderResult = {
+    kind: "review",
+    reason: "incomplete",
+    issues: ["bank", "amount"],
+  }
+  for (const purpose of ["ingest", "retry"] as const) {
+    assert.deepEqual(
+      restriccionesLectura(
+        { resultado: pending, lectores: [] },
+        await readWithModes(
+          "both",
+          () => pending,
+          async () => incompleto,
+          purpose
+        ),
+        []
+      ),
+      []
+    )
+  }
+})
+
+test("Si los lectores difieren en el cargo de un pago de tarjeta se identifica la cuenta o el monto", async () => {
+  const payment = (ref: string, clp: number) =>
+    evento({
+      kind: "internal_payment",
+      source: "pago_tarjeta",
+      paymentTarget: "credit_international",
+      instrument: { kind: "credit_card", last4: "1234" },
+      amount: Money.fromMinor(1000, "USD"),
+      cashLeg: { ref, amount: Money.fromMinor(clp, "CLP") },
+    })
+  for (const [issue, other] of [
+    ["reader_amount", payment("12345678", 9800)],
+    ["reader_account", payment("87654321", 9500)],
+  ] as const) {
+    assert.deepEqual(
+      restriccionesLectura(
+        {
+          resultado: { kind: "review", reason: "conflict", issues: [issue] },
+          lectores: [],
+        },
+        await readWithModes(
+          "both",
+          () => payment("12345678", 9500),
+          async () => other,
+          "retry"
+        ),
+        []
+      ),
+      []
+    )
+  }
+})
+
+test("Si Luna detecta un conflicto y las reglas dudan del monto se explican los dos motivos", async () => {
+  const pending: ReaderResult = {
+    kind: "review",
+    reason: "incomplete",
+    issues: ["amount"],
+  }
+  assert.deepEqual(
+    restriccionesLectura(
+      {
+        resultado: {
+          kind: "review",
+          reason: "conflict",
+          issues: ["amount", "reader_conflict"],
+        },
+        lectores: [],
+      },
+      await readWithModes(
+        "both",
+        () => pending,
+        async () => conflicto,
+        "retry"
+      ),
+      []
+    ),
+    []
+  )
 })

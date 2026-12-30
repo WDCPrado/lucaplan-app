@@ -74,7 +74,7 @@ export function htmlToText(html: string): string {
     .trim()
 }
 
-export function messageIdentity(message: BankEmailMessage) {
+export function messageIdentity(message: Pick<BankEmailMessage, "id" | "internetMessageId">) {
   return message.internetMessageId || message.id
 }
 

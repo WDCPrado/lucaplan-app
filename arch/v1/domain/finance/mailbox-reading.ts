@@ -45,8 +45,12 @@ export type TransferNotice = {
 
 export type ReaderResult =
   | { kind: "event"; event: EmailEvent }
-  | { kind: "transfer"; transfer: TransferNotice }
-  | { kind: "review"; reason: "conflict" | "unavailable" | "incomplete" }
+  | { kind: "transfer"; transfer: TransferNotice; ignoredBankText?: boolean }
+  | {
+      kind: "review"
+      reason: "conflict" | "unavailable" | "incomplete"
+      issues?: string[]
+    }
   | { kind: "skip" }
 
 export type ReadingReason =
@@ -73,6 +77,9 @@ export type ReadingSummary = {
   currency: string | null
   date: string | null
   receivedAt: string
+  issues?: string[]
+  revision?: number
+  corrected?: boolean
 }
 
 export type ReadingStatus = {
@@ -87,6 +94,7 @@ export type ReadingStatus = {
 
 export type StoredReading = {
   messageKey: string
+  issues?: string[]
   reason: ReadingReason | "processed"
   senderBank: string
   targetBank?: string
@@ -97,7 +105,32 @@ export type StoredReading = {
   receivedAt: Date
 }
 
+export type PendingReading = StoredReading & {
+  id: string
+  revision: number
+  correctedAccountId: string | null
+}
+
 export interface MailboxReadingStore {
+  getPending?(
+    userId: string,
+    mailboxId: string,
+    id: string
+  ): Promise<PendingReading | null>
+  correct?(
+    userId: string,
+    mailboxId: string,
+    id: string,
+    revision: number,
+    correction: {
+      correctedAccountId: string
+      targetBank: string
+      last4: string
+      amount: string
+      currency: string
+      date: Date
+    }
+  ): Promise<void>
   change(
     userId: string,
     mailboxId: string,
@@ -142,56 +175,70 @@ function sameInstrument(
   return a?.kind === b?.kind
 }
 
-export function sameEvent(a: EmailEvent, b: EmailEvent) {
-  const left = a.cashLeg,
-    right = b.cashLeg
-  return (
-    a.kind === b.kind &&
-    a.source === b.source &&
-    a.date.getTime() === b.date.getTime() &&
-    a.amount.toString() === b.amount.toString() &&
-    sameInstrument(a.instrument, b.instrument) &&
-    a.paymentTarget === b.paymentTarget &&
-    (left && right
-      ? sameRef(left.ref, right.ref) &&
-        left.amount.toString() === right.amount.toString()
-      : left === right) &&
-    a.destination?.bankKey === b.destination?.bankKey &&
-    a.destination?.accountNumber === b.destination?.accountNumber &&
-    (a.destination?.rut ?? null) === (b.destination?.rut ?? null)
-  )
+function differences(
+  a: EmailEvent | TransferNotice,
+  b: EmailEvent | TransferNotice
+) {
+  const issues = new Set<string>()
+  if (a.amount.toString() !== b.amount.toString()) issues.add("reader_amount")
+  if (a.date.getTime() !== b.date.getTime()) issues.add("reader_date")
+  if ("ref" in a && "ref" in b) {
+    if (a.bank !== b.bank || !sameRef(a.ref, b.ref))
+      issues.add("reader_account")
+    if (a.state !== b.state) issues.add("reader_kind")
+  } else if ("instrument" in a && "instrument" in b) {
+    if (
+      !sameInstrument(a.instrument, b.instrument) ||
+      a.destination?.bankKey !== b.destination?.bankKey ||
+      a.destination?.accountNumber !== b.destination?.accountNumber ||
+      (a.destination?.rut ?? null) !== (b.destination?.rut ?? null)
+    )
+      issues.add("reader_account")
+    if (
+      a.kind !== b.kind ||
+      a.source !== b.source ||
+      a.paymentTarget !== b.paymentTarget
+    )
+      issues.add("reader_kind")
+    if (a.cashLeg && b.cashLeg) {
+      if (!sameRef(a.cashLeg.ref, b.cashLeg.ref)) issues.add("reader_account")
+      if (a.cashLeg.amount.toString() !== b.cashLeg.amount.toString())
+        issues.add("reader_amount")
+    } else if (a.cashLeg !== b.cashLeg) issues.add("reader_account")
+  } else issues.add("reader_kind")
+  return [...issues]
 }
 
-const conflict: ReaderResult = { kind: "review", reason: "conflict" }
+export function sameEvent(a: EmailEvent, b: EmailEvent) {
+  return differences(a, b).length === 0
+}
 
 export function compareReadings(
   first: ReaderResult,
   second: ReaderResult
 ): ReaderResult {
-  if (
-    (first.kind === "review" && first.reason === "conflict") ||
-    (second.kind === "review" && second.reason === "conflict")
-  )
-    return conflict
   if (first.kind === "skip") return second
   if (second.kind === "skip") return first
-  if (first.kind === "review")
-    return second.kind === "review" && first.reason === "unavailable"
-      ? first
-      : second
-  if (second.kind === "review") return first
-  if (first.kind === "event" && second.kind === "event")
-    return sameEvent(first.event, second.event) ? first : conflict
-  if (first.kind === "transfer" && second.kind === "transfer") {
-    const a = first.transfer,
-      b = second.transfer
-    return a.bank === b.bank &&
-      sameRef(a.ref, b.ref) &&
-      a.state === b.state &&
-      a.amount.toString() === b.amount.toString() &&
-      a.date.getTime() === b.date.getTime()
-      ? first
-      : conflict
+  if (first.kind === "review" && second.kind === "review") {
+    const result =
+      first.reason === "conflict" ||
+      (first.reason === "unavailable" && second.reason !== "conflict")
+        ? first
+        : second
+    if (!first.issues?.length) return result
+    const issues = new Set([...first.issues, ...(second.issues ?? [])])
+    if (second.reason === "conflict" && !second.issues?.length)
+      issues.add("reader_conflict")
+    if (second.reason === "unavailable") issues.add("unavailable")
+    return { ...result, issues: [...issues] }
   }
-  return conflict
+  if (first.kind === "review")
+    return first.reason === "conflict" ? first : second
+  if (second.kind === "review")
+    return second.reason === "conflict" ? second : first
+  const issues = differences(
+    first.kind === "event" ? first.event : first.transfer,
+    second.kind === "event" ? second.event : second.transfer
+  )
+  return issues.length ? { kind: "review", reason: "conflict", issues } : first
 }

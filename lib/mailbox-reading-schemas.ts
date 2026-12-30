@@ -29,6 +29,7 @@ export const readingChange = z.union([readingConfiguration, readingDismiss])
 export const readingHistory = z
   .strictObject({
     mailboxId: readingId,
+    permissionVersion: z.string().regex(/^[0-9a-f]{64}$/),
     mode: z.enum(READING_MODES),
     useLuna: z.boolean(),
     externalTransfers: z.boolean(),

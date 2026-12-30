@@ -63,15 +63,19 @@ export function makeMailRouter(
     emailProviderByKey(await keyOf(mailboxId), registry).mail
 
   return {
-    async listTransferMessages(mailboxId, since, until, senders, accepts) {
+    async listTransferMessages(mailboxId, since, until, senders, accepts, guard) {
       const mail = await mailFor(mailboxId)
       if (!mail.listTransferMessages)
         throw new Error("El proveedor no admite buscar transferencias históricas")
-      return mail.listTransferMessages(mailboxId, since, until, senders, accepts)
+      return guard
+        ? mail.listTransferMessages(mailboxId, since, until, senders, accepts, guard)
+        : mail.listTransferMessages(mailboxId, since, until, senders, accepts)
     },
-    async listMessagesSince(mailboxId, since, until, senders, onProgress, accepts) {
+    async listMessagesSince(mailboxId, since, until, senders, onProgress, accepts, guard) {
       const mail = await mailFor(mailboxId)
-      return accepts
+      return guard
+        ? mail.listMessagesSince(mailboxId, since, until, senders, onProgress, accepts, guard)
+        : accepts
         ? mail.listMessagesSince(mailboxId, since, until, senders, onProgress, accepts)
         : mail.listMessagesSince(mailboxId, since, until, senders, onProgress)
     },

@@ -3,6 +3,7 @@ import { test } from "node:test"
 import { isDeepStrictEqual } from "node:util"
 import type { BankEmailMessage, EmailBankLinkWithMailbox, EmailMailbox } from "../../domain/finance/email-connection.domain.ts"
 import type { Transaction } from "../../domain/finance/finance.domain.ts"
+import { authorizePluginClaims } from "./plugin-auth-use-cases.ts"
 import { Money } from "../../domain/finance/money.ts"
 import type { EmailStoredAccount } from "../finance-use-cases/email-connection-use-cases.ts"
 import { listBankNotices, safeText, type BankNoticesDeps, type BankNoticesInput } from "./bank-notices.ts"
@@ -43,6 +44,7 @@ const movimiento = (over: Partial<Transaction>): Transaction => ({
 function mundo(personas: Record<string, Persona>) {
   const leidos: string[] = []
   const deps: BankNoticesDeps = {
+    assertAuthorized: async () => {},
     links: {
       listByUser: async (userId) => {
         const p = personas[userId]
@@ -481,4 +483,72 @@ test("El chat rechaza un ingreso MACH con fracción de peso o dos montos incompa
     const salida = await base.consultar("ana")
     assert.deepEqual(restriccionesDestino([], salida), [])
   }
+})
+
+function restriccionesRevocacion(salida: { rechazo: boolean; entregado: boolean }, lecturasExternas: number) {
+  return salida.rechazo && lecturasExternas === 0 && !salida.entregado
+    ? [] : ["Una conexión revocada no puede abrir otro correo ni entregar avisos"]
+}
+
+test("Modelo · revocar el asistente detiene las lecturas y la entrega de avisos", () => {
+  if (!isDeepStrictEqual(restriccionesRevocacion({ rechazo: true, entregado: false }, 0), [])) throw new Error("Revocar debe detener la consulta")
+  if (!isDeepStrictEqual(restriccionesRevocacion({ rechazo: false, entregado: true }, 1), ["Una conexión revocada no puede abrir otro correo ni entregar avisos"])) throw new Error("No se puede continuar después de revocar")
+})
+
+for (const momento of ["antes de consultar", "durante bancos propios", "antes de entregar"] as const) {
+  test(`Revocar el asistente ${momento} bloquea los avisos aunque el correo siga conectado`, async () => {
+    const base = bancosConectados(["bancochile"], new Date("2026-12-01T00:00:00Z"))
+    const claims = {
+      sub: "ana", azp: "asistente", iss: "https://example.test/api/auth", aud: "https://example.test/api/mcp",
+      exp: HOY.getTime() / 1000 + 600, plugin_issued_at_ms: HOY.getTime() - 1000,
+      scope: "finance:read bank_notices:read",
+    }
+    const state = {
+      user: { id: "ana", banned: false }, client: { clientId: "asistente", disabled: false },
+      consent: { scopes: ["finance:read", "bank_notices:read"] } as { scopes: string[] } | null,
+      revokedAt: null as Date | null,
+    }
+    const validar = () => authorizePluginClaims(claims, state, { issuer: claims.iss, resource: claims.aud, now: HOY })
+    validar()
+    const revocar = () => { state.consent = null; state.revokedAt = HOY }
+    Object.assign(base.deps, { assertAuthorized: async () => { validar() } })
+    if (momento === "antes de consultar") revocar()
+    const leer = base.deps.mail.listMessagesSince
+    base.deps.mail.listMessagesSince = async (...args) => {
+      if (momento === "durante bancos propios") revocar()
+      if (momento === "antes de entregar") return [transferencia("serviciodetransferencias@bancochile.cl", "Aviso de transferencia de fondos", "Banco de Chile", "001234562345")]
+      return leer(...args)
+    }
+    base.deps.transactions.listByUserPeriod = async () => {
+      if (momento === "antes de entregar") revocar()
+      return []
+    }
+    const estado = await base.consultar("ana").then(
+      () => ({ rechazo: false, entregado: true }),
+      (error: unknown) => ({ rechazo: error instanceof Error && error.name === "PluginAuthenticationError", entregado: false })
+    )
+    const lecturasExternas = momento === "antes de entregar" ? 0 : base.lecturas.filter(l => l.senders?.includes("transferencias@bci.cl")).length
+    assert.deepEqual(restriccionesRevocacion(estado, lecturasExternas), [])
+    if (momento === "antes de consultar") assert.equal(base.lecturas.length, 0)
+  })
+}
+
+test("Revocar el asistente al recibir metadatos de Gmail impide descargar el cuerpo", async () => {
+  const { createGmailApi } = await import("../../infrastructure/http/gmail/gmail-api.ts")
+  const base = bancosConectados(["bancochile"])
+  let revoked = false
+  const calls: string[] = []
+  base.deps.assertAuthorized = async () => { if (revoked) throw new Error("Permiso revocado") }
+  const api = createGmailApi(async path => {
+    calls.push(path)
+    if (path.startsWith("messages?")) return Response.json({ messages: [{ id: "1" }] })
+    revoked = true
+    return Response.json({ id: "1", internalDate: String(+new Date("2026-12-20T15:00:00Z")), payload: {
+      mimeType: "text/plain", headers: [{ name: "From", value: "serviciodetransferencias@bancochile.cl" }, { name: "Subject", value: "Aviso de transferencia de fondos" }],
+      body: { data: Buffer.from("comprobante").toString("base64url") },
+    } })
+  })
+  base.deps.mail.listMessagesSince = (_mailbox, ...args) => api.listMessagesSince(...args)
+  await assert.rejects(base.consultar("ana"), /Permiso revocado/)
+  assert.equal(calls.some(path => path.includes("format=full")), false)
 })

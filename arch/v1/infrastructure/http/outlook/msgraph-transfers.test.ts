@@ -184,3 +184,33 @@ for (const method of ["lista", "delta", "mensaje"]) {
     assert.deepEqual(metadata.sort(), (method === "lista" ? ids.filter((id) => id !== "movido") : ids).sort())
   })
 }
+
+for (const method of ["transferencias", "avisos"] as const) {
+  for (const revokeAt of ["metadatos", "página", "tanda"] as const) {
+    test(`Outlook ${method}: revocar tras ${revokeAt} detiene la siguiente lectura`, async t => {
+      let revoked = false
+      const bodies: string[] = []
+      let pages = 0
+      mailbox(t, url => {
+        const name = url.pathname.split("/").at(-1)!
+        if (["deleteditems", "junkemail", "drafts"].includes(name)) return Response.json({ id: name })
+        if (name === "messages") {
+          pages++
+          if (revokeAt !== "tanda") revoked = true
+          return Response.json({ value: revokeAt === "página" ? [] : Array.from({ length: 6 }, (_, i) => message(String(i))), ...(revokeAt === "página" && { "@odata.nextLink": "https://graph.microsoft.com/v1.0/me/messages?next=2" }) })
+        }
+        bodies.push(name)
+        revoked = true
+        return Response.json({ ...message(name), body: { content: "comprobante" } })
+      })
+      const guard = async () => { if (revoked) throw new Error("Permiso revocado") }
+      const read = method === "transferencias"
+        ? msgraphMailProvider.listTransferMessages!("revocado", since, until, [banco], accepts, guard)
+        : msgraphMailProvider.listMessagesSince("revocado", since, until, [banco], undefined, accepts, guard)
+      const rechazo = await read.then(() => null, (error: Error) => error.message)
+      assert.equal(rechazo, "Permiso revocado")
+      assert.equal(pages, 1)
+      assert.equal(bodies.length, revokeAt === "tanda" ? 5 : 0)
+    })
+  }
+}

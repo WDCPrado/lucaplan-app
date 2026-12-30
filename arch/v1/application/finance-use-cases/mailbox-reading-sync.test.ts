@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { isDeepStrictEqual } from "node:util"
+import { withLock } from "../../../shared/mutex.ts"
 import type { ReadingHistory } from "../../../../lib/mailbox-reading-schemas.ts"
 import type {
   BankEmailMessage,
@@ -12,6 +13,7 @@ import type {
   StoredReading,
 } from "../../domain/finance/mailbox-reading.ts"
 import type { LunaInput } from "./luna-email-reader.ts"
+import { readingPermissionVersion } from "./mailbox-intake.ts"
 import { parseBancoChileEmail } from "./bancochile-email-map.ts"
 import { Money } from "../../domain/finance/money.ts"
 import {
@@ -21,6 +23,7 @@ import {
 } from "./email-connection-use-cases.ts"
 import {
   changeMailboxReading,
+  pollMailboxHistory,
   readMailboxHistory,
   historyRange,
 } from "./mailbox-reading-use-cases.ts"
@@ -153,6 +156,7 @@ function preparar() {
   let duranteLuna: (() => void) | undefined
   let respuesta: (input: LunaInput) => unknown = propuesta
   const deps = {
+    lunaReads: new Map(),
     mailboxes: {
       findById: async (id: string) => (id === correo ? { ...mailbox } : null),
       update: async (_id: string, patch: Partial<EmailMailbox>) => {
@@ -268,6 +272,7 @@ function preparar() {
   } as unknown as EmailConnectionDeps
   return {
     deps,
+    links,
     registros,
     movimientos,
     escritos,
@@ -308,9 +313,13 @@ function preparar() {
   }
 }
 
-function historial(overrides: Partial<ReadingHistory> = {}): ReadingHistory {
+function historial(
+  f: ReturnType<typeof preparar>,
+  overrides: Partial<ReadingHistory> = {}
+): ReadingHistory {
   return {
     mailboxId: correo,
+    permissionVersion: readingPermissionVersion(f.mailbox, f.links),
     mode: "rules",
     useLuna: (overrides.mode ?? "rules") !== "rules",
     externalTransfers: overrides.scope === "transfers",
@@ -355,7 +364,7 @@ test("Dado un correo ajeno, cuando otra persona cambia ajustes, recupera avisos 
       )
     ),
     await rechazo(() =>
-      readMailboxHistory(f.deps, "otra-persona", historial(), ahora)
+      readMailboxHistory(f.deps, "otra-persona", historial(f), ahora)
     ),
     await rechazo(() =>
       changeMailboxReading(
@@ -405,7 +414,7 @@ test("Dado un correo pausado o con autorización vencida, cuando se intenta acti
       restriccionesRecuperacion(
         esperado,
         await rechazo(() =>
-          readMailboxHistory(f.deps, propietario, historial(), ahora)
+          readMailboxHistory(f.deps, propietario, historial(f), ahora)
         )
       ),
       []
@@ -525,7 +534,7 @@ test("Dado Luna no disponible, cuando se intenta activarla o recuperar con ella,
         readMailboxHistory(
           f.deps,
           propietario,
-          historial({ mode: "luna" }),
+          historial(f, { mode: "luna" }),
           ahora
         )
       )
@@ -569,7 +578,7 @@ test("Dado recuperación explícita con Luna, cuando el aviso es anterior a su a
   await readMailboxHistory(
     f.deps,
     propietario,
-    historial({ mode: "luna" }),
+    historial(f, { mode: "luna" }),
     ahora
   )
   assert.deepEqual(
@@ -610,7 +619,7 @@ test("Dado permisos de Luna y emisores externos, cuando Gmail devuelve promocion
   await readMailboxHistory(
     f.deps,
     propietario,
-    historial({ mode: "luna", externalTransfers: true }),
+    historial(f, { mode: "luna", externalTransfers: true }),
     ahora
   )
   assert.deepEqual(
@@ -630,7 +639,7 @@ test("Dado un mes autorizado, cuando Gmail devuelve avisos fuera del rango, ento
   const f = preparar()
   f.configurar({ transfersSince: activacion })
   const { since, until } = historyRange(
-    historial({ scope: "transfers" }),
+    historial(preparar(), { scope: "transfers" }),
     ahora
   )
   f.mensajes(
@@ -642,7 +651,7 @@ test("Dado un mes autorizado, cuando Gmail devuelve avisos fuera del rango, ento
   const resultado = await readMailboxHistory(
     f.deps,
     propietario,
-    historial({ scope: "transfers" }),
+    historial(f, { scope: "transfers" }),
     ahora
   )
   assert.deepEqual(
@@ -675,7 +684,7 @@ test("Dado avisos externos de abono u orden, cuando el destino coincide completo
   await readMailboxHistory(
     f.deps,
     propietario,
-    historial({ scope: "transfers" }),
+    historial(f, { scope: "transfers" }),
     ahora
   )
   assert.deepEqual(
@@ -721,7 +730,7 @@ test("Dado permisos que cambian mientras Luna responde, cuando termina la lectur
           readMailboxHistory(
             f.deps,
             propietario,
-            historial({ mode: "luna", externalTransfers: true }),
+            historial(f, { mode: "luna", externalTransfers: true }),
             ahora
           )
         )
@@ -748,7 +757,7 @@ test("Dado modo Luna sola, cuando reconoce un cargo que las reglas no entienden,
   const resultado = await readMailboxHistory(
     f.deps,
     propietario,
-    historial({ mode: "luna" }),
+    historial(f, { mode: "luna" }),
     ahora
   )
   assert.deepEqual(
@@ -779,7 +788,7 @@ test("Dado un fallo de Luna, cuando ambos tiene reglas válidas conserva el gast
     const resultado = await readMailboxHistory(
       f.deps,
       propietario,
-      historial({ mode }),
+      historial(f, { mode }),
       ahora
     )
     assert.deepEqual(
@@ -824,13 +833,13 @@ test("Dado gastos existentes y faltantes, cuando repite la recuperación del mis
   const primero = await readMailboxHistory(
     f.deps,
     propietario,
-    historial(),
+    historial(f),
     ahora
   )
   const segundo = await readMailboxHistory(
     f.deps,
     propietario,
-    historial(),
+    historial(f),
     ahora
   )
   assert.deepEqual(
@@ -859,7 +868,11 @@ test("Dado ventanas de uno, tres o doce meses, cuando se recupera desde fin de m
   const fin = new Date("2026-03-31T15:00:00Z")
   const hechos = [0, 1, 2, 11].map((monthOffset) => {
     const range = historyRange(
-      historial({ scope: "transfers", until: fin.toISOString(), monthOffset }),
+      historial(preparar(), {
+        scope: "transfers",
+        until: fin.toISOString(),
+        monthOffset,
+      }),
       fin
     )
     return [range.since.toISOString(), range.until.toISOString()]
@@ -883,7 +896,7 @@ test("Dado ventanas de uno, tres o doce meses, cuando se recupera desde fin de m
   const resultado = await readMailboxHistory(
     f.deps,
     propietario,
-    historial({ scope: "all", monthOffset: 24, sinceMonth: "2024-12" }),
+    historial(f, { scope: "all", monthOffset: 24, sinceMonth: "2024-12" }),
     ahora
   )
   assert.deepEqual(
@@ -896,7 +909,11 @@ test("Dado ventanas de uno, tres o doce meses, cuando se recupera desde fin de m
     [1, 1, "2024-12-01T03:00:00.000Z", 0]
   )
   const remoto = historyRange(
-    historial({ scope: "all", monthOffset: 24, sinceMonth: "2024-12" }),
+    historial(preparar(), {
+      scope: "all",
+      monthOffset: 24,
+      sinceMonth: "2024-12",
+    }),
     ahora
   )
   assert.deepEqual(
@@ -904,11 +921,18 @@ test("Dado ventanas de uno, tres o doce meses, cuando se recupera desde fin de m
     ["2024-12-01T03:00:00.000Z", "2025-01-01T03:00:00.000Z"]
   )
   assert.throws(() =>
-    historyRange(historial({ scope: "transfers", monthOffset: 12 }), ahora)
+    historyRange(
+      historial(preparar(), { scope: "transfers", monthOffset: 12 }),
+      ahora
+    )
   )
   assert.throws(() =>
     historyRange(
-      historial({ scope: "all", monthOffset: 25, sinceMonth: "2024-12" }),
+      historial(preparar(), {
+        scope: "all",
+        monthOffset: 25,
+        sinceMonth: "2024-12",
+      }),
       ahora
     )
   )
@@ -967,7 +991,7 @@ test("Con ambos lectores, la recuperación sigue solo con reglas si Luna deja de
   const resultado = await readMailboxHistory(
     f.deps,
     propietario,
-    historial({ mode: "both" }),
+    historial(f, { mode: "both" }),
     ahora
   )
   assert.deepEqual(
@@ -976,6 +1000,198 @@ test("Con ambos lectores, la recuperación sigue solo con reglas si Luna deja de
   )
   assert.equal(resultado.created, 1)
 })
+test("Reactivar Luna o cambiar los bancos exige confirmar de nuevo antes de continuar el historial", async () => {
+  for (const cambio of [
+    "reactivar",
+    "vincular",
+    "trasladar",
+    "transferencias",
+  ]) {
+    const f = preparar()
+    f.configurar({
+      readingMode: "both",
+      lunaSince: activacion,
+      transfersSince: activacion,
+    })
+    const pedido = historial(f, { mode: "both", externalTransfers: true })
+    await readMailboxHistory(f.deps, propietario, pedido, ahora)
+    if (cambio === "reactivar") f.configurar({ lunaSince: ahora })
+    if (cambio === "transferencias") f.configurar({ transfersSince: ahora })
+    if (cambio === "trasladar") f.links[0].sourceChangedAt = ahora
+    if (cambio === "vincular")
+      f.links.push({
+        ...f.links[0],
+        id: "otro",
+        bankId: "banco-bice",
+        bankProvider: "bice",
+      })
+    f.mensajes([cargo("antiguo", new Date("2026-11-21T12:00:00Z"))])
+    const resultado = await rechazo(() =>
+      readMailboxHistory(
+        f.deps,
+        propietario,
+        { ...pedido, monthOffset: 1 },
+        ahora
+      )
+    )
+    assert.deepEqual(
+      restriccionesRecuperacion("EmailSetupStateError", resultado),
+      []
+    )
+    assert.equal(f.consultas.length, 1)
+    assert.equal(f.enviados.length, 0)
+    assert.equal(f.escritos.length, 0)
+  }
+})
+
+test("Una búsqueda lenta permite recibir otros avisos y consultar su avance sin volver a pagar por la lectura", async () => {
+  const f = preparar()
+  f.configurar({ readingMode: "luna", lunaSince: activacion })
+  f.mensajes(Array.from({ length: 25 }, (_, i) => cargo(String(i))))
+  const espera = Promise.withResolvers<void>()
+  const enCurso = new Map()
+  const pedido = historial(f, { mode: "luna" })
+  f.responder(async (input) => {
+    await espera.promise
+    return propuesta(input)
+  })
+  const consultar = (ms: number) =>
+    pollMailboxHistory(f.deps, propietario, pedido, enCurso, ms, ahora)
+  const primero = await consultar(5)
+  const segundo = await consultar(5)
+  const libre = await withLock(`email:${propietario}`, async () => true)
+  espera.resolve()
+  const resultado = await consultar(5000)
+  assert.deepEqual(restriccionesRecuperacion({ working: true }, primero), [])
+  assert.deepEqual(restriccionesRecuperacion({ working: true }, segundo), [])
+  assert.deepEqual(restriccionesRecuperacion(true, libre), [])
+  assert.deepEqual(
+    restriccionesRecuperacion(
+      { examined: 25, pending: 0, created: 25, skipped: 0 },
+      resultado
+    ),
+    []
+  )
+  assert.equal(f.consultas.length, 1)
+  assert.equal(f.enviados.length, 25)
+  assert.equal(f.movimientos.size, 25)
+})
+
+test("Al cambiar los permisos durante un mes largo se detiene la lectura antes de la próxima tanda", async () => {
+  const f = preparar()
+  f.configurar({ readingMode: "luna", lunaSince: activacion })
+  f.mensajes(Array.from({ length: 25 }, (_, i) => cargo(String(i))))
+  const espera = Promise.withResolvers<void>()
+  const enCurso = new Map()
+  const pedido = historial(f, { mode: "luna" })
+  f.responder(async (input) => {
+    await espera.promise
+    return propuesta(input)
+  })
+  const consultar = () =>
+    pollMailboxHistory(f.deps, propietario, pedido, enCurso, 5, ahora)
+  const inicio = await consultar()
+  f.configurar({ lunaSince: ahora })
+  espera.resolve()
+  const resultado = await rechazo(consultar)
+  assert.deepEqual(restriccionesRecuperacion({ working: true }, inicio), [])
+  assert.deepEqual(
+    restriccionesRecuperacion("EmailSetupStateError", resultado),
+    []
+  )
+  assert.equal(f.consultas.length, 1)
+  assert.equal(f.enviados.length, 4)
+  assert.equal(f.movimientos.size, 0)
+})
+
+test("Reanudar un mes pendiente después de consultar otro conserva el resultado y evita pagar dos veces", async () => {
+  const f = preparar()
+  f.configurar({ readingMode: "luna", lunaSince: activacion })
+  f.mensajes([cargo()])
+  const espera = Promise.withResolvers<void>()
+  const trabajos = new Map()
+  const pedido = historial(f, { mode: "luna" })
+  f.responder(async (input) => {
+    await espera.promise
+    return propuesta(input)
+  })
+  let finalizado: Promise<void> | undefined
+  const primero = await pollMailboxHistory(
+    f.deps,
+    propietario,
+    pedido,
+    trabajos,
+    5,
+    ahora,
+    (done) => {
+      finalizado = done
+    }
+  )
+  espera.resolve()
+  await finalizado
+  await pollMailboxHistory(
+    f.deps,
+    propietario,
+    { ...pedido, monthOffset: 1 },
+    trabajos,
+    5000,
+    ahora
+  )
+  const resultado = await pollMailboxHistory(
+    f.deps,
+    propietario,
+    pedido,
+    trabajos,
+    5000,
+    new Date(+ahora + 3_600_000)
+  )
+  assert.deepEqual(restriccionesRecuperacion({ working: true }, primero), [])
+  assert.deepEqual(
+    restriccionesRecuperacion(
+      { examined: 1, pending: 0, created: 1, skipped: 0 },
+      resultado
+    ),
+    []
+  )
+  assert.equal(f.consultas.length, 2)
+  assert.equal(f.enviados.length, 1)
+})
+
+test("Si el mismo cargo llega mientras Luna revisa el historial se paga una sola lectura", async () => {
+  const f = preparar()
+  f.configurar({ readingMode: "luna", lunaSince: activacion })
+  f.mensajes([cargo()])
+  const espera = Promise.withResolvers<void>()
+  const leyendo = Promise.withResolvers<void>()
+  f.responder(async (input) => {
+    leyendo.resolve()
+    await espera.promise
+    return propuesta(input)
+  })
+  const busqueda = readMailboxHistory(
+    f.deps,
+    propietario,
+    historial(f, { mode: "luna" }),
+    ahora
+  )
+  await leyendo.promise
+  const vivo = withLock(`email:${propietario}`, () =>
+    syncMailbox({ ...f.deps }, correo, { now: ahora, messages: [cargo()] })
+  )
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  espera.resolve()
+  const resultados = await Promise.all([busqueda, vivo])
+  assert.deepEqual(
+    restriccionesRecuperacion(
+      1,
+      resultados.reduce((total, r) => total + r.created, 0)
+    ),
+    []
+  )
+  assert.equal(f.enviados.length, 1)
+  assert.equal(f.movimientos.size, 1)
+})
+
 test("Desconectar un banco durante la descarga impide entregar sus avisos a Luna", async () => {
   const f = preparar()
   f.configurar({ readingMode: "both", lunaSince: activacion })
@@ -985,7 +1201,12 @@ test("Desconectar un banco durante la descarga impide entregar sus avisos a Luna
     return [cargo()]
   }
   const resultado = await rechazo(() =>
-    readMailboxHistory(f.deps, propietario, historial({ mode: "both" }), ahora)
+    readMailboxHistory(
+      f.deps,
+      propietario,
+      historial(f, { mode: "both" }),
+      ahora
+    )
   )
   assert.deepEqual(
     restriccionesRecuperacion("EmailSetupStateError", resultado),
@@ -1001,7 +1222,12 @@ test("Desconectar un banco antes de guardar descarta la respuesta de Luna", asyn
     f.deps.store.listActiveLinks = async () => []
   })
   const resultado = await rechazo(() =>
-    readMailboxHistory(f.deps, propietario, historial({ mode: "both" }), ahora)
+    readMailboxHistory(
+      f.deps,
+      propietario,
+      historial(f, { mode: "both" }),
+      ahora
+    )
   )
   assert.deepEqual(
     restriccionesRecuperacion("EmailSetupStateError", resultado),
@@ -1009,6 +1235,53 @@ test("Desconectar un banco antes de guardar descarta la respuesta de Luna", asyn
   )
   assert.deepEqual(efectos(f), [1, 1, 0, 0, 0, 0, 0])
 })
+test("Ningún lector toma el descuento por el valor de la compra ni lo aplica al cupo", async () => {
+  for (const mode of ["rules", "both", "luna"] as const) {
+    for (const detalle of [
+      "Descuento $5.000\nMonto de la compra $10.000",
+      "Monto de la compra $10.000.\nDescuento $5.000",
+      "Descuento $5.000",
+    ]) {
+      const f = preparar()
+      f.configurar({
+        readingMode: mode,
+        lunaSince: mode === "rules" ? null : activacion,
+      })
+      f.mensajes([
+        {
+          ...cargo(),
+          subject: "Cargo en Cuenta",
+          htmlBody:
+            "Compra con cargo a Cuenta ***6789\n" +
+            detalle +
+            "\nFecha 21/12/2026",
+        },
+      ])
+      f.responder((input) => ({
+        ...propuesta(input),
+        amount:
+          input.evidence.filter((row) => row.kind === "amount").at(-1)?.id ??
+          null,
+      }))
+      const resultado = await readMailboxHistory(
+        f.deps,
+        propietario,
+        historial(f, { mode }),
+        ahora
+      )
+      assert.deepEqual(
+        restriccionesRecuperacion(
+          { examined: 1, pending: 1, created: 0, skipped: 0 },
+          resultado
+        ),
+        []
+      )
+      assert.equal(f.movimientos.size, 0)
+      assert.equal(f.balances.length, 0)
+    }
+  }
+})
+
 test("Dos copias del mismo aviso con distinto identificador de Gmail cuestan una sola lectura", async () => {
   const f = preparar()
   f.configurar({ readingMode: "both", lunaSince: activacion })
@@ -1017,7 +1290,7 @@ test("Dos copias del mismo aviso con distinto identificador de Gmail cuestan una
   const resultado = await readMailboxHistory(
     f.deps,
     propietario,
-    historial({ mode: "both" }),
+    historial(f, { mode: "both" }),
     ahora
   )
   assert.deepEqual(
@@ -1041,7 +1314,7 @@ test("Dos avisos con la misma identidad y montos distintos se revisan sin elegir
   const resultado = await readMailboxHistory(
     f.deps,
     propietario,
-    historial({ mode: "both" }),
+    historial(f, { mode: "both" }),
     ahora
   )
   assert.deepEqual(
@@ -1059,7 +1332,7 @@ test("Activar emisores en otra pantalla no amplía una recuperación ya confirma
     readMailboxHistory(
       f.deps,
       propietario,
-      historial({ externalTransfers: false }),
+      historial(f, { externalTransfers: false }),
       ahora
     )
   )
@@ -1077,7 +1350,7 @@ test("Una recuperación confirmada solo con reglas no empieza a gastar créditos
   const resultado = await readMailboxHistory(
     f.deps,
     propietario,
-    historial({ mode: "both", useLuna: false }),
+    historial(f, { mode: "both", useLuna: false }),
     ahora
   )
   assert.deepEqual(
@@ -1090,7 +1363,7 @@ test("Una recuperación confirmada solo con reglas no empieza a gastar créditos
 test("A las once y media de la noche de Año Nuevo en Chile el mes actual sigue siendo diciembre", () => {
   const fin = new Date("2027-01-01T02:30:00Z")
   const rango = historyRange(
-    historial({ until: fin.toISOString(), sinceMonth: "2026-12" }),
+    historial(preparar(), { until: fin.toISOString(), sinceMonth: "2026-12" }),
     fin
   )
   const cortes = [rango.since.toISOString(), rango.until.toISOString()]
@@ -1103,14 +1376,20 @@ test("A las once y media de la noche de Año Nuevo en Chile el mes actual sigue 
   )
   assert.throws(() =>
     historyRange(
-      historial({ until: fin.toISOString(), sinceMonth: "2027-01" }),
+      historial(preparar(), {
+        until: fin.toISOString(),
+        sinceMonth: "2027-01",
+      }),
       fin
     )
   )
   const invierno = new Date("2026-07-15T05:00:00Z")
   assert.equal(
     historyRange(
-      historial({ until: invierno.toISOString(), sinceMonth: "2026-07" }),
+      historial(preparar(), {
+        until: invierno.toISOString(),
+        sinceMonth: "2026-07",
+      }),
       invierno
     ).since.toISOString(),
     "2026-07-01T04:00:00.000Z"

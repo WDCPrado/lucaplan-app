@@ -76,6 +76,7 @@ export type ReadingSummary = {
 }
 
 export type ReadingStatus = {
+  permissionVersion: string
   issuers: string[]
   mode: ReadingMode
   externalTransfers: boolean

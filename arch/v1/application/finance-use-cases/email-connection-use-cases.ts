@@ -158,7 +158,8 @@ export interface EmailSetupStore {
     ambiguous?: number
   }>
   listInstruments(
-    bankId: string
+    bankId: string,
+    activeForUser?: string
   ): Promise<{ accounts: EmailStoredAccount[]; buckets: EmailStoredBucket[] }>
   upsertMovements(
     userId: string,
@@ -1023,12 +1024,17 @@ export async function importMailboxMessages(
     const localLinks = current.filter(l => l.mailboxId === mailboxId && l.userId === mailbox.userId)
     const records = await pendingRecords(store, localLinks, readings.pending)
     const receipts = new Map<EmailEvent, Omit<StoredReading, "reason">>()
-    const record = (event: EmailEvent, reason: StoredReading["reason"]) => {
+    const record = (event: EmailEvent, reason: StoredReading["reason"], issue?: string) => {
       const receipt = receipts.get(event)
-      if (receipt) records.push({ ...receipt, reason })
+      if (receipt) records.push({ ...receipt, reason, ...(issue && { issues: [issue] }) })
     }
+    const keys = [...batches.values()].flatMap(batch => batch.map(c => c.messageKey))
+    const known = keys.length ? await store.readings?.known(mailbox.userId, mailboxId, keys, history) : undefined
     const timeline: { link: EmailBankLink; event: EmailEvent }[] = []
-    for (const [bank, batch] of batches) {
+    for (const [bank, candidates] of batches) {
+      const batch = known?.size ? candidates.filter(c => !known.has(c.messageKey)) : candidates
+      discarded += candidates.length - batch.length
+      if (!batch.length) continue
       const possible = current.filter(l => l.bankProvider === bank.key)
       const local = possible.filter(l => l.mailboxId === mailboxId)
       const events = uniqueEmailEvents(batch.map(c => c.parsed))
@@ -1037,7 +1043,7 @@ export async function importMailboxMessages(
         if (!parsed.ok) continue
         receipts.set(parsed.event, receipt)
         if (local.length && !accepted.has(parsed.event.externalId))
-          records.push({ ...receipt, reason: "conflict" })
+          records.push({ ...receipt, reason: "conflict", issues: ["copies"] })
       }
       const omitted = batch.length - events.length
       if (local.length === 1) omissions.set(local[0], omitted)
@@ -1050,7 +1056,7 @@ export async function importMailboxMessages(
         if (!owner || owner.mailboxId !== mailboxId) {
           if (owner && !suggestions.has(owner) && event.receivedAt > (owner.sourceChangedAt ?? owner.createdAt))
             suggestions.set(owner, event.receivedAt)
-          if (!owner && local.length) record(event, "unmatched")
+          if (!owner && local.length) record(event, "unmatched", "instrument")
           discarded++
           continue
         }
@@ -1268,7 +1274,7 @@ async function importIntoLink(
   events: EmailEvent[],
   now: Date,
   history: boolean,
-  record: (event: EmailEvent, reason: StoredReading["reason"]) => void
+  record: (event: EmailEvent, reason: StoredReading["reason"], issue?: string) => void
 ): Promise<{
   imported: number
   skipped: number
@@ -1282,7 +1288,7 @@ async function importIntoLink(
   for (const event of events) {
     const target = resolveEventTarget(event, accounts, buckets)
     if (!target) {
-      record(event, "unmatched")
+      record(event, "unmatched", "instrument")
       skipped++
       continue
     }
@@ -1290,7 +1296,7 @@ async function importIntoLink(
     if (event.cashLeg) {
       cashTarget = resolveCashLeg(event.cashLeg.ref, accounts, buckets)
       if (!cashTarget) {
-        record(event, "unmatched")
+        record(event, "unmatched", "cash_account")
         skipped++
         continue
       }
@@ -1305,7 +1311,7 @@ async function importIntoLink(
         amount: event.amount.toDecimalString(), currency: event.amount.currency,
         direction: directionOf(event), bankReceivedAt: event.receivedAt,
       }, link.sourceChangedAt, previous)) {
-        record(event, "conflict")
+        record(event, "conflict", "duplicate")
         skipped++
         continue
       }
@@ -1354,7 +1360,8 @@ async function importIntoLink(
   )
   const ambiguous = new Set(ambiguousExternalIds.map(id => byExternalId.get(id)))
   for (const event of new Set(byExternalId.values()))
-    record(event, ambiguous.has(event) ? "conflict" : "processed")
+    if (ambiguous.has(event)) record(event, "conflict", "duplicate")
+    else record(event, "processed")
   skipped += ambiguousExternalIds.length
 
   const current = ownExternalIds.length

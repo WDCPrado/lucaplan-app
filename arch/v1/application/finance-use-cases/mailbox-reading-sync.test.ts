@@ -1413,3 +1413,29 @@ test("El Chile sin tilde y con un símbolo ilegible en el pie conserva el monto 
   )
   if (lectura.ok) assert.equal(lectura.event.amount.toMajor(), 1890)
 })
+
+test("Si la persona corrige el aviso mientras se lee el mes, el historial no convierte ese aviso en gasto", async () => {
+  const f = preparar()
+  f.mensajes([cargo()])
+  let corregido = false
+  f.deps.store.readings!.known = async (_user, _mailbox, keys) =>
+    new Set(corregido ? keys : [])
+  f.deps.withBankLock = async (_user, work) => {
+    corregido = true
+    return work(f.deps.store)
+  }
+  const resultado = await readMailboxHistory(f.deps, propietario, historial(f), ahora)
+  assert.deepEqual(restriccionesRecuperacion([0, 1, 0, 0, 0, 0, 0], efectos(f)), [])
+  assert.equal(resultado.created, 0)
+})
+
+test("Si al comprobante le falta el banco y el monto, quedan ambos motivos sin guardar el texto ni la cuenta", async () => {
+  const f = preparar()
+  f.configurar({ transfersSince: activacion })
+  const message = abono()
+  f.mensajes([{ ...message, htmlBody: "Acabas de recibir una transferencia. Fecha 21/12/2026. Cuenta destino 123456789." }])
+  await readMailboxHistory(f.deps, propietario, historial(f, { scope: "transfers" }), ahora)
+  assert.deepEqual(restriccionesRecuperacion([0, 1, 0, 1, 0, 0, 0], efectos(f)), [])
+  assert.deepEqual(f.registros[0].issues, ["bank", "amount"])
+  assert.ok(!JSON.stringify(f.registros).includes("123456789"))
+})

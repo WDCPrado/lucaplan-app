@@ -37,7 +37,7 @@ function requireStore(deps: EmailConnectionDeps) {
   return deps.store.readings
 }
 
-async function requireLuna(deps: EmailConnectionDeps) {
+export async function requireLuna(deps: EmailConnectionDeps) {
   if (!deps.luna || !(await deps.lunaAvailable?.()))
     throw new EmailSetupStateError(
       "Luna no está disponible. Elige solo reglas o vuelve a intentarlo más tarde."

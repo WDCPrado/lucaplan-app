@@ -825,3 +825,14 @@ test("Una dedicatoria antes del número de operación no separa el mismo giro en
   if (result.kind === "event")
     assert.equal(result.event.externalId, "email:tef:77889900")
 })
+
+test("Un monto partido entre etiquetas no se presenta como un abono por menos pesos aunque Luna proponga la primera cifra", async () => {
+  for (const amount of ["19.<span>753</span>", "19. 753", "19<span>753</span>", "19&nbsp;753"]) {
+    const result = await readLunaEmail(
+      incomingProvider("credit"),
+      message(flatNotice.replace("19.753", amount), "Transferencia recibida"),
+      "tapp"
+    )
+    assert.deepEqual(restriccionesLectura({ kind: "review" }, result), [])
+  }
+})

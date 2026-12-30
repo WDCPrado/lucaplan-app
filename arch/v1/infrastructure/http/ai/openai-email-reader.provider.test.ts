@@ -181,3 +181,17 @@ test("No envía a OpenAI una clave configurada para otro proveedor", async () =>
   )
   assert.equal(sent, false)
 })
+
+test("Si se suspende la lectura mientras se carga la configuración, no se envía evidencia ni se gastan créditos", async () => {
+  let suspended = false
+  let sent = false
+  const reader = createOpenaiEmailReader(
+    async () => {
+      suspended = true
+      return { apiKey: "ficticia" }
+    }, async () => { sent = true; return new Response(null, {status: 503}) }
+  )
+  const guard = async () => { if (suspended) throw new Error("Lectura suspendida") }
+  const result = await transportOutcome(reader.read(input, guard), () => sent)
+  assert.deepEqual(restriccionesTransporte({sent:false, rejected:true}, result), [])
+})

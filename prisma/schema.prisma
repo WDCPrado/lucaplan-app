@@ -311,20 +311,23 @@ model EmailMailbox {
 }
 
 model EmailNoticeRead {
-  id          String       @id @default(uuid())
-  mailboxId   String
-  mailbox     EmailMailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
-  messageKey  String
-  reason      String
-  senderBank  String
-  targetBank  String?
-  last4       String?
-  amount      String?
-  currency    String?
-  date        DateTime?    @db.Date
-  receivedAt  DateTime
-  dismissedAt DateTime?
-  createdAt   DateTime     @default(now())
+  id                 String       @id @default(uuid())
+  mailboxId          String
+  mailbox            EmailMailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  messageKey         String
+  issues             String[]     @default([])
+  revision           Int          @default(0)
+  correctedAccountId String?
+  reason             String
+  senderBank         String
+  targetBank         String?
+  last4              String?
+  amount             String?
+  currency           String?
+  date               DateTime?    @db.Date
+  receivedAt         DateTime
+  dismissedAt        DateTime?
+  createdAt          DateTime     @default(now())
 
   @@unique([mailboxId, messageKey])
   @@index([mailboxId, dismissedAt, receivedAt])

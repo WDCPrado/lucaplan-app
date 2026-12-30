@@ -110,6 +110,25 @@ try {
   assert.equal(await known(true), true, "el aviso ya resuelto no se vuelve a leer")
   const antes = await estado()
 
+  const manual = { ...evidence, messageKey: "b".repeat(64) }
+  await store.save(demo.id, mailbox, [{ ...manual, reason: "incomplete", issues: ["bank"] }])
+  const [aviso] = (await store.pending(demo.id, mailbox)).pending
+  assert.ok(store.getPending && store.correct)
+  assert.equal(await store.getPending(otra.id, mailbox, aviso.id), null)
+  const correction = {
+    correctedAccountId: mia.account.id, targetBank: "MACHBANK", last4: "4321",
+    amount: "21900", currency: "CLP", date: dia(2),
+  }
+  await assert.rejects(store.correct(otra.id, mailbox, aviso.id, 0, correction))
+  await store.correct(demo.id, mailbox, aviso.id, 0, correction)
+  await assert.rejects(store.correct(demo.id, mailbox, aviso.id, 0, { ...correction, amount: "1" }))
+  assert.ok((await store.known(demo.id, mailbox, [manual.messageKey], true)).has(manual.messageKey))
+  await store.save(demo.id, mailbox, [{ ...manual, amount: "1", reason: "processed" }])
+  const [kept] = (await store.pending(demo.id, mailbox)).pending
+  assert.equal(kept.amount, correction.amount, "sincronizar no reemplaza la corrección")
+  assert.ok(kept.corrected && !("correctedAccountId" in kept) && !("messageKey" in kept))
+  assert.equal(await estado(), antes, "corregir un aviso conserva movimientos, saldos y cursores")
+
   const previa = await conectar(FINANZAS)
   clientes.push(previa.client_id)
   const VIEJOS = ["openid", "email", "offline_access", "finance:read", "finance:write"]

@@ -11,10 +11,11 @@ import type {
 import {
   readingChange,
   readingConfiguration,
+  issueLabel,
   type ReadingChange,
   type ReadingConfiguration,
 } from "@/lib/mailbox-reading-schemas"
-import { formatMoney } from "@/lib/finance-format"
+import { APP_TZ, formatMoney, todayKey } from "@/lib/finance-format"
 import { Button } from "@/components/ui/button"
 import {
   Select,
@@ -34,10 +35,22 @@ import {
   formatHistoryDate,
 } from "./mailbox-reading-history"
 import { mailboxLabel } from "./email-mailbox-options"
+import { MailboxNoticeReview } from "./mailbox-notice-review"
 import type {
   OutlookMailboxDTO,
   OutlookStatus,
 } from "./outlook-bank-connection"
+
+const receiptTime = new Intl.DateTimeFormat("es-CL", {
+  timeZone: APP_TZ,
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+})
 
 const reasons: Record<ReadingReason, string> = {
   credit: "Aviso de abono por confirmar",
@@ -77,6 +90,7 @@ export function MailboxReading({
   const [open, setOpen] = useState(false)
   const [selected, setSelected] = useState("")
   const [saving, setSaving] = useState(false)
+  const [editing, setEditing] = useState<string | null>(null)
   const mailboxes = status.mailboxes.filter((mailbox) => mailbox.reading)
   const mailbox = mailboxes.find((item) => item.id === selected) ?? mailboxes[0]
   const selectId = useId()
@@ -111,7 +125,7 @@ export function MailboxReading({
         title="Lectura de avisos"
         open={open}
         onOpenChange={setOpen}
-        dismissible={!saving}
+        dismissible={!saving && !editing}
       >
         {open && (
           <div className="flex min-w-0 flex-col gap-5">
@@ -120,7 +134,7 @@ export function MailboxReading({
                 <Select
                   value={mailbox.id}
                   onValueChange={setSelected}
-                  disabled={saving}
+                  disabled={saving || !!editing}
                 >
                   <SelectTrigger
                     id={selectId}
@@ -148,6 +162,8 @@ export function MailboxReading({
               reading={mailbox.reading!}
               onReload={onReload}
               onSaving={setSaving}
+              editing={editing}
+              onEditing={setEditing}
             />
           </div>
         )}
@@ -161,17 +177,22 @@ function ReadingForm({
   reading,
   onReload,
   onSaving,
+  editing,
+  onEditing,
 }: {
   mailbox: OutlookMailboxDTO
   reading: ReadingStatus
   onReload: () => Promise<void>
   onSaving: (saving: boolean) => void
+  editing: string | null
+  onEditing: (id: string | null) => void
 }) {
   const formId = useId()
   const [dismissId, setDismissId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
   const [historyBusy, setHistoryBusy] = useState(false)
+  const [noticeBusy, setNoticeBusy] = useState(false)
   const {
     control,
     handleSubmit,
@@ -185,7 +206,8 @@ function ReadingForm({
       externalTransfers: reading.externalTransfers,
     },
   })
-  const busy = isSubmitting || dismissId !== null || historyBusy
+  const busy = isSubmitting || dismissId !== null || historyBusy || noticeBusy
+  const settingsBusy = busy || !!editing
   const canEnable =
     mailbox.status !== "reauth_required" &&
     mailbox.banks.some((bank) => !!bank.bankId && !bank.pendingSetup)
@@ -193,7 +215,7 @@ function ReadingForm({
     control,
     name: ["mode", "externalTransfers"],
   })
-  const pending = reading.pending.slice(0, 5)
+  const pending = reading.pending
   const submit = handleSubmit(async (values) => {
     setError(null)
     setSaved(false)
@@ -270,7 +292,7 @@ function ReadingForm({
                     id={`${formId}-rules`}
                     checked={rules}
                     disabled={
-                      busy ||
+                      settingsBusy ||
                       (rules && (!luna || !canEnable || !reading.lunaAvailable))
                     }
                     onChange={() =>
@@ -283,7 +305,7 @@ function ReadingForm({
                     id={`${formId}-luna`}
                     checked={luna}
                     disabled={
-                      busy ||
+                      settingsBusy ||
                       (luna && !rules) ||
                       ((!canEnable || !reading.lunaAvailable) && !luna)
                     }
@@ -318,7 +340,7 @@ function ReadingForm({
               <ReadingChoice
                 id={`${formId}-transfers`}
                 checked={field.value ?? false}
-                disabled={busy || (!canEnable && !field.value)}
+                disabled={settingsBusy || (!canEnable && !field.value)}
                 onChange={() => field.onChange(!field.value)}
                 label="Leer avisos de otros bancos"
                 hint={`Solo transferencias nuevas hacia tus cuentas. Emisores admitidos${reading.issuers.length ? ` · ${reading.issuers.join(", ")}` : ""}.`}
@@ -378,7 +400,7 @@ function ReadingForm({
             key={`${reading.permissionVersion}-${reading.lunaAvailable}`}
             mailboxId={mailbox.id}
             reading={reading}
-            disabled={busy || isDirty}
+            disabled={settingsBusy || isDirty}
             onReload={onReload}
             onBusy={(value) => {
               setHistoryBusy(value)
@@ -388,56 +410,106 @@ function ReadingForm({
         )}
       <ModalSection
         title={`Por revisar (${reading.pendingCount})`}
-        footer="Marcar revisado solo oculta el aviso. No cambia tus saldos ni crea movimientos."
+        footer="Marcar revisado solo oculta el aviso. No concilia, no cambia tus saldos ni crea movimientos."
       >
+        {isDirty && (
+          <p className="px-4 py-3 text-callout text-ink-2">
+            Guarda o deshaz los cambios de lectura antes de revisar un aviso.
+          </p>
+        )}
         {reading.pending.length === 0 ? (
           <p className="px-4 py-3 text-callout text-ink-2">
             No hay avisos por revisar.
           </p>
         ) : (
           <ul className="divide-y divide-border">
-            {pending.map((notice) => (
-              <li
-                key={notice.id}
-                className="flex min-w-0 flex-col gap-1 px-4 py-3"
-              >
-                <p className="text-body font-semibold wrap-anywhere">
-                  {notice.senderBank}
-                  {notice.targetBank ? ` → ${notice.targetBank}` : ""}
-                </p>
-                <p className="text-callout text-ink-2">
-                  {reasons[notice.reason]}
-                </p>
-                <div className="flex flex-wrap gap-x-3 gap-y-1 text-caption text-ink-2">
-                  <span>
-                    {formatHistoryDate(notice.date ?? notice.receivedAt)}
-                  </span>
-                  {notice.amount !== null && (
-                    <span className="whitespace-nowrap tabular-nums">
-                      {notice.currency === "CLP" || notice.currency === "USD"
-                        ? formatMoney(Number(notice.amount), notice.currency)
-                        : `${notice.amount}${notice.currency ? ` ${notice.currency}` : ""}`}
-                    </span>
-                  )}
-                  {notice.last4 && <span>Cuenta •••• {notice.last4}</span>}
-                </div>
-                <Button
-                  type="button"
-                  variant="link"
-                  disabled={busy}
-                  onClick={() => void dismiss(notice.id)}
-                  className="min-h-11 self-start px-0"
+            {pending.map((notice) => {
+              const received = new Date(notice.receivedAt)
+              const timestamp = receiptTime.format(received)
+              const label = `${notice.senderBank}, ${timestamp}`
+              return (
+                <li
+                  key={notice.id}
+                  className="flex min-w-0 flex-col gap-1 px-4 py-3 sm:first:scroll-mt-5"
                 >
-                  {dismissId === notice.id && (
-                    <Loader
-                      aria-hidden
-                      className="size-4 animate-spin motion-reduce:animate-none"
-                    />
+                  <p className="text-body font-semibold wrap-anywhere">
+                    {notice.senderBank}
+                    {notice.targetBank ? ` → ${notice.targetBank}` : ""}
+                  </p>
+                  {notice.corrected ? (
+                    <p role="status" className="text-callout text-success">
+                      Datos corregidos
+                      {notice.reason === "order" && " · Orden sin confirmar"}
+                      {notice.reason === "credit" && " · Abono por confirmar"}
+                    </p>
+                  ) : notice.issues?.length ? (
+                    <ul className="space-y-1 text-callout text-ink-2">
+                      {notice.issues.map((issue) => (
+                        <li key={issue}>{issueLabel(issue)}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-callout text-ink-2">
+                      {reasons[notice.reason]}
+                    </p>
                   )}
-                  {dismissId === notice.id ? "Marcando…" : "Marcar revisado"}
-                </Button>
-              </li>
-            ))}
+                  <div className="flex flex-wrap gap-x-3 gap-y-1 text-caption text-ink-2">
+                    <time dateTime={notice.receivedAt} className="tabular-nums">
+                      Recibido el {timestamp}
+                    </time>
+                    {notice.date && notice.date !== todayKey(received) && (
+                      <span>
+                        Operación del {formatHistoryDate(notice.date)}
+                      </span>
+                    )}
+                    {notice.amount !== null && (
+                      <span className="whitespace-nowrap tabular-nums">
+                        {notice.currency === "CLP" || notice.currency === "USD"
+                          ? formatMoney(Number(notice.amount), notice.currency)
+                          : `${notice.amount}${notice.currency ? ` ${notice.currency}` : ""}`}
+                      </span>
+                    )}
+                    {notice.last4 && <span>Cuenta •••• {notice.last4}</span>}
+                  </div>
+                  <MailboxNoticeReview
+                    key={`${notice.revision ?? 0}-${reading.permissionVersion}`}
+                    notice={notice}
+                    mailbox={mailbox}
+                    reading={reading}
+                    label={label}
+                    originalReason={reasons[notice.reason]}
+                    disabled={
+                      busy ||
+                      isDirty ||
+                      !canEnable ||
+                      (!!editing && editing !== notice.id)
+                    }
+                    onEditing={onEditing}
+                    onReload={onReload}
+                    onBusy={(value) => {
+                      setNoticeBusy(value)
+                      onSaving(value)
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    variant="link"
+                    aria-label={`Marcar revisado · ${label}`}
+                    disabled={settingsBusy}
+                    onClick={() => void dismiss(notice.id)}
+                    className="min-h-11 self-start px-0"
+                  >
+                    {dismissId === notice.id && (
+                      <Loader
+                        aria-hidden
+                        className="size-4 animate-spin motion-reduce:animate-none"
+                      />
+                    )}
+                    {dismissId === notice.id ? "Marcando…" : "Marcar revisado"}
+                  </Button>
+                </li>
+              )
+            })}
           </ul>
         )}
         {reading.pendingCount > pending.length && (
@@ -447,30 +519,36 @@ function ReadingForm({
           </p>
         )}
       </ModalSection>
-      <p role="status" className="text-callout text-ink-2">
-        {isDirty ? "Cambios sin guardar" : saved ? "Cambios guardados" : ""}
-      </p>
-      <ModalActions
-        cancel={{
-          label: "Deshacer",
-          disabled: !isDirty || busy,
-          onClick: () => {
-            reset({
-              mailboxId: mailbox.id,
-              mode: reading.mode,
-              externalTransfers: reading.externalTransfers,
-            })
-            setSaved(false)
-            setError(null)
-          },
-        }}
-        primary={{
-          label: isSubmitting ? "Guardando…" : "Guardar cambios",
-          form: formId,
-          busy: isSubmitting,
-          disabled: !isDirty || busy,
-        }}
-      />
+      {(isDirty || saved) && (
+        <p role="status" className="text-callout text-ink-2">
+          {isDirty
+            ? "Cambios de lectura sin guardar"
+            : "Cambios de lectura guardados"}
+        </p>
+      )}
+      {isDirty && (
+        <ModalActions
+          cancel={{
+            label: "Deshacer",
+            disabled: settingsBusy,
+            onClick: () => {
+              reset({
+                mailboxId: mailbox.id,
+                mode: reading.mode,
+                externalTransfers: reading.externalTransfers,
+              })
+              setSaved(false)
+              setError(null)
+            },
+          }}
+          primary={{
+            label: isSubmitting ? "Guardando…" : "Guardar cambios",
+            form: formId,
+            busy: isSubmitting,
+            disabled: settingsBusy,
+          }}
+        />
+      )}
     </>
   )
 }

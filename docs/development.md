@@ -20,6 +20,10 @@ solo **cómo se trabaja aquí**.
 Solo el texto de esa sección, hasta el siguiente encabezado de nivel dos, se publica como notas.
 Railway despliega `main` por separado.
 
+Con «directo a main» activado por Willy, la rama sale de `origin/main` y su PR va a `main`, sin versión ni notas.
+Ese mismo check exige que la rama sea de este repositorio y corre ahí las dos verificaciones y el build de la app.
+Después del merge, `main` se trae a `development`.
+
 Por defecto se trabaja desde el pedido y el issue: entender el alcance, implementar, revisar y
 verificar. No se crea una propuesta OpenSpec ni se exige aprobarla antes de implementar.
 OpenSpec se usa **solo si Willy lo pide expresamente** para ese trabajo; un archivo del repo
@@ -139,7 +143,7 @@ app se comprueba en el despliegue de `development`, después del merge.
 
 En PR desde forks hacia `development`, [Contribuciones externas](../.github/workflows/validate-pr.yml)
 ejecuta los dos trabajos y `docker build .` en GitHub con permisos de lectura y sin conservar las
-credenciales del checkout. Los PR hacia `main` siguen el [flujo de release](#flujo-de-trabajo).
+credenciales del checkout. Los PR hacia `main` siguen el [flujo de trabajo](#flujo-de-trabajo).
 
 Para probar por separado la migración histórica de planes por modo usa
 `node scripts/verify-plan-modes.ts` con Docker.

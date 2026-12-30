@@ -13,7 +13,8 @@ Object.assign(process.env, {
 
 const dia = (n: number) => new Date(Date.now() - n * 86_400_000)
 const civil = (d: Date) => d.toISOString().slice(0, 10)
-const abono = (id: string, de: string, monto: string) => ({
+const cuentaMach = "99488776549"
+const abono = (id: string, de: string, monto: string, destino = "") => ({
   id, labelIds: ["INBOX"], internalDate: String(+dia(2)),
   payload: {
     mimeType: "text/html",
@@ -21,7 +22,7 @@ const abono = (id: string, de: string, monto: string) => ({
       { name: "From", value: "MACH <noreply@somosmach.com>" }, { name: "Subject", value: `Recibiste una transferencia de ${de}` },
       { name: "Message-ID", value: `<${id}@example.test>` },
     ],
-    body: { data: Buffer.from(`<p>Acabas de recibir una transferencia de ${de}.</p><table><tr><td>RUT</td><td>11.111.111-1</td></tr><tr><td>Monto</td><td>${monto}</td></tr></table>`).toString("base64url") },
+    body: { data: Buffer.from(`<p>Acabas de recibir una transferencia de ${de}.</p><table><tr><td>RUT</td><td>11.111.111-1</td></tr>${destino && `<tr><td>Cuenta destino</td><td>${destino}</td></tr>`}<tr><td>Monto</td><td>${monto}</td></tr></table>`).toString("base64url") },
   },
 })
 const buzones: Record<string, ReturnType<typeof abono>[]> = {
@@ -50,6 +51,8 @@ const { pluginConnectionStore } = await import("../arch/v1/infrastructure/auth/p
 const { handlePluginMcp } = await import("../arch/v1/infrastructure/plugin/mcp-handler.ts")
 const { encryptSecret, EMAIL_PURPOSE } = await import("../arch/v1/infrastructure/crypto/secret-crypto.ts")
 const { prisma } = await import("../arch/v1/infrastructure/database/prisma/client.ts")
+const { makeMailboxReadingStore } = await import("../arch/v1/infrastructure/database/prisma/mailbox-readings.infrastructure.ts")
+const { numberHash } = await import("../arch/v1/infrastructure/database/prisma/transfer-identifiers.ts")
 
 const FINANZAS = "openid offline_access finance:read"
 const resource = `${origin}/api/mcp`
@@ -89,6 +92,22 @@ try {
     await prisma.financialAccount.findMany({ orderBy: { id: "asc" }, select: { id: true, balance: true } }),
     await prisma.emailMailbox.findMany({ orderBy: { id: "asc" }, select: { id: true, deltaLink: true, lastSyncedAt: true, discardedCount: true } }),
   ])
+  const store = makeMailboxReadingStore()
+  const testKey = "a".repeat(64)
+  const mailbox = mia.mailbox.id
+  const evidence = { messageKey: testKey, senderBank: "MACHBANK", receivedAt: dia(2) }
+  await store.save(demo.id, mailbox, [{ ...evidence, reason: "incomplete" }])
+  const pending = await store.pending(demo.id, mailbox)
+  assert.equal(pending.pendingCount, 1)
+  await assert.rejects(store.dismiss(otra.id, mailbox, pending.pending[0].id))
+  await store.dismiss(demo.id, mailbox, pending.pending[0].id)
+  const known = async (history: boolean) => (await store.known(demo.id, mailbox, [testKey], history)).has(testKey)
+  assert.equal(await known(false), true, "un pendiente oculto no vuelve en la sincronización normal")
+  assert.equal(await known(true), false, "la recuperación expresa vuelve a intentar el aviso incompleto")
+  await store.save(demo.id, mailbox, [{ ...evidence, reason: "unmatched" }])
+  assert.equal((await store.pending(demo.id, mailbox)).pendingCount, 0, "el aviso sigue oculto al cambiar su motivo")
+  await store.save(demo.id, mailbox, [{ ...evidence, reason: "processed" }])
+  assert.equal(await known(true), true, "el aviso ya resuelto no se vuelve a leer")
   const antes = await estado()
 
   const previa = await conectar(FINANZAS)
@@ -115,7 +134,20 @@ try {
   assert.equal(usados.size, 0, "sin permiso no se abre ningún correo")
 
   const { token, client_id } = await conectar(pedido, undefined, previa.client_id)
-  const { result } = await consultar(token, { type: "ingreso" })
+  const ingresos = { type: "ingreso" }
+  const sinCuenta = (await consultar(token, ingresos)).result.structuredContent.result
+  assert.equal(sinCuenta.total, 0, "el nombre de MACH sin destino no prueba que el abono llegó a esa cuenta")
+  assert.equal(sinCuenta.withheld.unrecognized, 2)
+  buzones["permiso-demo"][0] = abono("d1", "Clienta Demo", "$120.000", cuentaMach)
+  buzones["permiso-demo"][1] = { ...abono("d2", "Clienta Demo", "$30.000", cuentaMach), labelIds: [] }
+  const sinVinculo = (await consultar(token, ingresos)).result.structuredContent.result
+  assert.equal(sinVinculo.total, 0, "los dígitos de la tarjeta no bastan para identificar el destino")
+  assert.equal(sinVinculo.withheld.unassigned, 2)
+  await prisma.ownTransferTarget.create({ data: {
+    userId: demo.id, bankKey: "machbank", accountId: mia.account.id,
+    numberHash: numberHash(demo.id, cuentaMach), last4: cuentaMach.slice(-4),
+  } })
+  const { result } = await consultar(token, ingresos)
   assert.ok(!result.isError, result.content?.[0]?.text)
   const { items, total, withheld } = result.structuredContent.result
   assert.deepEqual([total, withheld], [2, { unassigned: 0, unrecognized: 0 }])
@@ -154,6 +186,7 @@ try {
   await prisma.pluginOperation.deleteMany({ where: { clientId: { in: clientes } } })
   await prisma.oAuthClient.deleteMany({ where: { clientId: { in: clientes } } })
   await prisma.pluginGrantRevocation.deleteMany({ where: { clientId: { in: clientes } } })
+  await prisma.ownTransferTarget.deleteMany({ where: { userId: demo.id, accountId: mia.account.id } })
   for (const { bank, mailbox } of creados) {
     await prisma.emailMailbox.delete({ where: { id: mailbox.id } })
     await prisma.bank.delete({ where: { id: bank.id } })

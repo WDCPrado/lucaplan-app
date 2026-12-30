@@ -377,7 +377,7 @@ const handlers: Handlers = {
   },
   lucaplan_mostrar: (userId, input) => getChatView(deps, userId, input),
   lucaplan_consultar_avisos_banco: (userId, input, actor) =>
-    readBankNotices(actor, () => listBankNotices(bankNoticesDeps(), userId, input)),
+    readBankNotices(actor, () => listBankNotices(bankNoticesDeps(actor), userId, input)),
   lucaplan_eliminar_categoria: async (userId, input) => {
     await deleteCategory(deps, userId, input.categoryId)
     return { ok: true }

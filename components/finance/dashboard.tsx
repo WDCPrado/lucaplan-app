@@ -602,6 +602,7 @@ export function Dashboard({
                   outlookResult={onboarding ? null : outlookResult}
                   outlookReason={outlookReason}
                   pendingTransfers={pendingTransfers}
+                  configuration={{ categories: budget.categories, period, remainingToAllocate: budget.remainingToAllocate }}
                 />
               }
             >

@@ -4,6 +4,7 @@ import {
   EmailDeltaExpiredError,
   type BankEmailMessage,
   type BankMailProvider,
+  type MailFilter,
 } from "../../../domain/finance/email-connection.domain.ts"
 import {
   decryptSecret,
@@ -15,6 +16,8 @@ import { outlookConfig, refreshTokens } from "./outlook-oauth.ts"
 
 const GRAPH = "https://graph.microsoft.com/v1.0"
 const MESSAGE_SELECT = "id,subject,from,receivedDateTime,internetMessageId,body"
+const METADATA_SELECT = "id,subject,from,receivedDateTime,parentFolderId,isDraft"
+const PARALLEL_READS = 5
 const PAGE_SIZE = 50
 const MAX_PAGES = 40
 const GRAPH_TIMEOUT_MS = 30_000
@@ -117,6 +120,8 @@ type GraphMessage = {
   receivedDateTime?: string
   from?: { emailAddress?: { address?: string } }
   body?: { content?: string }
+  parentFolderId?: string
+  isDraft?: boolean
   "@removed"?: { reason: string }
 }
 
@@ -182,8 +187,103 @@ async function latestFromSender(
 }
 
 
+async function readMessage(mailboxId: string, messageId: string, select: string, scope: "mailbox" | "inbox" = "mailbox") {
+  const resource = scope === "inbox" ? "me/mailFolders/inbox/messages" : "me/messages"
+  const url = new URL(`${GRAPH}/${resource}/${encodeURIComponent(messageId)}`)
+  url.searchParams.set("$select", select)
+  const res = await graphFetch(mailboxId, url.toString())
+  if (res.status === 404) return null
+  if (!res.ok) throw new Error(`Microsoft Graph respondió ${res.status} al leer un mensaje`)
+  const message = await res.json() as GraphMessage
+  return message.id === messageId ? message : null
+}
+
+async function readAcceptedMessage(mailboxId: string, metadata: GraphMessage, accepts: MailFilter) {
+  const candidate = toBankEmailMessage(metadata)
+  if (metadata.isDraft || !metadata.receivedDateTime || !Number.isFinite(+candidate.receivedAt) || !accepts(candidate)) return null
+  const raw = await readMessage(mailboxId, metadata.id, `${MESSAGE_SELECT},isDraft`, "inbox")
+  if (!raw || raw.isDraft || raw.from?.emailAddress?.address !== metadata.from?.emailAddress?.address ||
+    raw.subject !== metadata.subject || raw.receivedDateTime !== metadata.receivedDateTime) return null
+  const message = toBankEmailMessage(raw)
+  return accepts(message) ? message : null
+}
+
+async function excludedFolders(mailboxId: string, guard?: () => Promise<void>) {
+  type Folder = { id: string; childFolderCount?: number }
+  const excluded = new Set<string>()
+  const pending: Folder[] = []
+  for (const name of ["deleteditems", "junkemail", "drafts"]) {
+    await guard?.()
+    const res = await graphFetch(mailboxId, `${GRAPH}/me/mailFolders/${name}?$select=id,childFolderCount`)
+    if (res.status === 404) continue
+    if (!res.ok) throw new Error(`Microsoft Graph respondió ${res.status}`)
+    pending.push(await res.json() as Folder)
+  }
+  for (const folder of pending) {
+    if (!folder.id) throw new Error("Graph no entregó el identificador de la carpeta")
+    if (excluded.has(folder.id)) continue
+    excluded.add(folder.id)
+    if (!folder.childFolderCount) continue
+    let url: string | undefined = `${GRAPH}/me/mailFolders/${encodeURIComponent(folder.id)}/childFolders?$select=id,childFolderCount&$top=100&includeHiddenFolders=true`
+    const pages = new Set<string>()
+    while (url) {
+      if (pages.has(url)) throw new Error("Graph repitió una página de carpetas")
+      pages.add(url)
+      await guard?.()
+      const data: { value: Folder[]; "@odata.nextLink"?: string } = await graphJson(mailboxId, url)
+      pending.push(...data.value)
+      url = data["@odata.nextLink"]
+    }
+  }
+  return excluded
+}
+
+
 export const msgraphMailProvider: BankMailProvider = {
-  async listMessagesSince(mailboxId, since, until, senders) {
+  async listTransferMessages(mailboxId, since, until, senders, accepts, guard) {
+    const allowed = new Set(senders.map((sender) => sender.trim().toLowerCase()).filter(Boolean))
+    if (!allowed.size) return []
+    const excluded = await excludedFolders(mailboxId, guard)
+    const first = new URL(`${GRAPH}/me/messages`)
+    first.searchParams.set("$filter", `${fromAnyOf([...allowed])} and receivedDateTime ge ${since.toISOString()} and receivedDateTime lt ${until.toISOString()} and isDraft eq false`)
+    first.searchParams.set("$select", METADATA_SELECT)
+    first.searchParams.set("$top", String(PAGE_SIZE))
+    const matches = (raw: GraphMessage) => {
+      if (!raw.id || raw["@removed"] || raw.isDraft || !raw.parentFolderId || excluded.has(raw.parentFolderId)) return false
+      const message = toBankEmailMessage(raw)
+      return Boolean(raw.receivedDateTime) && allowed.has(message.from.trim().toLowerCase()) &&
+        Number.isFinite(+message.receivedAt) && message.receivedAt >= since && message.receivedAt < until &&
+        accepts({ from: message.from, subject: message.subject, receivedAt: message.receivedAt })
+    }
+    const messages: BankEmailMessage[] = []
+    const seen = new Set<string>()
+    const pages = new Set<string>()
+    let url: string | undefined = first.toString()
+    while (url) {
+      if (pages.has(url)) throw new Error("Graph repitió una página de mensajes")
+      pages.add(url)
+      await guard?.()
+      const data: GraphPage = await graphJson(mailboxId, url)
+      const candidates = data.value.filter((message) => {
+        if (seen.has(message.id)) return false
+        seen.add(message.id)
+        return matches(message)
+      })
+      for (let i = 0; i < candidates.length; i += PARALLEL_READS) {
+        await guard?.()
+        const batch = await Promise.all(candidates.slice(i, i + PARALLEL_READS).map(async (meta) => {
+          const raw = await readMessage(mailboxId, meta.id, `${MESSAGE_SELECT},parentFolderId,isDraft`)
+          if (!raw || !matches(raw) || raw.from?.emailAddress?.address !== meta.from?.emailAddress?.address ||
+            raw.subject !== meta.subject || raw.receivedDateTime !== meta.receivedDateTime) return null
+          return toBankEmailMessage(raw)
+        }))
+        for (const message of batch) if (message) messages.push(message)
+      }
+      url = data["@odata.nextLink"]
+    }
+    return messages
+  },
+  async listMessagesSince(mailboxId, since, until, senders, _onProgress, accepts, guard) {
     const first = new URL(`${GRAPH}/me/mailFolders/inbox/messages`)
     first.searchParams.set(
       "$filter",
@@ -191,13 +291,27 @@ export const msgraphMailProvider: BankMailProvider = {
         .filter(Boolean)
         .join(" and ")
     )
-    first.searchParams.set("$select", MESSAGE_SELECT)
+    first.searchParams.set("$select", accepts ? METADATA_SELECT : MESSAGE_SELECT)
     first.searchParams.set("$top", String(PAGE_SIZE))
     const messages: BankEmailMessage[] = []
     let url: string | undefined = first.toString()
     for (let page = 0; url && page < MAX_PAGES; page++) {
+      await guard?.()
       const data: GraphPage = await graphJson<GraphPage>(mailboxId, url)
-      messages.push(...data.value.map(toBankEmailMessage))
+      if (!accepts) messages.push(...data.value.map(toBankEmailMessage))
+      else {
+        const allowed = senders && new Set(senders.map((sender) => sender.trim().toLowerCase()))
+        const filter: MailFilter = (metadata) =>
+          (!allowed || allowed.has(metadata.from.trim().toLowerCase())) && metadata.receivedAt >= since &&
+          (!until || metadata.receivedAt <= until) && accepts(metadata)
+        for (let i = 0; i < data.value.length; i += PARALLEL_READS) {
+          await guard?.()
+          const batch = await Promise.all(data.value.slice(i, i + PARALLEL_READS).map((metadata) =>
+            readAcceptedMessage(mailboxId, metadata, filter)
+          ))
+          for (const message of batch) if (message) messages.push(message)
+        }
+      }
       url = data["@odata.nextLink"]
     }
     if (url) throw new Error("La lectura de correo excedió el límite de páginas; no se avanzó el cursor.")
@@ -228,8 +342,9 @@ export const msgraphMailProvider: BankMailProvider = {
     throw new Error("Graph no entregó deltaLink para el Inbox")
   },
 
-  async runDelta(mailboxId, deltaLink) {
-    const ids: string[] = []
+  async runDelta(mailboxId, deltaLink, senders, accepts) {
+    const ids = new Set<string>()
+    const allowed = senders && new Set(senders.map((sender) => sender.trim().toLowerCase()))
     let url: string | undefined = deltaLink
     let nextDelta = deltaLink
     for (let page = 0; url && page < MAX_PAGES; page++) {
@@ -238,7 +353,7 @@ export const msgraphMailProvider: BankMailProvider = {
       if (!response.ok) throw new Error(`Microsoft Graph respondió ${response.status}`)
       const data = (await response.json()) as GraphPage
       for (const item of data.value)
-        if (!item["@removed"] && item.id) ids.push(item.id)
+        if (!item["@removed"] && item.id) ids.add(item.id)
       if (data["@odata.deltaLink"]) {
         nextDelta = data["@odata.deltaLink"]
         url = undefined
@@ -246,24 +361,35 @@ export const msgraphMailProvider: BankMailProvider = {
         url = data["@odata.nextLink"]
       }
     }
+    if (url) throw new Error("La lectura de correo excedió el límite de páginas; no se avanzó el cursor.")
     const messages: BankEmailMessage[] = []
     for (const id of ids) {
+      if (accepts) {
+        if (allowed && !allowed.size) continue
+        const filter: MailFilter = (metadata) =>
+          (!allowed || allowed.has(metadata.from.trim().toLowerCase())) && accepts(metadata)
+        const message = await this.fetchMessage(mailboxId, id, filter)
+        if (message) messages.push(message)
+        continue
+      }
+      if (allowed) {
+        if (!allowed.size) continue
+        const metadata = await readMessage(mailboxId, id, "id,from")
+        if (!metadata || !allowed.has((metadata.from?.emailAddress?.address ?? "").trim().toLowerCase())) continue
+      }
       const msg = await this.fetchMessage(mailboxId, id)
-      if (msg) messages.push(msg)
+      if (msg && (!allowed || allowed.has(msg.from.trim().toLowerCase()))) messages.push(msg)
     }
     return { messages, deltaLink: nextDelta }
   },
 
-  async fetchMessage(mailboxId, messageId) {
-    const url = new URL(`${GRAPH}/me/messages/${encodeURIComponent(messageId)}`)
-    url.searchParams.set("$select", MESSAGE_SELECT)
-    const res = await graphFetch(mailboxId, url.toString())
-    if (res.status === 404) return null
-    if (!res.ok)
-      throw new Error(
-        `Microsoft Graph respondió ${res.status} al leer un mensaje`
-      )
-    return toBankEmailMessage((await res.json()) as GraphMessage)
+  async fetchMessage(mailboxId, messageId, accepts) {
+    if (accepts) {
+      const metadata = await readMessage(mailboxId, messageId, METADATA_SELECT, "inbox")
+      return metadata ? readAcceptedMessage(mailboxId, metadata, accepts) : null
+    }
+    const message = await readMessage(mailboxId, messageId, MESSAGE_SELECT)
+    return message ? toBankEmailMessage(message) : null
   },
 
   async ensureSubscription(mailboxId) {

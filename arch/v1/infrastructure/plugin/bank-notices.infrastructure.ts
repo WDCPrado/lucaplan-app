@@ -12,13 +12,15 @@ import {
   emailBankLinkRepository,
   emailSetupStore,
 } from "../database/prisma/email-connection.infrastructure.ts"
+import { assertPluginActorAuthorized } from "../auth/plugin-auth.ts"
 import { hasPendingDeletion } from "../database/prisma/data-deletion-pending.ts"
 import { transactionRepository } from "../database/prisma/finance.infrastructure.ts"
 import { makeEmailMailRouter } from "../http/email/provider-registry.ts"
 
 const TOOL = "lucaplan_consultar_avisos_banco"
 
-export const bankNoticesDeps = (): BankNoticesDeps => ({
+export const bankNoticesDeps = (actor: PluginActor): BankNoticesDeps => ({
+  assertAuthorized: () => assertPluginActorAuthorized(actor),
   links: emailBankLinkRepository,
   mail: makeEmailMailRouter(),
   store: emailSetupStore,

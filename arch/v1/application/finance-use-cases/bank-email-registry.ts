@@ -55,7 +55,7 @@ export function bankByKey(
 }
 
 export function routeEmail(
-  msg: BankEmailMessage,
+  msg: Pick<BankEmailMessage,"from">,
   registry: BankEmailRegistry = BANK_EMAIL_REGISTRY
 ): BankEmailDefinition | null {
   const from = msg.from.trim().toLowerCase()

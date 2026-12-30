@@ -24,7 +24,7 @@ export function normalizeAccount(value: string): string | null {
 export function destinationBank(value: string): string | null {
   const name = value.trim().toLowerCase().replace(/\s+/g, " ")
   if (
-    /^(?:banco de chile(?:\s*-\s*edwards\s*-\s*credichile)?|bancochile)$/.test(
+    /^(?:banco (?:de )?chile(?:\s*[-/]\s*edwards(?:\s*[-/]?\s*(?:credichile|citi))?)?|bancochile)$/.test(
       name
     )
   )

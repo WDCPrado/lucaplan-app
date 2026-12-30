@@ -4,6 +4,7 @@ import {
   emailBankLinkRepository,
   emailSetupStore,
   emailMailboxRepository,
+  lunaAvailable,
 } from "@/arch/v1/infrastructure/database/prisma/email-connection.infrastructure"
 import { emailProviders, webhookConfigured } from "@/arch/v1/infrastructure/http/email/provider-registry"
 
@@ -15,6 +16,7 @@ export async function GET(req: Request) {
         links: emailBankLinkRepository,
         store: emailSetupStore,
         webhookConfigured,
+        lunaAvailable,
       },
       userId
     )

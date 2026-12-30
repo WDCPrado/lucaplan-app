@@ -384,15 +384,19 @@ export type EmailNoticeDecision =
 export function decideEmailNotice(
   notice: BankMovementKey,
   previous: { reconciled: boolean } | null,
-  nearby: (BankMovementKey & { id: string })[]
+  nearby: (BankMovementKey & { id: string; linked?: boolean })[]
 ): EmailNoticeDecision {
   if (previous)
     return previous.reconciled ? { kind: "keep" } : { kind: "update" }
   const candidates = nearby.filter((c) =>
-    isSameBankMovement(notice, c, { days: STATEMENT_PAIR_DAYS, match: "amountOrDescription" })
+    isSameBankMovement(notice, c, {
+      days: STATEMENT_PAIR_DAYS,
+      match: c.linked ? "amountAndDescription" : "amountOrDescription",
+    })
   )
   if (
     candidates.length === 1 &&
+    !candidates[0].linked &&
     isSameBankMovement(notice, candidates[0], {
       days: STATEMENT_PAIR_DAYS,
       match: "amountAndDescription",

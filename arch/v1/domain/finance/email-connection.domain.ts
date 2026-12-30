@@ -16,7 +16,7 @@ export const EMAIL_LINK_STATUSES = [
 ] as const
 export type EmailLinkStatus = (typeof EMAIL_LINK_STATUSES)[number]
 
-export type EmailMailbox = {
+export type EmailMailbox = Partial<import("./mailbox-reading.ts").ReadingPreference> & {
   id: string
   userId: string
   emailProvider: string
@@ -62,13 +62,27 @@ export type BankEmailMessage = {
 
 export type ReadProgress = { read: number; total: number }
 
+export type MailReadGuard = () => Promise<void>
+
+export type MailFilter = (metadata: Pick<BankEmailMessage, "from" | "subject" | "receivedAt">) => boolean
+
 export interface BankMailProvider {
+  listTransferMessages?(
+    mailboxId: string,
+    since: Date,
+    until: Date,
+    senders: string[],
+    accepts: MailFilter,
+    guard?: MailReadGuard
+  ): Promise<BankEmailMessage[]>
   listMessagesSince(
     mailboxId: string,
     since: Date,
     until?: Date,
     senders?: string[],
-    onProgress?: (progress: ReadProgress) => void
+    onProgress?: (progress: ReadProgress) => void,
+    accepts?: MailFilter,
+    guard?: MailReadGuard
   ): Promise<BankEmailMessage[]>
   lastMessageDate(
     mailboxId: string,
@@ -80,11 +94,13 @@ export interface BankMailProvider {
   runDelta(
     mailboxId: string,
     deltaLink: string,
-    senders?: string[]
+    senders?: string[],
+    accepts?: MailFilter
   ): Promise<{ messages: BankEmailMessage[]; deltaLink: string }>
   fetchMessage(
     mailboxId: string,
-    messageId: string
+    messageId: string,
+    accepts?: MailFilter
   ): Promise<BankEmailMessage | null>
   ensureSubscription(
     mailboxId: string

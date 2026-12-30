@@ -1,0 +1,521 @@
+"use client"
+
+import { useId, useState } from "react"
+import { Controller, useForm, useWatch } from "react-hook-form"
+import { zodResolver } from "@hookform/resolvers/zod"
+import { Check, ChevronRight, Loader, ScanText } from "lucide-react"
+import type {
+  ReadingReason,
+  ReadingStatus,
+} from "@/arch/v1/domain/finance/mailbox-reading"
+import {
+  readingChange,
+  readingConfiguration,
+  type ReadingChange,
+  type ReadingConfiguration,
+} from "@/lib/mailbox-reading-schemas"
+import { formatMoney } from "@/lib/finance-format"
+import { Button } from "@/components/ui/button"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import {
+  ModalActions,
+  ModalSection,
+  ResponsiveModal,
+} from "@/components/ui/responsive-modal"
+import { FinanceField, financeResponseError } from "./finance-form-field"
+import {
+  ReadingHistorySection,
+  formatHistoryDate,
+} from "./mailbox-reading-history"
+import { mailboxLabel } from "./email-mailbox-options"
+import type {
+  OutlookMailboxDTO,
+  OutlookStatus,
+} from "./outlook-bank-connection"
+
+const reasons: Record<ReadingReason, string> = {
+  credit: "Aviso de abono por confirmar",
+  order: "Orden de transferencia, falta confirmar el abono",
+  conflict: "Hay datos que no coinciden",
+  unavailable: "Luna no pudo leer el aviso",
+  incomplete: "Faltan datos del aviso",
+  unmatched: "La cuenta del aviso no coincide con una cuenta vinculada",
+}
+
+async function changeReading(change: ReadingChange) {
+  const response = await fetch("/api/email-connection/reading", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(readingChange.parse(change)),
+  })
+  if (!response.ok)
+    throw new Error(
+      await financeResponseError(
+        response,
+        response.status === 403
+          ? "No tienes permiso para cambiar la lectura de este correo."
+          : "No se pudo guardar. Vuelve a intentarlo."
+      )
+    )
+}
+
+export function MailboxReading({
+  status,
+  onReload,
+  disabled,
+}: {
+  status: OutlookStatus
+  onReload: () => Promise<void>
+  disabled: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const [selected, setSelected] = useState("")
+  const [saving, setSaving] = useState(false)
+  const mailboxes = status.mailboxes.filter((mailbox) => mailbox.reading)
+  const mailbox = mailboxes.find((item) => item.id === selected) ?? mailboxes[0]
+  const selectId = useId()
+  if (!mailbox) return null
+  const pending = mailboxes.reduce(
+    (total, item) => total + (item.reading?.pendingCount ?? 0),
+    0
+  )
+  return (
+    <>
+      <button
+        type="button"
+        disabled={disabled}
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+        className="press flex min-h-11 w-full items-center gap-3 py-2 text-left hover:bg-secondary disabled:opacity-45"
+      >
+        <ScanText aria-hidden className="size-5 shrink-0 text-primary" />
+        <span className="min-w-0 flex-1">
+          <span className="block text-callout font-semibold text-primary">
+            Lectura de avisos
+          </span>
+          <span className="block text-caption text-ink-2">
+            {pending
+              ? `${pending} por revisar · configurar por correo`
+              : "Reglas, Luna y transferencias por correo"}
+          </span>
+        </span>
+        <ChevronRight aria-hidden className="size-4 shrink-0 text-ink-3" />
+      </button>
+      <ResponsiveModal
+        title="Lectura de avisos"
+        open={open}
+        onOpenChange={setOpen}
+        dismissible={!saving}
+      >
+        {open && (
+          <div className="flex min-w-0 flex-col gap-5">
+            {mailboxes.length > 1 ? (
+              <FinanceField id={selectId} label="Correo">
+                <Select
+                  value={mailbox.id}
+                  onValueChange={setSelected}
+                  disabled={saving}
+                >
+                  <SelectTrigger
+                    id={selectId}
+                    className="min-h-11 w-full text-left whitespace-normal [&_[data-slot=select-value]]:break-all"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {mailboxes.map((item) => (
+                      <SelectItem key={item.id} value={item.id}>
+                        {mailboxLabel(item, status)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </FinanceField>
+            ) : (
+              <p className="text-callout wrap-anywhere text-ink-2">
+                {mailboxLabel(mailbox, status)}
+              </p>
+            )}
+            <ReadingForm
+              key={mailbox.id}
+              mailbox={mailbox}
+              reading={mailbox.reading!}
+              onReload={onReload}
+              onSaving={setSaving}
+            />
+          </div>
+        )}
+      </ResponsiveModal>
+    </>
+  )
+}
+
+function ReadingForm({
+  mailbox,
+  reading,
+  onReload,
+  onSaving,
+}: {
+  mailbox: OutlookMailboxDTO
+  reading: ReadingStatus
+  onReload: () => Promise<void>
+  onSaving: (saving: boolean) => void
+}) {
+  const formId = useId()
+  const [dismissId, setDismissId] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
+  const [historyBusy, setHistoryBusy] = useState(false)
+  const {
+    control,
+    handleSubmit,
+    reset,
+    formState: { isDirty, isSubmitting },
+  } = useForm<ReadingConfiguration>({
+    resolver: zodResolver(readingConfiguration),
+    defaultValues: {
+      mailboxId: mailbox.id,
+      mode: reading.mode,
+      externalTransfers: reading.externalTransfers,
+    },
+  })
+  const busy = isSubmitting || dismissId !== null || historyBusy
+  const canEnable =
+    mailbox.status !== "reauth_required" &&
+    mailbox.banks.some((bank) => !!bank.bankId && !bank.pendingSetup)
+  const [selectedMode, selectedTransfers] = useWatch({
+    control,
+    name: ["mode", "externalTransfers"],
+  })
+  const pending = reading.pending.slice(0, 5)
+  const submit = handleSubmit(async (values) => {
+    setError(null)
+    setSaved(false)
+    onSaving(true)
+    try {
+      const change: ReadingConfiguration = { mailboxId: mailbox.id }
+      if (values.mode !== reading.mode) change.mode = values.mode
+      if (values.externalTransfers !== reading.externalTransfers)
+        change.externalTransfers = values.externalTransfers
+      await changeReading(change)
+      reset(values)
+      setSaved(true)
+      await onReload()
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "No se pudo guardar. Vuelve a intentarlo."
+      )
+    } finally {
+      onSaving(false)
+    }
+  })
+  async function dismiss(id: string) {
+    setDismissId(id)
+    setError(null)
+    onSaving(true)
+    try {
+      await changeReading({ mailboxId: mailbox.id, dismissId: id })
+      await onReload()
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "No se pudo marcar el aviso. Vuelve a intentarlo."
+      )
+    } finally {
+      setDismissId(null)
+      onSaving(false)
+    }
+  }
+  return (
+    <>
+      {error && (
+        <p role="alert" className="text-callout text-destructive">
+          {error}
+        </p>
+      )}
+      {!canEnable && (
+        <p className="text-callout text-warning">
+          {mailbox.status === "reauth_required"
+            ? "Renueva el acceso en Correos y permisos para volver a leer avisos."
+            : "Vincula un banco a este correo para activar la lectura."}
+        </p>
+      )}
+      <form
+        id={formId}
+        onSubmit={submit}
+        className="flex min-w-0 flex-col gap-5"
+      >
+        <ModalSection
+          title="Cómo leer los avisos"
+          footer="Con ambas opciones, Luna revisa cada aviso. Si hay diferencias, queda por revisar."
+        >
+          <Controller
+            control={control}
+            name="mode"
+            render={({ field }) => {
+              const rules = field.value !== "luna"
+              const luna = field.value !== "rules"
+              return (
+                <>
+                  <ReadingChoice
+                    id={`${formId}-rules`}
+                    checked={rules}
+                    disabled={
+                      busy ||
+                      (rules && (!luna || !canEnable || !reading.lunaAvailable))
+                    }
+                    onChange={() =>
+                      field.onChange(rules ? "luna" : luna ? "both" : "rules")
+                    }
+                    label="Reglas del banco"
+                    hint="Reconoce los formatos de tus bancos conectados."
+                  />
+                  <ReadingChoice
+                    id={`${formId}-luna`}
+                    checked={luna}
+                    disabled={
+                      busy ||
+                      (luna && !rules) ||
+                      ((!canEnable || !reading.lunaAvailable) && !luna)
+                    }
+                    onChange={() =>
+                      field.onChange(luna ? "rules" : rules ? "both" : "luna")
+                    }
+                    label="Luna · GPT-6"
+                    hint="Envía a OpenAI palabras y etiquetas de los nuevos avisos, sin nombres ni números de cuenta. Usa créditos."
+                  />
+                </>
+              )
+            }}
+          />
+        </ModalSection>
+        {!reading.lunaAvailable && (
+          <p className="text-callout text-warning">
+            Para usar Luna, pide a quien administra Luca Plan que configure la
+            clave de OpenAI.
+            {reading.mode !== "rules"
+              ? " Puedes desactivarla eligiendo Reglas y quitando Luna."
+              : ""}
+          </p>
+        )}
+        <ModalSection
+          title="Transferencias a tus cuentas"
+          footer="Usa el permiso de lectura actual. Puedes desactivarlo cuando quieras."
+        >
+          <Controller
+            control={control}
+            name="externalTransfers"
+            render={({ field }) => (
+              <ReadingChoice
+                id={`${formId}-transfers`}
+                checked={field.value ?? false}
+                disabled={busy || (!canEnable && !field.value)}
+                onChange={() => field.onChange(!field.value)}
+                label="Leer avisos de otros bancos"
+                hint={`Solo transferencias nuevas hacia tus cuentas. Emisores admitidos${reading.issuers.length ? ` · ${reading.issuers.join(", ")}` : ""}.`}
+              />
+            )}
+          />
+        </ModalSection>
+        {reading.mode !== "luna" && selectedMode === "luna" && (
+          <p className="text-callout text-ink-2">
+            Al guardar, las reglas dejan de leer los nuevos avisos de este
+            correo. Los leerá Luna.
+          </p>
+        )}
+        {reading.mode !== "rules" && selectedMode === "rules" && (
+          <p className="text-callout text-ink-2">
+            Al guardar, Luna deja de recibir avisos nuevos de este correo.
+            Seguirán las reglas del banco.
+          </p>
+        )}
+        {reading.externalTransfers && !selectedTransfers && (
+          <p className="text-callout text-ink-2">
+            Al guardar, dejaremos de leer transferencias de otros bancos. Los
+            avisos ya guardados seguirán disponibles para revisar.
+          </p>
+        )}
+        {!reading.externalTransfers && selectedTransfers && (
+          <p className="text-callout text-ink-2">
+            Los asistentes con permiso para consultar avisos también podrán
+            consultar estos abonos.
+          </p>
+        )}
+        {(reading.mode === "rules" && selectedMode !== "rules") ||
+        (!reading.externalTransfers && selectedTransfers) ? (
+          <p className="text-callout text-ink-2">
+            Al guardar, autorizas las opciones elegidas para este correo según
+            la{" "}
+            <a
+              href="/privacidad"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-primary underline underline-offset-2"
+            >
+              Política de Privacidad
+            </a>
+            .
+          </p>
+        ) : (
+          <p className="text-caption text-ink-3">
+            La categorización de gastos se configura por separado.
+          </p>
+        )}
+      </form>
+      {canEnable &&
+        reading.externalTransfers &&
+        mailbox.status === "active" && (
+          <ReadingHistorySection
+            key={`${reading.permissionVersion}-${reading.lunaAvailable}`}
+            mailboxId={mailbox.id}
+            reading={reading}
+            disabled={busy || isDirty}
+            onReload={onReload}
+            onBusy={(value) => {
+              setHistoryBusy(value)
+              onSaving(value)
+            }}
+          />
+        )}
+      <ModalSection
+        title={`Por revisar (${reading.pendingCount})`}
+        footer="Marcar revisado solo oculta el aviso. No cambia tus saldos ni crea movimientos."
+      >
+        {reading.pending.length === 0 ? (
+          <p className="px-4 py-3 text-callout text-ink-2">
+            No hay avisos por revisar.
+          </p>
+        ) : (
+          <ul className="divide-y divide-border">
+            {pending.map((notice) => (
+              <li
+                key={notice.id}
+                className="flex min-w-0 flex-col gap-1 px-4 py-3"
+              >
+                <p className="text-body font-semibold wrap-anywhere">
+                  {notice.senderBank}
+                  {notice.targetBank ? ` → ${notice.targetBank}` : ""}
+                </p>
+                <p className="text-callout text-ink-2">
+                  {reasons[notice.reason]}
+                </p>
+                <div className="flex flex-wrap gap-x-3 gap-y-1 text-caption text-ink-2">
+                  <span>
+                    {formatHistoryDate(notice.date ?? notice.receivedAt)}
+                  </span>
+                  {notice.amount !== null && (
+                    <span className="whitespace-nowrap tabular-nums">
+                      {notice.currency === "CLP" || notice.currency === "USD"
+                        ? formatMoney(Number(notice.amount), notice.currency)
+                        : `${notice.amount}${notice.currency ? ` ${notice.currency}` : ""}`}
+                    </span>
+                  )}
+                  {notice.last4 && <span>Cuenta •••• {notice.last4}</span>}
+                </div>
+                <Button
+                  type="button"
+                  variant="link"
+                  disabled={busy}
+                  onClick={() => void dismiss(notice.id)}
+                  className="min-h-11 self-start px-0"
+                >
+                  {dismissId === notice.id && (
+                    <Loader
+                      aria-hidden
+                      className="size-4 animate-spin motion-reduce:animate-none"
+                    />
+                  )}
+                  {dismissId === notice.id ? "Marcando…" : "Marcar revisado"}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {reading.pendingCount > pending.length && (
+          <p className="px-4 pb-3 text-caption text-ink-2">
+            Mostrando {pending.length} de {reading.pendingCount}. Al revisar un
+            aviso, aparecerá el siguiente.
+          </p>
+        )}
+      </ModalSection>
+      <p role="status" className="text-callout text-ink-2">
+        {isDirty ? "Cambios sin guardar" : saved ? "Cambios guardados" : ""}
+      </p>
+      <ModalActions
+        cancel={{
+          label: "Deshacer",
+          disabled: !isDirty || busy,
+          onClick: () => {
+            reset({
+              mailboxId: mailbox.id,
+              mode: reading.mode,
+              externalTransfers: reading.externalTransfers,
+            })
+            setSaved(false)
+            setError(null)
+          },
+        }}
+        primary={{
+          label: isSubmitting ? "Guardando…" : "Guardar cambios",
+          form: formId,
+          busy: isSubmitting,
+          disabled: !isDirty || busy,
+        }}
+      />
+    </>
+  )
+}
+
+function ReadingChoice({
+  id,
+  checked,
+  disabled,
+  onChange,
+  label,
+  hint,
+}: {
+  id: string
+  checked: boolean
+  disabled: boolean
+  onChange: () => void
+  label: string
+  hint: string
+}) {
+  return (
+    <button
+      id={id}
+      type="button"
+      role="checkbox"
+      aria-checked={checked}
+      aria-labelledby={`${id}-label`}
+      aria-describedby={`${id}-hint`}
+      disabled={disabled}
+      onClick={onChange}
+      className="press flex min-h-11 w-full min-w-0 items-start gap-3 px-4 py-3 text-left hover:bg-surface-3 focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:[&>span:first-child]:opacity-60"
+    >
+      <span
+        aria-hidden
+        className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-sm border ${checked ? "border-primary bg-primary text-primary-foreground" : "border-ink-3 bg-card"}`}
+      >
+        {checked && <Check className="size-4" />}
+      </span>
+      <span className="min-w-0">
+        <span id={`${id}-label`} className="block text-body font-semibold">
+          {label}
+        </span>
+        <span id={`${id}-hint`} className="mt-1 block text-callout text-ink-2">
+          {hint}
+        </span>
+      </span>
+    </button>
+  )
+}

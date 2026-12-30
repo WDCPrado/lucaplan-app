@@ -254,9 +254,23 @@ try {
   const abono = await movimiento(principal, "credit", 150000, "Me devuelven de más")
   await rechaza("lucaplan_vincular_reembolso", { expenseId: materiales.id, creditId: abono.id, amount: 150000, currency: "CLP" }, /excede/)
   await prisma.transaction.delete({ where: { id: abono.id } })
+  assert.equal((await ok("lucaplan_ver_movimiento", { transactionId: materiales.id })).capabilities.canDelete, false)
   await escribir("lucaplan_quitar_fondo_terceros", { entryId: pagado.entryId, reason: "Prueba" })
   assert.deepEqual((await usado()).map((n, i) => n - conPago[i]), [200000, 200000], "conectar el gasto lo baja en su categoría y en el total")
   assert.equal(await plan(), conMateriales)
+  for (let vez = 0; vez < 15; vez++) {
+    const monto = (n: number) => ({ where: { id: materiales.id }, data: { amount: n } })
+    await prisma.transaction.update(monto(300000))
+    const [conexion] = await Promise.all([
+      llamar("lucaplan_pagar_con_fondo_terceros", { ...pago, amount: 300000, operationId: randomUUID() }),
+      new Promise((r) => setTimeout(r, vez)).then(() => prisma.transaction.update(monto(1))).catch(() => null),
+    ])
+    const vigente = await prisma.thirdPartyEntry.findFirst({ where: { transactionId: materiales.id, voidedAt: null }, include: { transaction: true } })
+    assert.equal(!!vigente, !conexion.isError)
+    if (!vigente) continue
+    assert.ok(Number(vigente.amount) <= Number(vigente.transaction!.amount), "editar y conectar a la vez no deja un pago mayor que el gasto")
+    await escribir("lucaplan_quitar_fondo_terceros", { entryId: vigente.id, reason: "Carrera" })
+  }
   await prisma.transaction.delete({ where: { id: materiales.id } })
 
   const quitado = await escribir("lucaplan_quitar_fondo_terceros", { entryId: dos.entryId, reason: "Era mío" })

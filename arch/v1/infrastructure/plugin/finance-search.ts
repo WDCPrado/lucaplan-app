@@ -106,7 +106,7 @@ function movementView(
   const account = { provider: row.account.provider }
   const inFund = row.internalKind === THIRD_PARTY_KIND ? new ThirdPartyMovementLockedError().message : null
   const editBlocked = inFund ?? editRejection(account)
-  const deleteBlocked = inFund ?? deleteRejection(
+  const deleteBlocked = (row.thirdPartyEntries.length ? new ThirdPartyMovementLockedError().message : null) ?? deleteRejection(
     account,
     { direction: row.direction as Direction, categoryId: row.categoryId },
     duplicateInstallment

@@ -205,7 +205,7 @@ export function TransactionModal({
   const setRelatedTx = (next: TransactionDTO) => tx && setRelated({ forId: tx.id, tx: next })
   const activeTx = relatedTx ?? tx
   const account = activeTx ? accounts.find(a => a.id === activeTx.accountId) : undefined
-  const links = activeTx && (
+  const links = (dirty: boolean) => activeTx && (
     <>
       <ReimbursementSection key={activeTx.id} tx={activeTx} onOpenRelated={setRelatedTx} />
       <div className="empty:hidden">
@@ -215,6 +215,7 @@ export function TransactionModal({
         key={`fondo-${activeTx.id}`}
         tx={activeTx}
         account={account}
+        dirty={dirty}
         onSaved={() => onOpenChange(false)}
       />
     </>
@@ -224,15 +225,15 @@ export function TransactionModal({
     <ResponsiveModal
       open={tx !== null}
       onOpenChange={onOpenChange}
-      title={activeTx?.editable && !inFund ? "Editar movimiento" : "Movimiento del banco"}
+      title={inFund ? "Movimiento" : activeTx?.editable ? "Editar movimiento" : "Movimiento del banco"}
       hero={activeTx ? movementHero(activeTx, account) : undefined}
     >
       {activeTx && (inFund ? (
         <div className="flex flex-col gap-6">
           <dl>
-            <ModalDataRow label="Aviso del banco" value={activeTx.description} />
+            <ModalDataRow label="Descripción" value={activeTx.description} />
           </dl>
-          {links}
+          {links(false)}
         </div>
       ) : activeTx.editable ? (
         <EditForm key={activeTx.id} tx={activeTx} account={account} accounts={accounts} categories={categories} links={links} onClose={() => onOpenChange(false)} />
@@ -255,7 +256,7 @@ function EditForm({
   account: AccountDTO | undefined
   accounts: AccountDTO[]
   categories: CategoryDTO[]
-  links?: React.ReactNode
+  links: (dirty: boolean) => React.ReactNode
   onClose: () => void
 }) {
   const router = useRouter()
@@ -540,7 +541,7 @@ function EditForm({
       </ModalSection>
     </form>
 
-      {links}
+      {links(form.formState.isDirty)}
 
       {showConversions && (
       <ModalSection
@@ -700,7 +701,7 @@ function ConnectedDetail({
   account: AccountDTO | undefined
   accounts: AccountDTO[]
   categories: CategoryDTO[]
-  links?: React.ReactNode
+  links: (dirty: boolean) => React.ReactNode
   onClose: () => void
 }) {
   const router = useRouter()
@@ -981,7 +982,7 @@ function ConnectedDetail({
         )}
       </ModalSection>
 
-      {links}
+      {links(changed)}
 
       {(tx.recurringTemplateId || showConversions) && (
         <ModalSection title="Acciones">

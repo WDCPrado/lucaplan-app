@@ -134,7 +134,7 @@ export type AccountDTO = {
   lastSyncedAt: string | null
   reconciledUntil?: string | null
   buckets?: BucketDTO[]
-  thirdParty?: { reserved: number; ownCash: number }
+  thirdParty?: { reserved: number; unreflected: number; ownCash: number }
 }
 
 export type BucketDTO = {
@@ -478,7 +478,7 @@ export async function listAccounts(
       reconciledUntil: a.reconciledUntil?.toISOString() ?? null,
       buckets: bucketsByAccount.get(a.id) ?? [],
       ...(custody.reserved.isPositive && {
-        thirdParty: { reserved: custody.reserved.toMajor(), ownCash: custody.ownCash.toMajor() },
+        thirdParty: { reserved: custody.reserved.toMajor(), unreflected: custody.unreflected.toMajor(), ownCash: custody.ownCash.toMajor() },
       }),
     }
   })

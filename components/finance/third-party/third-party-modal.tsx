@@ -6,7 +6,7 @@ import { ArrowDownLeft, ArrowUpRight, ChevronRight } from "lucide-react"
 import { ResponsiveModal, type ModalHero } from "@/components/ui/responsive-modal"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Label } from "@/components/ui/label"
-import { formatMoney, movementTitle } from "@/lib/finance-format"
+import { APP_TZ, formatMoney, movementTitle } from "@/lib/finance-format"
 import { cn } from "@/lib/utils"
 import type { CurrencyCode } from "@/arch/v1/domain/finance/money"
 import type {
@@ -25,6 +25,9 @@ const money = (amount: number, currency: string) => formatMoney(amount, currency
 
 const entryDate = (iso: string) =>
   new Date(iso).toLocaleDateString("es-CL", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })
+
+const recordedDate = (iso: string) =>
+  new Date(iso).toLocaleDateString("es-CL", { day: "numeric", month: "short", year: "numeric", timeZone: APP_TZ })
 
 const accountTitle = (account: ThirdPartyAccountDTO) =>
   [account.bankName, account.name].filter(Boolean).join(" · ")
@@ -225,7 +228,7 @@ function FundList({ funds, onOpen }: { funds: ThirdPartyFundDTO[]; onOpen: (id: 
 }
 
 const STATUS: Record<ThirdPartyFundDTO["status"], string> = {
-  pending: "Completo",
+  pending: "Aún no sale nada",
   partial: "Salió una parte",
   returned: "Cerrado",
   voided: "Anulado",
@@ -332,7 +335,7 @@ function HistoryEntry({
         <Icon aria-hidden className="size-4.5" />
       </span>
       <div className="min-w-0">
-        <p className="font-semibold">{voided ? "Quitado del fondo" : ENTRY[entry.kind]}</p>
+        <p className="font-semibold">{ENTRY[entry.kind]}{voided && " · quitado"}</p>
         <p className="text-callout text-ink-2 wrap-anywhere">
           {entryDate(entry.date)} · {movementTitle(entry.description)}
         </p>
@@ -342,11 +345,11 @@ function HistoryEntry({
         )}
         {voided && (
           <p className="text-caption text-ink-2 wrap-anywhere">
-            Quitado el {entryDate(entry.voidedAt!)}: {entry.voidReason}
+            Quitado el {recordedDate(entry.voidedAt!)}: {entry.voidReason}
           </p>
         )}
         <p className="text-caption text-ink-3">
-          Registrado el {entryDate(entry.registeredAt)} {entry.channel === "app" ? "en la app" : "con el asistente"}
+          Registrado el {recordedDate(entry.registeredAt)} {entry.channel === "app" ? "en la app" : "con el asistente"}
         </p>
       </div>
       <div className="flex flex-col items-end">

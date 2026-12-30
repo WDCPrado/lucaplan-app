@@ -113,7 +113,10 @@ async function findMovement(db: Prisma.TransactionClient, userId: string, id: st
 
 function fundTx(db: Prisma.TransactionClient): ThirdPartyFundTx {
   return {
-    findMovement: (userId, id) => findMovement(db, userId, id),
+    async findMovement(userId, id) {
+      await db.$queryRaw`SELECT id FROM "transaction" WHERE id = ${id} AND "userId" = ${userId} FOR UPDATE`
+      return findMovement(db, userId, id)
+    },
     async findAccount(userId, id) {
       const row = await db.financialAccount.findFirst({
         where: { id, userId },

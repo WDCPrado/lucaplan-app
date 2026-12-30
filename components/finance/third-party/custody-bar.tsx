@@ -8,7 +8,7 @@ export function CustodyBar({ account }: { account: ThirdPartyAccountDTO }) {
   const parts = [
     { label: "De terceros, en la cuenta", amount: account.reserved - account.shortfall, color: "bg-committed-bar" },
     { label: "De terceros, falta", amount: account.shortfall, color: "bar-overflow bg-spent-high" },
-    { label: "Tuya", amount: own, color: "bg-remaining" },
+    { label: "Caja propia", amount: own, color: "bg-remaining" },
   ].filter((part) => part.amount > 0)
   if (!parts.length) return null
   return (

@@ -27,10 +27,12 @@ import { VoidEntryModal } from "./void-entry-modal"
 export function ThirdPartySection({
   tx,
   account,
+  dirty,
   onSaved,
 }: {
   tx: TransactionDTO
   account: AccountDTO | undefined
+  dirty: boolean
   onSaved: () => void
 }) {
   const router = useRouter()
@@ -50,6 +52,7 @@ export function ThirdPartySection({
   const [retry, setRetry] = useState(0)
   const [choosing, setChoosing] = useState(false)
   const [removing, setRemoving] = useState(false)
+  const saveFirstId = useId()
 
   useEffect(() => {
     if (!eligible) return
@@ -71,18 +74,23 @@ export function ThirdPartySection({
     router.refresh()
   }
 
+  const failure = error && (
+    <div role="alert" className="flex flex-wrap items-center gap-x-3 rounded-md bg-destructive-soft pl-3 text-callout text-destructive">
+      <span className="min-w-0 flex-1 py-2">{error}</span>
+      <button type="button" onClick={() => setRetry((r) => r + 1)} className="press min-h-11 rounded-md px-3 font-semibold">
+        Reintentar
+      </button>
+    </div>
+  )
+  const saveFirst = dirty && (
+    <p id={saveFirstId} className="text-caption text-ink-3">Guarda los cambios para continuar.</p>
+  )
+
   if (linked)
     return (
       <section className="flex min-w-0 flex-col gap-2">
         <h3 className="text-title font-semibold">Fondo de terceros</h3>
-        {error ? (
-          <div role="alert" className="flex flex-wrap items-center gap-x-3 rounded-md bg-destructive-soft pl-3 text-callout text-destructive">
-            <span className="min-w-0 flex-1 py-2">{error}</span>
-            <button type="button" onClick={() => setRetry((r) => r + 1)} className="press min-h-11 rounded-md px-3 font-semibold">
-              Reintentar
-            </button>
-          </div>
-        ) : data?.linked ? (
+        {failure ? failure : data?.linked ? (
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
               <p className="font-semibold wrap-anywhere">
@@ -108,7 +116,9 @@ export function ThirdPartySection({
             <button
               type="button"
               onClick={() => setRemoving(true)}
-              className="press -mr-2 min-h-11 shrink-0 rounded-md px-3 text-callout font-semibold text-primary hover:bg-primary-soft"
+              disabled={dirty}
+              aria-describedby={dirty ? saveFirstId : undefined}
+              className="press disabled:opacity-45 -mr-2 min-h-11 shrink-0 rounded-md px-3 text-callout font-semibold text-primary hover:bg-primary-soft"
             >
               Quitar
             </button>
@@ -121,6 +131,7 @@ export function ThirdPartySection({
             ? "Esa parte no cuenta como gasto tuyo. El movimiento conserva su monto y su categoría."
             : credit ? "No cuenta como ingreso ni reembolso." : "No cuenta como gasto ni usa tus topes."}
         </p>
+        {saveFirst}
         <VoidEntryModal
           entry={removing && data?.linked ? data.linked.entry : null}
           onOpenChange={setRemoving}
@@ -129,14 +140,30 @@ export function ThirdPartySection({
       </section>
     )
 
-  if (!data || data.blocked || (!credit && !data.funds.length)) return null
+  if (failure)
+    return (
+      <section className="flex min-w-0 flex-col gap-2">
+        <h3 className="text-callout font-semibold text-ink-2">Fondo de terceros</h3>
+        {failure}
+      </section>
+    )
+  if (!data || (!credit && !data.funds.length)) return null
+  if (data.blocked)
+    return (
+      <section className="flex min-w-0 flex-col gap-2">
+        <h3 className="text-callout font-semibold text-ink-2">Fondo de terceros</h3>
+        <p className="text-caption text-ink-3">{data.blocked}.</p>
+      </section>
+    )
   return (
     <section className="flex min-w-0 flex-col gap-2">
       <h3 className="text-callout font-semibold text-ink-2">Fondo de terceros</h3>
       <button
         type="button"
         onClick={() => setChoosing(true)}
-        className="press -mx-3 flex min-h-12 items-center gap-3 rounded-lg px-3 text-left hover:bg-secondary"
+        disabled={dirty}
+        aria-describedby={dirty ? saveFirstId : undefined}
+        className="press disabled:opacity-45 -mx-3 flex min-h-12 items-center gap-3 rounded-lg px-3 text-left hover:bg-secondary"
       >
         <HandCoins aria-hidden className="size-5 shrink-0 text-ink-2" />
         <span className="min-w-0 flex-1 text-body">
@@ -144,6 +171,7 @@ export function ThirdPartySection({
         </span>
         <ChevronRight aria-hidden className="size-4 shrink-0 text-ink-3" />
       </button>
+      {saveFirst}
       {choosing && (
         <ClassifyModal
           tx={tx}
@@ -327,7 +355,7 @@ function ClassifyModal({
             />
           </FinanceField>
         )}
-        {field("evidence", "Respaldo", "Ejemplo: comprobante de Ana del 3 de diciembre", "Cómo sabes de quién es. No escribas claves ni números de cuenta.")}
+        {field("evidence", "Respaldo", "Ejemplo: comprobante de Ana del 3 de diciembre", credit ? "Cómo sabes de quién es. No escribas claves ni números de cuenta." : "Qué comprobante tienes. No escribas claves ni números de cuenta.")}
         {exceeds ? (
           <p role="alert" className="text-callout text-destructive">
             Este cargo es mayor que lo que queda por devolver a {fund.party}. Elige otro fondo o «Pagué algo suyo» para conectar una parte.

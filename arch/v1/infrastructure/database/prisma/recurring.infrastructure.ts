@@ -334,6 +334,7 @@ export const recurringTemplateRepository: RecurringTemplateRepository = {
                   ...where,
                   reimbursementsPaid: { none: {} },
                   reimbursementsReceived: { none: {} },
+                  thirdPartyEntries: { none: { voidedAt: null } },
                 },
               })
           if (!removed.count) return false

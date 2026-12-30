@@ -1,3 +1,5 @@
+import { fundTotals } from "../../../domain/finance/third-party-fund.domain.ts"
+import { listThirdPartyFunds } from "./third-party-fund.infrastructure.ts"
 import { prisma } from "./client.ts"
 import { Prisma } from "./generated/client.ts"
 import type { AccountType } from "../../../domain/finance/finance.domain.ts"
@@ -78,7 +80,14 @@ async function loadSnapshot(
       installmentItem: { select: { planId: true } },
     },
   })
+  const funds = await listThirdPartyFunds(db, { userId, accountId })
   return {
+    thirdPartyFunds: funds.map((fund) => ({
+      id: fund.id,
+      party: fund.party,
+      purpose: fund.purpose,
+      outstanding: fundTotals(fund).outstanding.toMajor(),
+    })),
     account: {
       id: account.id,
       name: account.name,

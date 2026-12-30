@@ -104,6 +104,7 @@ const reviewable = {
   installmentPlanAsSource: null,
   reimbursementsPaid: { none: {} },
   reversals: { none: {} },
+  thirdPartyEntries: { none: { voidedAt: null } },
 } satisfies Prisma.TransactionWhereInput
 
 function transferStore(db: DB, userId: string): TransferStore {

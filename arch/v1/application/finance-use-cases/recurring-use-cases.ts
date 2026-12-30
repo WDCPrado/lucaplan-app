@@ -320,7 +320,7 @@ export async function payRecurringPeriodWith(
     await assertCandidate(await chargeableTemplate(deps, userId, input.id, today))
     if (periodTx?.status === "confirmed" && periodTx.isManual)
       throw new InvalidRecurringTemplateError(
-        "No se pudo reemplazar el pago manual. Revisa si tiene un reembolso vinculado o cambió el período."
+        "No se pudo reemplazar el pago manual. Revisa si tiene un reembolso o un fondo de terceros vinculado, o si cambió el período."
       )
     throw new RecurringPeriodBankPaidError()
   }

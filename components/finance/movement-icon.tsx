@@ -1,5 +1,7 @@
 "use client"
 
+import { HandCoins } from "lucide-react"
+import { THIRD_PARTY_KIND } from "@/arch/v1/domain/finance/third-party-fund.domain"
 import { createContext, useContext, useMemo } from "react"
 import type { AccountDTO, CategoryDTO, TransactionDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
 import { bankLetter, usageArc } from "@/lib/movement-badge"
@@ -84,7 +86,9 @@ export function MovementIcon({ tx }: { tx: TransactionDTO }) {
   return (
     <span className="relative grid size-11 place-items-center">
       <IconTile color={tx.categoryColor ?? undefined}>
-        <CategoryIcon icon={tx.categoryIcon} size={18} />
+        {tx.internalKind === THIRD_PARTY_KIND
+          ? <HandCoins aria-hidden />
+          : <CategoryIcon icon={tx.categoryIcon} size={18} />}
       </IconTile>
       {lookup && category && <UsageFrame category={category} closed={lookup.closed} />}
       {account && <CardBadge account={account} />}

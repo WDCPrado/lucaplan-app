@@ -16,6 +16,7 @@ export type ReimbursementRead = {
   amount: number
   creditAmount?: number
   effects?: ReimbursementEffect[]
+  thirdParty?: true
 }
 
 export const REIMBURSABLE_CREDIT_KINDS: string[] = ["income", "reimbursement"]

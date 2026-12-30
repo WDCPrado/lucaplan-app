@@ -7,6 +7,7 @@ import {
   isReconciliationDuplicate,
   STATEMENT_PAIR_DAYS as PAIR_DAYS,
   normalizeMerchant,
+  withThirdPartyAsBankMovements,
   type BankReconciliationStore,
   type ReconciliationMovement,
   type ReconciliationState,
@@ -46,10 +47,11 @@ const ADDITION_KIND: Partial<
 }
 
 export function proposeReconciliation(
-  state: ReconciliationState,
+  stored: ReconciliationState,
   accountId: string,
   document: StatementDocument
 ): ReconciliationProposal {
+  const state = withThirdPartyAsBankMovements(stored)
   const cutoffDay = todayKey(new Date(document.snapshotAt))
   const reconciledDay = state.reconciledUntil
     ? todayKey(new Date(state.reconciledUntil))

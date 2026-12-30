@@ -2,6 +2,7 @@ import type { TransactionDTO } from "@/arch/v1/application/finance-use-cases/fin
 import type { CurrencyCode } from "@/arch/v1/domain/finance/money"
 import { formatCLP, formatMoney, movementTitle } from "@/lib/finance-format"
 import { cn } from "@/lib/utils"
+import { THIRD_PARTY_KIND } from "@/arch/v1/domain/finance/third-party-fund.domain"
 import { MovementIcon } from "./movement-icon"
 
 export function MovementRow({
@@ -19,6 +20,7 @@ export function MovementRow({
 }) {
   const Body = onOpen ? "button" : "div"
   const income = tx.direction === "credit"
+  const thirdParty = tx.internalKind === THIRD_PARTY_KIND
   const pending = tx.status === "pending"
   const status =
     tx.installmentForecast && pending
@@ -32,7 +34,9 @@ export function MovementRow({
     !pending && tx.recurringTemplateId && "Recurrente",
     !pending && tx.installmentItemId && "Cuota",
     !!tx.reimbursementCount && "Con reembolso",
-    tx.isInternal && "Ajuste de saldo",
+    !!tx.paidByThirdParty && "Con plata de terceros",
+    tx.isInternal && !thirdParty && "Ajuste de saldo",
+    thirdParty && (income ? "Plata reservada" : "Plata devuelta"),
   ].filter((label): label is string => typeof label === "string" && label.length > 0)
 
   const tile = <MovementIcon tx={tx} />
@@ -66,7 +70,7 @@ export function MovementRow({
           <span className="truncate font-semibold">{movementTitle(tx.description)}</span>
           <span className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 text-caption text-ink-2">
             <span className="min-w-0 truncate">
-              {tx.categoryName ?? "Sin categoría"}
+              {thirdParty ? "Fondo de terceros" : tx.categoryName ?? "Sin categoría"}
             </span>
             {status && <span className="text-committed">{status}</span>}
             {details.map((detail) => (
@@ -84,7 +88,7 @@ export function MovementRow({
           </span>
         </span>
         <span className="tabular ml-auto flex min-w-0 flex-col items-end text-right wrap-anywhere">
-          <span className={cn("font-semibold", income && "text-success")}>
+          <span className={cn("font-semibold", income && !thirdParty && "text-success")}>
             {income ? "+" : "−"}
             {tx.currency === "CLP"
               ? formatCLP(Math.abs(tx.amount))

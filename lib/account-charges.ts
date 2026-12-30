@@ -12,12 +12,14 @@ type ChargeTx = Pick<
   | "categoryId"
   | "categoryName"
   | "categoryIcon"
+  | "categoryColor"
 >
 
 export type ChargeGroup = {
   id: string
   name: string
   icon: string | null
+  color: string | null
   amount: number
 }
 
@@ -46,6 +48,7 @@ export function accountCharges(transactions: ChargeTx[], accountId: string) {
       id,
       name: tx.categoryName ?? "Sin categoría",
       icon: tx.categoryIcon,
+      color: tx.categoryColor,
       amount: 0,
     }
     group.amount += amount

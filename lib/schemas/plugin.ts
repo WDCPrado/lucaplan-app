@@ -519,7 +519,7 @@ export const pluginTools = {
   ),
   lucaplan_aplicar_conciliacion: write(
     {title:"Aplicar conciliación bancaria",destructive:true},
-    "Paso 3. Solo tras la confirmación explícita de la persona sobre los cambios previsualizados. Envía los mismos datos de lucaplan_previsualizar_conciliacion con su previewToken y un operationId. Guarda el corte, movimientos, vínculos y auditoría en una transacción y devuelve el recibo. Retenciones y cargos anulados por reverso quedan como reversed. Si cambia la propuesta, los datos o vence el token, vuelve a previsualizar y confirmar.",
+    "Paso 3. Solo tras la confirmación explícita de la persona sobre los cambios previsualizados. Envía los mismos datos de lucaplan_previsualizar_conciliacion con su previewToken y un operationId. Guarda el corte, movimientos, vínculos y auditoría en una transacción y devuelve el recibo. Retenciones y cargos anulados por reverso quedan como reversed. Si cambia la propuesta, los datos o vence el token, vuelve a previsualizar y confirmar. Es todo o nada: «Rechazado sin cambios» significa que no se guardó nada. Si el resultado queda incierto, compara reconciledUntil y los movimientos con la previsualización; repetir los mismos datos y previewToken con otro operationId es seguro, porque devuelve el recibo si ya se guardó.",
     bankReconciliationSchema.extend({previewToken:z.string().length(64),...operation})
   ),
   lucaplan_corregir_metadatos_movimiento: write(

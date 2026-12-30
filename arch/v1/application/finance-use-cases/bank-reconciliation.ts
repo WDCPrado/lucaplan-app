@@ -174,6 +174,8 @@ export function planBankReconciliation(
       )
     if (c.date > cutoffDay || !precise(c.amount, c.currency))
       reject("Fecha posterior al corte o precisión inválida")
+    if (old.dateRange && c.date !== old.date && (c.date < old.dateRange.start || c.date > old.dateRange.end))
+      reject("El gasto tiene un reembolso con el tope ajustado a mano. Revisa ese ajuste antes de moverlo a otro período")
     const expense = old.direction === "debit" || old.creditKind === "reimbursement" || old.creditKind === "reversal"
     if (
       c.categoryId &&

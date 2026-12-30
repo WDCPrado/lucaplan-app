@@ -315,7 +315,7 @@ try {
         "missing-card-item-for-rollback"
       await tx.apply(userId, input, plan, "card-write-failure-test", now)
     }),
-    /record/i
+    (error: Error) => error.name === "ReconciliationNotSavedError" && /record/i.test((error.cause as Error).message)
   )
   assert.deepEqual(
     await read(),

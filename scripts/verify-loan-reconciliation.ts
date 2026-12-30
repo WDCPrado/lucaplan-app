@@ -166,7 +166,7 @@ try {
       await tx.apply(userId, input, plan, "rollback-test", now)
       throw new Error("fallo simulado después del recibo")
     }),
-    /fallo simulado/
+    (error: Error) => error.name === "ReconciliationNotSavedError" && /fallo simulado/.test((error.cause as Error).message)
   )
   assert.deepEqual(await read(), before, "rollback conserva todas las filas")
 

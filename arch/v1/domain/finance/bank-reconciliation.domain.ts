@@ -28,6 +28,7 @@ export type ReconciliationMovement = {
   creditKind?: CreditKind | null
   internalKind?: InternalKind | null
   incomeSourceId?: string | null
+  dateRange?: { start: string; end: string }
 }
 export type ReconciliationState = {
   accountType: string
@@ -222,6 +223,16 @@ export class StalePreviewError extends Error {
   ) {
     super(message)
     this.name = "StalePreviewError"
+  }
+}
+
+export class ReconciliationNotSavedError extends Error {
+  constructor(reason?: string, cause?: unknown) {
+    super(
+      `No se guardó nada de esta conciliación${reason ? `: ${reason}` : ". Vuelve a previsualizar antes de aplicarla"}`,
+      { cause }
+    )
+    this.name = "ReconciliationNotSavedError"
   }
 }
 

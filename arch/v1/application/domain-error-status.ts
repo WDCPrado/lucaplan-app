@@ -74,6 +74,7 @@ import {
 import { LockBusyError } from "../../shared/mutex.ts"
 import { PluginRejection } from "./plugin-use-cases/plugin-tools.ts"
 import {
+  ReconciliationNotSavedError,
   StalePreviewError,
   StatementReadError,
 } from "../domain/finance/bank-reconciliation.domain.ts"
@@ -113,6 +114,7 @@ export function domainErrorStatus(e: unknown): number | null {
     e instanceof RecurringPeriodBankPaidError ||
     e instanceof StaleAccountDeletionError ||
     e instanceof StalePreviewError ||
+    e instanceof ReconciliationNotSavedError ||
     e instanceof BankAlreadyLinkedError ||
     e instanceof OnboardingCompletedError ||
     e instanceof ConcurrentCategorySaveError ||

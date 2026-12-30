@@ -41,6 +41,7 @@ case "$1" in
           node scripts/verify-bank-notices.ts
           node scripts/verify-chat-views.ts
           node scripts/verify-third-party-funds.ts
+          node scripts/verify-mcp-reconciliation.ts
           ;;
         loan_correction_test)
           INSTALLMENT_TEST_DATABASE_URL="$DATABASE_URL" node scripts/verify-loan-reconciliation.ts

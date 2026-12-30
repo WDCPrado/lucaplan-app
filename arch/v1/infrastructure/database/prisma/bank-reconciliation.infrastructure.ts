@@ -13,6 +13,10 @@ import type {
 import type { CurrencyCode } from "../../../domain/finance/money.ts"
 import type { Periodicity } from "../../../domain/finance/recurring.domain.ts"
 import { Prisma } from "./generated/client.ts"
+import { periodOfDay, periodRange, type PeriodMode } from "../../../../shared/billing-cycle.ts"
+import { domainErrorStatus } from "../../../application/domain-error-status.ts"
+import { ReconciliationNotSavedError } from "../../../domain/finance/bank-reconciliation.domain.ts"
+import { budgetPeriodSettings } from "./budget-period.infrastructure.ts"
 
 const json = (value: unknown) =>
   JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue
@@ -48,6 +52,57 @@ export function reconciliationLinks(m: {
   }
 }
 
+type PeriodSettings = Awaited<ReturnType<typeof budgetPeriodSettings>>
+
+function manualAdjustmentRange(
+  effects: { treatment: string; mode: string; year: number; month: number }[],
+  { overrides, holidays }: PeriodSettings
+) {
+  const ranges = effects
+    .filter((e) => e.treatment === "manual")
+    .map((e) => periodRange(e.year, e.month, e.mode as PeriodMode, overrides, holidays))
+  if (!ranges.length) return {}
+  return {
+    dateRange: {
+      start: ranges.map((r) => r.start).sort().at(-1)!,
+      end: ranges.map((r) => r.end).sort()[0],
+    },
+  }
+}
+
+async function moveDate(
+  db: Prisma.TransactionClient,
+  userId: string,
+  row: { id: string; reimbursementsPaid: { budgetEffects: { reimbursementId: string }[] }[] },
+  date: string
+) {
+  const ids = row.reimbursementsPaid.flatMap((r) => r.budgetEffects.map((e) => e.reimbursementId))
+  const where = { reimbursementId: { in: ids } }
+  const effects = ids.length ? await db.reimbursementBudgetEffect.findMany({ where }) : []
+  if (effects.length) await db.reimbursementBudgetEffect.deleteMany({ where })
+  await db.transaction.update({
+    where: { id: row.id, userId },
+    data: { transactionDate: new Date(`${date}T00:00:00Z`) },
+  })
+  if (!effects.length) return
+  const { overrides, holidays } = await budgetPeriodSettings(db, userId)
+  await db.reimbursementBudgetEffect.createMany({
+    data: effects.map((e) =>
+      e.treatment === "manual"
+        ? e
+        : { ...e, ...periodOfDay(date, e.mode as PeriodMode, overrides, holidays) }
+    ),
+  })
+}
+
+function notSaved(error: unknown): unknown {
+  if (domainErrorStatus(error) !== null) return error
+  const text = error instanceof Error ? error.message : ""
+  const protectedBy = /(?:REIMBURSEMENT|THIRD_PARTY)_PROTECTED: ([^\n`"\\]+)/.exec(text)?.[1]?.trim()
+  console.error("conciliación deshecha", (error as { code?: string })?.code ?? (error as Error)?.name, protectedBy ?? "")
+  return new ReconciliationNotSavedError(protectedBy, error)
+}
+
 function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
   let loaded: {
     account: { id: string }
@@ -57,6 +112,7 @@ function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
       periodKey: string | null
       origin: string
       reconciliation: Prisma.JsonValue
+      reimbursementsPaid: { budgetEffects: { reimbursementId: string }[] }[]
     }[]
   } | null = null
   return {
@@ -79,7 +135,7 @@ function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
           where: { accountId: account.id, userId },
           orderBy: { id: "asc" },
           include: {
-            reimbursementsPaid: true,
+            reimbursementsPaid: { include: { budgetEffects: true } },
             reimbursementsReceived: true,
             thirdPartyEntries: { where: { voidedAt: null }, select: { kind: true, amount: true } },
             installmentPlanAsSource: true,
@@ -160,6 +216,7 @@ function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
         }),
       ])
       loaded = { account, rows }
+      const periods = await budgetPeriodSettings(db, userId)
       const legacyCutoff =
         links
           .map((l) => l.lastBalanceReconciledAt?.toISOString())
@@ -231,6 +288,7 @@ function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
             incomeSourceId: m.incomeSourceId,
             cardInstallment: m.installmentItem?.plan.kind === "card",
             updatedAt: m.updatedAt.toISOString(),
+            ...manualAdjustmentRange(m.reimbursementsPaid.flatMap((r) => r.budgetEffects), periods),
           })),
           categories,
           loanPlans: loans.map((p) => ({
@@ -365,7 +423,6 @@ function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
           data: {
             ...link,
             ...(row.origin === "receipt" ? { origin: "statement" } : {}),
-            transactionDate: new Date(c.after.date + "T00:00:00Z"),
             description: c.after.description,
             amount: c.after.amount,
             currency: c.after.currency,
@@ -388,6 +445,7 @@ function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
             }),
           },
         })
+        if (c.after.date !== c.before.date) await moveDate(db, userId, row, c.after.date)
       }
       const addedIds: string[] = []
       for (const a of plan.additions) {
@@ -510,8 +568,9 @@ function reconciliationTx(db: Prisma.TransactionClient): BankReconciliationTx {
 
 export const bankReconciliationStore: BankReconciliationStore = {
   withUserLock: (userId, fn) =>
-    withLock(`email:${userId}`, () =>
-      prisma.$transaction(
+    withLock(`email:${userId}`, () => {
+      const rolledBack = { error: null as unknown }
+      return prisma.$transaction(
         async (db) => {
           const [lock] = await db.$queryRaw<
             { locked: boolean }[]
@@ -520,9 +579,17 @@ export const bankReconciliationStore: BankReconciliationStore = {
             throw new LockBusyError(
               "Hay una sincronización o conciliación en curso"
             )
-          return fn(reconciliationTx(db))
+          try {
+            return await fn(reconciliationTx(db))
+          } catch (error) {
+            rolledBack.error = notSaved(error)
+            throw rolledBack.error
+          }
         },
         { isolationLevel: "Serializable", timeout: 30000 }
-      )
-    ),
+      ).catch((error) => {
+        if (rolledBack.error) throw rolledBack.error
+        throw (error as { code?: string }).code === "P2034" ? notSaved(error) : error
+      })
+    }),
 }

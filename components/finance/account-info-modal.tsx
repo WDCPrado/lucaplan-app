@@ -39,8 +39,6 @@ export function AccountInfoModal({
   account: selected,
   transactions,
   periodName,
-  view,
-  onViewChange,
   onOpenTx,
   onOpenChange,
   children,
@@ -48,8 +46,6 @@ export function AccountInfoModal({
   account: AccountDTO | null
   transactions: TransactionDTO[]
   periodName: string
-  view: BalanceView
-  onViewChange: (view: BalanceView) => void
   onOpenTx: (tx: TransactionDTO) => void
   children?: React.ReactNode
   onOpenChange: (o: boolean) => void
@@ -57,6 +53,8 @@ export function AccountInfoModal({
   const router = useRouter()
   const [account, setAccount] = useState(selected)
   if (selected && selected !== account) setAccount(selected)
+  const [view, setView] = useState<BalanceView>("bank")
+  if (!selected && view !== "bank") setView("bank")
   const [reconciling, setReconciling] = useState(false)
   const [disconnecting, setDisconnecting] = useState(false)
   const [disconnectError, setDisconnectError] = useState<string | null>(null)
@@ -101,7 +99,7 @@ export function AccountInfoModal({
     >
       {account && (
         <div className="flex flex-col gap-6">
-          {!!account.thirdParty?.reserved && <BalanceViewSwitch value={view} onChange={onViewChange} />}
+          {!!account.thirdParty?.reserved && <BalanceViewSwitch value={view} onChange={setView} />}
           <div className="flex flex-col gap-2">
             <FlyingAccountCard account={account} view={view} open={selected !== null} />
             {view === "bank" && !!account.thirdParty?.unreflected && (

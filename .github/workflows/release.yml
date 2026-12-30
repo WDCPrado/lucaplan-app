@@ -12,16 +12,30 @@ jobs:
     if: github.event.action != 'closed'
     name: Origen y notas del release
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
-      - env:
+      - id: origen
+        env:
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           HEAD_BRANCH: ${{ github.head_ref }}
           TITLE: ${{ github.event.pull_request.title }}
           BODY: ${{ github.event.pull_request.body }}
         run: |
-          [[ "$HEAD_REPO" == "$GITHUB_REPOSITORY" && "$HEAD_BRANCH" == development ]]
-          [[ "$TITLE" =~ ^release:\ v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          awk '/^## Notas[[:space:]]*$/{f=1;next} /^## /{f=0} f' <<< "$BODY" | grep -q '[^[:space:]]'
+          [[ "$HEAD_REPO" == "$GITHUB_REPOSITORY" ]]
+          if [[ "$HEAD_BRANCH" == development ]]; then
+            [[ "$TITLE" =~ ^release:\ v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            awk '/^## Notas[[:space:]]*$/{f=1;next} /^## /{f=0} f' <<< "$BODY" | grep -q '[^[:space:]]'
+          else
+            echo "directo=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.origen.outputs.directo == 'true'
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - if: steps.origen.outputs.directo == 'true'
+        run: sh checks/verificar.sh
+      - if: steps.origen.outputs.directo == 'true'
+        run: docker build .
   publicar:
     if: github.event.pull_request.merged && github.head_ref == 'development' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest

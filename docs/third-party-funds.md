@@ -49,8 +49,8 @@ El ahorro y la billetera no se concilian: ahí sigue marcado por confirmar.
 
 ## Dónde se usa
 
-- **Inicio → Cuentas:** un selector cambia la tarjeta entre «En el banco», con la plata de terceros, y «Disponible», sin ella. Solo
-  aparece si hay plata de terceros y también está en el detalle de la cuenta. «Fondos de terceros» abre
+- **Inicio → Cuentas:** la tarjeta muestra lo que hay en el banco, con la plata de terceros. Al abrirla, un selector cambia entre
+  «En el banco» y «Disponible», sin ella; solo aparece si hay plata de terceros y vuelve a «En el banco» al cerrar. «Fondos de terceros» abre
   la caja propia, lo pendiente por persona y el historial.
 - **Movimiento:** «Es plata de otra persona» en un abono y «Salió de plata de otra persona» en un cargo.
 - **MCP:** ver [el plugin](plugin-luca-plan.md#operaciones-disponibles).

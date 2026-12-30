@@ -3,13 +3,13 @@
 import { useRef, useState, type CSSProperties } from "react"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import type { AccountDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
-import { AccountCard, type BalanceView } from "./account-card"
+import { AccountCard } from "./account-card"
 
 const VISIBLE_CARDS = 3
 
-type Props = { accounts: AccountDTO[]; view?: BalanceView; onOpen: (id: string) => void }
+type Props = { accounts: AccountDTO[]; onOpen: (id: string) => void }
 
-export function AccountWallet({ accounts, view, onOpen }: Props) {
+export function AccountWallet({ accounts, onOpen }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const start = useRef<{ x: number; y: number } | null>(null)
   const index = Math.max(
@@ -71,7 +71,6 @@ export function AccountWallet({ accounts, view, onOpen }: Props) {
               >
                 <AccountCard
                   account={account}
-                  view={view}
                   onClick={() =>
                     front ? onOpen(account.id) : setSelectedId(account.id)
                   }

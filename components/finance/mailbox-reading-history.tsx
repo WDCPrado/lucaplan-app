@@ -345,7 +345,10 @@ export function ReadingHistorySection({
         {luna && (
           <p className="text-callout text-warning">
             Luna usará créditos para enviar a OpenAI palabras y etiquetas de los
-            avisos de este período.
+            avisos de este período.{" "}
+            {reading.lunaContext
+              ? "También enviará solo la frase de la operación con datos personales ocultos, según tu permiso activo."
+              : "La frase de la operación no se enviará porque el permiso opcional está apagado."}
           </p>
         )}
         {reading.mode === "both" && !reading.lunaAvailable && (

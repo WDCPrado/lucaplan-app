@@ -59,6 +59,8 @@ export const LEGAL = {
           activar el lector de OpenAI por correo, junto con las reglas o por
           separado. El cambio se aplica a los nuevos avisos. Solo se analizan
           avisos anteriores con ese lector cuando lo solicitas expresamente.
+          Puedes autorizar además que Luna interprete la frase de la
+          operación con los datos personales ocultos.
         </p>
         <p>
           Luca Plan puede clasificar automáticamente tus movimientos usando
@@ -167,16 +169,23 @@ export const LEGAL = {
           identificadores bancarios. Si activas el lector Luna, enviamos
           a OpenAI el nombre del banco, palabras seleccionadas de un
           vocabulario financiero y etiquetas que representan datos del aviso.
-          Las etiquetas se resuelven en Luca Plan. El lector no recibe el
-          correo completo, nombres de personas, montos, números de cuenta ni
-          claves. Puedes apagarlo en Lectura de avisos.
-          (c) Asistentes que tú conectas: si
-          autorizas uno, recibe los datos que consulte. Solo si aceptas aparte el
-          permiso de avisos, recibe también fecha, monto, comercio o contraparte y
-          cuenta enmascarada de los avisos de tus bancos conectados, incluidos
-          los abonos de otros emisores que autorices. El asistente no recibe
-          el correo completo. Puedes revocarlo en cualquier momento. No vendemos tus datos ni los usamos para
-          publicidad.
+          Las etiquetas se resuelven en Luca Plan. Si lo autorizas aparte,
+          enviamos también una frase de la operación con los datos ocultos.
+          El lector no recibe el correo completo, nombres de personas, montos,
+          números de cuenta ni claves. Puedes apagarlo en Lectura de avisos.
+        </p>
+        <p>
+          (c) Asistentes que conectas. Puedes conceder tres permisos
+          opcionales por separado. Consultar avisos permite ver la fecha, el
+          monto, el comercio o contraparte y la cuenta enmascarada. Interpretar
+          avisos permite recibir las etiquetas y frases protegidas del último
+          año, incluso si Luna está apagada o no se reconoció el aviso.
+          Gestionar pendientes permite ver y corregir sus datos, marcarlos
+          revisados y solicitar reintentos con Luna que usan créditos.
+          Se incluyen otros emisores solo si habilitaste sus transferencias en
+          ese buzón. El asistente no recibe el correo completo. Puedes revocar
+          la conexión en cualquier momento. No vendemos tus datos ni los
+          usamos para publicidad.
         </p>
         <H>5. Conservación y supresión</H>
         <p>

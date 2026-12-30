@@ -81,6 +81,7 @@ function toMailbox(row: any): EmailMailbox {
     emailProvider: row.emailProvider,
     readingMode: row.readingMode === "both" || row.readingMode === "luna" ? row.readingMode : "rules",
     lunaSince: row.lunaSince ?? null,
+    lunaContextSince: row.lunaContextSince ?? null,
     transfersSince: row.transfersSince ?? null,
     emailAddress: row.emailAddress,
     status: row.status as EmailMailboxStatus,

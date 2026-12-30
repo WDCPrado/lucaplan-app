@@ -45,9 +45,10 @@ import {
 import { formatHistoryDate } from "./mailbox-reading-history"
 import type { OutlookMailboxDTO } from "./outlook-bank-connection"
 
-async function reviewNotice(input: NoticeReview) {
+async function reviewNotice(input: NoticeReview, signal: AbortSignal) {
   const response = await fetch("/api/email-connection/reading/review", {
     method: "POST",
+    signal,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(noticeReview.parse(input)),
   })
@@ -61,10 +62,12 @@ async function reviewNotice(input: NoticeReview) {
   return response.json()
 }
 
+export type NoticeDraft = { id: string; mailbox: OutlookMailboxDTO }
+
 export function MailboxNoticeReview({
   notice,
   label,
-  originalReason,
+  visibleIssues,
   onEditing,
   mailbox,
   reading,
@@ -74,8 +77,8 @@ export function MailboxNoticeReview({
 }: {
   notice: ReadingSummary
   label: string
-  originalReason: string
-  onEditing: (id: string | null) => void
+  visibleIssues: string[]
+  onEditing: (draft: NoticeDraft | null) => void
   mailbox: OutlookMailboxDTO
   reading: ReadingStatus
   disabled: boolean
@@ -87,10 +90,10 @@ export function MailboxNoticeReview({
   const [details, setDetails] = useState<NoticeReviewDetails | null>(null)
   const [action, setAction] = useState<NoticeReview["action"] | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [retried, setRetried] = useState(false)
   const [confirmRetry, setConfirmRetry] = useState(false)
   const requestPending = useRef(false)
-  const review = useRef<HTMLDivElement>(null)
+  const request = useRef<AbortController | null>(null)
+  const [needsReload, setNeedsReload] = useState(false)
   const form = useForm<NoticeCorrection>({
     resolver: zodResolver(noticeCorrection),
     defaultValues: {
@@ -104,15 +107,12 @@ export function MailboxNoticeReview({
   const { isDirty } = form.formState
   useEffect(() => {
     if (!isDirty) return
-    onEditing(notice.id)
+    onEditing({ id: notice.id, mailbox })
     return () => onEditing(null)
-  }, [isDirty, notice.id, onEditing])
-  useEffect(() => {
-    if (open && (details || error) && !confirmRetry)
-      review.current?.closest("li")?.scrollIntoView({ block: "start" })
-  }, [open, details, error, confirmRetry])
+  }, [isDirty, notice.id, mailbox, onEditing])
+  useEffect(() => () => request.current?.abort(), [])
   const busy = action !== null
-  const locked = disabled || busy
+  const locked = disabled || busy || needsReload
   const retryBlocked =
     mailbox.status !== "active"
       ? "Renueva o conecta este correo en Correos y permisos para volver a usar Luna."
@@ -132,7 +132,9 @@ export function MailboxNoticeReview({
     action: NoticeReview["action"],
     correction?: NoticeCorrection
   ) {
-    if (requestPending.current || disabled) return
+    if (requestPending.current || disabled || needsReload) return
+    const controller = new AbortController()
+    request.current = controller
     if (action === "retry" && retryBlocked) return
     requestPending.current = true
     setAction(action)
@@ -140,24 +142,34 @@ export function MailboxNoticeReview({
     onBusy(true)
     try {
       if (action === "correct" && correction) {
-        await reviewNotice({ ...selection, ...correction, action: "correct" })
+        await reviewNotice(
+          { ...selection, ...correction, action: "correct" },
+          controller.signal
+        )
+        if (controller.signal.aborted) return
+        setNeedsReload(true)
         toast.success("Corrección guardada. Tus saldos siguen iguales.")
         form.reset(correction)
-        setOpen(false)
-        setDetails(null)
         try {
           await onReload()
+          if (controller.signal.aborted) return
+          setOpen(false)
+          setDetails(null)
         } catch {
           setOpen(true)
           setError(
-            "La corrección se guardó. Vuelve a abrir tus conexiones para actualizar la lista."
+            "La corrección se guardó. Actualiza los avisos antes de volver a editarla."
           )
         }
       } else if (action === "inspect" || action === "retry") {
-        const next: NoticeReviewDetails = await reviewNotice({
-          ...selection,
-          action,
-        })
+        const next: NoticeReviewDetails = await reviewNotice(
+          {
+            ...selection,
+            action,
+          },
+          controller.signal
+        )
+        if (controller.signal.aborted) return
         setDetails(next)
         if (!details && !form.formState.isDirty) {
           const account = next.accounts.find(
@@ -173,10 +185,10 @@ export function MailboxNoticeReview({
             date: notice.date?.slice(0, 10) ?? "",
           })
         }
-        setRetried(action === "retry")
         setConfirmRetry(false)
       }
     } catch (cause) {
+      if (controller.signal.aborted) return
       setError(
         cause instanceof Error
           ? cause.message
@@ -195,9 +207,23 @@ export function MailboxNoticeReview({
       account.id === suggestion?.accountId &&
       account.currency === suggestion.currency
   )
-  const issues = details?.issues.filter(
+  const freshReading =
+    details?.readingSource === "rules" || details?.readingSource === "luna"
+  const issues = freshReading
+    ? [...new Set(details?.issues ?? [])].filter(
+        (issue) => issue !== "corrected"
+      )
+    : []
+  const previousIssues = [
+    ...new Set([
+      ...(details?.previousIssues ?? notice.issues ?? []),
+      ...(!freshReading ? (details?.issues ?? []) : []),
+    ]),
+  ].filter(
     (issue) =>
-      retried || (issue !== "corrected" && !notice.issues?.includes(issue))
+      issue !== "corrected" &&
+      !issues.includes(issue) &&
+      !visibleIssues.includes(issue)
   )
 
   const toggleLabel =
@@ -209,11 +235,11 @@ export function MailboxNoticeReview({
           ? "Ver detalle y editar"
           : "Revisar aviso"
   return (
-    <div ref={review} className="mt-2 flex min-w-0 flex-col gap-3">
+    <div className="mt-2 flex min-w-0 flex-col gap-3">
       <Button
         type="button"
         variant="secondary"
-        disabled={locked || isDirty}
+        disabled={disabled || busy || isDirty}
         aria-label={`${toggleLabel} · ${label}`}
         aria-expanded={open}
         aria-controls={open ? `${formId}-detail` : undefined}
@@ -241,34 +267,43 @@ export function MailboxNoticeReview({
               {error}
             </p>
           )}
+          {needsReload && (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busy}
+              onClick={async () => {
+                setAction("inspect")
+                setError(null)
+                onBusy(true)
+                try {
+                  await onReload()
+                  setNeedsReload(false)
+                } catch (cause) {
+                  setError(
+                    cause instanceof Error
+                      ? cause.message
+                      : "No se pudieron actualizar los avisos."
+                  )
+                } finally {
+                  setAction(null)
+                  onBusy(false)
+                }
+              }}
+            >
+              Actualizar avisos
+            </Button>
+          )}
           {details && (
             <>
-              {notice.corrected && (
-                <div className="space-y-1 text-callout text-ink-2">
-                  <h4 className="font-semibold">Motivo original</h4>
-                  {notice.issues?.length ? (
-                    notice.issues.map((issue) => (
-                      <p key={issue}>{issueLabel(issue)}</p>
-                    ))
-                  ) : (
-                    <p>{originalReason}</p>
-                  )}
-                </div>
-              )}
-              {!!issues?.length && (
-                <ul
-                  aria-live="polite"
-                  className="space-y-1 text-callout text-ink-2"
-                >
-                  {issues.map((issue) => (
-                    <li key={issue}>{issueLabel(issue)}</li>
-                  ))}
-                </ul>
-              )}
               {suggestion && (
                 <div className="flex min-w-0 flex-col gap-2 border-b border-border pb-4">
                   <h4 className="text-body font-semibold" role="status">
-                    {retried ? "Propuesta de Luna" : "Datos del correo"}
+                    {details.readingSource === "luna"
+                      ? "Propuesta actual de Luna"
+                      : details.readingSource === "rules"
+                        ? "Datos detectados al revisar"
+                        : "Datos guardados del aviso"}
                   </h4>
                   <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-callout">
                     <dt className="text-ink-2">Tipo</dt>
@@ -295,6 +330,10 @@ export function MailboxNoticeReview({
                     <dt className="text-ink-2">Fecha</dt>
                     <dd>{formatHistoryDate(suggestion.date)}</dd>
                   </dl>
+                  <p className="text-caption text-ink-2">
+                    Verifica estos datos en tu cartola. No se guardan
+                    automáticamente.
+                  </p>
                   {suggestedAccount && !notice.corrected && !isDirty && (
                     <Button
                       type="button"
@@ -321,6 +360,32 @@ export function MailboxNoticeReview({
                       Se conserva tu corrección.
                     </p>
                   )}
+                </div>
+              )}
+              {!freshReading && (
+                <p className="text-callout text-ink-2">
+                  Se muestran los datos guardados. No se volvió a leer el
+                  correo.
+                </p>
+              )}
+              {previousIssues.length > 0 && (
+                <div className="space-y-1 text-callout text-ink-2">
+                  <h4 className="font-semibold">
+                    Advertencia de la lectura anterior
+                  </h4>
+                  {previousIssues.map((issue) => (
+                    <p key={issue}>{issueLabel(issue)}</p>
+                  ))}
+                </div>
+              )}
+              {!!issues?.length && (
+                <div className="space-y-1 text-callout text-ink-2">
+                  <h4 className="font-semibold">Resultado de esta revisión</h4>
+                  <ul aria-live="polite" className="space-y-1">
+                    {issues.map((issue) => (
+                      <li key={issue}>{issueLabel(issue)}</li>
+                    ))}
+                  </ul>
                 </div>
               )}
               <form
@@ -533,7 +598,7 @@ export function MailboxNoticeReview({
             </Button>
             <p className="text-caption text-ink-2">
               {retryBlocked ??
-                "Revisa solo este aviso. Usa créditos de OpenAI si confirmas."}
+                `Revisa solo este aviso. Usa créditos de OpenAI si confirmas. ${reading.lunaContext ? "También enviará la frase de la operación con datos ocultos, según tu permiso activo." : "La frase de la operación no se enviará: el permiso opcional está apagado."}`}
             </p>
           </div>
         </div>
@@ -548,10 +613,12 @@ export function MailboxNoticeReview({
           <AlertDialogHeader>
             <AlertDialogTitle>Reintentar este aviso con Luna</AlertDialogTitle>
             <AlertDialogDescription>
-              {label}. Se enviarán a OpenAI el nombre del banco, palabras
-              financieras y etiquetas de este aviso. Se usarán créditos de
-              OpenAI. El correo completo, los nombres de personas y los números
-              de cuenta quedan fuera. Tu corrección y tus saldos se conservan.
+              {label}. Se usarán créditos de OpenAI para leer el banco, las
+              palabras y las etiquetas de este aviso.{" "}
+              {reading.lunaContext
+                ? "Incluye la frase de la operación con los datos personales ocultos."
+                : "No se enviará la frase de la operación."}{" "}
+              Tu corrección y tus saldos se conservan.
             </AlertDialogDescription>
           </AlertDialogHeader>
           {error && (

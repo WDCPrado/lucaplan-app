@@ -146,7 +146,7 @@ test("Dada una conexión, cuando falta el consentimiento vigente o la credencial
   for (const consent of [null, { scopes: [] }, { scopes: ["openid", "finance:read"] }]) {
     assert.throws(() => authorizePluginClaims(claims(), { ...state(), consent }, options), authenticationError)
   }
-  for (const scope of ["finance:read", "finance:write", "openid finance:read", "openid finance:write"]) {
+  for (const scope of ["finance:read", "finance:write", "openid finance:read", "openid finance:write", "bank_notices:read", "bank_notices:manage", "bank_notices:evidence"]) {
     const permissions = scope.split(" ")
     const actor = authorizePluginClaims(claims({ scope }), { ...state(), consent: { scopes: permissions } }, options)
     assert.deepEqual([...actor.scopes].sort(), [...permissions].sort())

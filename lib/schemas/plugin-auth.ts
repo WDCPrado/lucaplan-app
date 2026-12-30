@@ -1,19 +1,22 @@
 import { z } from "zod"
+import {
+  hasPluginScope,
+  PLUGIN_OAUTH_SCOPES,
+} from "../../arch/v1/domain/plugin/plugin.domain.ts"
 
-export const pluginOAuthScopeSchema = z.enum([
-  "openid",
-  "email",
-  "offline_access",
-  "finance:read",
-  "finance:write",
-  "bank_notices:read",
-])
+export const pluginOAuthScopeSchema = z.enum(PLUGIN_OAUTH_SCOPES)
 
-export const pluginConsentSchema = z.strictObject({
-  accept: z.boolean(),
-  scope: z.string().max(200).optional(),
-  oauth_query: z.string().min(1).max(12000),
-})
+export const pluginConsentSchema = z
+  .strictObject({
+    accept: z.boolean(),
+    scope: z.string().max(200).optional(),
+    oauth_query: z.string().min(1).max(12000),
+  })
+  .refine(
+    ({ accept, scope }) =>
+      !accept || scope === undefined || hasPluginScope(scope.split(" ")),
+    { path: ["scope"], message: "Elige al menos un permiso para conectar." }
+  )
 
 export const pluginConnectionSchema = z.strictObject({
   id: z.string().min(1),

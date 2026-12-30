@@ -1,4 +1,4 @@
-import { EmailDeltaExpiredError, type BankEmailMessage, type MailFilter, type MailReadGuard, type ReadProgress } from "../../../domain/finance/email-connection.domain.ts"
+import { EmailDeltaExpiredError, type BankEmailMessage, type MailFilter, type MailReadGuard, type ReadProgress, type NoticeCandidate } from "../../../domain/finance/email-connection.domain.ts"
 import { gmailBodyParts, gmailMessage, gmailMetadata, type GmailMessage, type GmailMetadata } from "./gmail-message.ts"
 
 type RequestGmail = (path: string, init?: RequestInit) => Promise<Response>
@@ -199,50 +199,89 @@ export function createGmailApi(send: RequestGmail, wait = sleep) {
     }, guard)
   }
 
-  return {
-    async listTransferMessages(
-      since: Date,
-      until: Date,
-      senders: string[],
-      accepts: MailFilter,
-      guard?: MailReadGuard
-    ) {
-      const allowed = allowedSenders(senders)
-      if (!allowed.size) return []
-      const params = search(allowed, since, until)
-      params.set("maxResults", "100")
-      const seen = new Set<string>()
-      const pages = new Set<string>()
-      const messages: BankEmailMessage[] = []
-      const matches = (meta: GmailMetadata) =>
-        allowed.has(meta.from) && Number.isFinite(+meta.receivedAt) &&
-        meta.receivedAt >= since && meta.receivedAt < until && accepts(meta)
-      for (;;) {
-        await guard?.()
-        const data = await gmailJson<Page>(await request(`messages?${params}`, undefined, guard))
-        const ids: string[] = []
-        for (const ref of data.messages ?? []) {
-          if (!ref.id) throw new Error("Gmail no entregó el identificador del mensaje")
-          if (!seen.has(ref.id)) ids.push(ref.id)
-          seen.add(ref.id)
-        }
-        const candidates = await inBatches(ids, async (id) => {
-          const raw = await get(id, "metadata", guard)
-          const meta = raw && gmailMetadata(raw)
-          return meta && matches(meta) ? meta : null
-        }, guard)
-        messages.push(...await inBatches(candidates, async (meta) => {
-          const raw = await get(meta.id, "full", guard)
-          const current = raw && gmailMetadata(raw)
-          if (!raw || !current || current.from !== meta.from || +current.receivedAt !== +meta.receivedAt ||
-            current.subject !== meta.subject || !matches(current)) return null
-          return messageWithBody(raw, guard)
-        }, guard))
-        if (!data.nextPageToken) return messages
-        if (pages.has(data.nextPageToken)) throw new Error("Gmail repitió una página de mensajes")
-        pages.add(data.nextPageToken)
-        params.set("pageToken", data.nextPageToken)
+  function noticeFilter(senders: string[], since: Date, until: Date, accepts: MailFilter) {
+    const allowed = allowedSenders(senders)
+    return (meta: GmailMetadata) =>
+      allowed.has(meta.from) && Number.isFinite(+meta.receivedAt) &&
+      meta.receivedAt >= since && meta.receivedAt < until && accepts(meta)
+  }
+
+  function sameNotice(meta: GmailMetadata, current: GmailMetadata) {
+    return current.id === meta.id && current.internetMessageId === meta.internetMessageId &&
+      current.from === meta.from && +current.receivedAt === +meta.receivedAt && current.subject === meta.subject
+  }
+
+  async function readNotice(meta: GmailMetadata, matches: (meta: GmailMetadata) => boolean, guard?: MailReadGuard) {
+    const raw = await get(meta.id, "full", guard)
+    const current = raw && gmailMetadata(raw)
+    if (!raw || !current || !sameNotice(meta, current) || !matches(current)) return null
+    const message = await messageWithBody(raw, guard)
+    return message && matches(message) ? message : null
+  }
+
+  async function* noticePages(since: Date, until: Date, senders: string[], matches: (meta: GmailMetadata) => boolean, guard?: MailReadGuard) {
+    const allowed = allowedSenders(senders)
+    if (!allowed.size) return
+    const params = search(allowed, since, until)
+    params.set("maxResults", "100")
+    const seen = new Set<string>()
+    const pages = new Set<string>()
+    for (;;) {
+      await guard?.()
+      const data = await gmailJson<Page>(await request(`messages?${params}`, undefined, guard))
+      const ids: string[] = []
+      for (const ref of data.messages ?? []) {
+        if (!ref.id) throw new Error("Gmail no entregó el identificador del mensaje")
+        if (!seen.has(ref.id)) ids.push(ref.id)
+        seen.add(ref.id)
       }
+      yield await inBatches(ids, async id => {
+        const raw = await get(id, "metadata", guard)
+        const meta = raw && gmailMetadata(raw)
+        return meta && matches(meta) ? meta : null
+      }, guard)
+      if (!data.nextPageToken) return
+      if (pages.has(data.nextPageToken)) throw new Error("Gmail repitió una página de mensajes")
+      pages.add(data.nextPageToken)
+      params.set("pageToken", data.nextPageToken)
+    }
+  }
+
+  return {
+    async listNoticeCandidates(since: Date, until: Date, senders: string[], accepts: MailFilter, guard?: MailReadGuard) {
+      const matches = noticeFilter(senders, since, until, accepts)
+      const candidates: NoticeCandidate[] = []
+      const slots = Array.from({ length: PARALLEL_READS }, () => Promise.resolve())
+      let nextSlot = 0
+      for await (const page of noticePages(since, until, senders, matches, guard)) {
+        for (const meta of page) candidates.push({
+          header: { ...meta, receivedAt: new Date(+meta.receivedAt) },
+          read() {
+            const slot = nextSlot++ % PARALLEL_READS
+            const reading = slots[slot].then(async () => {
+              await guard?.()
+              const raw = await get(meta.id, "metadata", guard)
+              const current = raw && gmailMetadata(raw)
+              if (!current || !sameNotice(meta, current) || !matches(current)) return null
+              await guard?.()
+              const message = await readNotice(meta, matches, guard)
+              await guard?.()
+              return message
+            })
+            slots[slot] = reading.then(() => {}, () => {})
+            return reading
+          },
+        })
+      }
+      return candidates
+    },
+
+    async listTransferMessages(since: Date, until: Date, senders: string[], accepts: MailFilter, guard?: MailReadGuard) {
+      const matches = noticeFilter(senders, since, until, accepts)
+      const messages: BankEmailMessage[] = []
+      for await (const candidates of noticePages(since, until, senders, matches, guard))
+        messages.push(...await inBatches(candidates, meta => readNotice(meta, matches, guard), guard))
+      return messages
     },
 
     async listMessagesSince(

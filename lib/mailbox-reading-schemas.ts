@@ -5,7 +5,7 @@ import { READING_MODES } from "../arch/v1/domain/finance/mailbox-reading.ts"
 
 const readingId = z.string().min(1).max(128)
 
-const noticeSelection = z.strictObject({
+export const noticeSelection = z.strictObject({
   mailboxId: readingId,
   noticeId: readingId,
   revision: z.int().nonnegative(),
@@ -66,6 +66,8 @@ const reviewMessages: Record<string, string> = {
     "Hay copias distintas del mismo correo. Compara los datos con la cartola.",
   duplicate:
     "Hay un movimiento parecido. Revisa la cartola antes de registrarlo otra vez.",
+  refund:
+    "El aviso indica una devolución. Compruébala en tu cartola antes de registrar un gasto.",
   discount:
     "El correo menciona un descuento y el monto del cargo no es seguro.",
   reader_amount: "Las reglas y Luna leyeron montos o monedas diferentes.",
@@ -77,8 +79,11 @@ const reviewMessages: Record<string, string> = {
     "Luna detectó datos contradictorios. Contrástalos con la cartola.",
   not_recognized:
     "No se reconoció el formato del aviso. Revisa los datos en la cartola.",
+  incomplete: "La lectura guardada está incompleta. Vuelve a revisar el aviso.",
+  conflict:
+    "La lectura guardada tiene diferencias. Contrástala con la cartola.",
   previous_conflict:
-    "La lectura anterior detectó una diferencia sin guardar qué dato cambió.",
+    "La lectura anterior detectó una diferencia. Compara estos datos con la cartola.",
   previous_incomplete:
     "La lectura anterior quedó incompleta. Ahora puedes comprobar los datos detectados.",
   bank_text:
@@ -106,11 +111,14 @@ export const readingConfiguration = z
   .strictObject({
     mailboxId: readingId,
     mode: z.enum(READING_MODES).optional(),
+    lunaContext: z.boolean().optional(),
     externalTransfers: z.boolean().optional(),
   })
   .refine(
     (value) =>
-      value.mode !== undefined || value.externalTransfers !== undefined,
+      value.mode !== undefined ||
+      value.externalTransfers !== undefined ||
+      value.lunaContext !== undefined,
     {
       message: "Elige al menos un cambio.",
     }
@@ -119,6 +127,8 @@ export const readingConfiguration = z
 export const readingDismiss = z.strictObject({
   mailboxId: readingId,
   dismissId: readingId,
+  revision: noticeSelection.shape.revision,
+  permissionVersion: noticeSelection.shape.permissionVersion,
 })
 
 export const readingChange = z.union([readingConfiguration, readingDismiss])

@@ -27,6 +27,7 @@ type ModalScopeInfo = {
   parentId?: string
   depth: number
   kind: "dialog" | "drawer"
+  stable?: boolean
 }
 
 const ModalScopeContext = React.createContext<ModalScopeInfo | null>(null)
@@ -322,6 +323,8 @@ export function ResponsiveModal({
   className,
   headerClassName,
   dismissible = true,
+  layout = "responsive",
+  dismissOnInteractOutside = true,
   primary,
   cancel,
 }: {
@@ -333,12 +336,18 @@ export function ResponsiveModal({
   className?: string
   headerClassName?: string
   dismissible?: boolean
+  layout?: "responsive" | "dialog"
+  dismissOnInteractOutside?: boolean
   primary?: ModalAction
   cancel?: ModalAction
 }) {
   const isMobile = useIsMobile()
   const parent = React.useContext(ModalScopeContext)
-  const scope = useNewModalScope(isMobile ? "drawer" : "dialog")
+  const asDrawer = layout === "responsive" && isMobile
+  const scope = {
+    ...useNewModalScope(asDrawer ? "drawer" : "dialog"),
+    stable: layout === "dialog" || parent?.stable,
+  }
   const focusHandlers = useModalFocus(scope)
   const handleOpenChange = (o: boolean) => {
     if (!o && !dismissible) return
@@ -357,7 +366,7 @@ export function ResponsiveModal({
     <ModalActions cancel={cancel} primary={primary} />
   )
 
-  if (isMobile) {
+  if (asDrawer) {
     const DrawerRoot =
       parent?.kind === "drawer" ? DrawerPrimitive.NestedRoot : Drawer
     return (
@@ -412,10 +421,13 @@ export function ResponsiveModal({
           showCloseButton={false}
           onEscapeKeyDown={dismissible ? undefined : (e) => e.preventDefault()}
           onInteractOutside={
-            dismissible ? undefined : (e) => e.preventDefault()
+            dismissible && dismissOnInteractOutside ? undefined : (e) => e.preventDefault()
           }
           className={cn(
-            "flex max-h-[90dvh] scroll-py-24 flex-col gap-0 overflow-x-hidden overflow-y-auto overscroll-contain rounded-(--radius-sheet) bg-card p-0 text-body sm:max-w-xl [&>*]:min-w-0 [&>*]:shrink-0",
+            "flex max-h-[90dvh] scroll-py-24 flex-col gap-0 overflow-x-hidden overflow-y-auto overscroll-contain rounded-(--radius-sheet) bg-card p-0 text-body [&>*]:min-w-0 [&>*]:shrink-0",
+            layout === "dialog"
+              ? "max-w-none sm:max-w-none md:max-w-xl max-md:top-auto max-md:bottom-0 max-md:left-0 max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-b-none max-md:max-h-[calc(96dvh-env(safe-area-inset-top))]"
+              : "sm:max-w-xl",
             className
           )}
         >
@@ -473,7 +485,7 @@ export function ResponsivePopover({
   const isMobile = useIsMobile()
   const parent = React.useContext(ModalScopeContext)
   const scope = useNewModalScope("drawer")
-  if (isMobile) {
+  if (isMobile && !parent?.stable) {
     const Root = parent?.kind === "drawer" ? DrawerPrimitive.NestedRoot : Drawer
     return (
       <Root open={open} onOpenChange={onOpenChange} repositionInputs={false}>

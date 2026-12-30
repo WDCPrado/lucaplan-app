@@ -1,4 +1,5 @@
 import { auth } from "./auth.ts"
+import { hasPluginScope } from "../../domain/plugin/plugin.domain.ts"
 import { pluginOAuthScopeSchema } from "../../../../lib/schemas/plugin-auth.ts"
 
 export async function verifyPluginConsentQuery(oauthQuery: string) {
@@ -19,7 +20,7 @@ export async function verifyPluginConsentQuery(oauthQuery: string) {
     .split(/\s+/)
     .filter(Boolean)
     .map((scope) => pluginOAuthScopeSchema.parse(scope))
-  if (!scopes.some((scope) => scope.startsWith("finance:")))
-    throw new Error("Faltan permisos financieros")
+  if (!hasPluginScope(scopes))
+    throw new Error("Faltan permisos para acceder a Luca Plan")
   return { clientId, scopes, clientName: client.client_name ?? null }
 }

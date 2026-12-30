@@ -1,4 +1,8 @@
-import type { PluginActor } from "../../domain/plugin/plugin.domain.ts"
+import {
+  hasPluginScope,
+  PLUGIN_OAUTH_SCOPES,
+  type PluginActor,
+} from "../../domain/plugin/plugin.domain.ts"
 import type { PluginConnectionStore } from "../../domain/plugin/plugin-auth.domain.ts"
 
 export class PluginAuthenticationError extends Error {
@@ -63,18 +67,9 @@ export function authorizePluginClaims(
   )
     return fail()
   const scopes = [...new Set(c.scope.split(" ").filter(Boolean))]
-  const known = [
-    "openid",
-    "email",
-    "offline_access",
-    "finance:read",
-    "finance:write",
-    "bank_notices:read",
-  ]
+  const known: readonly string[] = PLUGIN_OAUTH_SCOPES
   if (
-    !scopes.some(
-      (scope) => scope === "finance:read" || scope === "finance:write"
-    ) ||
+    !hasPluginScope(scopes) ||
     !scopes.every((scope) => known.includes(scope)) ||
     !state.user ||
     state.user.id !== c.sub ||

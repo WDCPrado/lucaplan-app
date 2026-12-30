@@ -6,6 +6,9 @@ import {
   EmailReauthRequiredError,
   EmailSetupStateError,
   type EmailMailbox,
+  type MailFilter,
+  type NoticeCandidate,
+  type EmailBankLink,
 } from "../../domain/finance/email-connection.domain.ts"
 import type { ReadingPreference } from "../../domain/finance/mailbox-reading.ts"
 import {
@@ -27,6 +30,7 @@ export function preference(mailbox: EmailMailbox): ReadingPreference {
   return {
     readingMode: mailbox.readingMode ?? "rules",
     lunaSince: mailbox.lunaSince ?? null,
+    lunaContextSince: mailbox.lunaContextSince ?? null,
     transfersSince: mailbox.transfersSince ?? null,
   }
 }
@@ -38,10 +42,18 @@ function requireStore(deps: EmailConnectionDeps) {
 }
 
 export async function requireLuna(deps: EmailConnectionDeps) {
-  if (!deps.luna || !(await deps.lunaAvailable?.()))
+  if (!(await lunaAvailable(deps)))
     throw new EmailSetupStateError(
       "Luna no está disponible. Elige solo reglas o vuelve a intentarlo más tarde."
     )
+}
+
+export async function lunaAvailable(deps: EmailConnectionDeps) {
+  return !!deps.luna && !!(await deps.lunaAvailable?.())
+}
+
+export function lunaEnabled(mailbox: EmailMailbox) {
+  return !!mailbox.lunaSince && (mailbox.readingMode ?? "rules") !== "rules"
 }
 
 export async function changeMailboxReading(
@@ -53,14 +65,39 @@ export async function changeMailboxReading(
   const mailbox = await requireMailbox(deps, userId, input.mailboxId)
   const store = requireStore(deps)
   if ("dismissId" in input) {
-    await store.dismiss(userId, mailbox.id, input.dismissId)
+    const dismiss = async (current = deps.store) => {
+      const active = await requireMailbox(deps, userId, mailbox.id)
+      const links = await deps.links.listByMailbox(active.id)
+      if (readingPermissionVersion(active, links) !== input.permissionVersion)
+        throw new EmailSetupStateError(
+          "El permiso cambió. Vuelve a consultar los avisos."
+        )
+      await verifyPermission(deps, active, links)
+      await requireStore({ ...deps, store: current }).dismiss(
+        userId,
+        mailbox.id,
+        input.dismissId,
+        input.revision
+      )
+    }
+    if (deps.withBankLock) await deps.withBankLock(userId, dismiss)
+    else await dismiss()
     return { ok: true }
   }
   const current = preference(mailbox)
   const mode = input.mode ?? current.readingMode
   const external = input.externalTransfers ?? !!current.transfersSince
+  if (input.lunaContext && mode === "rules")
+    throw new EmailSetupStateError(
+      "Activa Luna antes de compartir un fragmento del aviso."
+    )
+  const context =
+    mode !== "rules" && (input.lunaContext ?? !!current.lunaContextSince)
   const enablingLuna =
-    mode !== "rules" && (mode !== current.readingMode || !current.lunaSince)
+    mode !== "rules" &&
+    (mode !== current.readingMode ||
+      !current.lunaSince ||
+      (context && !current.lunaContextSince))
   if (enablingLuna || (external && !current.transfersSince)) {
     await assertReading(deps, userId)
     if (mailbox.status === "reauth_required")
@@ -82,6 +119,7 @@ export async function changeMailboxReading(
   const updated: ReadingPreference = {
     readingMode: mode,
     lunaSince: mode === "rules" ? null : (current.lunaSince ?? now),
+    lunaContextSince: context ? (current.lunaContextSince ?? now) : null,
     transfersSince: external ? (current.transfersSince ?? now) : null,
   }
   await store.change(userId, mailbox.id, current, updated)
@@ -153,7 +191,115 @@ async function authorizedHistory(
     throw new EmailSetupStateError(
       "Cambiaron los bancos o el permiso de lectura. Vuelve a confirmar la búsqueda."
     )
-  return { mailbox, prefs, links, since, until }
+  return { mailbox, links, since, until }
+}
+
+function historyQuery(
+  deps: EmailConnectionDeps,
+  mailbox: EmailMailbox,
+  links: EmailBankLink[],
+  since: Date,
+  until: Date,
+  scope: ReadingHistory["scope"]
+) {
+  const senders = noticeSenders(links, !!mailbox.transfersSince, deps.registry)
+  const accepts: MailFilter = (message) => {
+    if (!(message.receivedAt >= since && message.receivedAt < until))
+      return false
+    const issuer = transferIssuer(message)
+    if (issuer)
+      return (
+        !!mailbox.transfersSince ||
+        links.some((l) => l.bankProvider === issuer.key)
+      )
+    if (scope === "transfers") return false
+    const bank = routeEmail(message, deps.registry)
+    return (
+      !!bank &&
+      links.some((l) => l.bankProvider === bank.key) &&
+      eligibleSubject(bank.key, message.subject)
+    )
+  }
+  return {
+    senders,
+    accepts,
+    guard: () => verifyPermission(deps, mailbox, links),
+  }
+}
+
+export async function listHistoryCandidates(
+  deps: EmailConnectionDeps,
+  mailbox: EmailMailbox,
+  links: EmailBankLink[],
+  since: Date,
+  until: Date
+): Promise<NoticeCandidate[]> {
+  if (!deps.mail.listNoticeCandidates) {
+    const messages = await listHistoryMessages(
+      deps,
+      mailbox,
+      links,
+      since,
+      until,
+      "all"
+    )
+    return messages.map((message) => ({
+      header: message,
+      read: async () => message,
+    }))
+  }
+  const { senders, accepts, guard } = historyQuery(
+    deps,
+    mailbox,
+    links,
+    since,
+    until,
+    "all"
+  )
+  const candidates = await deps.mail.listNoticeCandidates(
+    mailbox.id,
+    since,
+    until,
+    senders,
+    accepts,
+    guard
+  )
+  await guard()
+  return candidates.filter(({ header }) => accepts(header))
+}
+
+export async function listHistoryMessages(
+  deps: EmailConnectionDeps,
+  mailbox: EmailMailbox,
+  links: EmailBankLink[],
+  since: Date,
+  until: Date,
+  scope: ReadingHistory["scope"]
+) {
+  if (!deps.mail.listTransferMessages)
+    throw new EmailSetupStateError(
+      "Este correo no permite consultar avisos anteriores."
+    )
+  const { senders, accepts, guard } = historyQuery(
+    deps,
+    mailbox,
+    links,
+    since,
+    until,
+    scope
+  )
+  const messages = (
+    await deps.mail.listTransferMessages(
+      mailbox.id,
+      since,
+      until,
+      senders,
+      accepts,
+      guard
+    )
+  ).filter(accepts)
+  await guard()
+  return messages
 }
 
 export async function readMailboxHistory(
@@ -162,47 +308,20 @@ export async function readMailboxHistory(
   input: ReadingHistory,
   now = new Date()
 ) {
-  const { mailbox, prefs, links, since, until } = await authorizedHistory(
+  const { mailbox, links, since, until } = await authorizedHistory(
     deps,
     userId,
     input,
     now
   )
-  if (!deps.mail.listTransferMessages)
-    throw new EmailSetupStateError(
-      "Este correo no permite consultar avisos anteriores."
-    )
-  const senders = noticeSenders(links, !!prefs.transfersSince, deps.registry)
-  const accepts: Parameters<
-    NonNullable<typeof deps.mail.listTransferMessages>
-  >[4] = (message) => {
-    if (!(message.receivedAt >= since && message.receivedAt < until))
-      return false
-    const issuer = transferIssuer(message)
-    if (issuer)
-      return (
-        !!prefs.transfersSince ||
-        links.some((l) => l.bankProvider === issuer.key)
-      )
-    if (input.scope === "transfers") return false
-    const bank = routeEmail(message, deps.registry)
-    return (
-      !!bank &&
-      links.some((l) => l.bankProvider === bank.key) &&
-      eligibleSubject(bank.key, message.subject)
-    )
-  }
-  const messages = (
-    await deps.mail.listTransferMessages(
-      mailbox.id,
-      since,
-      until,
-      senders,
-      accepts,
-      () => verifyPermission(deps, mailbox, links)
-    )
-  ).filter(accepts)
-  await verifyPermission(deps, mailbox, links)
+  const messages = await listHistoryMessages(
+    deps,
+    mailbox,
+    links,
+    since,
+    until,
+    input.scope
+  )
   const readers =
     input.useLuna || input.mode === "rules"
       ? deps

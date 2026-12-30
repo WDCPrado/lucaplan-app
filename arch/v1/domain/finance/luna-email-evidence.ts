@@ -9,6 +9,7 @@ export type LunaEvidence = {
 }
 
 export type LunaInput = {
+  fragment?: string
   ambiguous?: boolean
   noticeState?: "credit" | "order" | "conflict" | null
   recipientBank?: string | null
@@ -105,16 +106,22 @@ export function lunaProposal(value: unknown): LunaProposal | null {
   return row as LunaProposal
 }
 
-export function transactionAmount(entry: LunaEvidence) {
+export const refundOperation =
+  /\b(?:(?:(?:a[uú]n )?(?:no|nunca|tampoco) )?(?:te (?:devolvimos|reembolsamos)|(?:te )?hemos (?:devuelto|reembolsado))|(?:reembolso|devoluci[oó]n) (?:de|por) (?:(?:tu|la) )?compra)\b/i
+
+export function transactionAmount(entry: Pick<LunaEvidence, "kind" | "words">) {
   return (
     entry.kind === "amount" &&
-    !entry.words.some((word) => ["saldo", "cupo", "disponible"].includes(word))
+    !entry.words.some((word) =>
+      ["saldo", "cupo", "disponible", "comision"].includes(word)
+    )
   )
 }
 
 export function lunaEvidenceProblem(
   input: LunaInput,
-  proposal: LunaProposal
+  proposal: LunaProposal,
+  operationText = ""
 ): "incomplete" | "conflict" | null {
   if (["skip", "conflict", "incomplete"].includes(proposal.kind)) return null
   const get = (id: string | null) =>
@@ -170,6 +177,9 @@ export function lunaEvidenceProblem(
       return "incomplete"
     return null
   }
+  if (input.noticeState === "credit" || input.noticeState === "order")
+    return "conflict"
+  if (refundOperation.test(operationText)) return "conflict"
   if (
     /\b(orden|programada|programado|pendiente)\b/.test(words) &&
     !/\b(realizada|realizado|abonado|abonada|cargado)\b/.test(words)

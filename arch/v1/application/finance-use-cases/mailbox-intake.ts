@@ -32,6 +32,7 @@ import type {
   EmailConnectionDeps,
   EmailSetupStore,
 } from "./email-connection-use-cases.ts"
+import { refundOperation } from "../../domain/finance/luna-email-evidence.ts"
 import { readWithModes } from "./mailbox-readers.ts"
 import { readLunaEmail } from "./luna-email-reader.ts"
 import {
@@ -43,7 +44,10 @@ import {
 } from "./transfer-notice.ts"
 
 export type MailScope = "live" | "all" | "transfers"
-type Receipt = Pick<StoredReading, "messageKey" | "senderBank" | "receivedAt">
+type Receipt = Pick<
+  StoredReading,
+  "messageKey" | "senderBank" | "receivedAt" | "incomingTransfer"
+>
 type Pending = Receipt & {
   result: Extract<ReaderResult, { kind: "review" | "transfer" }>
 }
@@ -58,6 +62,7 @@ export async function readingStatus(
   return {
     permissionVersion: readingPermissionVersion(mailbox, links),
     mode: mailbox.readingMode ?? "rules",
+    lunaContext: !!mailbox.lunaContextSince,
     lunaAvailable,
     externalTransfers: !!mailbox.transfersSince,
     issuers: transferIssuers.map((t) => t.name),
@@ -150,6 +155,7 @@ export function readingPermissionVersion(
         mailbox.emailAddress,
         mailbox.readingMode ?? "rules",
         mailbox.lunaSince,
+        mailbox.lunaContextSince ?? null,
         mailbox.transfersSince,
         ids.sort(),
       ])
@@ -168,6 +174,7 @@ export async function verifyPermission(
   if (
     !current ||
     current.status === "reauth_required" ||
+    (expected.status === "active" && current.status !== "active") ||
     readingPermissionVersion(current, active) !==
       readingPermissionVersion(expected, links) ||
     (await deps.isPaused?.(expected.userId))
@@ -183,9 +190,14 @@ export function noticeKey(
   return createHash("sha256").update(messageIdentity(message)).digest("hex")
 }
 
-function receipt(message: BankEmailMessage, senderBank: string): Receipt {
+function receipt(
+  message: BankEmailMessage,
+  senderBank: string,
+  incomingTransfer: boolean
+): Receipt {
   return {
     messageKey: noticeKey(message),
+    ...(incomingTransfer && { incomingTransfer }),
     senderBank,
     receivedAt: message.receivedAt,
   }
@@ -223,7 +235,8 @@ export async function classifyNotice(
   mode: ReadingMode,
   eligible: boolean,
   purpose: "ingest" | "retry" = "ingest",
-  guard?: () => Promise<void>
+  guard?: () => Promise<void>,
+  includeContext = false
 ): Promise<ReaderResult> {
   const body = financialFields(htmlToText(message.htmlBody))
   const state = noticeState(body)
@@ -238,10 +251,18 @@ export async function classifyNotice(
     async () => {
       if (!eligible) return { kind: "skip" }
       if (!deps.luna) return { kind: "review", reason: "unavailable" }
-      return readLunaEmail(deps.luna, message, issuer?.key ?? bank!.key, guard)
+      return readLunaEmail(
+        deps.luna,
+        message,
+        issuer?.key ?? bank!.key,
+        guard,
+        includeContext
+      )
     },
     purpose
   )
+  if (read.kind === "event" && refundOperation.test(body))
+    return { kind: "review", reason: "conflict", issues: ["refund"] }
   if (read.kind === "event" && (issuer || !bank))
     return { kind: "review", reason: "conflict", issues: ["reader_kind"] }
   if (
@@ -306,7 +327,7 @@ export async function prepareReadings(
         issuer,
         eligible,
         mode,
-        record: receipt(message, issuer?.name ?? bank!.name),
+        record: receipt(message, issuer?.name ?? bank!.name, !!issuer),
       },
     ]
   })
@@ -337,8 +358,21 @@ export async function prepareReadings(
   discarded += candidates.length - unique.length
   const version = readingPermissionVersion(mailbox, local)
   async function read(c: (typeof todo)[number]) {
+    const includeContext =
+      !!mailbox.lunaContextSince &&
+      (scope !== "live" || c.message.receivedAt >= mailbox.lunaContextSince)
     const run = () =>
-      classifyNotice(readers, c.message, c.bank, c.issuer, c.mode, c.eligible)
+      classifyNotice(
+        readers,
+        c.message,
+        c.bank,
+        c.issuer,
+        c.mode,
+        c.eligible,
+        "ingest",
+        () => verifyPermission(deps, mailbox, local),
+        includeContext
+      )
     const pendingReads = readers.lunaReads
     if (!pendingReads || !readers.luna || c.mode === "rules") return run()
     const { from, subject, receivedAt, htmlBody } = c.message
@@ -346,6 +380,7 @@ export async function prepareReadings(
       .update(
         JSON.stringify([
           version,
+          includeContext,
           c.record.messageKey,
           from,
           subject,

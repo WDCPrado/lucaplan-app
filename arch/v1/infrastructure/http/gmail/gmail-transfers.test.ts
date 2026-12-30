@@ -180,3 +180,99 @@ test("Al suspender la lectura mientras Gmail pide esperar, nadie vuelve a pedir 
   await assert.rejects(api.listTransferMessages(since, until, [banco], accepts, guard), /Lectura suspendida/)
   assert.deepEqual(restriccionesAvisos(["aviso"], attempts.map(id => ({id}))), [])
 })
+
+
+test("Gmail enumera los avisos sin cuerpos y lee únicamente los seleccionados", async () => {
+  const bodies: string[] = []
+  const reads = new Map<string, number>()
+  const api = createGmailApi(async path => {
+    const url = new URL(path, "https://gmail.test")
+    if (url.pathname === "/messages") return Response.json({ messages: ["uno", "dos"].map(id => ({ id })) })
+    const id = url.pathname.split("/").at(-1)!
+    const full = url.searchParams.get("format") === "full"
+    if (full) bodies.push(id)
+    else reads.set(id, (reads.get(id) ?? 0) + 1)
+    return Response.json({ id, internalDate: String(+since), payload: {
+      headers: [{ name: "From", value: banco }, { name: "Subject", value: "Transferencia enviada" }, { name: "Message-ID", value: `<${id}@test>` }],
+      mimeType: "text/plain", ...(full && { body: { data: Buffer.from("comprobante").toString("base64url") } }),
+    } })
+  })
+  const candidates = await api.listNoticeCandidates(since, until, [banco], accepts)
+  assert.deepEqual(restriccionesAvisos(["uno", "dos"], candidates.map(c => c.header)), [])
+  assert.deepEqual(bodies, [])
+  assert.equal("htmlBody" in candidates[0].header, false)
+  assert.equal((await candidates[1].read())?.id, "dos")
+  assert.deepEqual(bodies, ["dos"])
+  assert.equal(reads.get("uno"), 1)
+  assert.equal(reads.get("dos"), 2)
+})
+
+for (const change of ["internetMessageId", "from", "subject", "receivedAt", "trash", "draft", "permission"] as const) {
+  test(`Gmail no descarga un aviso seleccionado si cambió ${change}`, async () => {
+    let changed = false
+    const bodies: string[] = []
+    const api = createGmailApi(async path => {
+      const url = new URL(path, "https://gmail.test")
+      if (url.pathname === "/messages") return Response.json({ messages: [{ id: "aviso" }] })
+      if (url.searchParams.get("format") === "full") bodies.push("aviso")
+      return Response.json({ id: "aviso", labelIds: changed && change === "trash" ? ["TRASH"] : changed && change === "draft" ? ["DRAFT"] : [],
+        internalDate: String(+since + (changed && change === "receivedAt" ? 1 : 0)), payload: {
+          headers: [
+            { name: "From", value: changed && change === "from" ? "otro@test.cl" : banco },
+            { name: "Subject", value: changed && change === "subject" ? "Otro" : "Transferencia enviada" },
+            { name: "Message-ID", value: changed && change === "internetMessageId" ? "<otro@test>" : "<aviso@test>" },
+          ], mimeType: "text/plain", body: { data: Buffer.from("comprobante").toString("base64url") },
+        } })
+    })
+    const guard = async () => { if (changed && change === "permission") throw new Error("Permiso revocado") }
+    const [candidate] = await api.listNoticeCandidates(since, until, [banco], accepts, guard)
+    changed = true
+    if (change === "permission") await assert.rejects(candidate.read(), /Permiso revocado/)
+    else assert.equal(await candidate.read(), null)
+    assert.deepEqual(restriccionesAvisos([], bodies.map(id => ({ id }))), [])
+  })
+}
+
+
+test("Gmail limita la lectura diferida a cinco consultas simultáneas", async () => {
+  let active = 0
+  let maximum = 0
+  const ids = Array.from({ length: 13 }, (_, i) => String(i))
+  const api = createGmailApi(async path => {
+    const url = new URL(path, "https://gmail.test")
+    if (url.pathname === "/messages") return Response.json({ messages: ids.map(id => ({ id })) })
+    active++
+    maximum = Math.max(maximum, active)
+    await new Promise<void>(resolve => setImmediate(resolve))
+    active--
+    return Response.json({ id: url.pathname.split("/").at(-1), internalDate: String(+since), payload: {
+      headers: [{ name: "From", value: banco }, { name: "Subject", value: "Transferencia enviada" }],
+      mimeType: "text/plain", body: { data: Buffer.from("comprobante").toString("base64url") },
+    } })
+  })
+  const candidates = await api.listNoticeCandidates(since, until, [banco], accepts)
+  const result = await Promise.all(candidates.map(candidate => candidate.read()))
+  assert.deepEqual(restriccionesAvisos(ids, result.filter(message => message !== null)), [])
+  assert.ok(maximum <= 5)
+})
+
+for (const change of ["identity", "permission"] as const) {
+  test(`Gmail descarta el cuerpo recibido si cambió ${change} durante la descarga`, async () => {
+    let revoked = false
+    const api = createGmailApi(async path => {
+      const url = new URL(path, "https://gmail.test")
+      if (url.pathname === "/messages") return Response.json({ messages: [{ id: "aviso" }] })
+      const full = url.searchParams.get("format") === "full"
+      if (full && change === "permission") revoked = true
+      return Response.json({ id: "aviso", internalDate: String(+since), payload: {
+        headers: [{ name: "From", value: banco }, { name: "Subject", value: "Transferencia enviada" },
+          { name: "Message-ID", value: full && change === "identity" ? "<otro@test>" : "<aviso@test>" }],
+        mimeType: "text/plain", body: { data: Buffer.from("comprobante").toString("base64url") },
+      } })
+    })
+    const guard = async () => { if (revoked) throw new Error("Permiso revocado") }
+    const [candidate] = await api.listNoticeCandidates(since, until, [banco], accepts, guard)
+    if (change === "permission") await assert.rejects(candidate.read(), /Permiso revocado/)
+    else assert.equal(await candidate.read(), null)
+  })
+}

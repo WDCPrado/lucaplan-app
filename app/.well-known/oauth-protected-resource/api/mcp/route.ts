@@ -1,4 +1,5 @@
-import { getPluginConfig } from "@/arch/v1/infrastructure/auth/plugin-config"
+import { PLUGIN_SCOPES } from "../../../../../arch/v1/domain/plugin/plugin.domain.ts"
+import { getPluginConfig } from "../../../../../arch/v1/infrastructure/auth/plugin-config.ts"
 
 export function GET() {
   try {
@@ -7,7 +8,7 @@ export function GET() {
       {
         resource: config.resource,
         authorization_servers: [config.issuer],
-        scopes_supported: ["finance:read", "finance:write", "bank_notices:read", "offline_access"],
+        scopes_supported: [...PLUGIN_SCOPES, "offline_access"],
         bearer_methods_supported: ["header"],
         resource_name: "Luca Plan",
       },

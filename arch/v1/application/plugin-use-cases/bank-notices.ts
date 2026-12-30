@@ -81,11 +81,15 @@ const TYPE_OF_SOURCE = {
 const dayOf = (date: Date) => date.toISOString().slice(0, 10)
 const addDays = (day: string, n: number) => dayOf(new Date(Date.parse(day) + n * DAY))
 
-function assertRange({ from, to }: BankNoticesInput, today: string) {
+export function assertNoticeRange(
+  { from, to }: Pick<BankNoticesInput, "from" | "to">,
+  today: string,
+  historyDays = BANK_NOTICE_HISTORY_DAYS
+) {
   if (from > to) throw new PluginRejection("«from» no puede ser posterior a «to»")
   if (to > today) throw new PluginRejection("«to» no puede ser una fecha futura")
-  if (from < addDays(today, -BANK_NOTICE_HISTORY_DAYS))
-    throw new PluginRejection(`Solo se pueden consultar los últimos ${BANK_NOTICE_HISTORY_DAYS} días`)
+  if (from < addDays(today, -historyDays))
+    throw new PluginRejection(`Solo se pueden consultar los últimos ${historyDays} días`)
   if (to >= addDays(from, BANK_NOTICE_SPAN_DAYS))
     throw new PluginRejection(`El rango admite hasta ${BANK_NOTICE_SPAN_DAYS} días; divide la consulta`)
 }
@@ -177,7 +181,7 @@ export async function listBankNotices(
   input: BankNoticesInput,
   now = new Date()
 ) {
-  assertRange(input, todayKey(now))
+  assertNoticeRange(input, todayKey(now))
   await deps.assertAuthorized()
   await assertReading(deps, userId)
   const registry = deps.registry ?? BANK_EMAIL_REGISTRY

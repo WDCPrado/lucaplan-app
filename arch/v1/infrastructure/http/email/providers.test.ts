@@ -316,3 +316,35 @@ test("El router conserva la guarda async en lecturas y recuperación", async () 
   assert.equal(calls.length, 2)
   assert.equal(calls.every(args => args.at(-1) === guard), true)
 })
+
+
+for (const guarded of [false, true]) {
+  test(`El router conserva candidatos y lectura diferida ${guarded ? "con guarda" : "sin guarda"}`, async () => {
+    const registry = registryOf([])
+    const since = new Date("2026-07-01")
+    const until = new Date("2026-08-01")
+    const senders = ["banco@example.test"]
+    const accepts = () => true
+    const guard = async () => {}
+    let reads = 0
+    const candidates = [{ header: { id: "aviso", internetMessageId: null, receivedAt: since, from: senders[0], subject: "Compra" }, read: async () => { reads++; return null } }]
+    registry[1].mail.listNoticeCandidates = async (...args) => {
+      assert.deepEqual(args, ["mbx-gm", since, until, senders, accepts, ...(guarded ? [guard] : [])])
+      return candidates
+    }
+    const mail = makeMailRouter(async () => "gmailish", registry)
+    const result = await mail.listNoticeCandidates!("mbx-gm", since, until, senders, accepts, guarded ? guard : undefined)
+    assert.deepEqual(restriccionesResultado(candidates, result), [])
+    assert.equal(reads, 0)
+    await result[0].read()
+    assert.equal(reads, 1)
+  })
+}
+
+test("El router avisa si el proveedor no enumera avisos sin descargar los cuerpos", async () => {
+  const calls: string[] = []
+  const pending = router(calls).listNoticeCandidates!("mbx-out", new Date("2026-07-01"), new Date("2026-08-01"), ["banco@example.test"], () => true)
+  const error: unknown = await pending.catch((error: unknown) => error)
+  assert.deepEqual(restriccionesFallo("El proveedor no admite enumerar avisos antes de leerlos", error), [])
+  assert.deepEqual(calls, [])
+})

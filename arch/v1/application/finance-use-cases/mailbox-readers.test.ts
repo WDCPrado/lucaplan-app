@@ -3,7 +3,12 @@ import { test } from "node:test"
 import { isDeepStrictEqual } from "node:util"
 import { Money } from "../../domain/finance/money.ts"
 import type { EmailEvent } from "./bank-email-map.ts"
-import { readWithModes, type ReaderResult } from "./mailbox-readers.ts"
+import {
+  readerOutcome,
+  readWithModes,
+  type Readings,
+  type ReaderResult,
+} from "./mailbox-readers.ts"
 
 const omitido: ReaderResult = { kind: "skip" }
 const conflicto: ReaderResult = { kind: "review", reason: "conflict" }
@@ -554,4 +559,79 @@ test("Si Luna detecta un conflicto y las reglas dudan del monto se explican los 
     ),
     []
   )
+})
+
+type Conteo = { mode: string; origin: string; review: boolean; cause: string }
+
+function restriccionesConteo(esperado: Conteo, conteos: Conteo[]) {
+  const errores: string[] = []
+  if (conteos.length !== 1) errores.push("Cada lectura se cuenta una sola vez")
+  if (!isDeepStrictEqual(conteos[0], esperado))
+    errores.push("El conteo no indica quién reconoció el aviso ni la causa")
+  return errores
+}
+
+test("Modelo · una lectura suma una vez con su origen y su causa", () => {
+  const esperado = { mode: "both", origin: "both", review: false, cause: "ok" }
+  if (!isDeepStrictEqual(restriccionesConteo(esperado, [esperado]), []))
+    throw new Error("Una coincidencia suma una vez a ambos lectores")
+  if (
+    !isDeepStrictEqual(
+      restriccionesConteo(esperado, [{ ...esperado, origin: "luna" }, esperado]),
+      [
+        "Cada lectura se cuenta una sola vez",
+        "El conteo no indica quién reconoció el aviso ni la causa",
+      ]
+    )
+  )
+    throw new Error("El modelo debe detectar un conteo doble o mal atribuido")
+})
+
+async function contarLectura(
+  mode: "rules" | "luna" | "both",
+  reglas: ReaderResult,
+  luna: ReaderResult
+) {
+  const lecturas: Readings[] = []
+  const resultado = await readWithModes(
+    mode,
+    () => reglas,
+    async () => luna,
+    "ingest",
+    (lectura) => lecturas.push(lectura)
+  )
+  const conteos: Conteo[] = lecturas.map((l) => readerOutcome(mode, l, resultado))
+  return conteos
+}
+
+test("Dado un aviso leído por reglas, Luna o ambos, cuando termina la lectura, entonces se cuenta quién lo reconoció y en qué difieren sin incluir datos del aviso", async () => {
+  const otroMonto = evento({ amount: Money.fromMinor(99_999, "CLP") })
+  const otroMontoYFecha = evento({
+    amount: Money.fromMinor(99_999, "CLP"),
+    date: new Date("2026-12-29T00:00:00Z"),
+  })
+  for (const [mode, reglas, luna, origin, review, cause] of [
+    ["rules", evento(), omitido, "rules", false, "ok"],
+    ["rules", incompleto, omitido, "none", true, "incomplete"],
+    ["luna", omitido, transferencia(), "luna", false, "ok"],
+    ["luna", omitido, noDisponible, "none", true, "unavailable"],
+    ["both", evento(), evento(), "both", false, "ok"],
+    ["both", evento(), otroMonto, "both", true, "reader_amount"],
+    ["both", evento(), otroMontoYFecha, "both", true, "reader_amount+reader_date"],
+    ["both", evento(), transferencia(), "both", true, "reader_kind"],
+    ["both", evento(), noDisponible, "rules", false, "unavailable"],
+    ["both", evento(), omitido, "rules", false, "not_recognized"],
+    ["both", incompleto, evento(), "luna", false, "incomplete"],
+    ["both", evento(), conflicto, "rules", true, "conflict"],
+    ["both", omitido, omitido, "none", false, "not_recognized"],
+    ["both", discrepancia("COMERCIO 12345678"), omitido, "none", true, "other"],
+  ] as const) {
+    const esperado = { mode, origin, review, cause }
+    const conteos = await contarLectura(mode, reglas, luna)
+    assert.deepEqual(
+      restriccionesConteo(esperado, conteos),
+      [],
+      `${mode}: ${origin} ${cause} ${JSON.stringify(conteos)}`
+    )
+  }
 })

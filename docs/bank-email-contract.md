@@ -109,6 +109,35 @@ monto solo en ese aviso. La persona puede volver a editarlo. Una corrección no 
 ni movimientos y queda protegida frente a relecturas, incluso una recuperación ya iniciada.
 El motivo original se conserva. Una orden sigue sin confirmar un abono.
 
+### Conteo de lecturas
+
+Cada sincronización o recuperación escribe en los logs del servidor cuántas lecturas hubo, con una
+línea por combinación de modo, origen y causa. Por ejemplo:
+`{"message":"mailbox_readers","mode":"both","origin":"both","review":true,"cause":"reader_amount","count":2}`.
+
+- `origin` indica quién reconoció el aviso: `rules`, `luna`, `both` o `none`.
+- `review` indica si los lectores lo dejaron por revisar.
+- `cause` usa los [motivos de revisión](../lib/mailbox-reading-schemas.ts) unidos con `+`. Si el aviso
+  se resolvió con un solo lector, indica por qué falló el otro. Sin problemas es `ok`, y un motivo fuera
+  de esa lista se escribe como `other`.
+
+No incluye persona, buzón, banco, monto, cuenta ni texto. Cuenta lecturas, no avisos: un pendiente
+que se vuelve a leer o una sincronización que se repite suman otra vez, y una que se interrumpe durante
+la lectura no suma. No relee avisos para completar el conteo. **Reintentar con Luna** no suma. Tampoco
+los descartes previos a los lectores, como una copia o un descuento.
+
+Solo los miembros del proyecto en Railway pueden consultarlo, durante la retención de sus logs (hoy 7 días):
+
+```text
+logs{service=lucaplan message=mailbox_readers} rollup sum(@count) by @origin, @review, @cause
+```
+
+Los rechazos por exceso de solicitudes ya están en los registros HTTP de Railway, por ruta:
+
+```text
+http{service=lucaplan http_status=429 (path=/api/auth/* OR path=/api/mcp)} rollup count by path
+```
+
 ### Recuperación sin reiniciar la cuenta
 
 1. En **Conectar banco → Revisar configuración**, revisa las cuentas vinculadas y crea o edita categorías.

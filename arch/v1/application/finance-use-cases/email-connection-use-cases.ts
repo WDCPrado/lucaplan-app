@@ -1,6 +1,7 @@
 import { liveMailFilter, pendingRecords, prepareReadings, readingStatus, verifyPermission, type MailScope } from "./mailbox-intake.ts"
 import { noticeSenders } from "./transfer-notice.ts"
 import type { LunaProvider } from "./luna-email-reader.ts"
+import type { ReaderOutcome } from "./mailbox-readers.ts"
 import { sameEvent, type ReaderResult, type StoredReading, type ReadingStatus, type MailboxReadingStore } from "../../domain/finance/mailbox-reading.ts"
 import { accountIdentities, digitsKind, type DigitsKind, findConflicts, last4Of, sourceForEvent, sourceInstruments } from "./email-source.ts"
 import { compareInstrument, possibleCopy, type PriorNotice } from "../../domain/finance/email-source.ts"
@@ -178,6 +179,7 @@ export type EmailConnectionDeps = {
   luna?: LunaProvider
   lunaReads?: Map<string, Promise<ReaderResult>>
   lunaAvailable?: () => Promise<boolean>
+  countReaders?: (rows: (ReaderOutcome & { count: number })[]) => void
   sources?: EmailSourceStore
   withBankLock?: <T>(userId: string, work: (store?: EmailSetupStore) => Promise<T>) => Promise<T>
   mailboxes: EmailMailboxRepository

@@ -1575,3 +1575,47 @@ test("Dado el permiso separado del fragmento, cuando se configura, entonces exig
   assert.equal(f.enviados.length, 0)
   assert.equal(f.escritos.length, 0)
 })
+
+async function contarSincronizacion(messages: BankEmailMessage[]) {
+  const f = preparar()
+  const conteos: unknown[] = []
+  f.deps.countReaders = (rows) => conteos.push(...rows)
+  f.configurar({ readingMode: "both", lunaSince: activacion })
+  f.responder(() => ({
+    kind: "conflict",
+    source: null,
+    amount: null,
+    date: null,
+    instrument: null,
+    cashAccount: null,
+    cashAmount: null,
+    paymentTarget: null,
+  }))
+  await syncMailbox(f.deps, correo, { now: ahora, messages })
+  return conteos
+}
+
+test("Dado reglas y Luna activas, cuando se sincronizan avisos, entonces el conteo agrupa sus lecturas, omite los correos ajenos y no contiene datos de los avisos", async () => {
+  const esperado = [{ mode: "both", origin: "rules", review: true, cause: "reader_conflict", count: 2 }]
+  const conteos = await contarSincronizacion([
+    cargo("uno"),
+    cargo("dos", new Date("2026-12-22T12:00:00Z")),
+    { ...cargo("promo"), subject: "Conoce nuestros beneficios" },
+  ])
+  assert.deepEqual(restriccionesRecuperacion(esperado, conteos), [], JSON.stringify(conteos))
+})
+
+test("Dado un cargo que anuncia una devolución, cuando las reglas lo leen, entonces se cuenta como pendiente con ese motivo y un fallo al contar no detiene la sincronización", async () => {
+  const f = preparar()
+  const conteos: unknown[] = []
+  f.deps.countReaders = (rows) => {
+    conteos.push(...rows)
+    throw new Error("Registro no disponible")
+  }
+  const devolucion = cargo("devolucion")
+  devolucion.htmlBody += " Reembolso de compra."
+  await syncMailbox(f.deps, correo, { now: ahora, messages: [devolucion] })
+  const esperado = [{ mode: "rules", origin: "rules", review: true, cause: "refund", count: 1 }]
+  assert.deepEqual(restriccionesRecuperacion(esperado, conteos), [], JSON.stringify(conteos))
+  assert.deepEqual(f.registros.map((r) => r.issues), [["refund"]])
+})

@@ -60,6 +60,11 @@ export type BankEmailMessage = {
 }
 
 
+export type NoticeCandidate = {
+  header: Pick<BankEmailMessage, "id" | "internetMessageId" | "receivedAt" | "from" | "subject">
+  read(): Promise<BankEmailMessage | null>
+}
+
 export type ReadProgress = { read: number; total: number }
 
 export type MailReadGuard = () => Promise<void>
@@ -68,6 +73,14 @@ export type MailFilter = (metadata: Pick<BankEmailMessage, "from" | "subject" | 
   Partial<Pick<BankEmailMessage, "id" | "internetMessageId">>) => boolean
 
 export interface BankMailProvider {
+  listNoticeCandidates?(
+    mailboxId: string,
+    since: Date,
+    until: Date,
+    senders: string[],
+    accepts: MailFilter,
+    guard?: MailReadGuard
+  ): Promise<NoticeCandidate[]>
   listTransferMessages?(
     mailboxId: string,
     since: Date,

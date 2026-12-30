@@ -13,6 +13,10 @@ export const PLUGIN_OAUTH_SCOPES = [
 ] as const
 export type PluginScope = (typeof PLUGIN_SCOPES)[number]
 
+export function hasPluginScope(scopes: readonly string[]) {
+  return PLUGIN_SCOPES.some((scope) => scopes.includes(scope))
+}
+
 export type PluginActor = {
   userId: string
   clientId: string

@@ -160,6 +160,11 @@ export async function executePluginTool(
         409
       )
     if (claim.operation.status === "completed") return claim.operation.result
+    if (toolName === "lucaplan_reintentar_aviso_luna")
+      throw new PluginToolError(
+        `Ya hay una solicitud de lectura con la clave ${key.operationId}. Conserva esa clave para evitar otro cobro.`,
+        409
+      )
     throw new PluginToolError(
       `La operación ${key.operationId} está ${claim.operation.status}. Consulta lucaplan_ver_operacion y comprueba los datos; no repitas la escritura con otra clave`,
       409
@@ -182,17 +187,23 @@ export async function executePluginTool(
         domainErrorStatus(error) ?? 422
       )
     }
+    const retry = toolName === "lucaplan_reintentar_aviso_luna"
+    const creditWarning =
+      "Luna puede haber consumido créditos. No repitas la lectura con otra clave."
     await deps.operations
       .finish(key, {
         status: "uncertain",
         result: {
-          error:
-            "No se puede asegurar qué se guardó. Consulta la operación y comprueba los datos antes de otro cambio",
+          error: retry
+            ? creditWarning
+            : "No se puede asegurar qué se guardó. Consulta la operación y comprueba los datos antes de otro cambio",
         },
       })
       .catch(() => false)
     throw new PluginToolError(
-      `Resultado incierto: la escritura empezó y no se pudo confirmar qué se guardó. Consulta lucaplan_ver_operacion con operationId ${key.operationId} y revisa los datos afectados; no repitas la escritura con otra clave`,
+      retry
+        ? `Resultado incierto: ${creditWarning}`
+        : `Resultado incierto: la escritura empezó y no se pudo confirmar qué se guardó. Consulta lucaplan_ver_operacion con operationId ${key.operationId} y revisa los datos afectados; no repitas la escritura con otra clave`,
       409
     )
   }
@@ -201,7 +212,9 @@ export async function executePluginTool(
       throw new Error("Recibo ya finalizado")
   } catch {
     throw new PluginToolError(
-      "El cambio se ejecutó pero no se pudo guardar su recibo. No repitas la escritura; consulta lucaplan_ver_operacion y revisa los datos",
+      toolName === "lucaplan_reintentar_aviso_luna"
+        ? "No se pudo guardar el recibo de Luna. Conserva la misma clave para evitar otro cobro."
+        : "El cambio se ejecutó pero no se pudo guardar su recibo. No repitas la escritura; consulta lucaplan_ver_operacion y revisa los datos",
       409
     )
   }

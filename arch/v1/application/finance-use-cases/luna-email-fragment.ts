@@ -1,4 +1,7 @@
-import type { LunaEvidence } from "../../domain/finance/luna-email-evidence.ts"
+import {
+  refundOperation,
+  type LunaEvidence,
+} from "../../domain/finance/luna-email-evidence.ts"
 
 type LocatedEvidence = LunaEvidence & { line?: number }
 
@@ -25,7 +28,7 @@ function protectedWords(phrase: string, vocabulary: ReadonlySet<string>) {
 }
 
 const operation =
-  /\b(?:(?:a[uú]n )?(?:no|nunca|tampoco) )?(?:te (?:devolvimos|reembolsamos)|(?:te )?hemos (?:devuelto|reembolsado|abonado)|ha (?:enviado|efectuado|instruido|solicitado)|(?:se )?ha realizado|realiz[oó]|recibiste|acabas de (?:recibir|hacer)|hicimos|enviamos|realizaste|transferencia realizada|pago de (?:tarjeta|l[ií]nea|cr[eé]dito)|compra (?:con|por)|cargo (?:a|en))(?!\p{L})/iu
+  /\b(?:(?:a[uú]n )?(?:no|nunca|tampoco) )?(?:(?:te )?hemos abonado|ha (?:enviado|efectuado|instruido|solicitado)|(?:se )?ha realizado|realiz[oó]|recibiste|acabas de (?:recibir|hacer)|hicimos|enviamos|realizaste|transferencia realizada|pago de (?:tarjeta|l[ií]nea|cr[eé]dito)|compra (?:con|por)|cargo (?:a|en))(?!\p{L})/iu
 const label =
   /^(?:(?:(?:n[°ºo]\.?|n[uú]mero) de |de )?cuenta(?: (?:de )?(?:origen|destino|corriente|vista|principal|destinatario))?|tarjeta(?: (?:de )?(?:cr[eé]dito|d[eé]bito))?|medio de pago|monto(?: (?:transferido|transferencia|recibido|pagado(?: pesos)?|CLP|USD|de la compra))?|total|fecha(?: de pago)?|saldo(?: disponible)?|cupo(?: disponible)?)(?=\s|:|$)/i
 
@@ -39,13 +42,15 @@ export function lunaEmailFragment(
   let hasOperation = false
   for (const [index, line] of lines.entries()) {
     if (
-      /\b(?:saludos|atentamente|pol[ií]tica|seguridad|confidencial|no respondas|no responder|desuscrib|comentario|mensaje|observaci[oó]n|dedicatoria)\b/i.test(
+      /\b(?:saludos|atentamente|pol[ií]tica|seguridad|confidencial|no respondas|no responder|desuscrib)\b/i.test(
         line
       )
     )
       break
     const entries = evidence.filter((entry) => entry.line === index)
-    const operationStart = line.search(operation)
+    const refundStart = line.search(refundOperation)
+    const operationStart =
+      refundStart >= 0 ? refundStart : line.search(operation)
     const start =
       operationStart >= 0 &&
       !/[$]|\b(?:CLP|USD)\b/i.test(line.slice(0, operationStart))

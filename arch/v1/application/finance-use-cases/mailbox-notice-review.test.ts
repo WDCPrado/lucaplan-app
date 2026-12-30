@@ -954,3 +954,47 @@ test("Dado Luna leyendo un fragmento autorizado, cuando se revoca ese permiso an
   assert.equal(result.error?.name, "EmailSetupStateError")
   assert.equal(result.result, undefined)
 })
+
+test("Dado una revisión que cambia mientras se prepara la llamada de Luna, cuando el proveedor verifica la vigencia antes de pagar, entonces rechaza la revisión sin iniciar la llamada de pago", async () => {
+  const f = preparar()
+  let configuraciones = 0
+  f.deps.luna!.read = async (input, guard) => {
+    configuraciones++
+    await Promise.resolve()
+    f.record({ revision: f.pending.revision + 1 })
+    await guard?.()
+    f.luna.push(input)
+    return propuesta(input)
+  }
+  const result = await ejecutar(f, pedido(f, "retry"))
+  assert.deepEqual(
+    restriccionesRevision(
+      { action: "retry", blocked: false, interrupted: true },
+      result
+    ),
+    []
+  )
+  assert.equal(configuraciones, 1)
+  assert.equal(f.luna.length, 0)
+  assert.equal(result.error?.name, "EmailSetupStateError")
+  assert.equal(result.result, undefined)
+})
+
+test("Dado una diferencia anterior de monto entre lectores, cuando se vuelve a revisar con o sin sugerencia, entonces conserva esa causa en los motivos anteriores y muestra aparte el estado actual", async () => {
+  for (const encontrado of [true, false]) {
+    const f = preparar()
+    f.record({ reason: "conflict", issues: ["reader_amount"] })
+    if (!encontrado) f.messages([])
+    const result = await ejecutar(f, pedido(f))
+    assert.deepEqual(
+      restriccionesRevision({ action: "inspect", blocked: false }, result),
+      []
+    )
+    const detalle = detalles(result)
+    assert.deepEqual(detalle.previousIssues, ["reader_amount"])
+    assert.equal(detalle.issues.includes("reader_amount"), false)
+    assert.equal(detalle.suggestion !== null, encontrado)
+    assert.ok(detalle.issues.includes(encontrado ? "credit" : "not_found"))
+    assert.equal(f.luna.length, 0)
+  }
+})

@@ -32,6 +32,7 @@ import type {
   EmailConnectionDeps,
   EmailSetupStore,
 } from "./email-connection-use-cases.ts"
+import { refundOperation } from "../../domain/finance/luna-email-evidence.ts"
 import { readWithModes } from "./mailbox-readers.ts"
 import { readLunaEmail } from "./luna-email-reader.ts"
 import {
@@ -43,7 +44,10 @@ import {
 } from "./transfer-notice.ts"
 
 export type MailScope = "live" | "all" | "transfers"
-type Receipt = Pick<StoredReading, "messageKey" | "senderBank" | "receivedAt">
+type Receipt = Pick<
+  StoredReading,
+  "messageKey" | "senderBank" | "receivedAt" | "incomingTransfer"
+>
 type Pending = Receipt & {
   result: Extract<ReaderResult, { kind: "review" | "transfer" }>
 }
@@ -186,9 +190,14 @@ export function noticeKey(
   return createHash("sha256").update(messageIdentity(message)).digest("hex")
 }
 
-function receipt(message: BankEmailMessage, senderBank: string): Receipt {
+function receipt(
+  message: BankEmailMessage,
+  senderBank: string,
+  incomingTransfer: boolean
+): Receipt {
   return {
     messageKey: noticeKey(message),
+    ...(incomingTransfer && { incomingTransfer }),
     senderBank,
     receivedAt: message.receivedAt,
   }
@@ -252,6 +261,8 @@ export async function classifyNotice(
     },
     purpose
   )
+  if (read.kind === "event" && refundOperation.test(body))
+    return { kind: "review", reason: "conflict", issues: ["refund"] }
   if (read.kind === "event" && (issuer || !bank))
     return { kind: "review", reason: "conflict", issues: ["reader_kind"] }
   if (
@@ -316,7 +327,7 @@ export async function prepareReadings(
         issuer,
         eligible,
         mode,
-        record: receipt(message, issuer?.name ?? bank!.name),
+        record: receipt(message, issuer?.name ?? bank!.name, !!issuer),
       },
     ]
   })

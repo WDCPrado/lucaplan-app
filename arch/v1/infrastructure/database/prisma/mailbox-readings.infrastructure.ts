@@ -33,6 +33,7 @@ async function pendingPage(
       select: {
         id: true,
         mailboxId: true,
+        incomingTransfer: true,
         reason: true,
         senderBank: true,
         targetBank: true,
@@ -49,16 +50,19 @@ async function pendingPage(
   ])
   return {
     pendingCount,
-    pending: rows.map(({ mailboxId, correctedAccountId, ...row }) => ({
-      mailboxId,
-      summary: {
-        ...row,
-        corrected: correctedAccountId !== null,
-        reason: row.reason as ReadingReason,
-        date: row.date?.toISOString().slice(0, 10) ?? null,
-        receivedAt: row.receivedAt.toISOString(),
-      },
-    })),
+    pending: rows.map(
+      ({ mailboxId, incomingTransfer, correctedAccountId, ...row }) => ({
+        mailboxId,
+        incomingTransfer,
+        summary: {
+          ...row,
+          corrected: correctedAccountId !== null,
+          reason: row.reason as ReadingReason,
+          date: row.date?.toISOString().slice(0, 10) ?? null,
+          receivedAt: row.receivedAt.toISOString(),
+        },
+      })
+    ),
   }
 }
 
@@ -78,6 +82,7 @@ export function makeMailboxReadingStore(
         select: {
           id: true,
           messageKey: true,
+          incomingTransfer: true,
           reason: true,
           senderBank: true,
           targetBank: true,
@@ -148,10 +153,15 @@ export function makeMailboxReadingStore(
     },
     async pendingPage(userId, sources, page) {
       if (!sources.length) return { pendingCount: 0, pending: [] }
-      const OR = sources.map(({ mailboxId, senders }) => ({
-        mailboxId,
-        senderBank: { in: senders },
-      }))
+      const OR = sources.map(
+        ({ mailboxId, linkedSenders, transferSenders }) => ({
+          mailboxId,
+          OR: [
+            { senderBank: { in: linkedSenders } },
+            { incomingTransfer: true, senderBank: { in: transferSenders } },
+          ],
+        })
+      )
       return pendingPage(db, userId, { OR }, page)
     },
     async pending(userId, mailboxId) {
@@ -227,6 +237,7 @@ export function makeMailboxReadingStore(
             currency: null,
             date: null,
             ...data,
+            incomingTransfer: data.incomingTransfer ?? false,
             issues: data.issues ?? [],
             revision: { increment: 1 },
             dismissedAt:

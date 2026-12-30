@@ -370,7 +370,7 @@ test("Dado un correo ajeno, cuando otra persona cambia ajustes, recupera avisos 
       changeMailboxReading(
         f.deps,
         "otra-persona",
-        { mailboxId: correo, dismissId: "pendiente" },
+        { mailboxId: correo, dismissId: "pendiente", revision: 0, permissionVersion: historial(f).permissionVersion },
         ahora
       )
     ),
@@ -1248,6 +1248,26 @@ test("Desconectar un banco antes de guardar descarta la respuesta de Luna", asyn
   )
   assert.deepEqual(efectos(f), [1, 1, 0, 0, 0, 0, 0])
 })
+test("Dado un aviso de devolución con asunto de cargo, cuando se recupera con cualquiera de los lectores, entonces queda por revisar sin descontar saldo", async () => {
+  for (const mode of ["rules", "both", "luna"] as const) {
+    const f = preparar()
+    f.configurar({ readingMode: mode, lunaSince: mode === "rules" ? null : activacion })
+    f.mensajes([{
+      ...cargo(),
+      htmlBody: "Reembolso de compra\nMonto: $12.997\nCuenta ***6789\nFecha 21/12/2026",
+    }])
+    f.responder(propuesta)
+    const result = await readMailboxHistory(f.deps, propietario, historial(f, { mode }), ahora)
+    assert.deepEqual(
+      restriccionesRecuperacion({ examined: 1, pending: 1, created: 0, skipped: 0 }, result),
+      [],
+      mode
+    )
+    assert.equal(f.movimientos.size, 0)
+    assert.equal(f.balances.length, 0)
+  }
+})
+
 test("Ningún lector toma el descuento por el valor de la compra ni lo aplica al cupo", async () => {
   for (const mode of ["rules", "both", "luna"] as const) {
     for (const detalle of [

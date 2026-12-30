@@ -1,6 +1,7 @@
 "use client"
 
-import { Controller, useForm } from "react-hook-form"
+import { Controller, useForm, useWatch } from "react-hook-form"
+import { hasPluginScope } from "@/arch/v1/domain/plugin/plugin.domain"
 import { zodResolver } from "@hookform/resolvers/zod"
 import Link from "next/link"
 import { authClient } from "@/lib/auth-client"
@@ -60,10 +61,15 @@ export function ConsentForm({
     },
   })
   const pending = form.formState.isSubmitting
+  const selectedScopes = useWatch({ control: form.control, name: "scope" })
+  const canAuthorize = hasPluginScope(selectedScopes?.split(" ") ?? [])
   async function submit(values: PluginConsentInput) {
     form.clearErrors("root")
     try {
-      const result = await authClient.oauth2.consent(values)
+      const result = await authClient.oauth2.consent({
+        ...values,
+        scope: values.accept ? values.scope : undefined,
+      })
       if (result.error || !result.data?.redirect || !result.data.url) {
         form.setError("root", {
           message:
@@ -100,39 +106,45 @@ export function ConsentForm({
         onSubmit={form.handleSubmit(submit)}
       >
         <p className="font-semibold">Permisos solicitados</p>
-        <ul
-          id="plugin-permissions"
-          className="flex flex-col gap-3 rounded-xl bg-card p-(--pad-card) text-callout text-ink-2 [&_strong]:font-semibold [&_strong]:text-foreground"
-        >
-          {scopes.includes("finance:read") && (
-            <li>
-              <strong>Consultar tus finanzas.</strong> Ver cuentas, saldos,
-              movimientos, categorías y presupuestos.
-            </li>
-          )}
-          {scopes.includes("finance:write") && (
-            <li>
-              <strong>Modificar tus finanzas.</strong> Crear, editar y eliminar
-              datos financieros mediante las herramientas de Luca Plan.
-            </li>
-          )}
-          {(scopes.includes("openid") || scopes.includes("email")) && (
-            <li>
-              <strong>Identificar tu cuenta.</strong> Acceder a tu perfil y
-              correo de Luca Plan.
-            </li>
-          )}
-          {scopes.includes("offline_access") && (
-            <li>
-              <strong>Mantener la conexión.</strong> Conservar el acceso hasta
-              que lo revoques.
-            </li>
-          )}
-        </ul>
+        {scopes.some((scope) => !scope.startsWith("bank_notices:")) && (
+          <ul
+            id="plugin-permissions"
+            className="flex flex-col gap-3 rounded-xl bg-card p-(--pad-card) text-callout text-ink-2 [&_strong]:font-semibold [&_strong]:text-foreground"
+          >
+            {scopes.includes("finance:read") && (
+              <li>
+                <strong>Consultar tus finanzas.</strong> Ver cuentas, saldos,
+                movimientos, categorías y presupuestos.
+              </li>
+            )}
+            {scopes.includes("finance:write") && (
+              <li>
+                <strong>Modificar tus finanzas.</strong> Crear, editar y
+                eliminar datos financieros mediante las herramientas de Luca
+                Plan.
+              </li>
+            )}
+            {(scopes.includes("openid") || scopes.includes("email")) && (
+              <li>
+                <strong>Identificar tu cuenta.</strong> Acceder a tu perfil y
+                correo de Luca Plan.
+              </li>
+            )}
+            {scopes.includes("offline_access") && (
+              <li>
+                <strong>Mantener la conexión.</strong> Conservar el acceso hasta
+                que lo revoques.
+              </li>
+            )}
+          </ul>
+        )}
         {optional.length > 0 && (
           <fieldset className="flex flex-col gap-3">
             <legend className="mb-2 font-semibold">
-              Avisos bancarios (opcional)
+              Avisos bancarios
+              {scopes.some((scope) => scope.startsWith("finance:"))
+                ? " (opcional)"
+                : ""}
             </legend>
             <p className="text-callout text-ink-2">
               {clientName} no recibe el correo completo. Incluye transferencias
@@ -153,6 +165,7 @@ export function ConsentForm({
                       >
                         <Switch
                           id={id}
+                          className="data-[state=unchecked]:bg-ink-3"
                           checked={selected.has(scope)}
                           disabled={pending}
                           onCheckedChange={(checked) =>
@@ -194,12 +207,17 @@ export function ConsentForm({
           </p>
         )}
         <div className="flex flex-col gap-2">
+          {!canAuthorize && (
+            <p className="text-callout text-ink-2">
+              Elige al menos un permiso para conectar.
+            </p>
+          )}
           <Button
             id="plugin-authorize"
             className="w-full"
             type="submit"
             form="plugin-consent-form"
-            disabled={pending}
+            disabled={pending || !canAuthorize}
             onClick={() => form.setValue("accept", true)}
           >
             {pending ? "Procesando…" : "Autorizar acceso"}

@@ -67,7 +67,7 @@ export type NoticeDraft = { id: string; mailbox: OutlookMailboxDTO }
 export function MailboxNoticeReview({
   notice,
   label,
-  originalReason,
+  visibleIssues,
   onEditing,
   mailbox,
   reading,
@@ -77,7 +77,7 @@ export function MailboxNoticeReview({
 }: {
   notice: ReadingSummary
   label: string
-  originalReason: string
+  visibleIssues: string[]
   onEditing: (draft: NoticeDraft | null) => void
   mailbox: OutlookMailboxDTO
   reading: ReadingStatus
@@ -90,9 +90,7 @@ export function MailboxNoticeReview({
   const [details, setDetails] = useState<NoticeReviewDetails | null>(null)
   const [action, setAction] = useState<NoticeReview["action"] | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [retried, setRetried] = useState(false)
   const [confirmRetry, setConfirmRetry] = useState(false)
-  const resultPanel = useRef<HTMLDivElement>(null)
   const requestPending = useRef(false)
   const request = useRef<AbortController | null>(null)
   const [needsReload, setNeedsReload] = useState(false)
@@ -113,10 +111,6 @@ export function MailboxNoticeReview({
     return () => onEditing(null)
   }, [isDirty, notice.id, mailbox, onEditing])
   useEffect(() => () => request.current?.abort(), [])
-  useEffect(() => {
-    if (open && !confirmRetry && (details || error))
-      resultPanel.current?.scrollIntoView({ block: "start" })
-  }, [open, confirmRetry, details, error])
   const busy = action !== null
   const locked = disabled || busy || needsReload
   const retryBlocked =
@@ -191,7 +185,6 @@ export function MailboxNoticeReview({
             date: notice.date?.slice(0, 10) ?? "",
           })
         }
-        setRetried(action === "retry")
         setConfirmRetry(false)
       }
     } catch (cause) {
@@ -214,7 +207,24 @@ export function MailboxNoticeReview({
       account.id === suggestion?.accountId &&
       account.currency === suggestion.currency
   )
-  const issues = details?.issues.filter((issue) => issue !== "corrected")
+  const freshReading =
+    details?.readingSource === "rules" || details?.readingSource === "luna"
+  const issues = freshReading
+    ? [...new Set(details?.issues ?? [])].filter(
+        (issue) => issue !== "corrected"
+      )
+    : []
+  const previousIssues = [
+    ...new Set([
+      ...(details?.previousIssues ?? notice.issues ?? []),
+      ...(!freshReading ? (details?.issues ?? []) : []),
+    ]),
+  ].filter(
+    (issue) =>
+      issue !== "corrected" &&
+      !issues.includes(issue) &&
+      !visibleIssues.includes(issue)
+  )
 
   const toggleLabel =
     action === "inspect"
@@ -250,7 +260,6 @@ export function MailboxNoticeReview({
       {open && (
         <div
           id={`${formId}-detail`}
-          ref={resultPanel}
           className="flex min-w-0 flex-col gap-4 border-t border-border pt-4"
         >
           {error && !confirmRetry && (
@@ -290,9 +299,11 @@ export function MailboxNoticeReview({
               {suggestion && (
                 <div className="flex min-w-0 flex-col gap-2 border-b border-border pb-4">
                   <h4 className="text-body font-semibold" role="status">
-                    {retried
+                    {details.readingSource === "luna"
                       ? "Propuesta actual de Luna"
-                      : "Datos detectados al revisar"}
+                      : details.readingSource === "rules"
+                        ? "Datos detectados al revisar"
+                        : "Datos guardados del aviso"}
                   </h4>
                   <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-callout">
                     <dt className="text-ink-2">Tipo</dt>
@@ -351,16 +362,20 @@ export function MailboxNoticeReview({
                   )}
                 </div>
               )}
-              {notice.corrected && (
+              {!freshReading && (
+                <p className="text-callout text-ink-2">
+                  Se muestran los datos guardados. No se volvió a leer el
+                  correo.
+                </p>
+              )}
+              {previousIssues.length > 0 && (
                 <div className="space-y-1 text-callout text-ink-2">
-                  <h4 className="font-semibold">Motivo original</h4>
-                  {notice.issues?.length ? (
-                    notice.issues.map((issue) => (
-                      <p key={issue}>{issueLabel(issue)}</p>
-                    ))
-                  ) : (
-                    <p>{originalReason}</p>
-                  )}
+                  <h4 className="font-semibold">
+                    Advertencia de la lectura anterior
+                  </h4>
+                  {previousIssues.map((issue) => (
+                    <p key={issue}>{issueLabel(issue)}</p>
+                  ))}
                 </div>
               )}
               {!!issues?.length && (

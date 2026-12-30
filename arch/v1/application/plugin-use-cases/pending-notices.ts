@@ -16,7 +16,11 @@ import {
   verifyPermission,
 } from "../finance-use-cases/mailbox-intake.ts"
 import { reviewMailboxNotice } from "../finance-use-cases/mailbox-notice-review.ts"
-import { changeMailboxReading } from "../finance-use-cases/mailbox-reading-use-cases.ts"
+import {
+  changeMailboxReading,
+  lunaAvailable,
+  lunaEnabled,
+} from "../finance-use-cases/mailbox-reading-use-cases.ts"
 import { transferIssuers } from "../finance-use-cases/transfer-notice.ts"
 import { PluginRejection } from "./plugin-tools.ts"
 
@@ -49,20 +53,32 @@ export async function authorizedNoticeSources(
   }
   return [...groups.values()].map((links) => {
     const mailbox = links[0].mailbox
-    const senders = transferIssuers
-      .filter(
-        (issuer) =>
-          mailbox.transfersSince ||
-          links.some((l) => l.bankProvider === issuer.key)
-      )
+    const linkedSenders = transferIssuers
+      .filter((issuer) => links.some((l) => l.bankProvider === issuer.key))
       .map((issuer) => issuer.name)
+    const transferSenders = mailbox.transfersSince
+      ? transferIssuers.map((issuer) => issuer.name)
+      : []
     return {
       mailbox,
       links,
-      senders,
+      linkedSenders,
+      transferSenders,
+      senders: mailbox.transfersSince ? transferSenders : linkedSenders,
       permissionVersion: readingPermissionVersion(mailbox, links),
     }
   })
+}
+
+function canRead(
+  source: { linkedSenders: string[]; transferSenders: string[] },
+  senderBank: string,
+  incomingTransfer = false
+) {
+  return (
+    source.linkedSenders.includes(senderBank) ||
+    (incomingTransfer && source.transferSenders.includes(senderBank))
+  )
 }
 
 export async function listPendingNotices(
@@ -76,39 +92,41 @@ export async function listPendingNotices(
     throw new PluginRejection("No está disponible la revisión de avisos.")
   const { pending, pendingCount: total } = await store.pendingPage(
     userId,
-    sources.map(({ mailbox, senders }) => ({ mailboxId: mailbox.id, senders })),
+    sources.map(({ mailbox, linkedSenders, transferSenders }) => ({
+      mailboxId: mailbox.id,
+      linkedSenders,
+      transferSenders,
+    })),
     page
   )
   const available =
-    sources.some(
-      ({ mailbox }) => mailbox.lunaSince && mailbox.readingMode !== "rules"
-    ) && !!(await deps.lunaAvailable?.())
+    sources.some(({ mailbox }) => lunaEnabled(mailbox)) &&
+    (await lunaAvailable(deps))
   await Promise.all(
     sources.map(({ mailbox, links }) => verifyPermission(deps, mailbox, links))
   )
-  const items = pending.map(({ mailboxId, summary: { id, ...row } }) => {
-    const source = sources.find((s) => s.mailbox.id === mailboxId)
-    if (!source || !source.senders.includes(row.senderBank))
-      throw new EmailConnectionNotFoundError()
-    return {
-      ...row,
-      noticeId: id,
-      revision: row.revision ?? 0,
-      permissionVersion: source.permissionVersion,
-      amount: row.amount === null ? null : Number(row.amount),
-      explanations: (row.corrected
-        ? ["corrected"]
-        : row.issues?.length
-          ? row.issues
-          : [row.reason]
-      ).map(issueLabel),
-      canRetryWithLuna:
-        available &&
-        !!source.mailbox.lunaSince &&
-        source.mailbox.readingMode !== "rules",
-      lunaContext: !!source.mailbox.lunaContextSince,
+  const items = pending.map(
+    ({ mailboxId, incomingTransfer, summary: { id, ...row } }) => {
+      const source = sources.find((s) => s.mailbox.id === mailboxId)
+      if (!source || !canRead(source, row.senderBank, incomingTransfer))
+        throw new EmailConnectionNotFoundError()
+      return {
+        ...row,
+        noticeId: id,
+        revision: row.revision ?? 0,
+        permissionVersion: source.permissionVersion,
+        amount: row.amount === null ? null : Number(row.amount),
+        explanations: (row.corrected
+          ? ["corrected"]
+          : row.issues?.length
+            ? row.issues
+            : [row.reason]
+        ).map(issueLabel),
+        canRetryWithLuna: available && lunaEnabled(source.mailbox),
+        lunaContext: !!source.mailbox.lunaContextSince,
+      }
     }
-  })
+  )
   const nextOffset = page.offset + items.length
   return {
     items,
@@ -138,7 +156,7 @@ export async function managePendingNotice(
   )
   if (
     !notice ||
-    !source.senders.includes(notice.senderBank) ||
+    !canRead(source, notice.senderBank, notice.incomingTransfer) ||
     notice.revision !== input.revision
   )
     throw new PluginRejection(
@@ -154,15 +172,24 @@ export async function managePendingNotice(
     })
     return { noticeId, dismissed: true }
   }
-  const review = await reviewMailboxNotice(deps, userId, {
-    ...input,
-    mailboxId,
+  let requested = false
+  const review = await reviewMailboxNotice(
+    deps,
+    userId,
+    { ...input, mailboxId },
+    () => {
+      requested = true
+    }
+  ).catch((error: unknown) => {
+    if (requested) throw new Error("No se pudo confirmar la lectura de Luna.")
+    throw error
   })
   if ("ok" in review) return { noticeId, corrected: true }
   return {
     noticeId,
     ...review,
     explanations: review.issues.map(issueLabel),
+    previousExplanations: review.previousIssues?.map(issueLabel) ?? [],
     saved: false,
   }
 }

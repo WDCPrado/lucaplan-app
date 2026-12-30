@@ -1,4 +1,5 @@
 import {
+  hasPluginScope,
   PLUGIN_OAUTH_SCOPES,
   type PluginActor,
 } from "../../domain/plugin/plugin.domain.ts"
@@ -68,9 +69,7 @@ export function authorizePluginClaims(
   const scopes = [...new Set(c.scope.split(" ").filter(Boolean))]
   const known: readonly string[] = PLUGIN_OAUTH_SCOPES
   if (
-    !scopes.some(
-      (scope) => scope === "finance:read" || scope === "finance:write"
-    ) ||
+    !hasPluginScope(scopes) ||
     !scopes.every((scope) => known.includes(scope)) ||
     !state.user ||
     state.user.id !== c.sub ||

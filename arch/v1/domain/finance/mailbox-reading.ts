@@ -96,6 +96,7 @@ export type ReadingStatus = {
 
 export type StoredReading = {
   messageKey: string
+  incomingTransfer?: boolean
   issues?: string[]
   reason: ReadingReason | "processed"
   senderBank: string
@@ -116,11 +117,19 @@ export type PendingReading = StoredReading & {
 export interface MailboxReadingStore {
   pendingPage?(
     userId: string,
-    sources: { mailboxId: string; senders: string[] }[],
+    sources: {
+      mailboxId: string
+      linkedSenders: string[]
+      transferSenders: string[]
+    }[],
     page: { offset: number; limit: number }
   ): Promise<{
     pendingCount: number
-    pending: { mailboxId: string; summary: ReadingSummary }[]
+    pending: {
+      mailboxId: string
+      incomingTransfer: boolean
+      summary: ReadingSummary
+    }[]
   }>
   getPending?(
     userId: string,
@@ -151,7 +160,7 @@ export interface MailboxReadingStore {
     userId: string,
     mailboxId: string,
     id: string,
-    revision?: number
+    revision: number
   ): Promise<void>
   pending(
     userId: string,

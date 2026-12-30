@@ -66,6 +66,8 @@ const reviewMessages: Record<string, string> = {
     "Hay copias distintas del mismo correo. Compara los datos con la cartola.",
   duplicate:
     "Hay un movimiento parecido. Revisa la cartola antes de registrarlo otra vez.",
+  refund:
+    "El aviso indica una devolución. Compruébala en tu cartola antes de registrar un gasto.",
   discount:
     "El correo menciona un descuento y el monto del cargo no es seguro.",
   reader_amount: "Las reglas y Luna leyeron montos o monedas diferentes.",
@@ -122,17 +124,12 @@ export const readingConfiguration = z
     }
   )
 
-export const readingDismiss = z
-  .strictObject({
-    mailboxId: readingId,
-    dismissId: readingId,
-    revision: noticeSelection.shape.revision.optional(),
-    permissionVersion: noticeSelection.shape.permissionVersion.optional(),
-  })
-  .refine(
-    (value) =>
-      (value.revision === undefined) === (value.permissionVersion === undefined)
-  )
+export const readingDismiss = z.strictObject({
+  mailboxId: readingId,
+  dismissId: readingId,
+  revision: noticeSelection.shape.revision,
+  permissionVersion: noticeSelection.shape.permissionVersion,
+})
 
 export const readingChange = z.union([readingConfiguration, readingDismiss])
 

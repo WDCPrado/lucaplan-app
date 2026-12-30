@@ -10,6 +10,12 @@ import type {
   PluginOperationStore,
 } from "../../domain/plugin/plugin.domain.ts"
 import type { PluginToolName } from "../../../../lib/schemas/plugin.ts"
+import type { EmailBankLink, EmailMailbox } from "../../domain/finance/email-connection.domain.ts"
+import type { PendingReading } from "../../domain/finance/mailbox-reading.ts"
+import type { EmailConnectionDeps } from "../finance-use-cases/email-connection-use-cases.ts"
+import type { LunaInput } from "../finance-use-cases/luna-email-reader.ts"
+import { noticeKey, readingPermissionVersion } from "../finance-use-cases/mailbox-intake.ts"
+import { managePendingNotice } from "./pending-notices.ts"
 
 type Executor = {
   execute(
@@ -909,5 +915,191 @@ test("Dado un recibo sensible de gestión de avisos, cuando se consulta la opera
     }
     assert.equal(calls.length, 0)
     assert.equal(operations.claims, 0)
+  }
+})
+
+function prepararReintentoReal() {
+  const owner: PluginActor = { ...noticeManager, userId: "persona-ficticia" }
+  const inicio = new Date("2026-12-01T12:00:00Z")
+  const fecha = new Date("2026-12-21T12:00:00Z")
+  let mailbox: EmailMailbox = {
+    id: "buzon-ficticio", userId: owner.userId, emailProvider: "gmail",
+    emailAddress: "persona-ficticia@example.test", status: "active",
+    createdAt: inicio, deltaLink: null, subscriptionId: null,
+    subscriptionExpiresAt: null, lastSyncedAt: inicio, lastError: null,
+    discardedCount: 0, readingMode: "both", lunaSince: inicio,
+    transfersSince: inicio,
+  }
+  const links: EmailBankLink[] = [{
+    id: "vinculo-ficticio", userId: owner.userId, mailboxId: mailbox.id,
+    bankId: "banco-ficticio", bankProvider: "bancochile", label: null,
+    status: "active", createdAt: inicio, lastBalanceReconciledAt: null,
+    skippedCount: 0,
+  }]
+  const message = {
+    id: "mensaje-ficticio", internetMessageId: "<aviso@example.test>",
+    from: "no-reply@mail.machbank.cl", subject: "Recibiste una transferencia de Persona Ficticia",
+    receivedAt: fecha,
+    htmlBody: "Acabas de recibir una transferencia. Fecha 21/12/2026. Banco destino Banco de Chile Cuenta destino 123456789 Monto $19.827",
+  }
+  let pending: PendingReading = {
+    id: "aviso-ficticio", revision: 3, correctedAccountId: null,
+    messageKey: noticeKey(message), reason: "incomplete", senderBank: "MACHBANK",
+    receivedAt: fecha, incomingTransfer: true,
+  }
+  let lecturas = 0
+  let duranteLuna = () => {}
+  const emailDeps = {
+    mailboxes: { findById: async () => ({ ...mailbox }) },
+    links: {
+      listByUser: async () => links.map((link) => ({ ...link, mailbox: { ...mailbox } })),
+      listByMailbox: async () => links.map((link) => ({ ...link })),
+    },
+    mail: { listTransferMessages: async () => [message] },
+    store: {
+      listInstruments: async () => ({
+        accounts: [{ id: "cuenta-ficticia", accountType: "checking", currency: "CLP", externalRef: "123456789", cardLast4: null }],
+        buckets: [],
+      }),
+      readings: { getPending: async () => ({ ...pending }) },
+    },
+    luna: { read: async (input: LunaInput, guard?: () => Promise<void>) => {
+      await guard?.()
+      lecturas++
+      duranteLuna()
+      return {
+        kind: "credit", source: null,
+        amount: input.evidence.find((e) => e.kind === "amount")?.id ?? null,
+        date: input.evidence.find((e) => e.kind === "date")?.id ?? null,
+        instrument: input.evidence.find((e) => e.kind === "account")?.id ?? null,
+        cashAccount: null, cashAmount: null, paymentTarget: null,
+      }
+    } },
+    lunaAvailable: async () => true,
+    isPaused: async () => false,
+  } as unknown as EmailConnectionDeps
+  const { deps, operations } = setup()
+  deps.executor.execute = async (authenticated, tool, args) => {
+    if (tool !== "lucaplan_reintentar_aviso_luna") throw new Error("Herramienta inesperada")
+    const result = await managePendingNotice(emailDeps, authenticated.userId, {
+      noticeId: args.noticeId as string,
+      revision: args.revision as number,
+      permissionVersion: args.permissionVersion as string,
+      action: "retry",
+    })
+    return JSON.parse(JSON.stringify(result)) as PluginJsonValue
+  }
+  const input = () => ({
+    noticeId: pending.id, revision: pending.revision,
+    permissionVersion: readingPermissionVersion(mailbox, links),
+    confirmCredits: true, operationId: "reintento-con-creditos",
+  })
+  return {
+    owner, deps, operations, input,
+    get lecturas() { return lecturas },
+    cambiar: (borde: "revision" | "permiso") => {
+      if (borde === "revision") pending = { ...pending, revision: pending.revision + 1 }
+      else mailbox = { ...mailbox, readingMode: "luna" }
+    },
+    restaurar: () => {
+      pending = { ...pending, revision: 3 }
+      mailbox = { ...mailbox, readingMode: "both" }
+      duranteLuna = () => {}
+    },
+    duranteLuna: (fn: () => void) => { duranteLuna = fn },
+  }
+}
+
+type ResultadoReintento = {
+  rechazo: string
+  detalle: boolean
+  recibo: PluginOperation["status"] | null
+  lecturasIniciales: number
+  lecturasFinales: number
+  siguienteAceptado: boolean
+}
+
+function restriccionesCobroReintento(
+  momento: "antes" | "despues",
+  salida: ResultadoReintento
+) {
+  const violaciones: string[] = []
+  if (salida.detalle) violaciones.push("El aviso cambiado no entrega una propuesta")
+  if (momento === "despues") {
+    if (!salida.rechazo.startsWith("Resultado incierto:"))
+      violaciones.push("Después del consumo no se asegura que no hubo cambios")
+    if (salida.recibo !== "uncertain")
+      violaciones.push("El consumo conserva la clave con un recibo incierto")
+    if (salida.lecturasIniciales !== 1 || salida.lecturasFinales !== 1 || salida.siguienteAceptado)
+      violaciones.push("Repetir la clave después del consumo no vuelve a pagar Luna")
+  } else {
+    if (!salida.rechazo.startsWith("Rechazado sin cambios:") || salida.recibo !== null)
+      violaciones.push("Antes del consumo se rechaza y libera la clave para corregir")
+    if (salida.lecturasIniciales !== 0 || salida.lecturasFinales !== 1 || !salida.siguienteAceptado)
+      violaciones.push("El rechazo previo no cobra y permite una lectura tras corregir")
+  }
+  return violaciones
+}
+
+test("Modelo · la clave se conserva tras consumir Luna y se libera si el rechazo fue previo", () => {
+  const despues: ResultadoReintento = {
+    rechazo: "Resultado incierto: revisa la operación", detalle: false,
+    recibo: "uncertain", lecturasIniciales: 1, lecturasFinales: 1, siguienteAceptado: false,
+  }
+  if (!isDeepStrictEqual(restriccionesCobroReintento("despues", despues), []))
+    throw new Error("Una lectura consumida mantiene el recibo incierto y no vuelve a cobrarse")
+  if (!isDeepStrictEqual(restriccionesCobroReintento("despues", { ...despues, recibo: null, lecturasFinales: 2 }), [
+    "El consumo conserva la clave con un recibo incierto",
+    "Repetir la clave después del consumo no vuelve a pagar Luna",
+  ])) throw new Error("El modelo debe detectar la clave liberada y el segundo cobro")
+  if (!isDeepStrictEqual(restriccionesCobroReintento("antes", {
+    rechazo: "Rechazado sin cambios: vuelve a listar", detalle: false,
+    recibo: null, lecturasIniciales: 0, lecturasFinales: 1, siguienteAceptado: true,
+  }), [])) throw new Error("El rechazo previo deja corregir sin cobrar el intento rechazado")
+})
+
+async function observarReintentoReal(momento: "antes" | "despues", borde: "revision" | "permiso") {
+  const f = prepararReintentoReal()
+  const input = f.input()
+  if (momento === "antes") f.cambiar(borde)
+  else f.duranteLuna(() => f.cambiar(borde))
+  let rechazo = ""
+  let detalle = false
+  try {
+    await run(f.deps, f.owner, "lucaplan_reintentar_aviso_luna", input)
+    detalle = true
+  } catch (error) {
+    if (!(error instanceof Error)) throw error
+    rechazo = error.message
+  }
+  const recibo = await f.operations.get(key(input.operationId, f.owner))
+  const lecturasIniciales = f.lecturas
+  if (momento === "despues") f.restaurar()
+  let siguienteAceptado = false
+  try {
+    await run(f.deps, f.owner, "lucaplan_reintentar_aviso_luna", {
+      ...input, ...(momento === "antes" ? { ...f.input(), operationId: input.operationId } : {}),
+    })
+    siguienteAceptado = true
+  } catch (error) {
+    if (!(error instanceof Error) || !("status" in error) || error.status !== 409) throw error
+  }
+  return {
+    rechazo, detalle, recibo: recibo?.status ?? null,
+    lecturasIniciales, lecturasFinales: f.lecturas, siguienteAceptado,
+  }
+}
+
+test("Dado un reintento confirmado con Luna, cuando cambia la revisión o el permiso después de consumir créditos, entonces no entrega el detalle, conserva un recibo incierto y repetir la clave no cobra otra vez", async () => {
+  for (const borde of ["revision", "permiso"] as const) {
+    const salida = await observarReintentoReal("despues", borde)
+    assert.deepEqual(restriccionesCobroReintento("despues", salida), [], `${borde}: ${JSON.stringify(salida)}`)
+  }
+})
+
+test("Dado un aviso o permiso cambiado antes del reintento, cuando se rechaza y se corrigen los datos, entonces no cobra el intento rechazado y permite reutilizar la clave", async () => {
+  for (const borde of ["revision", "permiso"] as const) {
+    const salida = await observarReintentoReal("antes", borde)
+    assert.deepEqual(restriccionesCobroReintento("antes", salida), [], `${borde}: ${JSON.stringify(salida)}`)
   }
 })

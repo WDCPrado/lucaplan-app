@@ -100,7 +100,7 @@ export function groupMailCopies<T>(items: T[], message: (item: T) => BankEmailMe
 }
 
 export function financialFields(text: string): string {
-  return text.split(/\b(?:mensaje|comentario|observaci[oó]n(?:es)?|dedicatoria)\b/i, 1)[0]
+  return text.split(/\b(?:detalle\s+del\s+mensaje|mensajes?|comentarios?|observaci[oó]n(?:es)?|dedicatorias?|glosas?|nota\s+del\s+remitente|concepto\s+del\s+remitente)\b/i, 1)[0]
 }
 
 export function hasDiscountAmount(text: string) {

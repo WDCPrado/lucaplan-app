@@ -59,6 +59,8 @@ Los tres permisos de avisos son independientes y empiezan apagados. Las conexion
 mantienen sus permisos actuales. Para agregar uno, vuelve a conectar el asistente, marca la opción
 correspondiente y autoriza. Si el cliente conserva el catálogo en caché, actualiza las herramientas.
 No hace falta conectar Outlook ni Gmail al asistente para consultar avisos desde Luca Plan.
+Un asistente que solo solicita interpretar avisos puede conectarse sin permisos de lectura
+ni escritura sobre el resto de las finanzas. Debe quedar al menos un permiso de Luca Plan activo.
 
 La autorización muestra el consentimiento en `/plugin/consent`. Cada usuario puede revisar sus
 conexiones en `/plugin`; la API equivalente es `GET /api/plugin/connections`, y
@@ -229,7 +231,10 @@ La prueba [verify-bank-notices](../scripts/verify-bank-notices.ts) recorre regis
 
 **Interpretar.** `lucaplan_leer_evidencia_avisos` solicita `bank_notices:evidence`. Busca por
 `from` y `to` de recepción en Chile, ambos incluidos, hasta 365 días atrás y 31 días por consulta.
-Entrega 10 avisos por defecto y hasta 20 por página. Continúa con `nextOffset`. Esta búsqueda
+Entrega 10 avisos por defecto y hasta 20 por página. Continúa con las mismas fechas y
+`nextCursor` como `cursor`. Si cambian los permisos o desaparece el último aviso de la
+página anterior, la búsqueda debe empezar de nuevo. Solo se descargan los cuerpos de la
+página solicitada y sus copias para comprobar posibles diferencias. Esta búsqueda
 expresa admite fechas anteriores a la activación de otros emisores mientras el permiso del buzón
 siga vigente. El filtro de cabeceras y el catálogo son los de la recuperación de la app.
 `authorizedBanks` indica la cobertura y `unavailableBanks` señala lecturas parciales.
@@ -255,6 +260,8 @@ y de compartir frases con OpenAI. La consulta no modifica el historial ni usa cr
    `confirmed: true`. Cada escritura y cada reintento lleva su propia `operationId`, que se
    conserva al repetir el mismo pedido. Ninguna de estas acciones concilia o mueve saldos.
    Una orden sigue siendo una orden hasta que la cartola confirme el abono.
+   Si los permisos o el aviso cambian después de enviar la solicitud a Luna, el recibo queda
+   en estado `uncertain`. Se descarta la propuesta y se conserva la clave para evitar otro cobro.
 
 La lectura de correo comparte el límite de 20 consultas por persona cada 10 minutos. La
 constancia de lectura solo cuenta resultados. El recibo de una escritura permite recuperar su

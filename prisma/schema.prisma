@@ -321,6 +321,7 @@ model EmailNoticeRead {
   correctedAccountId String?
   reason             String
   senderBank         String
+  incomingTransfer   Boolean      @default(false)
   targetBank         String?
   last4              String?
   amount             String?

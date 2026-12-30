@@ -308,6 +308,7 @@ function ConnectStep({
   const router = useRouter()
   const [status, setStatus] = useState<OutlookStatus | null>(null)
   const [loadError, setLoadError] = useState(false)
+  const [noticesStale, setNoticesStale] = useState(false)
   const handled = useRef(false)
 
   async function loadStatus(source?: "notices") {
@@ -317,9 +318,13 @@ function ConnectStep({
       })
       if (!res.ok) throw new Error()
       setStatus(await res.json())
+      setNoticesStale(false)
+      setLoadError(false)
     } catch {
-      if (source === "notices")
+      if (source === "notices") {
+        setNoticesStale(true)
         throw new Error("No se pudieron actualizar los avisos. Vuelve a intentarlo.")
+      }
       setStatus(null)
       setLoadError(true)
     }
@@ -359,6 +364,7 @@ function ConnectStep({
   return (
     <OutlookBankConnection
       status={status}
+      noticesStale={noticesStale}
       onReload={loadStatus}
       onImported={onImported}
       onImportingChange={onImportingChange}

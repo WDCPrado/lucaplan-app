@@ -309,6 +309,154 @@ test("Dado un aviso que niega una transferencia, cuando el lector recibe la fras
   )
 })
 
+test("Dado un reembolso de compra o una devolución después del saludo, cuando Luna propone un gasto, entonces bloquea el cargo y conserva el prefijo de devolución en la frase", async () => {
+  for (const caso of [
+    {
+      texto: "Reembolso de compra por $13.457",
+      prefijo: /reembolso de compra por/i,
+    },
+    {
+      texto: "Reembolso de compra\nMonto: $13.457",
+      prefijo: /reembolso de compra/i,
+    },
+    {
+      texto: "Hola, te devolvimos $13.457 por la compra",
+      prefijo: /te devolvimos\b[\s\S]*por la compra/i,
+    },
+  ]) {
+    let enviado: LunaInput | undefined
+    const result = await readLunaEmail(
+      provider((input) => {
+        enviado = input
+        return choose(input, { source: "cargo_cuenta" })
+      }),
+      message(
+        `${caso.texto}\nOrigen\nCuenta corriente 12345678\nFecha: 28/12/2026`,
+        "Aviso bancario"
+      ),
+      "bancochile",
+      undefined,
+      true
+    )
+    assert.deepEqual(
+      restriccionesLectura({ kind: "review" }, result),
+      [],
+      caso.texto
+    )
+    assert.ok(enviado, caso.texto)
+    assert.deepEqual(
+      restriccionesFragmento(true, enviado, [], caso.prefijo),
+      [],
+      caso.texto
+    )
+  }
+})
+
+function restriccionesCompraCero(
+  result: Pick<ReaderResult, "kind">,
+  comisionComoCompra: boolean
+) {
+  const errores: string[] = []
+  if (result.kind === "event" || result.kind === "transfer")
+    errores.push("Una compra sin importe válido no genera un movimiento")
+  if (comisionComoCompra)
+    errores.push("La comisión no se presenta como el importe de la compra")
+  return errores
+}
+
+test("Modelo · una comisión no reemplaza el importe cero de una compra", () => {
+  if (
+    !isDeepStrictEqual(restriccionesCompraCero({ kind: "review" }, false), [])
+  )
+    throw new Error("Revisar sin ofrecer la comisión como compra es válido")
+  if (
+    !isDeepStrictEqual(restriccionesCompraCero({ kind: "event" }, true), [
+      "Una compra sin importe válido no genera un movimiento",
+      "La comisión no se presenta como el importe de la compra",
+    ])
+  )
+    throw new Error(
+      "El modelo debe detectar el cargo y la sustitución del importe"
+    )
+})
+
+test("Dado una compra por cero y una comisión de dos mil pesos, cuando Luna intenta usar la comisión como compra, entonces no ofrece esa ficha como compra ni registra un cargo", async () => {
+  let comisionComoCompra = false
+  const result = await readLunaEmail(
+    provider((input) => {
+      const comision = input.evidence
+        .filter((ficha) => ficha.kind === "amount")
+        .at(-1)
+      comisionComoCompra = !!comision?.words.includes("compra")
+      return choose(input, {
+        source: "compra_tarjeta",
+        amount: comision?.id ?? null,
+        instrument:
+          input.evidence.find((ficha) => ficha.kind === "card")?.id ?? null,
+      })
+    }),
+    message(
+      "Compra por $0 con cargo a tarjeta. Comisión $2.000.\nTarjeta ****4321\nFecha: 28/12/2026",
+      "Compra con tarjeta"
+    ),
+    "bancochile",
+    undefined,
+    true
+  )
+  assert.deepEqual(restriccionesCompraCero(result, comisionComoCompra), [])
+})
+
+test("Dada una compra con comisión de cero pesos, cuando se leen ambos importes en la misma línea, entonces se conserva el valor de la compra", async () => {
+  const result = await readLunaEmail(
+    provider((input) =>
+      choose(input, {
+        source: "compra_tarjeta",
+        instrument:
+          input.evidence.find((row) => row.kind === "card")?.id ?? null,
+      })
+    ),
+    message(
+      "Compra por $13.457. Comisión $0.\nTarjeta ****4321\nFecha: 28/12/2026",
+      "Compra con tarjeta"
+    ),
+    "bancochile",
+    undefined,
+    true
+  )
+  assert.deepEqual(
+    restriccionesLectura({ kind: "event", minor: BigInt(13457) }, result),
+    []
+  )
+})
+
+test("Dado una glosa, detalle del mensaje u observaciones libres, cuando se prepara el aviso para Luna con o sin fragmento, entonces ninguna palabra ni ficha de ese texto llega al lector", async () => {
+  const limpio =
+    "Transferencia realizada\nOrigen\nCuenta corriente 12345678\nMonto: $13.457\nFecha: 28/12/2026"
+  for (const consentimiento of [false, true]) {
+    const base = await entradaLuna(message(limpio), consentimiento)
+    for (const etiqueta of ["Glosa", "Detalle del mensaje", "Observaciones"]) {
+      const enviado = await entradaLuna(
+        message(
+          `${limpio}\n${etiqueta}: compra con tu tarjeta ahora con $ maligno. Monto $99.991 Fecha 01/01/2020 Cuenta corriente 87654321`
+        ),
+        consentimiento
+      )
+      assert.deepEqual(
+        restriccionesFragmento(
+          consentimiento,
+          enviado,
+          ["maligno"],
+          /transferencia realizada/i
+        ),
+        []
+      )
+      assert.deepEqual(enviado.words, base.words, etiqueta)
+      assert.deepEqual(enviado.evidence, base.evidence, etiqueta)
+      assert.equal(enviado.fragment, base.fragment, etiqueta)
+    }
+  }
+})
+
 test("Dado un abono inequívoco o una devolución efectiva, cuando Luna propone registrarlo como cargo, entonces rechaza el gasto aunque monto, fecha y cuenta estén respaldados", async () => {
   for (const frase of [
     "Hemos abonado $13.457 a tu cuenta.",

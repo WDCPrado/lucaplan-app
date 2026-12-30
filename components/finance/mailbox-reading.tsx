@@ -80,14 +80,19 @@ async function changeReading(change: ReadingChange) {
 
 export function MailboxReading({
   status,
+  stale = false,
   onReload,
   disabled,
 }: {
   status: OutlookStatus
+  stale?: boolean
   onReload: () => Promise<void>
   disabled: boolean
 }) {
   const [open, setOpen] = useState(false)
+  const [refreshRequired, setRefreshRequired] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshError, setRefreshError] = useState<string | null>(null)
   const [selected, setSelected] = useState("")
   const [saving, setSaving] = useState(false)
   const [draft, setDraft] = useState<NoticeDraft | null>(null)
@@ -98,6 +103,22 @@ export function MailboxReading({
     mailboxes.find((item) => item.id === selected) ??
     mailboxes[0]
   const selectId = useId()
+  async function refreshBeforeOpening() {
+    setRefreshing(true)
+    try {
+      await onReload()
+      setRefreshRequired(false)
+      setRefreshError(null)
+    } catch (cause) {
+      setRefreshError(
+        cause instanceof Error
+          ? cause.message
+          : "No se pudieron actualizar los avisos. Vuelve a intentarlo."
+      )
+    } finally {
+      setRefreshing(false)
+    }
+  }
   if (!mailbox) return null
   const pending = mailboxes.reduce(
     (total, item) => total + (item.reading?.pendingCount ?? 0),
@@ -109,7 +130,11 @@ export function MailboxReading({
         type="button"
         disabled={disabled}
         aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setOpen(true)
+          setRefreshRequired(stale)
+          if (stale) void refreshBeforeOpening()
+        }}
         className="press flex min-h-11 w-full items-center gap-3 py-2 text-left hover:bg-secondary disabled:opacity-45"
       >
         <ScanText aria-hidden className="size-5 shrink-0 text-primary" />
@@ -131,16 +156,34 @@ export function MailboxReading({
         dismissOnInteractOutside={false}
         open={open}
         onOpenChange={setOpen}
-        dismissible={!saving && !editing}
+        dismissible={!saving && !editing && !refreshing}
       >
-        {open && (
+        {open && refreshRequired && (
+          <div className="flex flex-col items-start gap-3">
+            <p role="alert" className="text-callout text-destructive">
+              {refreshError ??
+                "Hay cambios guardados. Debemos actualizar los avisos y permisos antes de continuar."}
+            </p>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={refreshing}
+              onClick={() => void refreshBeforeOpening()}
+            >
+              {refreshing
+                ? "Actualizando avisos…"
+                : "Actualizar avisos y permisos"}
+            </Button>
+          </div>
+        )}
+        {open && !refreshRequired && (
           <div className="flex min-w-0 flex-col gap-5">
             {mailboxes.length > 1 ? (
               <FinanceField id={selectId} label="Correo">
                 <Select
                   value={mailbox.id}
                   onValueChange={setSelected}
-                  disabled={saving || !!editing}
+                  disabled={saving || !!editing || stale}
                 >
                   <SelectTrigger
                     id={selectId}
@@ -166,6 +209,7 @@ export function MailboxReading({
               key={`${mailbox.id}-${mailbox.reading!.permissionVersion}`}
               mailbox={mailbox}
               reading={mailbox.reading!}
+              stale={stale}
               onReload={onReload}
               onSaving={setSaving}
               editing={editing}
@@ -181,6 +225,7 @@ export function MailboxReading({
 function ReadingForm({
   mailbox,
   reading,
+  stale,
   onReload,
   onSaving,
   editing,
@@ -188,6 +233,7 @@ function ReadingForm({
 }: {
   mailbox: OutlookMailboxDTO
   reading: ReadingStatus
+  stale: boolean
   onReload: () => Promise<void>
   onSaving: (saving: boolean) => void
   editing: string | null
@@ -221,7 +267,7 @@ function ReadingForm({
     )
   }, [isSubmitting, isDirty, dismissId, historyBusy, noticeBusy, onSaving])
   const busy = isSubmitting || dismissId !== null || historyBusy || noticeBusy
-  const settingsBusy = busy || !!editing || needsReload
+  const settingsBusy = busy || !!editing || needsReload || stale
   const canEnable =
     mailbox.status !== "reauth_required" &&
     mailbox.banks.some((bank) => !!bank.bankId && !bank.pendingSetup)
@@ -499,6 +545,12 @@ function ReadingForm({
               const received = new Date(notice.receivedAt)
               const timestamp = receiptTime.format(received)
               const label = `${notice.senderBank}, ${timestamp}`
+              const visibleIssues =
+                notice.corrected ||
+                notice.reason === "credit" ||
+                notice.reason === "order"
+                  ? []
+                  : (notice.issues ?? [])
               return (
                 <li
                   key={notice.id}
@@ -514,15 +566,13 @@ function ReadingForm({
                       {notice.reason === "order" && " · Orden sin confirmar"}
                       {notice.reason === "credit" && " · Abono por confirmar"}
                     </p>
-                  ) : notice.issues?.length &&
-                    notice.reason !== "credit" &&
-                    notice.reason !== "order" ? (
+                  ) : visibleIssues.length ? (
                     <div className="space-y-1">
                       <p className="text-caption text-ink-3">
                         Advertencia de la lectura anterior
                       </p>
                       <ul className="space-y-1 text-callout text-ink-2">
-                        {notice.issues.map((issue) => (
+                        {visibleIssues.map((issue) => (
                           <li key={issue}>{issueLabel(issue)}</li>
                         ))}
                       </ul>
@@ -556,11 +606,12 @@ function ReadingForm({
                     mailbox={mailbox}
                     reading={reading}
                     label={label}
-                    originalReason={reasons[notice.reason]}
+                    visibleIssues={visibleIssues}
                     disabled={
                       busy ||
                       isDirty ||
                       needsReload ||
+                      stale ||
                       !canEnable ||
                       (!!editing && editing !== notice.id)
                     }

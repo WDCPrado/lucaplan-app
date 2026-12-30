@@ -30,6 +30,7 @@ export function SyncBancoChileButton({
   const [open, setOpen] = useState(false)
   const [outlookStatus, setOutlookStatus] = useState<OutlookStatus | null>(null)
   const [loadError, setLoadError] = useState(false)
+  const [noticesStale, setNoticesStale] = useState(false)
   const [resumeLinkId, setResumeLinkId] = useState<string | null>(null)
   const [locked, setLocked] = useState(false)
   const callbackHandled = useRef(false)
@@ -44,10 +45,14 @@ export function SyncBancoChileButton({
       })
       if (!res.ok) throw new Error()
       const status: OutlookStatus = await res.json()
-      if (request === latestRequest.current) setOutlookStatus(status)
+      if (request === latestRequest.current) {
+        setOutlookStatus(status)
+        setNoticesStale(false)
+      }
     } catch {
       if (request === latestRequest.current) {
         setLoadError(true)
+        if (source === "notices") setNoticesStale(true)
         if (source !== "notices") setOutlookStatus(null)
       }
       if (source === "notices")
@@ -125,6 +130,7 @@ export function SyncBancoChileButton({
         ) : (
           <OutlookBankConnection
             status={outlookStatus}
+            noticesStale={noticesStale}
             resumeLinkId={resumeLinkId}
             onReload={reloadOutlook}
             onImportingChange={setLocked}

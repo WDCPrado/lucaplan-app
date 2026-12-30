@@ -81,6 +81,11 @@ pendientes guardan el motivo y, si se verificó el destino, también el banco re
 terminación de la cuenta, la fecha, la moneda y el monto. Al retirar el buzón se borran estas
 referencias. Las transacciones permanecen.
 
+Cada aviso nuevo conserva si el remitente y el asunto correspondían a una transferencia
+recibida. Al desconectar un banco, el permiso de otros emisores solo mantiene visibles por
+MCP sus comprobantes de transferencia. En los avisos antiguos se exige evidencia de ese origen
+en el emisor, el tipo de aviso o el motivo registrado. Una compra antigua no hereda el permiso.
+
 En **Por revisar**, cada aviso indica qué dato falta o difiere entre lectores cuando hay evidencia.
 Cuando faltaban datos o hubo una discrepancia, **Revisar aviso** busca exclusivamente el original por
 emisor, instante de recepción y huella. Se aplican las reglas actuales sin usar créditos. Una
@@ -95,7 +100,8 @@ activa Luna ni autoriza el acceso general al correo.
 
 **Reintentar con Luna** requiere que esté activa para ese buzón y que la persona confirme el
 uso de créditos para ese aviso. La propuesta no se guarda automáticamente. El permiso se
-comprueba durante la búsqueda y antes de devolver el resultado. Si no se encuentra el mensaje,
+comprueba durante la búsqueda, justo antes de pedir la lectura y antes de devolver el resultado.
+Si no se encuentra el mensaje,
 se puede completar a mano con la cartola.
 
 **Guardar corrección** conserva la referencia a la cuenta vinculada elegida, fecha, moneda y

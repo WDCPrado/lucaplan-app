@@ -317,3 +317,9 @@ test("Dada una billetera en negativo tras devolver un abono aún no reflejado, c
   }
   assert.deepEqual(cifras(), [0, 0])
 })
+
+test("Dado un abono de un tercero anotado con otra glosa, cuando la cartola lo trae, entonces lo ofrece como el mismo y no lo agrega solo", () => {
+  const filas = () => proponer([receipt], [fila({ description: "Traspaso De:Ana P D Lopez" })])
+  assert.deepEqual(filas().reconcileInput.additions, [])
+  assert.deepEqual(filas().ambiguous.map((a) => a.candidates.map((c) => c.id)), [["ajeno"]])
+})

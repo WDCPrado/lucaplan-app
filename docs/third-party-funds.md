@@ -10,7 +10,8 @@ lleva los suyos y no se mezclan. Va en cuentas con saldo: corriente, ahorro o bi
 
 ```
 por devolver = recibido − devuelto − usado en gastos del tercero   (nunca negativo)
-caja propia  = saldo del banco + abonos aún no reflejados − por devolver
+en el banco  = último saldo registrado + abonos registrados que ese saldo aún no incluye
+caja propia  = en el banco − por devolver   («Disponible» en la app)
 ```
 
 Ejemplo ficticio: llegan $4.000.000 y $1.000.000 ajenos y el banco muestra $4.700.000. Se deben $5.000.000 y la
@@ -42,12 +43,14 @@ Las reglas viven en [third-party-fund.domain.ts](../arch/v1/domain/finance/third
 
 La cartola reconoce los movimientos que ya están en un fondo y no los agrega otra vez ni los vuelve ingreso o gasto.
 No se les puede cambiar el monto al conciliar. El MCP puede registrar un abono que falta con su comprobante. Ese abono no toca el
-saldo: figura como «aún no está en ese saldo» hasta que la cartola lo confirma o concilia un día igual o posterior.
-El ahorro y la billetera no se concilian: ahí sigue aparte.
+saldo guardado, pero ya está en la cuenta: la app lo suma a «En el banco» y lo marca «por confirmar con la cartola» hasta que
+ella lo confirma o concilia un día igual o posterior. Así no se cuenta dos veces.
+El ahorro y la billetera no se concilian: ahí sigue marcado por confirmar.
 
 ## Dónde se usa
 
-- **Inicio → Cuentas:** la tarjeta muestra el saldo del banco, lo de terceros y lo propio. «Fondos de terceros» abre
+- **Inicio → Cuentas:** un selector cambia la tarjeta entre «En el banco», con la plata de terceros, y «Disponible», sin ella. Solo
+  aparece si hay plata de terceros y también está en el detalle de la cuenta. «Fondos de terceros» abre
   la caja propia, lo pendiente por persona y el historial.
 - **Movimiento:** «Es plata de otra persona» en un abono y «Salió de plata de otra persona» en un cargo.
 - **MCP:** ver [el plugin](plugin-luca-plan.md#operaciones-disponibles).

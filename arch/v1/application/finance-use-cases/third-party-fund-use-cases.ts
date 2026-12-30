@@ -99,6 +99,7 @@ export async function listThirdPartyFunds(deps: OverviewDeps, userId: string) {
         disconnected: !!account.hidden,
         bankBalance: position.bankBalance.toMajor(),
         unreflected: position.unreflected.toMajor(),
+        inBank: position.inBank.toMajor(),
         reserved: position.reserved.toMajor(),
         ownCash: position.ownCash.toMajor(),
         shortfall: position.shortfall.toMajor(),

@@ -1037,7 +1037,9 @@ function accountFigures(account: AccountDTO) {
     }
   return {
     cash: {
-      amount: cash?.available ?? account.balance,
+      amount: account.thirdParty
+        ? account.thirdParty.inBank - account.thirdParty.hiddenOverdraft
+        : cash?.available ?? account.balance,
       currency: (cash?.currency ?? account.currency) as CurrencyCode,
     },
     overdraft: overdraft && overdraft.limit > 0 ? overdraft : undefined,
@@ -1088,7 +1090,14 @@ export function accountView(
         kind: "hero",
         label: `Saldo en ${label}`,
         amount: amountOf(cash!.amount, cash!.currency),
-        facts: overdraft
+        facts: [
+          ...(account.thirdParty
+            ? [
+                { label: "De terceros", value: money(account.thirdParty.reserved, cash!.currency) },
+                { label: "Registrado a mano, por confirmar", value: money(account.thirdParty.unreflected, cash!.currency) },
+              ]
+            : []),
+          ...(overdraft
           ? [
               {
                 label: "Sobregiro usado",
@@ -1099,7 +1108,8 @@ export function accountView(
                 value: money(overdraft.limit, overdraft.currency),
               },
             ]
-          : [],
+          : []),
+        ],
       }
   return {
     title: label,

@@ -186,7 +186,7 @@ export const pluginTools = {
 
   lucaplan_listar_cuentas: read(
     "Listar cuentas y saldos",
-    "Identifica la cuenta por banco, tipo y últimos dígitos. Comprueba reconciledUntil (último corte conciliado), distinto de lastSyncedAt (sincronización). Revisa buckets y asOf para conocer los saldos registrados y su fecha. Separa caja, línea y cupos nacional e internacional. Si hay varias cuentas posibles, pregunta cuál corresponde.",
+    "Identifica la cuenta por banco, tipo y últimos dígitos. Comprueba reconciledUntil (último corte conciliado), distinto de lastSyncedAt (sincronización). Revisa buckets y asOf para conocer los saldos registrados y su fecha. Si viene thirdParty, lo que hay en el banco es thirdParty.inBank y lo disponible, thirdParty.ownCash. Separa caja, línea y cupos nacional e internacional. Si hay varias cuentas posibles, pregunta cuál corresponde.",
     empty
   ),
   lucaplan_crear_cuenta: write(
@@ -339,7 +339,7 @@ export const pluginTools = {
   ),
   lucaplan_listar_fondos_terceros: read(
     "Listar fondos de terceros",
-    "Úsala para saber cuánta plata del banco es de otras personas y cuánta es propia. Por cuenta y moneda trae bankBalance (saldo del banco), unreflected (abonos registrados que ese saldo aún no incluye), reserved (por devolver), ownCash (caja propia, puede ser negativa), shortfall (lo que falta para devolver todo) y overdraftUsed (línea en uso, que es otra cosa). Cada fondo trae recibido (received), devuelto (returned), usado en gastos del tercero (spent), pendiente (outstanding) y status pending|partial|returned|voided. No sumes CLP y USD.",
+    "Úsala para saber cuánta plata del banco es de otras personas y cuánta es propia. Por cuenta y moneda trae inBank (lo que hay en el banco: úsalo como saldo real), que suma bankBalance (último saldo registrado) y unreflected (abonos ya recibidos que ese saldo aún no incluye), reserved (por devolver), ownCash (caja propia, puede ser negativa), shortfall (lo que falta para devolver todo) y overdraftUsed (línea en uso, que es otra cosa). Cada fondo trae recibido (received), devuelto (returned), usado en gastos del tercero (spent), pendiente (outstanding) y status pending|partial|returned|voided. No sumes CLP y USD.",
     empty
   ),
   lucaplan_ver_fondo_terceros: read(
@@ -519,7 +519,7 @@ export const pluginTools = {
   ),
   lucaplan_aplicar_conciliacion: write(
     {title:"Aplicar conciliación bancaria",destructive:true},
-    "Paso 3. Solo tras la confirmación explícita de la persona sobre los cambios previsualizados. Envía los mismos datos de lucaplan_previsualizar_conciliacion con su previewToken y un operationId. Guarda el corte, movimientos, vínculos y auditoría en una transacción y devuelve el recibo. Retenciones y cargos anulados por reverso quedan como reversed. Si cambia la propuesta, los datos o vence el token, vuelve a previsualizar y confirmar.",
+    "Paso 3. Solo tras la confirmación explícita de la persona sobre los cambios previsualizados. Envía los mismos datos de lucaplan_previsualizar_conciliacion con su previewToken y un operationId. Guarda el corte, movimientos, vínculos y auditoría en una transacción y devuelve el recibo. Retenciones y cargos anulados por reverso quedan como reversed. Si cambia la propuesta, los datos o vence el token, vuelve a previsualizar y confirmar. Es todo o nada: «Rechazado sin cambios» significa que no se guardó nada. Si el resultado queda incierto, compara reconciledUntil y los movimientos con la previsualización; repetir los mismos datos y previewToken con otro operationId es seguro, porque devuelve el recibo si ya se guardó.",
     bankReconciliationSchema.extend({previewToken:z.string().length(64),...operation})
   ),
   lucaplan_corregir_metadatos_movimiento: write(

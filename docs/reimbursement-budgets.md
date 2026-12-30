@@ -40,6 +40,8 @@ En la app se vincula desde el abono («Es reembolso») o desde el gasto («Me lo
 
 - Lo que ya pagó un [fondo de terceros](third-party-funds.md) descuenta de lo que se puede reembolsar.
 - Borrar el vínculo, gasto o abono elimina el efecto por cascada y conserva el tope de categoría.
+- Conciliar con la cartola puede cambiar la fecha del gasto. El efecto automático se mueve con él a su período. Con un tope ajustado a mano solo
+  puede moverse dentro del mismo período, y la previsualización lo avisa.
 - Recategorizar una compra con efectos automáticos mueve sus efectos a la nueva
   categoría de gasto en la misma transacción. No puede quedar sin categoría o en ingreso.
 - Las marcas de ajuste manual bloquean recategorización: mover un tope ya editado por el

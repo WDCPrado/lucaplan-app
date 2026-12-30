@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef } from "react"
 import type { AccountDTO } from "@/arch/v1/application/finance-use-cases/finance-read"
 import { useIsMobile } from "@/hooks/use-mobile"
-import { AccountCard } from "./account-card"
+import { AccountCard, type BalanceView } from "./account-card"
 
 const SHEET_EASE = "cubic-bezier(0.32, 0.72, 0, 1)"
 
@@ -83,9 +83,11 @@ function fly(
 
 export function FlyingAccountCard({
   account,
+  view,
   open,
 }: {
   account: AccountDTO
+  view?: BalanceView
   open: boolean
 }) {
   const slot = useRef<HTMLDivElement>(null)
@@ -126,7 +128,7 @@ export function FlyingAccountCard({
 
   return (
     <div ref={slot}>
-      <AccountCard account={account} />
+      <AccountCard account={account} view={view} />
     </div>
   )
 }

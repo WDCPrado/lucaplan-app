@@ -73,20 +73,20 @@ export function LiquidityDetailModal({
 }
 
 export function LiquidityDetail({ summary }: { summary: LiquidityDTO }) {
-  const { activeCash: cash, overdraftDebt, thirdPartyFunds, unreflectedDeposits, ownCash, rows } = summary
+  const { inBank, overdraftDebt, thirdPartyFunds, unreflectedDeposits, ownCash, rows } = summary
   return (
     <div className="@container flex flex-col gap-4">
       <dl>
         <div className={row}>
           <dt className="text-callout text-ink-2">Cuentas corrientes</dt>
-          <dd className="font-semibold whitespace-nowrap">{formatCLP(cash)}</dd>
+          <dd className="font-semibold whitespace-nowrap">{formatCLP(inBank)}</dd>
         </div>
         {(thirdPartyFunds > 0 || unreflectedDeposits > 0) && (
           <>
             {unreflectedDeposits > 0 && (
               <div className={row}>
-                <dt className="text-callout text-ink-2">Abonos que aún no están en ese saldo</dt>
-                <dd className="font-semibold whitespace-nowrap">+{formatCLP(unreflectedDeposits)}</dd>
+                <dt className="pl-3 text-callout text-ink-3">De eso, por confirmar con la cartola</dt>
+                <dd className="font-semibold whitespace-nowrap">{formatCLP(unreflectedDeposits)}</dd>
               </div>
             )}
             <div className={row}>
@@ -94,7 +94,7 @@ export function LiquidityDetail({ summary }: { summary: LiquidityDTO }) {
               <dd className="font-semibold whitespace-nowrap">{formatCLP(-thirdPartyFunds || 0)}</dd>
             </div>
             <div className={row}>
-              <dt className="text-callout font-semibold">Caja propia</dt>
+              <dt className="text-callout font-semibold">Disponible</dt>
               <dd className={cn("font-semibold whitespace-nowrap", ownCash < 0 && "text-destructive")}>
                 {formatCLP(ownCash)}
               </dd>
@@ -113,7 +113,7 @@ export function LiquidityDetail({ summary }: { summary: LiquidityDTO }) {
           <h3 className="text-body font-semibold">Por cuenta</h3>
           <dl>
             {rows.map(
-              ({ id, name, activeCash: balance, overdraftDebt: used, thirdPartyFunds: reserved }) => (
+              ({ id, name, inBank: balance, overdraftDebt: used, thirdPartyFunds: reserved }) => (
                 <div key={id} className={row}>
                   <dt className="min-w-0 wrap-anywhere text-ink-2">{name}</dt>
                   <dd className="flex flex-col items-end text-right">

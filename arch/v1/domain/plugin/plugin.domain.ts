@@ -1,5 +1,21 @@
-export const PLUGIN_SCOPES = ["finance:read", "finance:write", "bank_notices:read"] as const
+export const PLUGIN_SCOPES = [
+  "finance:read",
+  "finance:write",
+  "bank_notices:read",
+  "bank_notices:evidence",
+  "bank_notices:manage",
+] as const
+export const PLUGIN_OAUTH_SCOPES = [
+  "openid",
+  "email",
+  "offline_access",
+  ...PLUGIN_SCOPES,
+] as const
 export type PluginScope = (typeof PLUGIN_SCOPES)[number]
+
+export function hasPluginScope(scopes: readonly string[]) {
+  return PLUGIN_SCOPES.some((scope) => scopes.includes(scope))
+}
 
 export type PluginActor = {
   userId: string

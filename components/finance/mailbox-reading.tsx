@@ -1,6 +1,6 @@
 "use client"
 
-import { useId, useState } from "react"
+import { useEffect, useId, useState } from "react"
 import { Controller, useForm, useWatch } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { Check, ChevronRight, Loader, ScanText } from "lucide-react"
@@ -35,7 +35,7 @@ import {
   formatHistoryDate,
 } from "./mailbox-reading-history"
 import { mailboxLabel } from "./email-mailbox-options"
-import { MailboxNoticeReview } from "./mailbox-notice-review"
+import { MailboxNoticeReview, type NoticeDraft } from "./mailbox-notice-review"
 import type {
   OutlookMailboxDTO,
   OutlookStatus,
@@ -55,9 +55,9 @@ const receiptTime = new Intl.DateTimeFormat("es-CL", {
 const reasons: Record<ReadingReason, string> = {
   credit: "Aviso de abono por confirmar",
   order: "Orden de transferencia, falta confirmar el abono",
-  conflict: "Hay datos que no coinciden",
+  conflict: "Lectura anterior con diferencias · vuelve a revisar",
   unavailable: "Luna no pudo leer el aviso",
-  incomplete: "Faltan datos del aviso",
+  incomplete: "Lectura anterior incompleta · vuelve a revisar",
   unmatched: "La cuenta del aviso no coincide con una cuenta vinculada",
 }
 
@@ -80,20 +80,45 @@ async function changeReading(change: ReadingChange) {
 
 export function MailboxReading({
   status,
+  stale = false,
   onReload,
   disabled,
 }: {
   status: OutlookStatus
+  stale?: boolean
   onReload: () => Promise<void>
   disabled: boolean
 }) {
   const [open, setOpen] = useState(false)
+  const [refreshRequired, setRefreshRequired] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshError, setRefreshError] = useState<string | null>(null)
   const [selected, setSelected] = useState("")
   const [saving, setSaving] = useState(false)
-  const [editing, setEditing] = useState<string | null>(null)
+  const [draft, setDraft] = useState<NoticeDraft | null>(null)
+  const editing = draft?.id ?? null
   const mailboxes = status.mailboxes.filter((mailbox) => mailbox.reading)
-  const mailbox = mailboxes.find((item) => item.id === selected) ?? mailboxes[0]
+  const mailbox =
+    draft?.mailbox ??
+    mailboxes.find((item) => item.id === selected) ??
+    mailboxes[0]
   const selectId = useId()
+  async function refreshBeforeOpening() {
+    setRefreshing(true)
+    try {
+      await onReload()
+      setRefreshRequired(false)
+      setRefreshError(null)
+    } catch (cause) {
+      setRefreshError(
+        cause instanceof Error
+          ? cause.message
+          : "No se pudieron actualizar los avisos. Vuelve a intentarlo."
+      )
+    } finally {
+      setRefreshing(false)
+    }
+  }
   if (!mailbox) return null
   const pending = mailboxes.reduce(
     (total, item) => total + (item.reading?.pendingCount ?? 0),
@@ -105,7 +130,11 @@ export function MailboxReading({
         type="button"
         disabled={disabled}
         aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setOpen(true)
+          setRefreshRequired(stale)
+          if (stale) void refreshBeforeOpening()
+        }}
         className="press flex min-h-11 w-full items-center gap-3 py-2 text-left hover:bg-secondary disabled:opacity-45"
       >
         <ScanText aria-hidden className="size-5 shrink-0 text-primary" />
@@ -123,18 +152,38 @@ export function MailboxReading({
       </button>
       <ResponsiveModal
         title="Lectura de avisos"
+        layout="dialog"
+        dismissOnInteractOutside={false}
         open={open}
         onOpenChange={setOpen}
-        dismissible={!saving && !editing}
+        dismissible={!saving && !editing && !refreshing}
       >
-        {open && (
+        {open && refreshRequired && (
+          <div className="flex flex-col items-start gap-3">
+            <p role="alert" className="text-callout text-destructive">
+              {refreshError ??
+                "Hay cambios guardados. Debemos actualizar los avisos y permisos antes de continuar."}
+            </p>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={refreshing}
+              onClick={() => void refreshBeforeOpening()}
+            >
+              {refreshing
+                ? "Actualizando avisos…"
+                : "Actualizar avisos y permisos"}
+            </Button>
+          </div>
+        )}
+        {open && !refreshRequired && (
           <div className="flex min-w-0 flex-col gap-5">
             {mailboxes.length > 1 ? (
               <FinanceField id={selectId} label="Correo">
                 <Select
                   value={mailbox.id}
                   onValueChange={setSelected}
-                  disabled={saving || !!editing}
+                  disabled={saving || !!editing || stale}
                 >
                   <SelectTrigger
                     id={selectId}
@@ -157,13 +206,14 @@ export function MailboxReading({
               </p>
             )}
             <ReadingForm
-              key={mailbox.id}
+              key={`${mailbox.id}-${mailbox.reading!.permissionVersion}`}
               mailbox={mailbox}
               reading={mailbox.reading!}
+              stale={stale}
               onReload={onReload}
               onSaving={setSaving}
               editing={editing}
-              onEditing={setEditing}
+              onEditing={setDraft}
             />
           </div>
         )}
@@ -175,6 +225,7 @@ export function MailboxReading({
 function ReadingForm({
   mailbox,
   reading,
+  stale,
   onReload,
   onSaving,
   editing,
@@ -182,10 +233,11 @@ function ReadingForm({
 }: {
   mailbox: OutlookMailboxDTO
   reading: ReadingStatus
+  stale: boolean
   onReload: () => Promise<void>
   onSaving: (saving: boolean) => void
   editing: string | null
-  onEditing: (id: string | null) => void
+  onEditing: (draft: NoticeDraft | null) => void
 }) {
   const formId = useId()
   const [dismissId, setDismissId] = useState<string | null>(null)
@@ -193,10 +245,12 @@ function ReadingForm({
   const [saved, setSaved] = useState(false)
   const [historyBusy, setHistoryBusy] = useState(false)
   const [noticeBusy, setNoticeBusy] = useState(false)
+  const [needsReload, setNeedsReload] = useState(false)
   const {
     control,
     handleSubmit,
     reset,
+    setValue,
     formState: { isDirty, isSubmitting },
   } = useForm<ReadingConfiguration>({
     resolver: zodResolver(readingConfiguration),
@@ -204,16 +258,22 @@ function ReadingForm({
       mailboxId: mailbox.id,
       mode: reading.mode,
       externalTransfers: reading.externalTransfers,
+      lunaContext: reading.lunaContext ?? false,
     },
   })
+  useEffect(() => {
+    onSaving(
+      isSubmitting || isDirty || dismissId !== null || historyBusy || noticeBusy
+    )
+  }, [isSubmitting, isDirty, dismissId, historyBusy, noticeBusy, onSaving])
   const busy = isSubmitting || dismissId !== null || historyBusy || noticeBusy
-  const settingsBusy = busy || !!editing
+  const settingsBusy = busy || !!editing || needsReload || stale
   const canEnable =
     mailbox.status !== "reauth_required" &&
     mailbox.banks.some((bank) => !!bank.bankId && !bank.pendingSetup)
-  const [selectedMode, selectedTransfers] = useWatch({
+  const [selectedMode, selectedTransfers, selectedContext] = useWatch({
     control,
-    name: ["mode", "externalTransfers"],
+    name: ["mode", "externalTransfers", "lunaContext"],
   })
   const pending = reading.pending
   const submit = handleSubmit(async (values) => {
@@ -225,10 +285,14 @@ function ReadingForm({
       if (values.mode !== reading.mode) change.mode = values.mode
       if (values.externalTransfers !== reading.externalTransfers)
         change.externalTransfers = values.externalTransfers
+      if (values.lunaContext !== (reading.lunaContext ?? false))
+        change.lunaContext = values.lunaContext
       await changeReading(change)
       reset(values)
       setSaved(true)
+      setNeedsReload(true)
       await onReload()
+      setNeedsReload(false)
     } catch (cause) {
       setError(
         cause instanceof Error
@@ -244,8 +308,15 @@ function ReadingForm({
     setError(null)
     onSaving(true)
     try {
-      await changeReading({ mailboxId: mailbox.id, dismissId: id })
+      await changeReading({
+        mailboxId: mailbox.id,
+        dismissId: id,
+        revision: pending.find((notice) => notice.id === id)?.revision ?? 0,
+        permissionVersion: reading.permissionVersion,
+      })
+      setNeedsReload(true)
       await onReload()
+      setNeedsReload(false)
     } catch (cause) {
       setError(
         cause instanceof Error
@@ -263,6 +334,31 @@ function ReadingForm({
         <p role="alert" className="text-callout text-destructive">
           {error}
         </p>
+      )}
+      {needsReload && (
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={busy}
+          onClick={async () => {
+            setError(null)
+            onSaving(true)
+            try {
+              await onReload()
+              setNeedsReload(false)
+            } catch (cause) {
+              setError(
+                cause instanceof Error
+                  ? cause.message
+                  : "No se pudieron actualizar los avisos."
+              )
+            } finally {
+              onSaving(false)
+            }
+          }}
+        >
+          Actualizar avisos y permisos
+        </Button>
       )}
       {!canEnable && (
         <p className="text-callout text-warning">
@@ -309,9 +405,11 @@ function ReadingForm({
                       (luna && !rules) ||
                       ((!canEnable || !reading.lunaAvailable) && !luna)
                     }
-                    onChange={() =>
+                    onChange={() => {
                       field.onChange(luna ? "rules" : rules ? "both" : "luna")
-                    }
+                      if (luna)
+                        setValue("lunaContext", false, { shouldDirty: true })
+                    }}
                     label="Luna · GPT-6"
                     hint="Envía a OpenAI palabras y etiquetas de los nuevos avisos, sin nombres ni números de cuenta. Usa créditos."
                   />
@@ -319,6 +417,25 @@ function ReadingForm({
               )
             }}
           />
+          {selectedMode !== "rules" && (
+            <Controller
+              control={control}
+              name="lunaContext"
+              render={({ field }) => (
+                <ReadingChoice
+                  id={`${formId}-context`}
+                  checked={field.value ?? false}
+                  disabled={
+                    settingsBusy ||
+                    ((!canEnable || !reading.lunaAvailable) && !field.value)
+                  }
+                  onChange={() => field.onChange(!field.value)}
+                  label="Compartir la frase de la operación · opcional"
+                  hint="Permite enviar a OpenAI solo esa frase con datos personales ocultos. El correo completo queda fuera."
+                />
+              )}
+            />
+          )}
         </ModalSection>
         {!reading.lunaAvailable && (
           <p className="text-callout text-warning">
@@ -373,7 +490,8 @@ function ReadingForm({
           </p>
         )}
         {(reading.mode === "rules" && selectedMode !== "rules") ||
-        (!reading.externalTransfers && selectedTransfers) ? (
+        (!reading.externalTransfers && selectedTransfers) ||
+        (!reading.lunaContext && selectedContext) ? (
           <p className="text-callout text-ink-2">
             Al guardar, autorizas las opciones elegidas para este correo según
             la{" "}
@@ -427,6 +545,12 @@ function ReadingForm({
               const received = new Date(notice.receivedAt)
               const timestamp = receiptTime.format(received)
               const label = `${notice.senderBank}, ${timestamp}`
+              const visibleIssues =
+                notice.corrected ||
+                notice.reason === "credit" ||
+                notice.reason === "order"
+                  ? []
+                  : (notice.issues ?? [])
               return (
                 <li
                   key={notice.id}
@@ -442,12 +566,17 @@ function ReadingForm({
                       {notice.reason === "order" && " · Orden sin confirmar"}
                       {notice.reason === "credit" && " · Abono por confirmar"}
                     </p>
-                  ) : notice.issues?.length ? (
-                    <ul className="space-y-1 text-callout text-ink-2">
-                      {notice.issues.map((issue) => (
-                        <li key={issue}>{issueLabel(issue)}</li>
-                      ))}
-                    </ul>
+                  ) : visibleIssues.length ? (
+                    <div className="space-y-1">
+                      <p className="text-caption text-ink-3">
+                        Advertencia de la lectura anterior
+                      </p>
+                      <ul className="space-y-1 text-callout text-ink-2">
+                        {visibleIssues.map((issue) => (
+                          <li key={issue}>{issueLabel(issue)}</li>
+                        ))}
+                      </ul>
+                    </div>
                   ) : (
                     <p className="text-callout text-ink-2">
                       {reasons[notice.reason]}
@@ -472,15 +601,17 @@ function ReadingForm({
                     {notice.last4 && <span>Cuenta •••• {notice.last4}</span>}
                   </div>
                   <MailboxNoticeReview
-                    key={`${notice.revision ?? 0}-${reading.permissionVersion}`}
+                    key={`${notice.id}-${notice.revision ?? 0}-${reading.permissionVersion}`}
                     notice={notice}
                     mailbox={mailbox}
                     reading={reading}
                     label={label}
-                    originalReason={reasons[notice.reason]}
+                    visibleIssues={visibleIssues}
                     disabled={
                       busy ||
                       isDirty ||
+                      needsReload ||
+                      stale ||
                       !canEnable ||
                       (!!editing && editing !== notice.id)
                     }
@@ -536,6 +667,7 @@ function ReadingForm({
                 mailboxId: mailbox.id,
                 mode: reading.mode,
                 externalTransfers: reading.externalTransfers,
+                lunaContext: reading.lunaContext ?? false,
               })
               setSaved(false)
               setError(null)

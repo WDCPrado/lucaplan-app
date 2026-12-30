@@ -5,6 +5,8 @@ import {
   type BankEmailMessage,
   type BankMailProvider,
   type MailFilter,
+  type MailReadGuard,
+  type NoticeCandidate,
 } from "../../../domain/finance/email-connection.domain.ts"
 import {
   decryptSecret,
@@ -239,47 +241,94 @@ async function excludedFolders(mailboxId: string, guard?: () => Promise<void>) {
 }
 
 
+function sameNotice(metadata: GraphMessage, current: GraphMessage) {
+  return current.id === metadata.id && current.internetMessageId === metadata.internetMessageId &&
+    current.from?.emailAddress?.address === metadata.from?.emailAddress?.address &&
+    current.subject === metadata.subject && current.receivedDateTime === metadata.receivedDateTime
+}
+
+async function readNotice(mailboxId: string, meta: GraphMessage, matches: (raw: GraphMessage) => boolean) {
+  const raw = await readMessage(mailboxId, meta.id, `${MESSAGE_SELECT},parentFolderId,isDraft`)
+  if (!raw || !matches(raw) || !sameNotice(meta, raw)) return null
+  return toBankEmailMessage(raw)
+}
+
+async function* noticePages(mailboxId: string, since: Date, until: Date, senders: string[], accepts: MailFilter, guard?: MailReadGuard) {
+  const allowed = new Set(senders.map(sender => sender.trim().toLowerCase()).filter(Boolean))
+  if (!allowed.size) return
+  const excluded = await excludedFolders(mailboxId, guard)
+  const first = new URL(`${GRAPH}/me/messages`)
+  first.searchParams.set("$filter", `${fromAnyOf([...allowed])} and receivedDateTime ge ${since.toISOString()} and receivedDateTime lt ${until.toISOString()} and isDraft eq false`)
+  first.searchParams.set("$select", METADATA_SELECT)
+  first.searchParams.set("$top", String(PAGE_SIZE))
+  const matches = (raw: GraphMessage) => {
+    if (!raw.id || raw["@removed"] || raw.isDraft || !raw.parentFolderId || excluded.has(raw.parentFolderId)) return false
+    const message = toBankEmailMessage(raw)
+    return Boolean(raw.receivedDateTime) && allowed.has(message.from.trim().toLowerCase()) &&
+      Number.isFinite(+message.receivedAt) && message.receivedAt >= since && message.receivedAt < until &&
+      accepts({ id: message.id, internetMessageId: message.internetMessageId, from: message.from, subject: message.subject, receivedAt: message.receivedAt })
+  }
+  const seen = new Set<string>()
+  const pages = new Set<string>()
+  let url: string | undefined = first.toString()
+  while (url) {
+    if (pages.has(url)) throw new Error("Graph repitió una página de mensajes")
+    pages.add(url)
+    await guard?.()
+    const data: GraphPage = await graphJson(mailboxId, url)
+    const candidates = data.value.filter(message => {
+      if (seen.has(message.id)) return false
+      seen.add(message.id)
+      return matches(message)
+    })
+    yield { candidates, matches }
+    url = data["@odata.nextLink"]
+  }
+}
+
 export const msgraphMailProvider: BankMailProvider = {
-  async listTransferMessages(mailboxId, since, until, senders, accepts, guard) {
-    const allowed = new Set(senders.map((sender) => sender.trim().toLowerCase()).filter(Boolean))
-    if (!allowed.size) return []
-    const excluded = await excludedFolders(mailboxId, guard)
-    const first = new URL(`${GRAPH}/me/messages`)
-    first.searchParams.set("$filter", `${fromAnyOf([...allowed])} and receivedDateTime ge ${since.toISOString()} and receivedDateTime lt ${until.toISOString()} and isDraft eq false`)
-    first.searchParams.set("$select", METADATA_SELECT)
-    first.searchParams.set("$top", String(PAGE_SIZE))
-    const matches = (raw: GraphMessage) => {
-      if (!raw.id || raw["@removed"] || raw.isDraft || !raw.parentFolderId || excluded.has(raw.parentFolderId)) return false
-      const message = toBankEmailMessage(raw)
-      return Boolean(raw.receivedDateTime) && allowed.has(message.from.trim().toLowerCase()) &&
-        Number.isFinite(+message.receivedAt) && message.receivedAt >= since && message.receivedAt < until &&
-        accepts({ id: message.id, internetMessageId: message.internetMessageId, from: message.from, subject: message.subject, receivedAt: message.receivedAt })
+  async listNoticeCandidates(mailboxId, since, until, senders, accepts, guard) {
+    const candidates: NoticeCandidate[] = []
+    const slots = Array.from({ length: PARALLEL_READS }, () => Promise.resolve())
+    let nextSlot = 0
+    for await (const page of noticePages(mailboxId, since, until, senders, accepts, guard)) {
+      for (const meta of page.candidates) {
+        const message = toBankEmailMessage(meta)
+        candidates.push({
+          header: {
+            id: message.id,
+            internetMessageId: message.internetMessageId,
+            receivedAt: message.receivedAt,
+            from: message.from,
+            subject: message.subject,
+          },
+          read() {
+            const slot = nextSlot++ % PARALLEL_READS
+            const reading = slots[slot].then(async () => {
+              await guard?.()
+              const current = await readMessage(mailboxId, meta.id, METADATA_SELECT)
+              if (!current || !page.matches(current) || !sameNotice(meta, current)) return null
+              await guard?.()
+              const message = await readNotice(mailboxId, meta, page.matches)
+              await guard?.()
+              return message
+            })
+            slots[slot] = reading.then(() => {}, () => {})
+            return reading
+          },
+        })
+      }
     }
+    return candidates
+  },
+  async listTransferMessages(mailboxId, since, until, senders, accepts, guard) {
     const messages: BankEmailMessage[] = []
-    const seen = new Set<string>()
-    const pages = new Set<string>()
-    let url: string | undefined = first.toString()
-    while (url) {
-      if (pages.has(url)) throw new Error("Graph repitió una página de mensajes")
-      pages.add(url)
-      await guard?.()
-      const data: GraphPage = await graphJson(mailboxId, url)
-      const candidates = data.value.filter((message) => {
-        if (seen.has(message.id)) return false
-        seen.add(message.id)
-        return matches(message)
-      })
+    for await (const { candidates, matches } of noticePages(mailboxId, since, until, senders, accepts, guard)) {
       for (let i = 0; i < candidates.length; i += PARALLEL_READS) {
         await guard?.()
-        const batch = await Promise.all(candidates.slice(i, i + PARALLEL_READS).map(async (meta) => {
-          const raw = await readMessage(mailboxId, meta.id, `${MESSAGE_SELECT},parentFolderId,isDraft`)
-          if (!raw || !matches(raw) || raw.from?.emailAddress?.address !== meta.from?.emailAddress?.address ||
-            raw.subject !== meta.subject || raw.receivedDateTime !== meta.receivedDateTime) return null
-          return toBankEmailMessage(raw)
-        }))
+        const batch = await Promise.all(candidates.slice(i, i + PARALLEL_READS).map(meta => readNotice(mailboxId, meta, matches)))
         for (const message of batch) if (message) messages.push(message)
       }
-      url = data["@odata.nextLink"]
     }
     return messages
   },

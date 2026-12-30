@@ -197,6 +197,7 @@ export const SOURCE_LINK_KEY = "luca-plan:change-email-source"
 
 export function OutlookBankConnection({
   status,
+  noticesStale = false,
   onReload,
   onImported,
   resumeLinkId,
@@ -207,7 +208,8 @@ export function OutlookBankConnection({
 }: {
   children?: React.ReactNode
   status: OutlookStatus | null
-  onReload: () => Promise<void>
+  noticesStale?: boolean
+  onReload: (source?: "notices") => Promise<void>
   onImported?: () => void
   resumeLinkId?: string | null
   onImportingChange?: (v: boolean) => void
@@ -216,6 +218,7 @@ export function OutlookBankConnection({
 }) {
   const actionsClass = inline ? INLINE_ACTIONS_CLASS : ACTIONS_CLASS
   const [busy, setBusy] = useState(false)
+  const [refreshingNotices, setRefreshingNotices] = useState(false)
   const [addingBank, setAddingBank] = useState<string | null>(null)
   const [scan, setScan] = useState<
     | (Scan & {
@@ -794,7 +797,24 @@ export function OutlookBankConnection({
       <p className="text-body text-pretty text-ink-2">
         Luca Plan lee los avisos de tus bancos, incluidos los archivados de Gmail. Nunca te pide la clave del banco.
       </p>
-      {configuration && banks.some((bank) => bank.bankId && !bank.pendingSetup) && <ReviewConfiguration configuration={configuration} status={status} onReload={onReload} disabled={busy} />}
+      {noticesStale && (
+        <div className="flex flex-col items-start gap-2">
+          <p role="alert" className="text-callout text-destructive">
+            Hay cambios guardados pendientes de actualizar. Actualiza los avisos antes de consultar los permisos o recuperar otros avisos.
+          </p>
+          <Button type="button" variant="secondary" disabled={busy || refreshingNotices} onClick={async () => {
+            setRefreshingNotices(true)
+            try {
+              await onReload("notices")
+            } catch {} finally {
+              setRefreshingNotices(false)
+            }
+          }}>
+            {refreshingNotices ? "Actualizando avisos…" : "Actualizar avisos y permisos"}
+          </Button>
+        </div>
+      )}
+      {configuration && banks.some((bank) => bank.bankId && !bank.pendingSetup) && <ReviewConfiguration configuration={configuration} status={status} onReload={() => onReload("notices")} disabled={busy || noticesStale} />}
       {banks.length > 0 && (
         <ModalSection
           title="Mis bancos"
@@ -904,7 +924,7 @@ export function OutlookBankConnection({
         )}
       </ResponsiveModal>
 
-      <MailboxReading status={status} onReload={onReload} disabled={busy} />
+      <MailboxReading status={status} stale={noticesStale} onReload={() => onReload("notices")} disabled={busy} />
 
       <Collapsible>
         <CollapsibleTrigger className="group flex min-h-11 w-full items-center gap-3 py-2 text-left hover:bg-secondary">

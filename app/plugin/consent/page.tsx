@@ -52,6 +52,7 @@ export default async function PluginConsentPage({
   return (
     <PluginFrame>
       <ConsentForm
+        key={oauthQuery}
         email={session.user.email}
         clientName={request.clientName || "El asistente"}
         scopes={request.scopes}

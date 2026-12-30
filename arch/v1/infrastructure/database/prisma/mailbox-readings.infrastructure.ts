@@ -11,6 +11,61 @@ import { prisma } from "./client.ts"
 
 const retryable = ["unavailable", "incomplete", "unmatched"]
 
+async function pendingPage(
+  db: Prisma.TransactionClient,
+  userId: string,
+  filter: Prisma.EmailNoticeReadWhereInput,
+  { offset, limit }: { offset: number; limit: number }
+) {
+  const where = {
+    ...filter,
+    mailbox: { userId },
+    dismissedAt: null,
+    reason: { not: "processed" },
+  }
+  const [pendingCount, rows] = await Promise.all([
+    db.emailNoticeRead.count({ where }),
+    db.emailNoticeRead.findMany({
+      where,
+      skip: offset,
+      take: limit,
+      orderBy: [{ receivedAt: "desc" }, { id: "asc" }],
+      select: {
+        id: true,
+        mailboxId: true,
+        incomingTransfer: true,
+        reason: true,
+        senderBank: true,
+        targetBank: true,
+        last4: true,
+        amount: true,
+        currency: true,
+        date: true,
+        receivedAt: true,
+        issues: true,
+        revision: true,
+        correctedAccountId: true,
+      },
+    }),
+  ])
+  return {
+    pendingCount,
+    pending: rows.map(
+      ({ mailboxId, incomingTransfer, correctedAccountId, ...row }) => ({
+        mailboxId,
+        incomingTransfer,
+        summary: {
+          ...row,
+          corrected: correctedAccountId !== null,
+          reason: row.reason as ReadingReason,
+          date: row.date?.toISOString().slice(0, 10) ?? null,
+          receivedAt: row.receivedAt.toISOString(),
+        },
+      })
+    ),
+  }
+}
+
 export function makeMailboxReadingStore(
   db: Prisma.TransactionClient = prisma
 ): MailboxReadingStore {
@@ -27,6 +82,7 @@ export function makeMailboxReadingStore(
         select: {
           id: true,
           messageKey: true,
+          incomingTransfer: true,
           reason: true,
           senderBank: true,
           targetBank: true,
@@ -78,54 +134,46 @@ export function makeMailboxReadingStore(
           "La configuración cambió. Vuelve a abrir tus conexiones."
         )
     },
-    async dismiss(userId, mailboxId, id) {
+    async dismiss(userId, mailboxId, id, revision) {
       const { count } = await db.emailNoticeRead.updateMany({
-        where: { id, mailboxId, mailbox: { userId } },
-        data: { dismissedAt: new Date() },
+        where: {
+          id,
+          mailboxId,
+          mailbox: { userId },
+          revision,
+          dismissedAt: null,
+          reason: { not: "processed" },
+        },
+        data: { dismissedAt: new Date(), revision: { increment: 1 } },
       })
       if (!count)
         throw new EmailConnectionNotFoundError(
           "No existe ese aviso en este correo."
         )
     },
+    async pendingPage(userId, sources, page) {
+      if (!sources.length) return { pendingCount: 0, pending: [] }
+      const OR = sources.map(
+        ({ mailboxId, linkedSenders, transferSenders }) => ({
+          mailboxId,
+          OR: [
+            { senderBank: { in: linkedSenders } },
+            { incomingTransfer: true, senderBank: { in: transferSenders } },
+          ],
+        })
+      )
+      return pendingPage(db, userId, { OR }, page)
+    },
     async pending(userId, mailboxId) {
-      const where = {
-        mailboxId,
-        mailbox: { userId },
-        dismissedAt: null,
-        reason: { not: "processed" },
-      }
-      const [pendingCount, rows] = await Promise.all([
-        db.emailNoticeRead.count({ where }),
-        db.emailNoticeRead.findMany({
-          where,
-          take: 20,
-          orderBy: [{ receivedAt: "desc" }, { id: "asc" }],
-          select: {
-            id: true,
-            reason: true,
-            senderBank: true,
-            targetBank: true,
-            last4: true,
-            amount: true,
-            currency: true,
-            date: true,
-            receivedAt: true,
-            issues: true,
-            revision: true,
-            correctedAccountId: true,
-          },
-        }),
-      ])
+      const { pendingCount, pending } = await pendingPage(
+        db,
+        userId,
+        { mailboxId },
+        { offset: 0, limit: 20 }
+      )
       return {
         pendingCount,
-        pending: rows.map(({ correctedAccountId, ...row }) => ({
-          ...row,
-          corrected: correctedAccountId !== null,
-          reason: row.reason as ReadingReason,
-          date: row.date?.toISOString().slice(0, 10) ?? null,
-          receivedAt: row.receivedAt.toISOString(),
-        })),
+        pending: pending.map(({ summary }) => summary),
       }
     },
     async known(userId, mailboxId, keys, history) {
@@ -189,6 +237,7 @@ export function makeMailboxReadingStore(
             currency: null,
             date: null,
             ...data,
+            incomingTransfer: data.incomingTransfer ?? false,
             issues: data.issues ?? [],
             revision: { increment: 1 },
             dismissedAt:

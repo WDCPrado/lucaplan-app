@@ -32,7 +32,7 @@ import {
   readingPermissionVersion,
   verifyPermission,
 } from "./mailbox-intake.ts"
-import { requireLuna } from "./mailbox-reading-use-cases.ts"
+import { lunaEnabled, requireLuna } from "./mailbox-reading-use-cases.ts"
 import {
   transferIssuer,
   transferIssuers,
@@ -164,7 +164,8 @@ async function reread(
   mailbox: EmailMailbox,
   links: EmailBankLink[],
   notice: PendingReading,
-  input: Extract<NoticeReview, { action: "retry" | "inspect" }>
+  input: Extract<NoticeReview, { action: "retry" | "inspect" }>,
+  onLunaRequest?: () => void
 ): Promise<ReaderResult> {
   const retry = input.action === "retry"
   const issuer = transferIssuers.find((bank) => bank.name === notice.senderBank)
@@ -175,7 +176,7 @@ async function reread(
     )
   const mode = mailbox.readingMode ?? "rules"
   if (retry) {
-    if (!mailbox.lunaSince || mode === "rules")
+    if (!lunaEnabled(mailbox))
       throw new EmailSetupStateError(
         "Activa Luna en este correo y guarda los permisos antes de reintentar."
       )
@@ -237,14 +238,22 @@ async function reread(
     retry ? mode : "rules",
     true,
     retry ? "retry" : "ingest",
-    guard
+    retry
+      ? async () => {
+          await guard()
+          await selection(deps, mailbox.userId, input)
+          onLunaRequest?.()
+        }
+      : guard,
+    retry && !!mailbox.lunaContextSince
   )
 }
 
 export async function reviewMailboxNotice(
   deps: EmailConnectionDeps,
   userId: string,
-  input: NoticeReview
+  input: NoticeReview,
+  onLunaRequest?: () => void
 ): Promise<NoticeReviewDetails | { ok: true }> {
   if (input.action === "correct") {
     const save = (store: EmailSetupStore = deps.store) =>
@@ -261,12 +270,17 @@ export async function reviewMailboxNotice(
         ? accounts.filter((a) => a.type === "checking")
         : accounts,
     correctedAccountId,
+    readingSource: "saved",
+    previousIssues: notice.issues ?? [],
     issues: notice.correctedAccountId ? ["corrected"] : (notice.issues ?? []),
     suggestion: null,
   }
   if (
     input.action === "inspect" &&
-    (details.issues.length ||
+    (notice.correctedAccountId ||
+      details.issues.some(
+        (issue) => issue === "copies" || issue === "duplicate"
+      ) ||
       notice.reason === "order" ||
       notice.reason === "credit")
   ) {
@@ -274,7 +288,8 @@ export async function reviewMailboxNotice(
     await verifyPermission(deps, mailbox, links)
     return details
   }
-  const read = await reread(deps, mailbox, links, notice, input)
+  const read = await reread(deps, mailbox, links, notice, input, onLunaRequest)
+  details.readingSource = input.action === "retry" ? "luna" : "rules"
   if (read.kind === "review" || read.kind === "skip") {
     details.issues =
       read.kind === "review" && read.issues?.length

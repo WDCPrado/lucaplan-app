@@ -19,7 +19,9 @@
               "offline_access",
               "finance:read",
               "finance:write",
-              "bank_notices:read"
+              "bank_notices:read",
+              "bank_notices:evidence",
+              "bank_notices:manage"
             ]
           }
         }

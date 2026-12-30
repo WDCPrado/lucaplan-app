@@ -370,7 +370,7 @@ test("Dado un correo ajeno, cuando otra persona cambia ajustes, recupera avisos 
       changeMailboxReading(
         f.deps,
         "otra-persona",
-        { mailboxId: correo, dismissId: "pendiente" },
+        { mailboxId: correo, dismissId: "pendiente", revision: 0, permissionVersion: historial(f).permissionVersion },
         ahora
       )
     ),
@@ -441,7 +441,14 @@ test("Dado un correo con Luna y emisores externos activos, cuando se revocan est
   )
   assert.deepEqual(
     restriccionesRecuperacion(
-      [{ readingMode: "rules", lunaSince: null, transfersSince: null }],
+      [
+        {
+          readingMode: "rules",
+          lunaSince: null,
+          lunaContextSince: null,
+          transfersSince: null,
+        },
+      ],
       f.cambios
     ),
     []
@@ -481,6 +488,7 @@ test("Dado un correo sin permisos especiales, cuando se activan y luego se repit
       {
         readingMode: "luna",
         lunaSince: activacion,
+        lunaContextSince: null,
         transfersSince: activacion,
       },
       f.cambios.at(-1)
@@ -495,7 +503,12 @@ test("Dado un correo sin permisos especiales, cuando se activan y luego se repit
   )
   assert.deepEqual(
     restriccionesRecuperacion(
-      { readingMode: "luna", lunaSince: activacion, transfersSince: null },
+      {
+        readingMode: "luna",
+        lunaSince: activacion,
+        lunaContextSince: null,
+        transfersSince: null,
+      },
       f.cambios.at(-1)
     ),
     []
@@ -1235,6 +1248,26 @@ test("Desconectar un banco antes de guardar descarta la respuesta de Luna", asyn
   )
   assert.deepEqual(efectos(f), [1, 1, 0, 0, 0, 0, 0])
 })
+test("Dado un aviso de devolución con asunto de cargo, cuando se recupera con cualquiera de los lectores, entonces queda por revisar sin descontar saldo", async () => {
+  for (const mode of ["rules", "both", "luna"] as const) {
+    const f = preparar()
+    f.configurar({ readingMode: mode, lunaSince: mode === "rules" ? null : activacion })
+    f.mensajes([{
+      ...cargo(),
+      htmlBody: "Reembolso de compra\nMonto: $12.997\nCuenta ***6789\nFecha 21/12/2026",
+    }])
+    f.responder(propuesta)
+    const result = await readMailboxHistory(f.deps, propietario, historial(f, { mode }), ahora)
+    assert.deepEqual(
+      restriccionesRecuperacion({ examined: 1, pending: 1, created: 0, skipped: 0 }, result),
+      [],
+      mode
+    )
+    assert.equal(f.movimientos.size, 0)
+    assert.equal(f.balances.length, 0)
+  }
+})
+
 test("Ningún lector toma el descuento por el valor de la compra ni lo aplica al cupo", async () => {
   for (const mode of ["rules", "both", "luna"] as const) {
     for (const detalle of [
@@ -1424,8 +1457,16 @@ test("Si la persona corrige el aviso mientras se lee el mes, el historial no con
     corregido = true
     return work(f.deps.store)
   }
-  const resultado = await readMailboxHistory(f.deps, propietario, historial(f), ahora)
-  assert.deepEqual(restriccionesRecuperacion([0, 1, 0, 0, 0, 0, 0], efectos(f)), [])
+  const resultado = await readMailboxHistory(
+    f.deps,
+    propietario,
+    historial(f),
+    ahora
+  )
+  assert.deepEqual(
+    restriccionesRecuperacion([0, 1, 0, 0, 0, 0, 0], efectos(f)),
+    []
+  )
   assert.equal(resultado.created, 0)
 })
 
@@ -1433,9 +1474,104 @@ test("Si al comprobante le falta el banco y el monto, quedan ambos motivos sin g
   const f = preparar()
   f.configurar({ transfersSince: activacion })
   const message = abono()
-  f.mensajes([{ ...message, htmlBody: "Acabas de recibir una transferencia. Fecha 21/12/2026. Cuenta destino 123456789." }])
-  await readMailboxHistory(f.deps, propietario, historial(f, { scope: "transfers" }), ahora)
-  assert.deepEqual(restriccionesRecuperacion([0, 1, 0, 1, 0, 0, 0], efectos(f)), [])
+  f.mensajes([
+    {
+      ...message,
+      htmlBody:
+        "Acabas de recibir una transferencia. Fecha 21/12/2026. Cuenta destino 123456789.",
+    },
+  ])
+  await readMailboxHistory(
+    f.deps,
+    propietario,
+    historial(f, { scope: "transfers" }),
+    ahora
+  )
+  assert.deepEqual(
+    restriccionesRecuperacion([0, 1, 0, 1, 0, 0, 0], efectos(f)),
+    []
+  )
   assert.deepEqual(f.registros[0].issues, ["bank", "amount"])
   assert.ok(!JSON.stringify(f.registros).includes("123456789"))
+})
+
+test("Dado consentimiento del fragmento con Luna activa, cuando llegan avisos en vivo antes, justo al activar y después, entonces solo los autorizados desde ese instante incluyen frases", async () => {
+  for (const desfase of [-1, 0, 1]) {
+    const f = preparar()
+    const consentimiento = new Date("2026-12-21T12:00:00Z")
+    f.configurar({
+      readingMode: "luna",
+      lunaSince: activacion,
+      lunaContextSince: consentimiento,
+    })
+    const creados = await syncMailbox(f.deps, correo, {
+      now: ahora,
+      messages: [
+        cargo(`borde-${desfase}`, new Date(+consentimiento + desfase)),
+      ],
+    }).then((result) => result.created)
+    assert.deepEqual(restriccionesRecuperacion(1, creados), [])
+    assert.equal(f.enviados.length, 1)
+    if (desfase >= 0) assert.ok(f.enviados[0].fragment?.trim(), String(desfase))
+    else assert.equal(f.enviados[0].fragment, undefined)
+  }
+})
+
+test("Dado el permiso separado del fragmento, cuando se configura, entonces exige Luna activa, conserva el instante al repetir y lo borra al revocarlo o apagar Luna", async () => {
+  const f = preparar()
+  assert.deepEqual(
+    restriccionesRecuperacion(
+      "EmailSetupStateError",
+      await rechazo(() =>
+        changeMailboxReading(
+          f.deps,
+          propietario,
+          { mailboxId: correo, lunaContext: true },
+          activacion
+        )
+      )
+    ),
+    []
+  )
+  assert.equal(f.cambios.length, 0)
+  await changeMailboxReading(
+    f.deps,
+    propietario,
+    { mailboxId: correo, mode: "both", lunaContext: true },
+    activacion
+  )
+  assert.deepEqual(f.mailbox.lunaContextSince, activacion)
+  await changeMailboxReading(
+    f.deps,
+    propietario,
+    { mailboxId: correo, lunaContext: true },
+    ahora
+  )
+  assert.deepEqual(f.mailbox.lunaContextSince, activacion)
+  await changeMailboxReading(
+    f.deps,
+    propietario,
+    { mailboxId: correo, lunaContext: false },
+    ahora
+  )
+  assert.equal(f.mailbox.lunaContextSince, null)
+  assert.equal(f.mailbox.readingMode, "both")
+  assert.deepEqual(f.mailbox.lunaSince, activacion)
+  await changeMailboxReading(
+    f.deps,
+    propietario,
+    { mailboxId: correo, lunaContext: true },
+    ahora
+  )
+  assert.deepEqual(f.mailbox.lunaContextSince, ahora)
+  await changeMailboxReading(
+    f.deps,
+    propietario,
+    { mailboxId: correo, mode: "rules" },
+    new Date(+ahora + 1)
+  )
+  assert.equal(f.mailbox.lunaContextSince, null)
+  assert.equal(f.mailbox.lunaSince, null)
+  assert.equal(f.enviados.length, 0)
+  assert.equal(f.escritos.length, 0)
 })

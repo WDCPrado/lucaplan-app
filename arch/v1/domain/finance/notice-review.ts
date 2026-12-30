@@ -19,6 +19,8 @@ export type NoticeSuggestion = {
 export type NoticeReviewDetails = {
   accounts: NoticeAccount[]
   issues: string[]
+  previousIssues?: string[]
+  readingSource?: "saved" | "rules" | "luna"
   suggestion: NoticeSuggestion | null
   correctedAccountId: string | null
 }

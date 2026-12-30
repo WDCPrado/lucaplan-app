@@ -251,3 +251,91 @@ test("Outlook recupera nueve avisos sin superar el máximo de cuatro consultas s
   const all = await msgraphMailProvider.listTransferMessages!("limite", since, until, [banco], accepts)
   assert.deepEqual(restriccionesAvisos(ids, all), [])
 })
+
+
+test("Outlook enumera los avisos sin cuerpos y lee únicamente los seleccionados", async t => {
+  const bodies: string[] = []
+  const metadata: string[] = []
+  mailbox(t, url => {
+    const id = url.pathname.split("/").at(-1)!
+    if (url.pathname.includes("/mailFolders/")) return Response.json({ id })
+    if (id === "messages") return Response.json({ value: ["uno", "dos"].map(message) })
+    const full = url.searchParams.get("$select")!.split(",").includes("body")
+    if (full) bodies.push(id)
+    else metadata.push(id)
+    return Response.json({ ...message(id), ...(full && { body: { content: "comprobante" } }) })
+  })
+  const candidates = await msgraphMailProvider.listNoticeCandidates!("candidatos", since, until, [banco], accepts)
+  assert.deepEqual(restriccionesAvisos(["uno", "dos"], candidates.map(c => c.header)), [])
+  assert.deepEqual(bodies, [])
+  assert.equal("htmlBody" in candidates[0].header, false)
+  assert.equal((await candidates[1].read())?.id, "dos")
+  assert.deepEqual(bodies, ["dos"])
+  assert.deepEqual(metadata, ["dos"])
+})
+
+for (const change of ["internetMessageId", "from", "subject", "receivedAt", "trash", "draft", "permission"] as const) {
+  test(`Outlook no descarga un aviso seleccionado si cambió ${change}`, async t => {
+    let changed = false
+    const bodies: string[] = []
+    mailbox(t, url => {
+      const id = url.pathname.split("/").at(-1)!
+      if (url.pathname.includes("/mailFolders/")) return Response.json({ id })
+      if (id === "messages") return Response.json({ value: [{ ...message("aviso"), internetMessageId: "<aviso@test>" }] })
+      if (url.searchParams.get("$select")!.split(",").includes("body")) bodies.push(id)
+      return Response.json({ ...message(id),
+        internetMessageId: changed && change === "internetMessageId" ? "<otro@test>" : "<aviso@test>",
+        ...(changed && change === "from" && { from: { emailAddress: { address: "otro@test.cl" } } }),
+        ...(changed && change === "subject" && { subject: "Otro" }),
+        ...(changed && change === "receivedAt" && { receivedDateTime: new Date(+since + 1).toISOString() }),
+        ...(changed && change === "trash" && { parentFolderId: "deleteditems" }),
+        ...(changed && change === "draft" && { isDraft: true }), body: { content: "comprobante" },
+      })
+    })
+    const guard = async () => { if (changed && change === "permission") throw new Error("Permiso revocado") }
+    const [candidate] = await msgraphMailProvider.listNoticeCandidates!(`cambio-${change}`, since, until, [banco], accepts, guard)
+    changed = true
+    if (change === "permission") await assert.rejects(candidate.read(), /Permiso revocado/)
+    else assert.equal(await candidate.read(), null)
+    assert.deepEqual(restriccionesAvisos([], bodies.map(id => ({ id }))), [])
+  })
+}
+
+
+test("Outlook limita la lectura diferida a cuatro consultas simultáneas", async t => {
+  let active = 0
+  let maximum = 0
+  const ids = Array.from({ length: 13 }, (_, i) => String(i))
+  mailbox(t, async url => {
+    const id = url.pathname.split("/").at(-1)!
+    if (url.pathname.includes("/mailFolders/")) return Response.json({ id })
+    if (id === "messages") return Response.json({ value: ids.map(message) })
+    active++
+    maximum = Math.max(maximum, active)
+    await new Promise<void>(resolve => setImmediate(resolve))
+    active--
+    return Response.json({ ...message(id), body: { content: "comprobante" } })
+  })
+  const candidates = await msgraphMailProvider.listNoticeCandidates!("limite-diferido", since, until, [banco], accepts)
+  const result = await Promise.all(candidates.map(candidate => candidate.read()))
+  assert.deepEqual(restriccionesAvisos(ids, result.filter(message => message !== null)), [])
+  assert.ok(maximum <= 4)
+})
+
+for (const change of ["identity", "permission"] as const) {
+  test(`Outlook descarta el cuerpo recibido si cambió ${change} durante la descarga`, async t => {
+    let revoked = false
+    mailbox(t, url => {
+      const id = url.pathname.split("/").at(-1)!
+      if (url.pathname.includes("/mailFolders/")) return Response.json({ id })
+      if (id === "messages") return Response.json({ value: [{ ...message("aviso"), internetMessageId: "<aviso@test>" }] })
+      const full = url.searchParams.get("$select")!.split(",").includes("body")
+      if (full && change === "permission") revoked = true
+      return Response.json({ ...message(id), internetMessageId: full && change === "identity" ? "<otro@test>" : "<aviso@test>", body: { content: "comprobante" } })
+    })
+    const guard = async () => { if (revoked) throw new Error("Permiso revocado") }
+    const [candidate] = await msgraphMailProvider.listNoticeCandidates!(`descarga-${change}`, since, until, [banco], accepts, guard)
+    if (change === "permission") await assert.rejects(candidate.read(), /Permiso revocado/)
+    else assert.equal(await candidate.read(), null)
+  })
+}

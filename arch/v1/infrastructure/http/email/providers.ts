@@ -63,6 +63,14 @@ export function makeMailRouter(
     emailProviderByKey(await keyOf(mailboxId), registry).mail
 
   return {
+    async listNoticeCandidates(mailboxId, since, until, senders, accepts, guard) {
+      const mail = await mailFor(mailboxId)
+      if (!mail.listNoticeCandidates)
+        throw new Error("El proveedor no admite enumerar avisos antes de leerlos")
+      return guard
+        ? mail.listNoticeCandidates(mailboxId, since, until, senders, accepts, guard)
+        : mail.listNoticeCandidates(mailboxId, since, until, senders, accepts)
+    },
     async listTransferMessages(mailboxId, since, until, senders, accepts, guard) {
       const mail = await mailFor(mailboxId)
       if (!mail.listTransferMessages)

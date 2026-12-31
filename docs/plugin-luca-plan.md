@@ -79,7 +79,7 @@ financieras existentes.
 | `mes` | cómo voy | disponible y días, categorías, pagos |
 | `presupuesto` | cuál es mi tope | tope y reparto, categorías |
 | `compra` | si alcanza para un `monto` | lo libre antes y después |
-| `categoria` | cómo voy en una | lo que queda, semanas, movimientos |
+| `categoria` | cómo voy en una | lo que queda, ritmo y semanas si está encendido, movimientos |
 | `exceso` | en cuánto me pasé | total, categorías, movimientos de la peor |
 | `cuotas` | cómo van todas | planes, carga por mes |
 | `credito` | cuánto falta de uno | deuda y cuotas |
@@ -102,7 +102,7 @@ Con `bloques` el agente envía de 1 a 8 partes, en el orden en que se verán, y 
 | Bloque | Muestra |
 | --- | --- |
 | `disponible`, `presupuesto`, `categorias` | lo que queda y el gasto por día, el tope y su reparto, todas las categorías |
-| `categoria`, `movimientos` | una categoría con sus semanas, los últimos gastos de todo o de una categoría |
+| `categoria`, `movimientos` | una categoría con su ritmo y semanas si está encendido, los últimos gastos de todo o de una categoría |
 | `compra` | si alcanza para un `monto` |
 | `exceso`, `sobre_tope` | en cuánto se pasó y en qué categorías |
 | `pagos`, `atrasados`, `recurrentes` | lo del período, lo pendiente de antes, los cobros recurrentes |

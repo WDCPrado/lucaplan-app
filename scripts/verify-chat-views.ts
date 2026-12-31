@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { getBudgetView, type BudgetViewDTO, type InstallmentPlanDTO } from "../arch/v1/application/finance-use-cases/finance-read.ts"
-import type { ChatView } from "../arch/v1/infrastructure/plugin/chat-view/chat-view.ts"
+import { currentBudgetPeriod, rangeOf } from "../arch/v1/application/finance-use-cases/budget-period-use-cases.ts"
+import { weeksOf, type ChatView } from "../arch/v1/infrastructure/plugin/chat-view/chat-view.ts"
 import { CHAT_BLOCKS, CHAT_VIEWS, type PluginToolName } from "../lib/schemas/plugin.ts"
 import { todayKey } from "../arch/shared/today.ts"
 import { paceFigure } from "../lib/category-pace.ts"
@@ -16,6 +17,7 @@ const { handlePluginMcp, summarize } = await import("../arch/v1/infrastructure/p
 
 const { paceFrequencyRepository } = await import("../arch/v1/infrastructure/database/prisma/pace.infrastructure.ts")
 const { financePageDeps } = await import("../arch/v1/presentation/finance/finance-http.ts")
+const { budgetPeriodRepository } = await import("../arch/v1/infrastructure/database/prisma/budget-period.infrastructure.ts")
 const demo = await prisma.user.findUniqueOrThrow({ where: { email: "demo@lucaplan.cl" } })
 const actor = { userId: demo.id, clientId: "verificacion", scopes: ["finance:read"] }
 const run = <T>(name: PluginToolName, args: object = {}) =>
@@ -73,6 +75,23 @@ try {
     }
   } finally {
     await paceFrequencyRepository.set(demo.id, frecuencia ?? "weekly")
+  }
+
+  const { mode } = await budgetPeriodRepository.get(demo.id)
+  const conRitmo = gastos.find((c) => c.paceEnabled)!
+  try {
+    for (const modo of ["calendar", "card_cycle"] as const) {
+      await budgetPeriodRepository.setMode(demo.id, modo)
+      const actual = await currentBudgetPeriod(financePageDeps, demo.id, todayKey())
+      const range = await rangeOf(financePageDeps, demo.id, actual.year, actual.month)
+      const [hero] = (await mostrar({ vista: "categoria", nombre: conRitmo.id })).pieces
+      assert.ok(hero.kind === "hero")
+      const inicios = weeksOf({ range }, modo === "card_cycle").map((w) => Number(w.start.slice(8)))
+      const dibujados = (hero.columns ?? []).map((c) => parseInt(c.label))
+      assert.ok(dibujados.length > 0 && dibujados.every((dia) => inicios.includes(dia)), `semanas en modo ${modo}: ${dibujados} de ${inicios}`)
+    }
+  } finally {
+    await budgetPeriodRepository.setMode(demo.id, mode ?? "calendar")
   }
 
   const nombreDe: Record<string, string> = { ...nombres, uso_cuenta: nombres.cuenta }

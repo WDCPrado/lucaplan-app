@@ -7,6 +7,7 @@ import type {
   TransactionDTO,
 } from "../../../application/finance-use-cases/finance-read.ts"
 import type { getPeriodPlan } from "../../../application/finance-use-cases/plan-period-use-case.ts"
+import { pacePeriod } from "../../../application/finance-use-cases/budget-formulas.ts"
 import { Money, type CurrencyCode } from "../../../domain/finance/money.ts"
 import {
   daysOf,
@@ -14,6 +15,7 @@ import {
   type PeriodRange,
 } from "../../../../shared/billing-cycle.ts"
 import { accountCharges, isCharge } from "../../../../../lib/account-charges.ts"
+import { paceFigure } from "../../../../../lib/category-pace.ts"
 import { cardBackground } from "../../../../../lib/bank-cards.ts"
 import { dailyAllowance, daysLeftIn } from "../../../../../lib/day-spend.ts"
 import {
@@ -628,15 +630,25 @@ export function purchaseView(
   }
 }
 
-export function weeksOf(period: Pick<ChatPeriod, "range">): PeriodRange[] {
-  const days = daysOf(period.range)
-  const weeks: PeriodRange[] = []
-  for (let i = 0; i < days.length; i += 7)
-    weeks.push({
-      start: days[i],
-      end: days[Math.min(i + 6, days.length - 1)],
-    })
-  return weeks
+export function weeksOf(
+  { range }: Pick<ChatPeriod, "range">,
+  cycleAligned = false
+): PeriodRange[] {
+  const weeks = daysOf(range).map((day) =>
+    pacePeriod(day, "weekly", range, cycleAligned)
+  )
+  return weeks.filter((w, i) => i === 0 || w.start !== weeks[i - 1].start)
+}
+
+function paceNote(category: CategoryDTO): string | undefined {
+  const figure = paceFigure(category)
+  if (!figure || !category.pace) return undefined
+  const { frequency, nextResetDate } = category.pace
+  const amount =
+    figure.left === null ? "" : `: ${formatCLP(Math.abs(figure.left))}`
+  const reset =
+    frequency === "weekly" ? ` · Reinicia el ${shortDay(nextResetDate)}` : ""
+  return `${figure.label}${amount}${reset}`
 }
 
 function shortMoney(value: number, currency: CurrencyCode) {
@@ -670,8 +682,7 @@ export function categoryView(
   const { name, limit, used, committed, free } = atClose(category, period)
   const status = statusOf(period)
   const over = used > limit
-  const daysLeft = daysLeftIn(period.range, period.today)
-  const allowance = dailyAllowance(free, daysLeft)
+  const { paceEnabled } = category
   const [label, figure] =
     limit <= 0
       ? [`Gastaste en ${name}, sin tope`, used]
@@ -680,7 +691,9 @@ export function categoryView(
         : free < 0
           ? [`Con lo por pagar, te pasarías en ${name}`, -free]
           : [
-              status === "closed" ? `Sobró en ${name}` : `Te queda en ${name}`,
+              status === "closed"
+                ? `Sobró en ${name}`
+                : `${paceEnabled ? "Te queda" : "Disponible"} en ${name}`,
               free,
             ]
   return {
@@ -694,8 +707,8 @@ export function categoryView(
         note:
           limit > 0 && over
             ? `Es un ${Math.round(((used - limit) / limit) * 100)} % sobre el tope`
-            : limit > 0 && allowance > 0
-              ? `Son ${formatCLP(allowance)} al día por ${plural(daysLeft, "día", "días")}`
+            : paceEnabled
+              ? paceNote(category)
               : undefined,
         ...(limit > 0 && {
           bar: over
@@ -714,19 +727,21 @@ export function categoryView(
                 },
               ] satisfies Segment[]),
         }),
-        columns: columnsOf(
-          weeks
-            .filter(
-              ({ range, spent }) => range.start <= period.today || spent !== 0
-            )
-            .map(({ range, spent }) => ({
-              label:
-                range.start === range.end
-                  ? shortDay(range.start)
-                  : `${Number(range.start.slice(8))}–${Number(range.end.slice(8))}`,
-              value: spent,
-            }))
-        ),
+        ...(paceEnabled && {
+          columns: columnsOf(
+            weeks
+              .filter(
+                ({ range, spent }) => range.start <= period.today || spent !== 0
+              )
+              .map(({ range, spent }) => ({
+                label:
+                  range.start === range.end
+                    ? shortDay(range.start)
+                    : `${Number(range.start.slice(8))}–${Number(range.end.slice(8))}`,
+                value: spent,
+              }))
+          ),
+        }),
         facts: [
           {
             label: "Gastado",

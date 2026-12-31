@@ -1,7 +1,9 @@
 import assert from "node:assert/strict"
-import type { BudgetViewDTO, InstallmentPlanDTO } from "../arch/v1/application/finance-use-cases/finance-read.ts"
+import { getBudgetView, type BudgetViewDTO, type InstallmentPlanDTO } from "../arch/v1/application/finance-use-cases/finance-read.ts"
 import type { ChatView } from "../arch/v1/infrastructure/plugin/chat-view/chat-view.ts"
 import { CHAT_BLOCKS, CHAT_VIEWS, type PluginToolName } from "../lib/schemas/plugin.ts"
+import { todayKey } from "../arch/shared/today.ts"
+import { paceFigure } from "../lib/category-pace.ts"
 import { formatCLP, currentPeriod } from "../lib/finance-format.ts"
 
 const base = new URL(process.env.DATABASE_URL ?? "http://falta")
@@ -12,6 +14,8 @@ const { prisma } = await import("../arch/v1/infrastructure/database/prisma/clien
 const { pluginFinanceExecutor } = await import("../arch/v1/infrastructure/plugin/finance-tools.ts")
 const { handlePluginMcp, summarize } = await import("../arch/v1/infrastructure/plugin/mcp-handler.ts")
 
+const { paceFrequencyRepository } = await import("../arch/v1/infrastructure/database/prisma/pace.infrastructure.ts")
+const { financePageDeps } = await import("../arch/v1/presentation/finance/finance-http.ts")
 const demo = await prisma.user.findUniqueOrThrow({ where: { email: "demo@lucaplan.cl" } })
 const actor = { userId: demo.id, clientId: "verificacion", scopes: ["finance:read"] }
 const run = <T>(name: PluginToolName, args: object = {}) =>
@@ -44,7 +48,31 @@ try {
     assert.ok(hero.kind === "hero")
     assert.equal(hero.facts.find((f) => f.label === "Gastado")?.value, formatCLP(c.used), c.name)
     const semanas = (hero.columns ?? []).reduce((sum, s) => sum + Number(s.value.replace(/[$.]/g, "")), 0)
-    assert.equal(semanas, c.used, `las semanas de ${c.name} suman su gasto`)
+    assert.equal(semanas, c.paceEnabled ? c.used : 0, `las semanas de ${c.name} suman su gasto, o no van con el ritmo apagado`)
+  }
+  assert.deepEqual(new Set(gastos.map((c) => c.paceEnabled)), new Set([true, false]), "la demo trae ritmo encendido y apagado")
+
+  const frecuencia = await paceFrequencyRepository.get(demo.id)
+  try {
+    for (const frequency of ["weekly", "daily"] as const) {
+      await paceFrequencyRepository.set(demo.id, frequency)
+      const inicio = await getBudgetView(financePageDeps, demo.id, year, month, { frequency, today: todayKey() })
+      let comparadas = 0
+      for (const c of inicio.categories.filter((x) => x.type === "expense")) {
+        const ritmo = paceFigure(c)
+        for (const args of [{ vista: "categoria", nombre: c.id }, { bloques: [{ bloque: "categoria", nombre: c.id }] }]) {
+          const [hero] = (await mostrar(args)).pieces
+          assert.ok(hero.kind === "hero")
+          if (ritmo) {
+            assert.ok(hero.note?.startsWith(ritmo.left === null ? ritmo.label : `${ritmo.label}: ${formatCLP(Math.abs(ritmo.left))}`), `${c.name} ${frequency}: ${hero.note}`)
+            comparadas++
+          } else assert.doesNotMatch(hero.note ?? "", /al día|Libre|Exceso|Reinicia|Sin margen/, c.name)
+        }
+      }
+      assert.ok(comparadas > 0, `hay ritmo ${frequency} que comparar`)
+    }
+  } finally {
+    await paceFrequencyRepository.set(demo.id, frecuencia ?? "weekly")
   }
 
   const nombreDe: Record<string, string> = { ...nombres, uso_cuenta: nombres.cuenta }

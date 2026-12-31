@@ -301,8 +301,10 @@ test("Modelo · las semanas parten y terminan con el período", () => {
 test("las semanas de una categoría cubren el período sin huecos ni repetir días", () => {
   for (let month = 1; month <= 12; month++) {
     const range = periodRange(2026, month, "calendar", {})
-    const semanas = weeksOf({ range })
-    assert.deepEqual(restriccionesSemanas({ range }, semanas), [], range.start)
+    for (const porCiclo of [false, true]) {
+      const semanas = weeksOf({ range }, porCiclo)
+      assert.deepEqual(restriccionesSemanas({ range }, semanas), [], `${range.start} ${porCiclo}`)
+    }
   }
 })
 
@@ -312,7 +314,79 @@ test("un gasto confirmado con fecha futura aparece en su semana; las futuras vac
   const semanas = weeksOf(hoy).map((range, i) => ({ range, spent: gastos[i] }))
   const columnas = () => hero(categoryView({ ...categoria("Casa", 100_000, 15_000), transactions: [] }, semanas, { name: "Noviembre", spent: 0 }, hoy))
     .columns!.map((c) => `${c.label}: ${c.value}`).join(" · ")
-  assert.equal(columnas(), "1–7: $10.000 · 15–21: $5.000")
+  assert.equal(columnas(), "1–6: $10.000 · 14–20: $5.000")
+})
+
+test("las semanas del gráfico son las del ritmo de la app: de lunes a domingo, o desde el inicio del ciclo de tarjeta", () => {
+  const textos = (porCiclo: boolean) => weeksOf(diciembre, porCiclo).map((s) => `${s.start.slice(8)}-${s.end.slice(8)}`)
+  assert.deepEqual(textos(false), ["01-06", "07-13", "14-20", "21-27", "28-31"])
+  assert.deepEqual(textos(true), ["01-07", "08-14", "15-21", "22-28", "29-31"])
+})
+
+type Ritmo = { activo: boolean; frecuencia: "weekly" | "daily"; tope: number; gastado: number; libre: number; gastadoRitmo: number }
+const SUGERENCIA = /al día|Libre|Exceso|Reinicia|Sin margen/
+function restriccionesRitmo(r: Ritmo, vista: ChatView) {
+  const pieza = hero(vista)
+  const nota = pieza.note ?? ""
+  if (!r.activo)
+    return [
+      SUGERENCIA.test(nota) && "sugiere cuánto gastar con el ritmo apagado",
+      !!pieza.columns?.length && "muestra el gráfico con el ritmo apagado",
+      dato(pieza, "Tope") !== pesos(r.tope) && "perdió el tope",
+      dato(pieza, "Gastado") !== pesos(r.gastado) && "perdió lo gastado",
+    ].filter(Boolean)
+  const queda = r.libre - r.gastadoRitmo
+  const sePaso = r.gastado > r.tope
+  const plazo = r.frecuencia === "weekly" ? /semana/ : /hoy/
+  return [
+    !pieza.columns?.length && "falta el gráfico con el ritmo encendido",
+    sePaso && SUGERENCIA.test(nota) && "sugiere gastar en una categoría ya pasada",
+    !sePaso && r.libre > 0 && !nota.includes(`: ${pesos(Math.abs(queda))}`) && "la cifra no es la del ritmo de la app",
+    !sePaso && r.libre > 0 && !plazo.test(nota) && "no usa el plazo que eligió la persona",
+    !sePaso && r.libre > 0 && /Exceso/.test(nota) !== queda < 0 && "dice libre cuando hay exceso, o al revés",
+    !sePaso && r.libre <= 0 && !/^Sin margen/.test(nota) && "no avisa que no hay margen",
+  ].filter(Boolean)
+}
+const piezaRitmo = (note: string | undefined, columnas: number): ChatView => ({
+  title: "", pieces: [{
+    kind: "hero", label: "", amount: { value: 0, currency: "CLP", text: "$0" }, note,
+    columns: Array.from({ length: columnas }, () => ({ label: "", value: "", share: 0 })),
+    facts: [{ label: "Gastado", value: "$100.000" }, { label: "Tope", value: "$400.000" }],
+  }],
+})
+const conRitmo = (r: Ritmo, por = 0) => categoryView({
+  ...categoria("Reserva", r.tope, r.gastado, por), transactions: [], paceEnabled: r.activo,
+  pace: r.activo ? { frequency: r.frecuencia, nextResetDate: "2027-01-01", spent: r.gastadoRitmo, budget: r.libre, status: "ok" } : null,
+}, weeksOf(diciembre).map((range) => ({ range, spent: 1_000 })), { name: "Noviembre", spent: 0 }, diciembre)
+
+test("Modelo · el ritmo encendido muestra la cifra de la app y el apagado no sugiere gasto ni gráfico", () => {
+  const caso: Ritmo = { activo: true, frecuencia: "weekly", tope: 400_000, gastado: 100_000, libre: 300_000, gastadoRitmo: 20_000 }
+  if (!isDeepStrictEqual(restriccionesRitmo(caso, piezaRitmo("Libre esta semana: $280.000 · Reinicia el 1 ene", 5)), []))
+    throw new Error("300.000 − 20.000 = 280.000 para la semana")
+  if (!isDeepStrictEqual(restriccionesRitmo({ ...caso, activo: false }, piezaRitmo("Son $75.000 al día por 4 días", 5)), [
+    "sugiere cuánto gastar con el ritmo apagado", "muestra el gráfico con el ritmo apagado",
+  ])) throw new Error("debía ver la sugerencia y el gráfico")
+})
+
+test("cada categoría respeta su propio ritmo: encendido usa el semanal o diario de la app; apagado no sugiere gasto", () => {
+  const azar = generador(313)
+  for (let i = 0; i < 400; i++) {
+    const tope = 1 + azar(400_000)
+    const caso: Ritmo = {
+      activo: i % 2 === 0, frecuencia: azar(1) ? "weekly" : "daily", tope, gastado: azar(tope + 50_000),
+      libre: azar(4) ? azar(90_001) : 0, gastadoRitmo: azar(120_001),
+    }
+    const vista = conRitmo(caso)
+    assert.deepEqual(restriccionesRitmo(caso, vista), [], JSON.stringify(caso))
+  }
+})
+
+test("con el ritmo apagado sigue visible lo disponible, el tope y lo por pagar", () => {
+  const caso: Ritmo = { activo: false, frecuencia: "weekly", tope: 400_000, gastado: 100_000, libre: 0, gastadoRitmo: 0 }
+  const texto = (por: number) => chatViewText(conRitmo(caso, por)).split("\n\n")[0]
+  assert.equal(texto(50_000), "Disponible en Reserva: $250.000\nGastado $100.000 · Por pagar $50.000 · Tope $400.000 · Noviembre $0")
+  const encendida = chatViewText(conRitmo({ ...caso, activo: true, libre: 90_000, gastadoRitmo: 20_000 }))
+  assert.match(encendida, /^Te queda en Reserva: \$300\.000\nLibre esta semana: \$70\.000 · Reinicia el 1 ene\n/)
 })
 
 test("encuentra por id, por nombre sin tildes o por parte del nombre, y pregunta si hay más de una", () => {

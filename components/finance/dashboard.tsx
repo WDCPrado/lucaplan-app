@@ -41,6 +41,7 @@ import {
   ymd,
   todayKey,
 } from "@/lib/finance-format"
+import { paceFigure } from "@/lib/category-pace"
 import { dateOf, daysLeftIn } from "@/lib/day-spend"
 import { periodStatus } from "@/lib/period-status"
 import { categoryAmounts } from "@/lib/plan-bars"
@@ -226,17 +227,16 @@ export function Dashboard({
   const renderExpenseCat = (c: CategoryDTO) => {
     const capped = c.inPlan
     const over = capped && c.available < 0
-    const paceLeft = !over && c.pace && c.pace.budget > 0 ? c.pace.budget - c.pace.spent : null
-    const noMargin = !over && !!c.pace && c.pace.budget <= 0
+    const pace = paceFigure(c)
+    const paceLeft = pace?.left ?? null
+    const noMargin = pace?.left === null
     const amounts = categoryAmounts(c, closed)
     const free = Math.max(0, amounts.free)
     const weekly = c.pace?.frequency === "weekly"
     const [figure, figureLabel] = noMargin
-      ? ["Sin margen", ""]
+      ? [pace!.label, ""]
       : paceLeft !== null
-        ? [formatCLP(Math.abs(paceLeft)), paceLeft < 0
-            ? weekly ? "Exceso semanal" : "Exceso de hoy"
-            : weekly ? "Libre esta semana" : "Libre hoy"]
+        ? [formatCLP(Math.abs(paceLeft)), pace!.label]
         : !capped
           ? [formatCLP(c.used), "Gastado"]
           : over

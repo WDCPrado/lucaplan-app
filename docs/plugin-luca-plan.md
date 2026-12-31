@@ -112,6 +112,9 @@ Con `bloques` el agente envía de 1 a 8 partes, en el orden en que se verán, y 
 | `terceros` | plata ajena apartada |
 
 - `categoria`, `credito`, `cuenta` y `uso_cuenta` exigen `nombre`; `movimientos` lo acepta. Un bloque se repite con otro nombre.
+- `categoria` respeta el «Ritmo de gasto» de cada una. Encendido, muestra la misma cifra que el Inicio
+  ([`paceFigure`](../lib/category-pace.ts)), semanal o diaria según Ajustes, y el gasto por semana. Apagado, no sugiere cuánto
+  gastar ni dibuja semanas: quedan lo disponible, el tope, lo gastado y lo por pagar.
 - `year` y `month` valen para toda la pantalla. `compra`, `atrasados`, `cuotas`, `cuotas_por_mes`, `credito`, `cuentas`,
   `cuenta` y `terceros` son siempre los de hoy y no se mezclan con otro mes. Si el mes no es el actual, la pantalla lo dice bajo el título.
 - Los movimientos de la categoría más pasada, que trae la vista `exceso`, se piden con `movimientos` y su nombre.

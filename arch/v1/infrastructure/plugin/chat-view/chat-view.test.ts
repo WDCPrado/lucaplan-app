@@ -80,27 +80,27 @@ const categoria = (name: string, limit: number, used: number, committed = 0, inP
 function comprar(libreHoy: number, monto: number) {
   const pieza = hero(purchaseView(libre(libreHoy), monto, diciembre))
   return {
-    cifra: pieza.amount.text, sePasa: /te pasas/.test(pieza.label), antes: dato(pieza, "Por día, antes"),
-    despues: dato(pieza, "Por día, después"), barra: pieza.bar!.reduce((s, b) => s + b.share, 0),
+    cifra: pieza.amount.text, sePasa: /te pasas/.test(pieza.label), libre: dato(pieza, "Libre en el período"),
+    porDia: pieza.facts.some((f) => /día/.test(f.label)), barra: pieza.bar!.reduce((s, b) => s + b.share, 0),
   }
 }
 
-type Compra = { libre: number; monto: number; dias: number }
-type Resultado = { cifra: string; sePasa: boolean; antes?: string; despues?: string; barra: number }
-function restriccionesCompra({ libre, monto, dias }: Compra, r: Resultado) {
+type Compra = { libre: number; monto: number }
+type Resultado = { cifra: string; sePasa: boolean; libre?: string; porDia: boolean; barra: number }
+function restriccionesCompra({ libre, monto }: Compra, r: Resultado) {
   const queda = libre - monto
   const fallas: string[] = []
   if (r.sePasa !== queda < 0) fallas.push("dice que alcanza cuando no, o al revés")
   if (r.cifra !== pesos(Math.abs(queda))) fallas.push("la cifra no es lo libre menos la compra")
-  if (queda >= 0 && r.antes !== pesos(Math.round(libre / dias))) fallas.push("el diario de antes no reparte lo libre")
-  if (queda >= 0 && r.despues !== pesos(Math.round(queda / dias))) fallas.push("el diario de después no reparte lo que queda")
+  if (r.libre !== pesos(Math.max(0, libre))) fallas.push("lo libre no es el del período")
+  if (r.porDia) fallas.push("inventa un ritmo diario")
   if (Math.abs(r.barra - 100) > 1e-6) fallas.push("la barra no suma el total")
   return fallas
 }
 
-test("Modelo · una compra descuenta de lo libre y reparte el resto en los días que faltan", () => {
-  const caso = { libre: 251_600, monto: 120_000, dias: 4 }
-  const bien = { cifra: "$131.600", sePasa: false, antes: "$62.900", despues: "$32.900", barra: 100 }
+test("Modelo · una compra descuenta de lo libre del período y no inventa un ritmo diario", () => {
+  const caso = { libre: 251_600, monto: 120_000 }
+  const bien = { cifra: "$131.600", sePasa: false, libre: "$251.600", porDia: false, barra: 100 }
   if (!isDeepStrictEqual(restriccionesCompra(caso, bien), [])) throw new Error("el ejemplo a mano debía cumplir")
   if (!isDeepStrictEqual(restriccionesCompra(caso, { ...bien, sePasa: true }), ["dice que alcanza cuando no, o al revés"]))
     throw new Error("debía detectar la respuesta al revés")
@@ -112,7 +112,7 @@ test("«¿Puedo comprar esto?» responde con lo libre menos la compra, también 
   for (let i = 0; i < 300; i++) casos.push([azar(900_001) - 200_000, 1 + azar(500_003)])
   for (const [libreHoy, monto] of casos) {
     const real = comprar(libreHoy, monto)
-    assert.deepEqual(restriccionesCompra({ libre: libreHoy, monto, dias: 4 }, real), [], `${libreHoy} − ${monto}`)
+    assert.deepEqual(restriccionesCompra({ libre: libreHoy, monto }, real), [], `${libreHoy} − ${monto}`)
   }
 })
 
@@ -385,6 +385,20 @@ test("cada categoría respeta su propio ritmo: encendido usa el semanal o diario
     const vista = conRitmo(caso)
     assert.deepEqual(restriccionesRitmo(caso, vista), [], JSON.stringify(caso))
   }
+})
+
+test("el gasto por día se lee también en texto, y un día que no ha llegado no dice «sin gastos»", () => {
+  const vista = (today: string) => {
+    const periodo: ChatPeriod = { ...diciembre, today, paceFrequency: "daily" }
+    const partes = paceParts(periodo, false).map((range) => ({ range, spent: range.start === "2026-12-05" ? 7_000 : 0 }))
+    return categoryView({ ...categoria("Comida", 100_000, 7_000), transactions: [] }, partes, { name: "Noviembre", spent: 0 }, periodo)
+  }
+  const dia = (today: string, i: number) => hero(vista(today)).days!.bars[i].tip
+  assert.equal(dia("2026-12-28", 4), "5 dic: $7.000 gastados")
+  assert.equal(dia("2026-12-28", 27), "Hoy: sin gastos")
+  assert.equal(dia("2026-12-28", 30), "31 dic: todavía no llega")
+  assert.deepEqual(["2026-12-28", "2026-11-20", "2027-01-05"].map((hoy) => hero(vista(hoy)).days!.selected), [27, 0, 30])
+  assert.match(chatViewText(vista("2026-12-28")), /\n5 dic: \$7\.000\n/)
 })
 
 test("la lista de categorías también dice el ritmo de cada una, y calla en las apagadas", () => {

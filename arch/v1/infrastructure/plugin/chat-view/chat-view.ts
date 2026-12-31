@@ -19,7 +19,7 @@ import {
 import { accountCharges, isCharge } from "../../../../../lib/account-charges.ts"
 import { paceFigure } from "../../../../../lib/category-pace.ts"
 import { cardBackground } from "../../../../../lib/bank-cards.ts"
-import { dailyAllowance, daysLeftIn } from "../../../../../lib/day-spend.ts"
+import { daysLeftIn } from "../../../../../lib/day-spend.ts"
 import {
   formatAmounts,
   formatCLP,
@@ -98,6 +98,7 @@ export type Piece = { block?: ChatBlock } & (
         selected: number
         start: string
         end: string
+        text?: string
       }
       bar?: Segment[]
       steps?: Steps
@@ -640,7 +641,7 @@ export function purchaseView(
               ],
         facts: [
           {
-            label: "Libre hoy",
+            label: "Libre en el período",
             value: formatCLP(Math.max(0, now)),
             ...(now > 0 && after < 0 && { tone: "buy" as const }),
           },
@@ -659,18 +660,6 @@ export function purchaseView(
                   tone: "buy" as const,
                 },
               ]),
-          ...(after >= 0
-            ? [
-                {
-                  label: "Por día, antes",
-                  value: formatCLP(dailyAllowance(now, daysLeft)),
-                },
-                {
-                  label: "Por día, después",
-                  value: formatCLP(dailyAllowance(after, daysLeft)),
-                },
-              ]
-            : []),
         ],
       },
     ],
@@ -726,6 +715,12 @@ function weeklyChart(parts: SpentPart[], { today }: ChatPeriod) {
   }
 }
 
+const daysWithSpend = (parts: SpentPart[]) =>
+  parts
+    .filter((p) => p.spent !== 0)
+    .map((p) => `${shortDay(p.range.start)}: ${formatCLP(p.spent)}`)
+    .join(" · ")
+
 function dailyChart(parts: SpentPart[], { range, today }: ChatPeriod) {
   const top = Math.max(1, ...parts.map((p) => p.spent))
   const last = parts.findIndex((p) => p.range.start === today)
@@ -735,12 +730,13 @@ function dailyChart(parts: SpentPart[], { range, today }: ChatPeriod) {
         share: (Math.max(0, spent) / top) * 100,
         free: false,
         cut: false,
-        tip: `${start === today ? "Hoy" : shortDay(start)}: ${spent ? `${formatCLP(spent)} gastados` : "sin gastos"}`,
+        tip: `${start === today ? "Hoy" : shortDay(start)}: ${spent ? `${formatCLP(spent)} gastados` : start > today ? "todavía no llega" : "sin gastos"}`,
       })),
       pace: 0,
-      selected: last < 0 ? parts.length - 1 : last,
+      selected: last < 0 && range.start <= today ? parts.length - 1 : Math.max(0, last),
       start: shortDay(range.start),
       end: shortDay(range.end),
+      text: daysWithSpend(parts),
     },
   }
 }
@@ -1565,6 +1561,7 @@ export function chatViewText(view: ChatView): string {
           p.note,
           p.facts.map((f) => `${f.label} ${f.value}`).join(" · "),
           p.columns?.map((c) => `${c.label}: ${c.value}`).join(" · "),
+          p.days?.text,
         ]
           .filter(Boolean)
           .join("\n")

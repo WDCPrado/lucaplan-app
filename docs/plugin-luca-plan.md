@@ -119,8 +119,8 @@ Con `bloques` el agente envía de 1 a 8 partes, en el orden en que se verán, y 
   (periodicidad, `start`, `end`, `budget`, `spent`, `left`) y la etiqueta de la app. La periodicidad es una por perfil
   (`paceFrequency`: `daily` o `weekly`); cada categoría solo la enciende o la apaga. Un tipo nuevo se agrega en
   [`pace.domain.ts`](../arch/v1/domain/finance/pace.domain.ts) y el compilador exige su etiqueta y su gráfico.
-- El monto «al día» de `disponible` y `compra` es el del Inicio: el disponible del período repartido en los días que faltan.
-  No depende de `paceFrequency`.
+- El monto «al día» de `disponible` es el del Inicio: el disponible del período repartido en los días que faltan.
+  No depende de `paceFrequency`: Luca Plan no tiene un ritmo semanal para el total.
 - `year` y `month` valen para toda la pantalla. `compra`, `atrasados`, `cuotas`, `cuotas_por_mes`, `credito`, `cuentas`,
   `cuenta` y `terceros` son siempre los de hoy y no se mezclan con otro mes. Si el mes no es el actual, la pantalla lo dice bajo el título.
 - Los movimientos de la categoría más pasada, que trae la vista `exceso`, se piden con `movimientos` y su nombre.

@@ -4,9 +4,12 @@ import type {
   CategoryDTO,
   InstallmentPlanDTO,
   LiquidityDTO,
+  PaceDTO,
   TransactionDTO,
 } from "../../../application/finance-use-cases/finance-read.ts"
+import type { PaceFrequency } from "../../../domain/finance/pace.domain.ts"
 import type { getPeriodPlan } from "../../../application/finance-use-cases/plan-period-use-case.ts"
+import { pacePeriod } from "../../../application/finance-use-cases/budget-formulas.ts"
 import { Money, type CurrencyCode } from "../../../domain/finance/money.ts"
 import {
   daysOf,
@@ -14,8 +17,9 @@ import {
   type PeriodRange,
 } from "../../../../shared/billing-cycle.ts"
 import { accountCharges, isCharge } from "../../../../../lib/account-charges.ts"
+import { paceFigure } from "../../../../../lib/category-pace.ts"
 import { cardBackground } from "../../../../../lib/bank-cards.ts"
-import { dailyAllowance, daysLeftIn } from "../../../../../lib/day-spend.ts"
+import { daysLeftIn } from "../../../../../lib/day-spend.ts"
 import {
   formatAmounts,
   formatCLP,
@@ -43,6 +47,7 @@ export type ChatPeriod = {
   month: number
   range: PeriodRange
   today: string
+  paceFrequency: PaceFrequency
 }
 export type Segment = {
   share: number
@@ -65,7 +70,13 @@ export type Column = {
   share: number
 }
 export type Fact = { label: string; value: string; tone?: Segment["tone"] }
+export type PaceData = {
+  enabled: boolean
+  frequency: PaceFrequency
+  current: (PaceDTO & { label: string | null }) | null
+}
 export type Row = {
+  pace?: PaceData
   name: string
   detail?: string
   value: string
@@ -77,6 +88,7 @@ export type Row = {
 export type Piece = { block?: ChatBlock } & (
   | {
       kind: "hero"
+      pace?: PaceData
       label: string
       amount: { value: number; currency: CurrencyCode; text: string }
       note?: string
@@ -86,6 +98,7 @@ export type Piece = { block?: ChatBlock } & (
         selected: number
         start: string
         end: string
+        text?: string
       }
       bar?: Segment[]
       steps?: Steps
@@ -222,16 +235,47 @@ const overCategories = (budget: BudgetViewDTO) =>
 export const worstCategory = (budget: BudgetViewDTO): CategoryDTO | undefined =>
   overCategories(budget)[0]
 
-function categoryRow(c: CategoryDTO): Row {
+export function paceData(
+  category: CategoryDTO,
+  frequency: PaceFrequency
+): PaceData {
+  const { paceEnabled: enabled, pace } = category
+  return {
+    enabled,
+    frequency,
+    current:
+      enabled && pace
+        ? { ...pace, label: paceFigure(category)?.label ?? null }
+        : null,
+  }
+}
+
+function paceText(category: CategoryDTO): string | undefined {
+  const figure = category.paceEnabled ? paceFigure(category) : null
+  if (!figure) return undefined
+  return figure.left === null
+    ? figure.label
+    : `${figure.label}: ${formatCLP(Math.abs(figure.left))}`
+}
+
+const joined = (...parts: (string | false | undefined)[]) =>
+  parts.filter(Boolean).join(" · ") || undefined
+
+function categoryRow(c: CategoryDTO, frequency: PaceFrequency): Row {
+  const pace = paceData(c, frequency)
   if (!c.inPlan)
     return {
+      pace,
       name: c.name,
       value: formatCLP(c.used),
-      detail:
-        c.committed > 0 ? `${formatCLP(c.committed)} por pagar` : undefined,
+      detail: joined(
+        c.committed > 0 && `${formatCLP(c.committed)} por pagar`,
+        paceText(c)
+      ),
     }
   const over = isOver(c)
   return {
+    pace,
     name: c.name,
     value: over
       ? c.limit > 0
@@ -243,7 +287,11 @@ function categoryRow(c: CategoryDTO): Row {
           ? `Te pasarías ${formatCLP(-c.free)}`
           : "Todo asignado",
     ...(over || c.free < 0 ? { tone: "bad" as const } : {}),
-    detail: `${formatCLP(c.used)} de ${formatCLP(c.limit)}${c.committed > 0 ? ` · ${formatCLP(c.committed)} por pagar` : ""}`,
+    detail: joined(
+      `${formatCLP(c.used)} de ${formatCLP(c.limit)}`,
+      c.committed > 0 && `${formatCLP(c.committed)} por pagar`,
+      paceText(c)
+    ),
     bar: limitBar(c.used, c.committed, c.limit),
   }
 }
@@ -257,7 +305,9 @@ function categoriesSection(budget: BudgetViewDTO, period: ChatPeriod): Piece {
     note: over ? `${over} sobre su tope` : undefined,
     empty: "Todavía no hay topes ni gastos en este período",
     ...capped(
-      shownCategories(budget).map((c) => categoryRow(atClose(c, period)))
+      shownCategories(budget).map((c) =>
+        categoryRow(atClose(c, period), period.paceFrequency)
+      )
     ),
   }
 }
@@ -591,7 +641,7 @@ export function purchaseView(
               ],
         facts: [
           {
-            label: "Libre hoy",
+            label: "Libre en el período",
             value: formatCLP(Math.max(0, now)),
             ...(now > 0 && after < 0 && { tone: "buy" as const }),
           },
@@ -610,33 +660,85 @@ export function purchaseView(
                   tone: "buy" as const,
                 },
               ]),
-          ...(after >= 0
-            ? [
-                {
-                  label: "Por día, antes",
-                  value: formatCLP(dailyAllowance(now, daysLeft)),
-                },
-                {
-                  label: "Por día, después",
-                  value: formatCLP(dailyAllowance(after, daysLeft)),
-                },
-              ]
-            : []),
         ],
       },
     ],
   }
 }
 
-export function weeksOf(period: Pick<ChatPeriod, "range">): PeriodRange[] {
-  const days = daysOf(period.range)
-  const weeks: PeriodRange[] = []
-  for (let i = 0; i < days.length; i += 7)
-    weeks.push({
-      start: days[i],
-      end: days[Math.min(i + 6, days.length - 1)],
-    })
-  return weeks
+export function weeksOf(
+  { range }: Pick<ChatPeriod, "range">,
+  cycleAligned = false
+): PeriodRange[] {
+  const weeks = daysOf(range).map((day) =>
+    pacePeriod(day, "weekly", range, cycleAligned)
+  )
+  return weeks.filter((w, i) => i === 0 || w.start !== weeks[i - 1].start)
+}
+
+export const paceParts = (
+  period: Pick<ChatPeriod, "range" | "paceFrequency">,
+  cycleAligned: boolean
+): PeriodRange[] =>
+  ({
+    daily: () => daysOf(period.range).map((day) => ({ start: day, end: day })),
+    weekly: () => weeksOf(period, cycleAligned),
+  })[period.paceFrequency]()
+
+function paceNote(category: CategoryDTO): string | undefined {
+  const text = paceText(category)
+  const pace = category.pace
+  return text && pace
+    ? joined(
+        text,
+        pace.frequency === "weekly" &&
+          `Reinicia el ${shortDay(pace.nextResetDate)}`
+      )
+    : undefined
+}
+
+type SpentPart = { range: PeriodRange; spent: number }
+
+function weeklyChart(parts: SpentPart[], { today }: ChatPeriod) {
+  return {
+    columns: columnsOf(
+      parts
+        .filter(({ range, spent }) => range.start <= today || spent !== 0)
+        .map(({ range, spent }) => ({
+          label:
+            range.start === range.end
+              ? shortDay(range.start)
+              : `${Number(range.start.slice(8))}–${Number(range.end.slice(8))}`,
+          value: spent,
+        }))
+    ),
+  }
+}
+
+const daysWithSpend = (parts: SpentPart[]) =>
+  parts
+    .filter((p) => p.spent !== 0)
+    .map((p) => `${shortDay(p.range.start)}: ${formatCLP(p.spent)}`)
+    .join(" · ")
+
+function dailyChart(parts: SpentPart[], { range, today }: ChatPeriod) {
+  const top = Math.max(1, ...parts.map((p) => p.spent))
+  const last = parts.findIndex((p) => p.range.start === today)
+  return {
+    days: {
+      bars: parts.map(({ range: { start }, spent }) => ({
+        share: (Math.max(0, spent) / top) * 100,
+        free: false,
+        cut: false,
+        tip: `${start === today ? "Hoy" : shortDay(start)}: ${spent ? `${formatCLP(spent)}${start > today ? "" : " gastados"}` : start > today ? "todavía no llega" : "sin gastos"}`,
+      })),
+      pace: 0,
+      selected: last < 0 && range.start <= today ? parts.length - 1 : Math.max(0, last),
+      start: shortDay(range.start),
+      end: shortDay(range.end),
+      text: daysWithSpend(parts),
+    },
+  }
 }
 
 function shortMoney(value: number, currency: CurrencyCode) {
@@ -663,15 +765,14 @@ function columnsOf(
 
 export function categoryView(
   category: CategoryDTO & { transactions: TransactionDTO[] },
-  weeks: { range: PeriodRange; spent: number }[],
+  parts: SpentPart[],
   previous: { name: string; spent: number },
   period: ChatPeriod
 ): ChatView {
   const { name, limit, used, committed, free } = atClose(category, period)
   const status = statusOf(period)
   const over = used > limit
-  const daysLeft = daysLeftIn(period.range, period.today)
-  const allowance = dailyAllowance(free, daysLeft)
+  const { paceEnabled } = category
   const [label, figure] =
     limit <= 0
       ? [`Gastaste en ${name}, sin tope`, used]
@@ -680,7 +781,9 @@ export function categoryView(
         : free < 0
           ? [`Con lo por pagar, te pasarías en ${name}`, -free]
           : [
-              status === "closed" ? `Sobró en ${name}` : `Te queda en ${name}`,
+              status === "closed"
+                ? `Sobró en ${name}`
+                : `${paceEnabled ? "Te queda" : "Disponible"} en ${name}`,
               free,
             ]
   return {
@@ -688,14 +791,15 @@ export function categoryView(
     pieces: [
       {
         block: "categoria",
+        pace: paceData(category, period.paceFrequency),
         kind: "hero",
         label,
         amount: amountOf(figure),
         note:
           limit > 0 && over
             ? `Es un ${Math.round(((used - limit) / limit) * 100)} % sobre el tope`
-            : limit > 0 && allowance > 0
-              ? `Son ${formatCLP(allowance)} al día por ${plural(daysLeft, "día", "días")}`
+            : paceEnabled
+              ? paceNote(category)
               : undefined,
         ...(limit > 0 && {
           bar: over
@@ -714,19 +818,11 @@ export function categoryView(
                 },
               ] satisfies Segment[]),
         }),
-        columns: columnsOf(
-          weeks
-            .filter(
-              ({ range, spent }) => range.start <= period.today || spent !== 0
-            )
-            .map(({ range, spent }) => ({
-              label:
-                range.start === range.end
-                  ? shortDay(range.start)
-                  : `${Number(range.start.slice(8))}–${Number(range.end.slice(8))}`,
-              value: spent,
-            }))
-        ),
+        ...(paceEnabled &&
+          { daily: dailyChart, weekly: weeklyChart }[period.paceFrequency](
+            parts,
+            period
+          )),
         facts: [
           {
             label: "Gastado",
@@ -792,7 +888,7 @@ export function overspendView(
         title: "Dónde",
         note: month,
         empty: "Todas van dentro de su tope",
-        ...capped(over.map((c) => categoryRow(atClose(c, period)))),
+        ...capped(over.map((c) => categoryRow(atClose(c, period), period.paceFrequency))),
       },
       ...(worst
         ? [movementsSection(`Movimientos de ${worst.name}`, worst.transactions)]
@@ -1465,6 +1561,7 @@ export function chatViewText(view: ChatView): string {
           p.note,
           p.facts.map((f) => `${f.label} ${f.value}`).join(" · "),
           p.columns?.map((c) => `${c.label}: ${c.value}`).join(" · "),
+          p.days?.text,
         ]
           .filter(Boolean)
           .join("\n")

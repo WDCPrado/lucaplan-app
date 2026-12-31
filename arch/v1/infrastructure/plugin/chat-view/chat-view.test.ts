@@ -6,9 +6,10 @@ import type {
   BudgetViewDTO,
   InstallmentPlanDTO,
 } from "../../../application/finance-use-cases/finance-read.ts"
+import type { ThirdPartyFundDTO } from "../../../application/finance-use-cases/third-party-fund-use-cases.ts"
 import type { getPeriodPlan } from "../../../application/finance-use-cases/plan-period-use-case.ts"
 import { daysOf, periodRange, type PeriodRange } from "../../../../shared/billing-cycle.ts"
-import { CHAT_VIEWS, pluginTools } from "../../../../../lib/schemas/plugin.ts"
+import { CHAT_BLOCKS, CHAT_VIEWS, MAX_CHAT_BLOCKS, pluginTools, type ChatBlock } from "../../../../../lib/schemas/plugin.ts"
 import { findByName } from "./chat-view-data.ts"
 import { chatViewHtml, chatViewResource } from "./chat-view-html.ts"
 import {
@@ -16,6 +17,8 @@ import {
   categoryView,
   chatViewText,
   comparedCategories,
+  compareView,
+  composeView,
   creditView,
   installmentsView,
   monthView,
@@ -25,6 +28,7 @@ import {
   pendingView,
   purchaseView,
   sumByCurrency,
+  thirdPartyView,
   weeksOf,
   type ChatPeriod,
   type ChatView,
@@ -342,6 +346,134 @@ test("la herramienta exige lo que cada vista necesita y rechaza lo que no corres
   assert.equal(ok({ vista: "compra", monto: 10.5 }), false)
   assert.equal(tool.scope, "finance:read")
   assert.equal(tool.readOnly, true)
+})
+
+type Mezcla = { pedidos: ChatBlock[]; fuentes: ChatView[] }
+function restriccionesMezcla({ pedidos, fuentes }: Mezcla, { pieces: piezas }: Pick<ChatView, "pieces">) {
+  const orden = piezas.map((p) => p.block).filter((b, i, todos) => i === 0 || b !== todos[i - 1])
+  const cifras = (p: Piece) =>
+    p.kind === "hero" ? [p.amount.text] : p.kind === "cards" ? p.cards.map((c) => c.value) : p.rows.map((r) => r.value)
+  const originales = new Set(fuentes.flatMap((v) => v.pieces.flatMap(cifras)))
+  return [
+    !isDeepStrictEqual(orden, pedidos.filter((b, i) => i === 0 || b !== pedidos[i - 1])) && "no muestra lo pedido en su orden",
+    piezas.flatMap(cifras).some((c) => !originales.has(c)) && "muestra una cifra que Luca Plan no calculó",
+  ].filter(Boolean)
+}
+
+test("Modelo · una pantalla a medida trae solo los bloques pedidos, en su orden y con sus cifras", () => {
+  const pieza = (block: ChatBlock, value: string): Piece => ({ block, kind: "section", title: block, rows: [{ name: "x", value }] })
+  const caso: Mezcla = { pedidos: ["pagos", "cuotas"], fuentes: [{ title: "", pieces: [pieza("cuotas", "$2"), pieza("pagos", "$1")] }] }
+  if (!isDeepStrictEqual(restriccionesMezcla(caso, { pieces: [pieza("pagos", "$1"), pieza("cuotas", "$2")] }), []))
+    throw new Error("pagos y después cuotas es lo pedido")
+  if (!isDeepStrictEqual(restriccionesMezcla(caso, { pieces: [pieza("cuotas", "$2"), pieza("pagos", "$9")] }), [
+    "no muestra lo pedido en su orden", "muestra una cifra que Luca Plan no calculó",
+  ])) throw new Error("debía ver el orden cambiado y la cifra inventada")
+})
+
+const fuentesDemo = () => {
+  const comida = { ...categoria("Comida", 100_000, 130_000), transactions: [] }
+  const datos = presupuesto({ globalLimit: 500_000, spent: 130_000, capsOverspend: 30_000, categories: [comida] })
+  const pagos = pendingPayments(plan([recurrente("Luz", "2026-12-30", "esperado")]), [credito()], diciembre)
+  const vistas = [
+    monthView(datos, pagos, diciembre), budgetView(datos, diciembre), purchaseView(libre(90_000), 40_000, diciembre),
+    categoryView(comida, [], { name: "Noviembre", spent: 0 }, diciembre), overspendView(datos, null, diciembre),
+    pendingView(pagos, diciembre), installmentsView([credito()], diciembre), creditView(credito(), diciembre),
+  ]
+  return vistas.flatMap((view) =>
+    [...new Set(view.pieces.map((p) => p.block))].flatMap((block) => (block ? [{ block, view }] : [])))
+}
+
+test("una pantalla a medida muestra solo lo que la persona pidió, en ese orden y con las cifras de Luca Plan", () => {
+  const azar = generador(312)
+  const fuentes = fuentesDemo()
+  for (let i = 0; i < 300; i++) {
+    const partes = Array.from({ length: 1 + azar(MAX_CHAT_BLOCKS - 1) }, () => fuentes[azar(fuentes.length - 1)])
+    const caso = { pedidos: partes.map((p) => p.block), fuentes: partes.map((p) => p.view) }
+    const vista = composeView("Mi mes", partes, diciembre)
+    assert.deepEqual(restriccionesMezcla(caso, vista), [], caso.pedidos.join(", "))
+  }
+})
+
+test("«cuánto me queda, mis cuotas y la comida» sale junto, con su título, también en texto", () => {
+  const fuentes = fuentesDemo()
+  const partes = (["disponible", "cuotas", "categoria"] as const).map((b) => fuentes.find((f) => f.block === b)!)
+  const texto = chatViewText(composeView("Mi mes y la comida", partes, diciembre))
+  const lineas = () => texto.split("\n\n").map((p) => p.split("\n")[0])
+  assert.deepEqual(lineas(), [
+    "Mi mes y la comida", "Te queda para gastar en diciembre: $0", "Cuotas — Faltan $3.000", "Te pasaste en Comida: $30.000",
+  ])
+})
+
+test("un bloque sin datos lo dice en vez de desaparecer, y avisa si faltaron los dólares", () => {
+  const sinCuotas = installmentsView([], diciembre)
+  const sinAlza = noteMissingRate(compareView({ names: {}, now: { total: 0, byCategory: {} }, before: { total: 0, byCategory: {} } }, null, "noviembre", diciembre), true)
+  const vista = composeView(undefined, [
+    { block: "cuotas_por_mes", view: sinCuotas }, { block: "atrasados", view: pendingView([], diciembre) }, { block: "mayor_alza", view: sinAlza },
+  ], diciembre)
+  const vacios = () => vista.pieces.map((p) => seccion(p).empty)
+  assert.deepEqual(vacios(), [
+    "No hay cuotas por vencer en los próximos meses", "Nada pendiente de antes", "Ninguna categoría encabeza el alza",
+  ])
+  assert.equal(vista.heading, undefined)
+  assert.match(vista.notice!, /dólares quedaron fuera/)
+})
+
+test("una pantalla a medida de otro mes dice de qué mes es, en pantalla y en texto", () => {
+  const noviembre = { ...diciembre, month: 11, range: { start: "2026-11-01", end: "2026-11-30" } }
+  const encabezado = (titulo: string | undefined, periodo: ChatPeriod) => {
+    const vista = composeView(titulo, [{ block: "categorias", view: budgetView(presupuesto(), periodo) }], periodo)
+    return chatViewText(vista).split("\n\n")[0].split("\n")
+  }
+  assert.deepEqual(encabezado("Mis topes", noviembre), ["Mis topes", "Noviembre de 2026"])
+  assert.deepEqual(encabezado(undefined, noviembre), ["Noviembre de 2026"])
+  assert.deepEqual(encabezado("Mis topes", diciembre), ["Mis topes"])
+})
+
+test("la plata de terceros muestra lo apartado de cada persona y lo que falta para cubrirlo", () => {
+  const fondo = (party: string, outstanding: number): ThirdPartyFundDTO =>
+    ({ id: party, accountId: "a", party, purpose: "Viaje", currency: "CLP", received: outstanding, returned: 0, spent: 0, outstanding, status: "pending" })
+  const cuenta = (shortfall: number, funds: ThirdPartyFundDTO[], disconnected: boolean) => ({
+    accountId: "a", name: "Vista", bankName: "Banco Uno", currency: "CLP" as const, disconnected, bankBalance: 0, unreflected: 0,
+    inBank: 0, reserved: funds.reduce((s, f) => s + f.outstanding, 0), ownCash: 0, shortfall, overdraftUsed: 0, funds,
+  })
+  const vista = (falta: number, fondos: ThirdPartyFundDTO[], desconectada = false) =>
+    seccion(thirdPartyView({ accounts: [cuenta(falta, fondos, desconectada)] }).pieces[0])
+  const con = vista(5_000, [fondo("Ana", 20_000), fondo("Luis", 0)])
+  const filas = () => con.rows
+  assert.deepEqual(filas(), [{ name: "Ana", detail: "Viaje · Banco Uno", value: "$20.000" }])
+  assert.equal(con.note, "Apartado $20.000")
+  assert.equal(con.more, "Faltan $5.000 en el banco para cubrirla")
+  assert.equal(vista(0, []).empty, "No tienes plata de terceros apartada")
+  assert.equal(vista(5_000, [fondo("Luis", 0)]).more, undefined, "sin fondos no falta nada por cubrir")
+  const antigua = vista(5_000, [fondo("Ana", 20_000)], true)
+  assert.match(antigua.rows[0].detail!, /Cuenta desconectada/)
+  assert.equal(antigua.more, undefined, "un saldo antiguo no prueba que falte plata")
+  const muchos = Array.from({ length: 10 }, (_, i) => fondo(`P${i}`, 1_000))
+  assert.equal(vista(0, muchos).more, "Y 2 más en Luca Plan")
+})
+
+test("la pantalla a medida exige lo que cada bloque necesita y no deja escribir montos en el título", () => {
+  const ok = (v: object) => pluginTools.lucaplan_mostrar.inputSchema.safeParse(v).success
+  for (const bloque of CHAT_BLOCKS) {
+    const conNombre = ["categoria", "credito", "cuenta", "uso_cuenta"].includes(bloque)
+    const deHoy = ["compra", "atrasados", "cuotas", "cuotas_por_mes", "credito", "cuentas", "cuenta", "terceros"].includes(bloque)
+    const uno = { bloque, ...(conNombre && { nombre: "x" }), ...(bloque === "compra" && { monto: 1 }) }
+    assert.equal(ok({ bloques: [uno] }), true, bloque)
+    assert.equal(ok({ bloques: [{ bloque }] }), !conNombre && bloque !== "compra", `${bloque} sin datos`)
+    assert.equal(ok({ bloques: [{ ...uno, nombre: "x" }] }), conNombre || bloque === "movimientos", `${bloque} con nombre`)
+    assert.equal(ok({ bloques: [{ ...uno, monto: 1 }] }), bloque === "compra", `${bloque} con monto`)
+    assert.equal(ok({ bloques: [uno], year: 2026, month: 11 }), !deHoy, `${bloque} de otro mes`)
+  }
+  const pagos = { bloque: "pagos" }
+  assert.equal(ok({}), false)
+  assert.equal(ok({ bloques: [] }), false)
+  assert.equal(ok({ vista: "mes", bloques: [pagos] }), false)
+  assert.equal(ok({ vista: "mes", titulo: "Mi mes" }), false)
+  assert.equal(ok({ bloques: [pagos], nombre: "x" }), false)
+  assert.equal(ok({ bloques: Array(MAX_CHAT_BLOCKS).fill(pagos) }), true)
+  assert.equal(ok({ bloques: Array(MAX_CHAT_BLOCKS + 1).fill(pagos) }), false)
+  for (const [titulo, vale] of [["Mi mes de noviembre 2026", true], ["Te quedan $50.000", false], ["Te quedan 50.000", false], ["Usaste el 80 %", false], ["Te quedan 50 mil", false], ["Te queda 1 millón", false], ["Medio millón libre", false], ["Quedan 9500", false], ["Mi familia y yo", true], ["Gastos de Lucas", true], ["Quedan 2000 pesos", false], [" ", false]] as const)
+    assert.equal(ok({ titulo, bloques: [pagos] }), vale, titulo)
 })
 
 test("un chat sin pantallas recibe en texto las mismas cifras", () => {

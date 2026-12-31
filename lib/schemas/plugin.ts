@@ -34,6 +34,18 @@ export const CHAT_VIEWS = [
   "mes", "presupuesto", "compra", "categoria", "exceso", "cuotas", "credito",
   "recurrentes", "cuenta", "ingresos", "comparar", "pagos", "cuentas",
 ] as const
+export const CHAT_BLOCKS = [
+  "disponible", "presupuesto", "compra", "categorias", "categoria", "movimientos",
+  "exceso", "sobre_tope", "pagos", "atrasados", "cuotas", "cuotas_por_mes", "credito",
+  "recurrentes", "cuentas", "cuenta", "uso_cuenta", "ingresos", "comparar", "mayor_alza", "terceros",
+] as const
+export type ChatBlock = (typeof CHAT_BLOCKS)[number]
+export const MAX_CHAT_BLOCKS = 8
+const NAMED_BLOCKS: readonly ChatBlock[] = ["categoria", "credito", "cuenta", "uso_cuenta"]
+const TODAY_BLOCKS: readonly ChatBlock[] = [
+  "compra", "atrasados", "cuotas", "cuotas_por_mes", "credito", "cuentas", "cuenta", "terceros",
+]
+const AMOUNT_IN_TITLE = /[\p{Sc}%\d]|(?<!\p{L})(mil|mill[oó]n|millones|pesos)(?!\p{L})/iu
 
 const id = z.string().trim().min(1).max(200)
 const ref = (what: string) => id.describe(what)
@@ -938,10 +950,44 @@ export const pluginTools = {
 
   lucaplan_mostrar: read(
     "Mostrar en pantalla",
-    "Úsala primero cuando la persona pregunte cómo va su plata y una vista responda: abre una pantalla de Luca Plan con las cifras y gráficos ya calculados. Vistas: mes = cómo voy; presupuesto = tope global y reparto; compra = si alcanza para gastar monto; categoria = cómo voy en una categoría; exceso = en cuánto me pasé; cuotas = todos los créditos y compras en cuotas; credito = cuánto falta de uno; recurrentes = cobros recurrentes; cuenta = una tarjeta o cuenta y en qué se usó; ingresos = si llegó lo esperado; comparar = contra el mes anterior; pagos = qué falta pagar; cuentas = saldos. Una llamada por pregunta. Después responde con una o dos frases que interpreten: no repitas en una lista lo que ya se ve. Donde el chat no muestre pantallas, usa el texto del resultado. El cupo de una tarjeta es crédito, no dinero propio. Solo lectura.",
+    "Úsala primero cuando la persona pregunte por su plata: abre una pantalla de Luca Plan con las cifras y gráficos ya calculados. Hay dos formas. Con vista, una pantalla ya armada, si una sola responde la pregunta. Con bloques, una pantalla a medida: elige solo las partes que la persona pidió, en su orden, y ponle un titulo; sirve para juntar temas, quitar lo que sobra o destacar algo. No dibujes tú el HTML ni copies cifras: pide el bloque. Si después quiere sumar, quitar o reordenar, vuelve a llamarla con la lista completa. Vistas: mes = cómo voy; presupuesto = tope global y reparto; compra = si alcanza para gastar monto; categoria = cómo voy en una categoría; exceso = en cuánto me pasé; cuotas = todos los créditos y compras en cuotas; credito = cuánto falta de uno; recurrentes = cobros recurrentes; cuenta = una tarjeta o cuenta y en qué se usó; ingresos = si llegó lo esperado; comparar = contra el mes anterior; pagos = qué falta pagar; cuentas = saldos. Una llamada por pregunta. Después responde con una o dos frases que interpreten: no repitas en una lista lo que ya se ve. Donde el chat no muestre pantallas, usa el texto del resultado. El cupo de una tarjeta es crédito, no dinero propio. Solo lectura.",
     z
       .strictObject({
-        vista: z.enum(CHAT_VIEWS).describe("Qué pantalla responde la pregunta"),
+        vista: z.enum(CHAT_VIEWS).optional()
+          .describe("Pantalla ya armada que responde la pregunta. Omítela si envías bloques"),
+        titulo: z.string().trim().min(1).max(60)
+          .refine((t) => !AMOUNT_IN_TITLE.test(t.replace(/(?<!\d)20\d\d(?!\d)/g, "")), "El título va sin cifras, salvo un año: los montos los pone Luca Plan")
+          .optional()
+          .describe("Solo con bloques: título corto de la pantalla, sin cifras, p. ej. «Mi mes y la comida»"),
+        bloques: z
+          .array(
+            z
+              .strictObject({
+                bloque: z.enum(CHAT_BLOCKS).describe(
+                  "disponible = cuánto queda y el gasto por día; presupuesto = tope y reparto; compra = si alcanza para monto; categorias = todas con su tope; categoria = una, con sus semanas; movimientos = últimos gastos, de todo o de la categoría en nombre; exceso = en cuánto se pasó; sobre_tope = qué categorías se pasaron; pagos = los del período; atrasados = pendientes de períodos anteriores; cuotas = créditos y compras; cuotas_por_mes = lo que vence cada mes; credito = uno; recurrentes = cobros recurrentes; cuentas = todos los saldos; cuenta = saldo o cupo de una; uso_cuenta = en qué se usó una; ingresos = recibidos y por recibir; comparar = categorías contra el mes anterior; mayor_alza = movimientos de la que más subió; terceros = plata ajena apartada"
+                ),
+                nombre: name.optional()
+                  .describe("Nombre o id. Obligatorio en categoria, credito, cuenta y uso_cuenta; opcional en movimientos (una categoría)"),
+                monto: positive.int().max(1e12).optional()
+                  .describe("Pesos chilenos que quiere gastar; obligatorio y solo en compra"),
+              })
+              .refine((b) => !NAMED_BLOCKS.includes(b.bloque) || b.nombre, {
+                message: "Indica de cuál: su nombre o id",
+                path: ["nombre"],
+              })
+              .refine((b) => !b.nombre || b.bloque === "movimientos" || NAMED_BLOCKS.includes(b.bloque), {
+                message: "Este bloque no se filtra por nombre",
+                path: ["nombre"],
+              })
+              .refine((b) => (b.bloque === "compra") === (b.monto !== undefined), {
+                message: "El monto va en el bloque compra, y solo ahí",
+                path: ["monto"],
+              })
+          )
+          .min(1)
+          .max(MAX_CHAT_BLOCKS)
+          .optional()
+          .describe("Pantalla a medida: los bloques, en el orden en que se verán. Un bloque se puede repetir con otro nombre"),
         nombre: name
           .optional()
           .describe("Nombre o id de la categoría, el crédito o la cuenta. Obligatorio en categoria, credito y cuenta; una cuenta también se reconoce por sus últimos 4 dígitos"),
@@ -955,7 +1001,23 @@ export const pluginTools = {
         message: "Indica año y mes juntos, u omite los dos para el período actual",
         path: ["month"],
       })
-      .refine((v) => !["categoria", "credito", "cuenta"].includes(v.vista) || v.nombre, {
+      .refine((v) => (v.vista === undefined) !== (v.bloques === undefined), {
+        message: "Indica una vista o una lista de bloques, no las dos",
+        path: ["vista"],
+      })
+      .refine((v) => v.bloques || v.titulo === undefined, {
+        message: "El título solo va con bloques",
+        path: ["titulo"],
+      })
+      .refine((v) => !v.bloques || (v.nombre === undefined && v.monto === undefined), {
+        message: "Con bloques, el nombre y el monto van dentro de cada bloque",
+        path: ["bloques"],
+      })
+      .refine((v) => v.year === undefined || !v.bloques?.some((b) => TODAY_BLOCKS.includes(b.bloque)), {
+        message: `Estos bloques siempre son los de hoy: ${TODAY_BLOCKS.join(", ")}. Omite año y mes, o pídelos en otra pantalla`,
+        path: ["year"],
+      })
+      .refine((v) => !["categoria", "credito", "cuenta"].includes(v.vista ?? "") || v.nombre, {
         message: "Indica de cuál: su nombre o id",
         path: ["nombre"],
       })
@@ -963,7 +1025,7 @@ export const pluginTools = {
         message: "Indica cuánto quiere gastar, en pesos",
         path: ["monto"],
       })
-      .refine((v) => !["compra", "cuotas", "credito", "cuentas"].includes(v.vista) || v.year === undefined, {
+      .refine((v) => !["compra", "cuotas", "credito", "cuentas"].includes(v.vista ?? "") || v.year === undefined, {
         message: "Esta vista siempre es la de hoy: omite año y mes",
         path: ["year"],
       })

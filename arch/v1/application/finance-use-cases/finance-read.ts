@@ -200,9 +200,12 @@ export type CategoryDTO = {
 
 export type PaceDTO = {
   frequency: PaceFrequency
+  start: string
+  end: string
   nextResetDate: string
   spent: number
   budget: number
+  left: number
   status: "ok" | "alerta" | "excedido"
 }
 
@@ -947,9 +950,11 @@ export async function getBudgetView(
             nextReset.setUTCDate(nextReset.getUTCDate() + 1)
             return {
               frequency: pace.frequency,
+              ...period,
               nextResetDate: nextReset.toISOString().slice(0, 10),
               spent: p.spent.toMajor(),
               budget: p.budget.toMajor(),
+              left: p.budget.subtract(p.spent).toMajor(),
               status: paceStatus(p.spent, p.budget),
             }
           })()

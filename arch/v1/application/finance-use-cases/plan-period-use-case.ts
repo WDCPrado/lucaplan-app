@@ -24,6 +24,7 @@ import { getBudgetView, listInstallmentsView, readPeriodFlows } from "./finance-
 
 const CURRENCIES: CurrencyCode[] = ["CLP", "USD"]
 
+import { getPaceFrequency, type PaceDeps } from "./pace-use-cases.ts"
 import { currencyPositions } from "./financial-position.ts"
 export { currencyPositions } from "./financial-position.ts"
 export type { CurrencyPosition } from "./financial-position.ts"
@@ -41,6 +42,7 @@ type PlanDeps = {
   reimbursements?: Parameters<typeof getBudgetView>[0]["reimbursements"]
   budgetPeriod?: BudgetPeriodRepository
   incomeSources?: IncomeSourceRepository
+  paceFrequency?: PaceDeps["paceFrequency"]
   thirdPartyFunds?: Parameters<typeof getBudgetView>[0]["thirdPartyFunds"]
 }
 
@@ -67,11 +69,13 @@ export async function getPeriodPlan(
   deps = await scopeBudgetPeriod(deps, userId)
   const range = await rangeOf(deps, userId, year, month)
   const flows = preloaded ?? readPeriodFlows(deps, userId, range, true)
+  const { paceFrequency } = deps
+  const frequency = paceFrequency && (await getPaceFrequency({ paceFrequency }, userId))
   const [accounts, buckets, funds, budget, { plans, txs, netTxs, periods, sources }] = await Promise.all([
     deps.accounts.listByUser(userId),
     deps.balanceBuckets.listByUser(userId),
     deps.thirdPartyFunds?.listByUser(userId) ?? [],
-    getBudgetView(deps, userId, year, month, { today }, flows),
+    getBudgetView(deps, userId, year, month, { today, frequency }, flows),
     flows,
   ])
   const byCurrency = new Map(
@@ -280,6 +284,7 @@ export async function getPeriodPlan(
       committed: budget.committed,
       capsOverspend: budget.capsOverspend,
       monthOverspend: budget.monthOverspend,
+      paceFrequency: frequency ?? null,
       categories: budget.categories
         .filter((cat) => cat.inPlan)
         .map((cat) => ({
@@ -289,6 +294,8 @@ export async function getPeriodPlan(
           used: cat.used,
           committed: cat.committed,
           available: cat.available,
+          paceEnabled: cat.paceEnabled,
+          pace: cat.pace ?? null,
         })),
     },
     incomes: incomeRows,

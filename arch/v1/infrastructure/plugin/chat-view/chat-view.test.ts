@@ -24,6 +24,7 @@ import {
   monthView,
   noteMissingRate,
   overspendView,
+  paceParts,
   pendingPayments,
   pendingView,
   purchaseView,
@@ -44,6 +45,7 @@ function generador(semilla: number) {
 }
 const diciembre: ChatPeriod = {
   year: 2026, month: 12, today: "2026-12-28", range: { start: "2026-12-01", end: "2026-12-31" },
+  paceFrequency: "weekly",
 }
 const pesos = (n: number) => `${n < 0 ? "-" : ""}$${String(Math.abs(n)).replace(/\B(?=(\d{3})+$)/g, ".")}`
 const hero = (view: ChatView) => {
@@ -331,7 +333,7 @@ function restriccionesRitmo(r: Ritmo, vista: ChatView) {
   if (!r.activo)
     return [
       SUGERENCIA.test(nota) && "sugiere cuánto gastar con el ritmo apagado",
-      !!pieza.columns?.length && "muestra el gráfico con el ritmo apagado",
+      (!!pieza.columns || !!pieza.days || !!pieza.pace?.current) && "muestra el gráfico con el ritmo apagado",
       dato(pieza, "Tope") !== pesos(r.tope) && "perdió el tope",
       dato(pieza, "Gastado") !== pesos(r.gastado) && "perdió lo gastado",
     ].filter(Boolean)
@@ -339,7 +341,7 @@ function restriccionesRitmo(r: Ritmo, vista: ChatView) {
   const sePaso = r.gastado > r.tope
   const plazo = r.frecuencia === "weekly" ? /semana/ : /hoy/
   return [
-    !pieza.columns?.length && "falta el gráfico con el ritmo encendido",
+    (r.frecuencia === "weekly" ? pieza.columns?.length !== 5 : pieza.days?.bars.length !== 31) && "falta el gráfico del plazo que eligió la persona",
     sePaso && SUGERENCIA.test(nota) && "sugiere gastar en una categoría ya pasada",
     !sePaso && r.libre > 0 && !nota.includes(`: ${pesos(Math.abs(queda))}`) && "la cifra no es la del ritmo de la app",
     !sePaso && r.libre > 0 && !plazo.test(nota) && "no usa el plazo que eligió la persona",
@@ -356,8 +358,12 @@ const piezaRitmo = (note: string | undefined, columnas: number): ChatView => ({
 })
 const conRitmo = (r: Ritmo, por = 0) => categoryView({
   ...categoria("Reserva", r.tope, r.gastado, por), transactions: [], paceEnabled: r.activo,
-  pace: r.activo ? { frequency: r.frecuencia, nextResetDate: "2027-01-01", spent: r.gastadoRitmo, budget: r.libre, status: "ok" } : null,
-}, weeksOf(diciembre).map((range) => ({ range, spent: 1_000 })), { name: "Noviembre", spent: 0 }, diciembre)
+  pace: r.activo ? {
+    frequency: r.frecuencia, start: "2026-12-28", end: "2026-12-31", nextResetDate: "2027-01-01",
+    spent: r.gastadoRitmo, budget: r.libre, left: r.libre - r.gastadoRitmo, status: "ok",
+  } : null,
+}, paceParts({ ...diciembre, paceFrequency: r.frecuencia }, false).map((range) => ({ range, spent: 1_000 })),
+{ name: "Noviembre", spent: 0 }, { ...diciembre, paceFrequency: r.frecuencia })
 
 test("Modelo · el ritmo encendido muestra la cifra de la app y el apagado no sugiere gasto ni gráfico", () => {
   const caso: Ritmo = { activo: true, frecuencia: "weekly", tope: 400_000, gastado: 100_000, libre: 300_000, gastadoRitmo: 20_000 }
@@ -379,6 +385,26 @@ test("cada categoría respeta su propio ritmo: encendido usa el semanal o diario
     const vista = conRitmo(caso)
     assert.deepEqual(restriccionesRitmo(caso, vista), [], JSON.stringify(caso))
   }
+})
+
+test("la lista de categorías también dice el ritmo de cada una, y calla en las apagadas", () => {
+  const ritmo = (frequency: "weekly" | "daily", budget: number, spent: number) =>
+    ({ frequency, start: "2026-12-28", end: "2026-12-31", nextResetDate: "2027-01-01", spent, budget, left: budget - spent, status: "ok" as const })
+  const filas = (frequency: "weekly" | "daily") => seccion(budgetView(presupuesto({ categories: [
+    { ...categoria("Comida", 100_000, 40_000), pace: ritmo(frequency, 20_000, 5_000) },
+    { ...categoria("Salidas", 100_000, 30_000), pace: ritmo(frequency, 10_000, 12_000) },
+    { ...categoria("Reserva", 100_000, 20_000), paceEnabled: false },
+  ] }), { ...diciembre, paceFrequency: frequency }).pieces[1]).rows
+  const detalles = (frequency: "weekly" | "daily") => filas(frequency).map((f) => f.detail)
+  assert.deepEqual(detalles("weekly"), [
+    "$40.000 de $100.000 · Libre esta semana: $15.000", "$30.000 de $100.000 · Exceso semanal: $2.000", "$20.000 de $100.000",
+  ])
+  assert.deepEqual(detalles("daily"), [
+    "$40.000 de $100.000 · Libre hoy: $15.000", "$30.000 de $100.000 · Exceso de hoy: $2.000", "$20.000 de $100.000",
+  ])
+  assert.deepEqual(filas("daily").map((f) => [f.pace!.enabled, f.pace!.frequency, f.pace!.current?.left ?? null]), [
+    [true, "daily", 15_000], [true, "daily", -2_000], [false, "daily", null],
+  ])
 })
 
 test("con el ritmo apagado sigue visible lo disponible, el tope y lo por pagar", () => {

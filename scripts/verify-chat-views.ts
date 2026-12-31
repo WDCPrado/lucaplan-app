@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { getBudgetView, type BudgetViewDTO, type InstallmentPlanDTO } from "../arch/v1/application/finance-use-cases/finance-read.ts"
 import { currentBudgetPeriod, rangeOf } from "../arch/v1/application/finance-use-cases/budget-period-use-cases.ts"
+import type { getPeriodPlan } from "../arch/v1/application/finance-use-cases/plan-period-use-case.ts"
 import { weeksOf, type ChatView } from "../arch/v1/infrastructure/plugin/chat-view/chat-view.ts"
 import { CHAT_BLOCKS, CHAT_VIEWS, type PluginToolName } from "../lib/schemas/plugin.ts"
 import { todayKey } from "../arch/shared/today.ts"
@@ -50,6 +51,7 @@ try {
     assert.ok(hero.kind === "hero")
     assert.equal(hero.facts.find((f) => f.label === "Gastado")?.value, formatCLP(c.used), c.name)
     const semanas = (hero.columns ?? []).reduce((sum, s) => sum + Number(s.value.replace(/[$.]/g, "")), 0)
+    assert.equal(hero.pace?.enabled, c.paceEnabled, c.name)
     assert.equal(semanas, c.paceEnabled ? c.used : 0, `las semanas de ${c.name} suman su gasto, o no van con el ritmo apagado`)
   }
   assert.deepEqual(new Set(gastos.map((c) => c.paceEnabled)), new Set([true, false]), "la demo trae ritmo encendido y apagado")
@@ -60,6 +62,26 @@ try {
       await paceFrequencyRepository.set(demo.id, frequency)
       const inicio = await getBudgetView(financePageDeps, demo.id, year, month, { frequency, today: todayKey() })
       let comparadas = 0
+      const ritmos = (cs: { name: string; pace?: unknown }[]) => Object.fromEntries(cs.map((c) => [c.name, c.pace ?? null]))
+      const visto = await run<{ paceFrequency: string; budget: { categories: (BudgetViewDTO["categories"][number] & { paceFigure: unknown })[] } }>("lucaplan_ver_presupuesto", { year, month })
+      assert.equal(visto.paceFrequency, frequency)
+      assert.deepEqual(ritmos(visto.budget.categories), ritmos(inicio.categories), `ver_presupuesto ${frequency}`)
+      assert.deepEqual(visto.budget.categories.map((c) => c.paceFigure), visto.budget.categories.map((c) => paceFigure(c)))
+      const { budgetCLP } = await run<Awaited<ReturnType<typeof getPeriodPlan>>>("lucaplan_planificar_periodo", { year, month })
+      assert.equal(budgetCLP.paceFrequency, frequency)
+      assert.deepEqual(ritmos(budgetCLP.categories), ritmos(inicio.categories.filter((c) => c.inPlan)), `planificar_periodo ${frequency}`)
+      assert.deepEqual((budgetCLP.categories as { paceFigure?: unknown }[]).map((c) => c.paceFigure), inicio.categories.filter((c) => c.inPlan).map((c) => paceFigure(c)))
+      assert.equal((await run<{ paceFrequency: string }>("lucaplan_ver_configuracion")).paceFrequency, frequency)
+      const lista = (await mostrar({ bloques: [{ bloque: "categorias" }] })).pieces[0]
+      assert.ok(lista.kind === "section")
+      for (const fila of lista.rows) {
+        const c = inicio.categories.find((x) => x.name === fila.name)!
+        const ritmo = paceFigure(c)
+        assert.equal(fila.pace?.frequency, frequency)
+        assert.equal(fila.pace?.current?.left ?? null, c.pace?.left ?? null, fila.name)
+        assert.equal(/Libre|Exceso|Sin margen/.test(fila.detail ?? ""), ritmo !== null, fila.name)
+        if (ritmo) assert.ok(fila.detail!.includes(ritmo.label), fila.detail)
+      }
       for (const c of inicio.categories.filter((x) => x.type === "expense")) {
         const ritmo = paceFigure(c)
         for (const args of [{ vista: "categoria", nombre: c.id }, { bloques: [{ bloque: "categoria", nombre: c.id }] }]) {

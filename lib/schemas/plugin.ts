@@ -598,7 +598,7 @@ export const pluginTools = {
   ),
   lucaplan_ver_presupuesto: read(
     "Ver presupuesto del mes",
-    "Úsala para ver el límite global y el tope, gastado, comprometido y disponible de cada categoría en un mes (actual, pasado o futuro). Los topes se heredan del último mes definido (carry-forward). Todo en CLP; los gastos USD entran convertidos de forma referencial. Los movimientos internos no consumen presupuesto. El ingreso del plan = por cada programado el mayor entre esperado y recibido, más abonos sueltos. Al cerrar solo cuenta lo recibido. incomeProgress muestra esperado, recibido y pendiente.",
+    "Úsala para ver el límite global y el tope, gastado, comprometido y disponible de cada categoría en un mes (actual, pasado o futuro). Los topes se heredan del último mes definido (carry-forward). Todo en CLP; los gastos USD entran convertidos de forma referencial. Los movimientos internos no consumen presupuesto. El ingreso del plan = por cada programado el mayor entre esperado y recibido, más abonos sueltos. Al cerrar solo cuenta lo recibido. incomeProgress muestra esperado, recibido y pendiente. paceFrequency es la periodicidad del ritmo que eligió la persona. En cada categoría, pace trae el período (start, end), el presupuesto, lo gastado y lo que queda (left) según Luca Plan, y paceFigure la cifra y etiqueta que muestra la app. Úsalas tal cual: no dividas el disponible por días. Si paceEnabled es false o pace es null, no sugieras un ritmo.",
     z.strictObject(period)
   ),
   lucaplan_fijar_presupuesto_global: write(
@@ -944,7 +944,7 @@ export const pluginTools = {
 
   lucaplan_planificar_periodo: read(
     "Planificar período",
-    "Úsala para planificar un mes actual o futuro: posición de hoy por moneda (caja, sobregiro usado y disponible, deuda y cupo de tarjetas), ingresos del período (programados y abonos de ingreso), recurrentes esperadas vs pagadas, cuotas que vencen (expected = valor de la cuota; done = lo pagado, que puede diferir; paidAmount por cuota; projected = sin compra confirmada), movimientos confirmados con fecha futura y el presupuesto como tope. El ingreso del plan = por cada programado el mayor entre esperado y recibido, más abonos sueltos. Al cerrar solo cuenta lo recibido. incomeProgress muestra esperado, recibido y pendiente. En recurrentes compara expectedAmount y expectedCurrency con amount y currency del pago. La moneda de liquidación puede diferir. Solo lectura. En modo card_cycle devuelve creditCycleCoverage con los abonos de ingreso del ciclo anterior, que sirven para pagar su factura después del cierre. No atribuyas automáticamente al ciclo actual el sueldo recibido después del cierre anterior; evita duplicar ingresos entre facturaciones.",
+    "Úsala para planificar un mes actual o futuro: posición de hoy por moneda (caja, sobregiro usado y disponible, deuda y cupo de tarjetas), ingresos del período (programados y abonos de ingreso), recurrentes esperadas vs pagadas, cuotas que vencen (expected = valor de la cuota; done = lo pagado, que puede diferir; paidAmount por cuota; projected = sin compra confirmada), movimientos confirmados con fecha futura y el presupuesto como tope, con el ritmo de cada categoría (paceFrequency, pace y paceFigure, igual que lucaplan_ver_presupuesto). El ingreso del plan = por cada programado el mayor entre esperado y recibido, más abonos sueltos. Al cerrar solo cuenta lo recibido. incomeProgress muestra esperado, recibido y pendiente. En recurrentes compara expectedAmount y expectedCurrency con amount y currency del pago. La moneda de liquidación puede diferir. Solo lectura. En modo card_cycle devuelve creditCycleCoverage con los abonos de ingreso del ciclo anterior, que sirven para pagar su factura después del cierre. No atribuyas automáticamente al ciclo actual el sueldo recibido después del cierre anterior; evita duplicar ingresos entre facturaciones.",
     z.strictObject(period)
   ),
 
@@ -964,7 +964,7 @@ export const pluginTools = {
             z
               .strictObject({
                 bloque: z.enum(CHAT_BLOCKS).describe(
-                  "disponible = cuánto queda y el gasto por día; presupuesto = tope y reparto; compra = si alcanza para monto; categorias = todas con su tope; categoria = una, con su ritmo y sus semanas si la persona lo tiene encendido; movimientos = últimos gastos, de todo o de la categoría en nombre; exceso = en cuánto se pasó; sobre_tope = qué categorías se pasaron; pagos = los del período; atrasados = pendientes de períodos anteriores; cuotas = créditos y compras; cuotas_por_mes = lo que vence cada mes; credito = uno; recurrentes = cobros recurrentes; cuentas = todos los saldos; cuenta = saldo o cupo de una; uso_cuenta = en qué se usó una; ingresos = recibidos y por recibir; comparar = categorías contra el mes anterior; mayor_alza = movimientos de la que más subió; terceros = plata ajena apartada"
+                  "disponible = cuánto queda y el gasto por día; presupuesto = tope y reparto; compra = si alcanza para monto; categorias = todas con su tope; categoria = una, con su ritmo y su gráfico, por semana o por día según Ajustes, si lo tiene encendido; movimientos = últimos gastos, de todo o de la categoría en nombre; exceso = en cuánto se pasó; sobre_tope = qué categorías se pasaron; pagos = los del período; atrasados = pendientes de períodos anteriores; cuotas = créditos y compras; cuotas_por_mes = lo que vence cada mes; credito = uno; recurrentes = cobros recurrentes; cuentas = todos los saldos; cuenta = saldo o cupo de una; uso_cuenta = en qué se usó una; ingresos = recibidos y por recibir; comparar = categorías contra el mes anterior; mayor_alza = movimientos de la que más subió; terceros = plata ajena apartada"
                 ),
                 nombre: name.optional()
                   .describe("Nombre o id. Obligatorio en categoria, credito, cuenta y uso_cuenta; opcional en movimientos (una categoría)"),
@@ -1124,7 +1124,7 @@ export const pluginTools = {
   },
   lucaplan_ver_configuracion: read(
     "Ver configuración financiera",
-    "Úsala para ver el modo del período (calendar = mes calendario; card_cycle = ciclo de la tarjeta) y los cierres corregidos, el ritmo de gasto, los umbrales de alerta del presupuesto y los días de anticipación del aviso de vencimientos. Es la misma configuración que usan la app, los cálculos y las notificaciones. Solo lectura y propia de cada persona: se cambia desde Configuración en la app, no desde el chat.",
+    "Úsala para ver el modo del período (calendar = mes calendario; card_cycle = ciclo de la tarjeta) y los cierres corregidos, la periodicidad del ritmo de gasto (paceFrequency, una para todo el perfil, entre paceFrequencyOptions; cada categoría solo lo enciende o apaga), los umbrales de alerta del presupuesto y los días de anticipación del aviso de vencimientos. Es la misma configuración que usan la app, los cálculos y las notificaciones. Solo lectura y propia de cada persona: se cambia desde Configuración en la app, no desde el chat.",
     empty
   ),
 } as const

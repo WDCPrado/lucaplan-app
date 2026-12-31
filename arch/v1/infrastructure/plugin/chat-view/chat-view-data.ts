@@ -53,7 +53,7 @@ import {
   purchaseView,
   recurringView,
   thirdPartyView,
-  weeksOf,
+  paceParts,
   worstCategory,
   type ChatPeriod,
   type ChatView,
@@ -145,14 +145,15 @@ export async function getChatView(
     month,
     range: await rangeOf(deps, userId, year, month),
     today,
+    paceFrequency: await getPaceFrequency(repositories, userId),
   }
   const previous =
     month === 1 ? { year: year - 1, month: 12 } : { year, month: month - 1 }
   const previousName = monthName(previous.month).toLowerCase()
-  const budget = once(async () =>
+  const budget = once(() =>
     getBudgetView(deps, userId, year, month, {
       today,
-      frequency: await getPaceFrequency(repositories, userId),
+      frequency: period.paceFrequency,
     })
   )
   const plan = once(() => getPeriodPlan(deps, userId, year, month, today))
@@ -198,7 +199,7 @@ export async function getChatView(
       case "categoria": {
         const category = await expenseCategory(nombre!)
         const { mode } = await getBudgetPeriod(deps, userId)
-        const weeks = weeksOf(period, mode === "card_cycle")
+        const parts = paceParts(period, mode === "card_cycle")
         const previousRange = await rangeOf(
           deps,
           userId,
@@ -208,7 +209,7 @@ export async function getChatView(
         const [data, planned, spend, before] = await Promise.all([
           detail(category.id),
           budget(),
-          getSpendByRange(deps, userId, period.range, weeks),
+          getSpendByRange(deps, userId, period.range, parts),
           getSpendByRange(deps, userId, previousRange),
         ])
         return noteMissingRate(
@@ -217,7 +218,7 @@ export async function getChatView(
               ...data,
               pace: planned.categories.find((c) => c.id === category.id)?.pace,
             },
-            weeks.map((range, i) => ({
+            parts.map((range, i) => ({
               range,
               spent: spend.parts[i].byCategory[category.id] ?? 0,
             })),

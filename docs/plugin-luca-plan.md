@@ -79,7 +79,7 @@ financieras existentes.
 | `mes` | cómo voy | disponible y días, categorías, pagos |
 | `presupuesto` | cuál es mi tope | tope y reparto, categorías |
 | `compra` | si alcanza para un `monto` | lo libre antes y después |
-| `categoria` | cómo voy en una | lo que queda, ritmo y semanas si está encendido, movimientos |
+| `categoria` | cómo voy en una | lo que queda, ritmo y gráfico si está encendido, movimientos |
 | `exceso` | en cuánto me pasé | total, categorías, movimientos de la peor |
 | `cuotas` | cómo van todas | planes, carga por mes |
 | `credito` | cuánto falta de uno | deuda y cuotas |
@@ -102,7 +102,7 @@ Con `bloques` el agente envía de 1 a 8 partes, en el orden en que se verán, y 
 | Bloque | Muestra |
 | --- | --- |
 | `disponible`, `presupuesto`, `categorias` | lo que queda y el gasto por día, el tope y su reparto, todas las categorías |
-| `categoria`, `movimientos` | una categoría con su ritmo y semanas si está encendido, los últimos gastos de todo o de una categoría |
+| `categoria`, `movimientos` | una categoría con su ritmo y gráfico si está encendido, los últimos gastos de todo o de una categoría |
 | `compra` | si alcanza para un `monto` |
 | `exceso`, `sobre_tope` | en cuánto se pasó y en qué categorías |
 | `pagos`, `atrasados`, `recurrentes` | lo del período, lo pendiente de antes, los cobros recurrentes |
@@ -113,8 +113,14 @@ Con `bloques` el agente envía de 1 a 8 partes, en el orden en que se verán, y 
 
 - `categoria`, `credito`, `cuenta` y `uso_cuenta` exigen `nombre`; `movimientos` lo acepta. Un bloque se repite con otro nombre.
 - `categoria` respeta el «Ritmo de gasto» de cada una. Encendido, muestra la misma cifra que el Inicio
-  ([`paceFigure`](../lib/category-pace.ts)), semanal o diaria según Ajustes, y el gasto por semana. Apagado, no sugiere cuánto
-  gastar ni dibuja semanas: quedan lo disponible, el tope, lo gastado y lo por pagar.
+  ([`paceFigure`](../lib/category-pace.ts)), semanal o diaria según Ajustes, y el gasto por semana o por día. Apagado, no sugiere cuánto
+  gastar ni dibuja ese gráfico: quedan lo disponible, el tope, lo gastado y lo por pagar.
+- El ritmo sale siempre de Luca Plan. `ver_presupuesto`, `planificar_periodo` y cada categoría de `mostrar` entregan `pace`
+  (periodicidad, `start`, `end`, `budget`, `spent`, `left`) y la etiqueta de la app. La periodicidad es una por perfil
+  (`paceFrequency`: `daily` o `weekly`); cada categoría solo la enciende o la apaga. Un tipo nuevo se agrega en
+  [`pace.domain.ts`](../arch/v1/domain/finance/pace.domain.ts) y el compilador exige su etiqueta y su gráfico.
+- El monto «al día» de `disponible` y `compra` es el del Inicio: el disponible del período repartido en los días que faltan.
+  No depende de `paceFrequency`.
 - `year` y `month` valen para toda la pantalla. `compra`, `atrasados`, `cuotas`, `cuotas_por_mes`, `credito`, `cuentas`,
   `cuenta` y `terceros` son siempre los de hoy y no se mezclan con otro mes. Si el mes no es el actual, la pantalla lo dice bajo el título.
 - Los movimientos de la categoría más pasada, que trae la vista `exceso`, se piden con `movimientos` y su nombre.

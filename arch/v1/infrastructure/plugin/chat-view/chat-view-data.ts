@@ -14,9 +14,14 @@ import {
 import { getPeriodPlan } from "../../../application/finance-use-cases/plan-period-use-case.ts"
 import {
   currentBudgetPeriod,
+  getBudgetPeriod,
   rangeOf,
   scopeBudgetPeriod,
 } from "../../../application/finance-use-cases/budget-period-use-cases.ts"
+import {
+  getPaceFrequency,
+  type PaceDeps,
+} from "../../../application/finance-use-cases/pace-use-cases.ts"
 import { listThirdPartyFunds } from "../../../application/finance-use-cases/third-party-fund-use-cases.ts"
 import { PluginRejection } from "../../../application/plugin-use-cases/plugin-tools.ts"
 import { daysOf, inPeriod } from "../../../../shared/billing-cycle.ts"
@@ -48,7 +53,7 @@ import {
   purchaseView,
   recurringView,
   thirdPartyView,
-  weeksOf,
+  paceParts,
   worstCategory,
   type ChatPeriod,
   type ChatView,
@@ -56,7 +61,8 @@ import {
 
 type Deps = Parameters<typeof getPeriodPlan>[0] &
   Parameters<typeof listInstallmentsView>[0] &
-  Parameters<typeof listThirdPartyFunds>[0]
+  Parameters<typeof listThirdPartyFunds>[0] &
+  PaceDeps
 type Vista = (typeof CHAT_VIEWS)[number]
 type Target = { nombre?: string; monto?: number }
 
@@ -139,11 +145,17 @@ export async function getChatView(
     month,
     range: await rangeOf(deps, userId, year, month),
     today,
+    paceFrequency: await getPaceFrequency(repositories, userId),
   }
   const previous =
     month === 1 ? { year: year - 1, month: 12 } : { year, month: month - 1 }
   const previousName = monthName(previous.month).toLowerCase()
-  const budget = once(() => getBudgetView(deps, userId, year, month, { today }))
+  const budget = once(() =>
+    getBudgetView(deps, userId, year, month, {
+      today,
+      frequency: period.paceFrequency,
+    })
+  )
   const plan = once(() => getPeriodPlan(deps, userId, year, month, today))
   const installments = once(() =>
     listInstallmentsView(deps, userId, new Date(`${today}T00:00:00.000Z`))
@@ -186,22 +198,27 @@ export async function getChatView(
         return withBudget((b) => purchaseView(b, monto!, period))
       case "categoria": {
         const category = await expenseCategory(nombre!)
-        const weeks = weeksOf(period)
+        const { mode } = await getBudgetPeriod(deps, userId)
+        const parts = paceParts(period, mode === "card_cycle")
         const previousRange = await rangeOf(
           deps,
           userId,
           previous.year,
           previous.month
         )
-        const [data, spend, before] = await Promise.all([
+        const [data, planned, spend, before] = await Promise.all([
           detail(category.id),
-          getSpendByRange(deps, userId, period.range, weeks),
+          budget(),
+          getSpendByRange(deps, userId, period.range, parts),
           getSpendByRange(deps, userId, previousRange),
         ])
         return noteMissingRate(
           categoryView(
-            data,
-            weeks.map((range, i) => ({
+            {
+              ...data,
+              pace: planned.categories.find((c) => c.id === category.id)?.pace,
+            },
+            parts.map((range, i) => ({
               range,
               spent: spend.parts[i].byCategory[category.id] ?? 0,
             })),

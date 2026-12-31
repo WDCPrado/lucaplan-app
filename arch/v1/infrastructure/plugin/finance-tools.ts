@@ -105,6 +105,9 @@ import { annotateCorrection } from "../../application/finance-use-cases/annotate
 import { isDuplicateInstallmentPayment } from "../../application/finance-use-cases/duplicate-installment-payment.ts"
 import { getPeriodPlan } from "../../application/finance-use-cases/plan-period-use-case.ts"
 import { getBudgetPeriod, scopeBudgetPeriod } from "../../application/finance-use-cases/budget-period-use-cases.ts"
+import { todayKey } from "../../../shared/today.ts"
+import { PACE_FREQUENCIES } from "../../domain/finance/pace.domain.ts"
+import { paceFigure } from "../../../../lib/category-pace.ts"
 import { getPaceFrequency } from "../../application/finance-use-cases/pace-use-cases.ts"
 import { listBudgetAlerts } from "../../application/notification-use-cases/budget-alert-use-cases.ts"
 import { getDueDays } from "../../application/notification-use-cases/due-reminder-use-cases.ts"
@@ -342,7 +345,17 @@ const handlers: Handlers = {
     deleteManualAccount(deletionDeps, userId, input),
   lucaplan_planificar_periodo: async (userId, input) => {
     const scopedDeps = await scopeBudgetPeriod(deps, userId)
-    const plan = await getPeriodPlan(scopedDeps, userId, input.year, input.month)
+    const period = await getPeriodPlan(scopedDeps, userId, input.year, input.month)
+    const plan = {
+      ...period,
+      budgetCLP: {
+        ...period.budgetCLP,
+        categories: period.budgetCLP.categories.map((c) => ({
+          ...c,
+          paceFigure: paceFigure({ ...c, inPlan: true }),
+        })),
+      },
+    }
     const periodConfig = await getBudgetPeriod(scopedDeps, userId)
     if (periodConfig.mode !== "card_cycle") return plan
     const previousYear = input.month === 1 ? input.year - 1 : input.year
@@ -371,6 +384,7 @@ const handlers: Handlers = {
       periodMode: period.mode,
       closingOverrides: period.overrides,
       paceFrequency,
+      paceFrequencyOptions: PACE_FREQUENCIES,
       budgetAlerts,
       dueDays,
     }
@@ -411,12 +425,26 @@ const handlers: Handlers = {
       notice: "El plan descuenta reembolsos vinculados y reserva compromisos sin registrar pagos. Los gastos USD sin dólar observado quedan fuera. spendable.amount es margen para gastar, no efectivo. liquidity refleja los últimos saldos registrados, no una proyección; netPosition usa ownCash, que descuenta la plata de terceros.",
     }
   },
-  lucaplan_ver_presupuesto: async (userId, input) => ({
-    currency: "CLP",
-    notice:
-      "Presupuesto de la app en CLP; puede incluir conversión referencial de gastos USD",
-    budget: await getBudgetView(deps, userId, input.year, input.month),
-  }),
+  lucaplan_ver_presupuesto: async (userId, input) => {
+    const paceFrequency = await getPaceFrequency(deps, userId)
+    const budget = await getBudgetView(deps, userId, input.year, input.month, {
+      frequency: paceFrequency,
+      today: todayKey(),
+    })
+    return {
+      currency: "CLP",
+      notice:
+        "Presupuesto de la app en CLP; puede incluir conversión referencial de gastos USD",
+      paceFrequency,
+      budget: {
+        ...budget,
+        categories: budget.categories.map((c) => ({
+          ...c,
+          paceFigure: paceFigure(c),
+        })),
+      },
+    }
+  },
   lucaplan_fijar_presupuesto_global: (userId, input) =>
     setMonthlyBudgetFollowing(deps, userId, input),
   lucaplan_fijar_presupuesto_categoria: (userId, input) =>

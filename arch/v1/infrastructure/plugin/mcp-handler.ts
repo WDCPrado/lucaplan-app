@@ -24,6 +24,7 @@ import { chatViewText, type ChatView } from "./chat-view/chat-view.ts"
 import {
   CHAT_VIEW_MIME,
   CHAT_VIEW_URI,
+  CHAT_VIEW_URIS,
   chatViewResource,
 } from "./chat-view/chat-view-html.ts"
 
@@ -226,9 +227,9 @@ export async function handlePluginMcp(request: Request): Promise<Response> {
       resources: [{ uri: CHAT_VIEW_URI, name: "Pantalla de Luca Plan", mimeType: CHAT_VIEW_MIME }],
     }))
     server.server.setRequestHandler(ReadResourceRequestSchema, async ({ params }) => {
-      if (params.uri !== CHAT_VIEW_URI)
+      if (!CHAT_VIEW_URIS.includes(params.uri))
         throw new McpError(ErrorCode.InvalidParams, "Ese recurso no existe")
-      return { contents: [chatViewResource(config.origin)] }
+      return { contents: [chatViewResource(config.origin, params.uri)] }
     })
     server.server.setRequestHandler(ListToolsRequestSchema, async () => ({
       tools: Object.entries(pluginTools).map(([name, tool]) => {

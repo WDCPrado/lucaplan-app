@@ -43,8 +43,9 @@ export type ChatBlock = (typeof CHAT_BLOCKS)[number]
 export const MAX_CHAT_BLOCKS = 8
 const NAMED_BLOCKS: readonly ChatBlock[] = ["categoria", "credito", "cuenta", "uso_cuenta"]
 const TODAY_BLOCKS: readonly ChatBlock[] = [
-  "compra", "atrasados", "cuotas", "cuotas_por_mes", "credito", "cuentas", "terceros",
+  "compra", "atrasados", "cuotas", "cuotas_por_mes", "credito", "cuentas", "cuenta", "terceros",
 ]
+const AMOUNT_IN_TITLE = /[\p{Sc}%\d]|(?<!\p{L})(mil|mill[oó]n|millones|lucas)(?!\p{L})/iu
 
 const id = z.string().trim().min(1).max(200)
 const ref = (what: string) => id.describe(what)
@@ -955,9 +956,9 @@ export const pluginTools = {
         vista: z.enum(CHAT_VIEWS).optional()
           .describe("Pantalla ya armada que responde la pregunta. Omítela si envías bloques"),
         titulo: z.string().trim().min(1).max(60)
-          .refine((t) => !/[\p{Sc}%]|\d[\d.,]{4,}/u.test(t), "El título va sin montos: las cifras las pone Luca Plan")
+          .refine((t) => !AMOUNT_IN_TITLE.test(t.replace(/(?<!\d)20\d\d(?!\d)/g, "")), "El título va sin cifras, salvo un año: los montos los pone Luca Plan")
           .optional()
-          .describe("Solo con bloques: título corto de la pantalla, sin montos, p. ej. «Mi mes y la comida»"),
+          .describe("Solo con bloques: título corto de la pantalla, sin cifras, p. ej. «Mi mes y la comida»"),
         bloques: z
           .array(
             z

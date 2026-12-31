@@ -328,6 +328,7 @@ export async function getChatView(
               ? thirdPartyView(await listThirdPartyFunds(repositories, userId))
               : await viewOnce(VIEW_OF[block], target),
       }))
-    )
+    ),
+    period
   )
 }

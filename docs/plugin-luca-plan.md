@@ -92,7 +92,7 @@ financieras existentes.
 
 ### Pantallas a medida
 
-Con `bloques` el agente envía de 1 a 8 partes, en el orden en que se verán, y un `titulo` opcional sin montos:
+Con `bloques` el agente envía de 1 a 8 partes, en el orden en que se verán, y un `titulo` opcional sin cifras, salvo un año:
 
 ```json
 { "titulo": "Mi mes y la comida", "bloques": [
@@ -112,8 +112,9 @@ Con `bloques` el agente envía de 1 a 8 partes, en el orden en que se verán, y 
 | `terceros` | plata ajena apartada |
 
 - `categoria`, `credito`, `cuenta` y `uso_cuenta` exigen `nombre`; `movimientos` lo acepta. Un bloque se repite con otro nombre.
-- `year` y `month` valen para toda la pantalla. `compra`, `atrasados`, `cuotas`, `cuotas_por_mes`, `credito`, `cuentas` y
-  `terceros` son siempre los de hoy y no se mezclan con otro mes.
+- `year` y `month` valen para toda la pantalla. `compra`, `atrasados`, `cuotas`, `cuotas_por_mes`, `credito`, `cuentas`,
+  `cuenta` y `terceros` son siempre los de hoy y no se mezclan con otro mes. Si el mes no es el actual, la pantalla lo dice bajo el título.
+- Los movimientos de la categoría más pasada, que trae la vista `exceso`, se piden con `movimientos` y su nombre.
 - Un bloque sale de la misma pieza que usa su vista, así que sus cifras coinciden. Si no tiene datos, lo dice.
 - El agente no envía cifras ni HTML: solo elige, ordena y titula.
 
@@ -125,7 +126,8 @@ Con `bloques` el agente envía de 1 a 8 partes, en el orden en que se verán, y 
 - El HTML es público y no lleva datos: llegan con el resultado de la herramienta, que exige `finance:read`. Los textos del
   banco se insertan solo como texto.
 - Las fuentes se cargan desde `/fonts` de Luca Plan, el único origen que la pantalla declara.
-- Los chats guardan la pantalla por su dirección. Al cambiar el HTML, sube el número de `CHAT_VIEW_URI`.
+- Los chats guardan la pantalla por su dirección. Al cambiar el HTML, sube el número de `CHAT_VIEW_URI` y deja la anterior en
+  `CHAT_VIEW_URIS`, para los chats que ya la guardaron.
 
 ## Operaciones disponibles
 

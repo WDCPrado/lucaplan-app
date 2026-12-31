@@ -73,6 +73,7 @@ try {
   assert.equal(lista.tools.filter((t: { _meta: { ui?: object } }) => t._meta.ui).length, 1)
   assert.equal((await publico("resources/list")).result.resources[0].uri, uri)
   const [pagina] = (await publico("resources/read", { uri })).result.contents
+  assert.equal((await publico("resources/read", { uri: "ui://lucaplan/vista-1.html" })).result.contents[0].uri, "ui://lucaplan/vista-1.html", "un chat con la dirección anterior conserva la pantalla")
   assert.equal(pagina.mimeType, "text/html;profile=mcp-app")
   assert.ok(!pagina.text.includes(demo.id) && !pagina.text.includes(demo.email), "la página pública no lleva datos")
   assert.ok((await publico("resources/read", { uri: "ui://otra" })).error)
@@ -85,6 +86,8 @@ try {
     for (const vista of ["categoria", "credito", "cuenta"])
       await assert.rejects(ajeno(vista, nombres[vista]), /Todavía no hay ninguna/, `${vista} ajena`)
     for (const vista of CHAT_VIEWS.filter((v) => !nombres[v] && v !== "compra")) await ajeno(vista)
+    const terceros = await pluginFinanceExecutor.execute({ ...actor, userId: otra.id }, "lucaplan_mostrar", { bloques: [{ bloque: "terceros" }] })
+    assert.match(summarize("lucaplan_mostrar", terceros), /No tienes plata de terceros apartada/)
     for (const bloque of Object.keys(nombreDe).concat("movimientos"))
       await assert.rejects(
         pluginFinanceExecutor.execute({ ...actor, userId: otra.id }, "lucaplan_mostrar", { bloques: [{ bloque, nombre: nombreDe[bloque] ?? gastos[0].id }] }),

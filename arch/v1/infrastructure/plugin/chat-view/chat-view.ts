@@ -121,6 +121,7 @@ export type Piece = { block?: ChatBlock } & (
 export type ChatView = {
   title: string
   heading?: string
+  subheading?: string
   custom?: true
   pieces: Piece[]
   notice?: string
@@ -1367,10 +1368,16 @@ export function compareView(
 }
 
 export function thirdPartyView({ accounts }: ThirdPartyOverviewDTO): ChatView {
-  const totals = (key: "reserved" | "shortfall") =>
+  const uncovered = accounts.filter(
+    (a) => !a.disconnected && a.reserved > 0 && a.shortfall > 0
+  )
+  const totals = (
+    key: "reserved" | "shortfall",
+    rows: ThirdPartyOverviewDTO["accounts"]
+  ) =>
     formatAmounts(
       sumByCurrency(
-        accounts.map((a) => ({
+        rows.map((a) => ({
           currency: a.currency as CurrencyCode,
           amount: a[key],
         }))
@@ -1381,7 +1388,7 @@ export function thirdPartyView({ accounts }: ThirdPartyOverviewDTO): ChatView {
       .filter((f) => f.outstanding > 0)
       .map((f) => ({
         name: f.party,
-        detail: `${f.purpose} · ${a.bankName || a.name}`,
+        detail: `${f.purpose} · ${a.bankName || a.name}${a.disconnected ? " · Cuenta desconectada, el saldo puede ser antiguo" : ""}`,
         value: formatMoney(f.outstanding, f.currency as CurrencyCode),
       }))
   )
@@ -1392,11 +1399,11 @@ export function thirdPartyView({ accounts }: ThirdPartyOverviewDTO): ChatView {
         block: "terceros",
         kind: "section",
         title: "Plata de terceros",
-        note: funds.length ? `Apartado ${totals("reserved")}` : undefined,
+        note: funds.length ? `Apartado ${totals("reserved", accounts)}` : undefined,
         empty: "No tienes plata de terceros apartada",
         ...capped(funds),
-        ...(accounts.some((a) => a.shortfall > 0) && {
-          more: `Faltan ${totals("shortfall")} en el banco para cubrirla${funds.length > MAX_ROWS ? `. Y ${funds.length - MAX_ROWS} fondos más en Luca Plan` : ""}`,
+        ...(uncovered.length > 0 && {
+          more: `Faltan ${totals("shortfall", uncovered)} en el banco para cubrirla${funds.length > MAX_ROWS ? `. Y ${funds.length - MAX_ROWS} más en Luca Plan` : ""}`,
         }),
       },
     ],
@@ -1405,25 +1412,35 @@ export function thirdPartyView({ accounts }: ThirdPartyOverviewDTO): ChatView {
 
 const NOTHING: Partial<Record<ChatBlock, [title: string, empty: string]>> = {
   atrasados: ["De períodos anteriores", "Nada pendiente de antes"],
-  cuotas_por_mes: ["Lo que vence cada mes", "No hay cuotas por vencer"],
+  cuotas_por_mes: ["Lo que vence cada mes", "No hay cuotas por vencer en los próximos meses"],
   mayor_alza: ["Lo que más subió", "Ninguna categoría encabeza el alza"],
 }
 
-const standaloneTitle = (block: ChatBlock, view: ChatView) =>
-  block === "sobre_tope"
-    ? "Sobre su tope"
-    : block === "uso_cuenta"
-      ? `En qué usaste ${view.title}`
-      : undefined
+function standalone(piece: Piece, view: ChatView): Piece {
+  if (piece.kind !== "section") return piece
+  if (piece.block === "sobre_tope") return { ...piece, title: "Sobre su tope" }
+  if (piece.block === "uso_cuenta")
+    return { ...piece, title: `En qué usaste ${view.title}` }
+  if (piece.block === "atrasados")
+    return { ...piece, note: piece.note?.replace("Aparte, ", "") }
+  return piece
+}
 
 export function composeView(
-  heading: string | undefined,
-  parts: { block: ChatBlock; view: ChatView }[]
+  title: string | undefined,
+  parts: { block: ChatBlock; view: ChatView }[],
+  period: ChatPeriod
 ): ChatView {
+  const otherPeriod =
+    statusOf(period) === "current"
+      ? undefined
+      : `${monthName(period.month)} de ${period.year}`
+  const heading = title ?? otherPeriod
   const notice = parts.find((p) => p.view.notice)?.view.notice
   return {
     title: heading ?? "Tu pantalla de Luca Plan",
     ...(heading && { heading }),
+    ...(title && otherPeriod && { subheading: otherPeriod }),
     custom: true,
     pieces: parts.flatMap(({ block, view }): Piece[] => {
       const found = view.pieces.filter((p) => p.block === block)
@@ -1431,10 +1448,7 @@ export function composeView(
         const [title, empty] = NOTHING[block] ?? [view.title, "Sin datos"]
         return [{ block, kind: "section", title, empty, rows: [] }]
       }
-      const title = standaloneTitle(block, view)
-      return found.map((p) =>
-        title && p.kind === "section" ? { ...p, title } : p
-      )
+      return found.map((p) => standalone(p, view))
     }),
     ...(notice && { notice }),
   }
@@ -1477,6 +1491,6 @@ export function chatViewText(view: ChatView): string {
         .join("\n")
     })
     .concat(view.notice ?? [])
-    .reduce((text, part) => `${text}\n\n${part}`, view.heading ?? "")
+    .reduce((text, part) => `${text}\n\n${part}`, [view.heading, view.subheading].filter(Boolean).join("\n"))
     .trimStart()
 }

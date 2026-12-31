@@ -389,7 +389,7 @@ test("una pantalla a medida muestra solo lo que la persona pidió, en ese orden 
   for (let i = 0; i < 300; i++) {
     const partes = Array.from({ length: 1 + azar(MAX_CHAT_BLOCKS - 1) }, () => fuentes[azar(fuentes.length - 1)])
     const caso = { pedidos: partes.map((p) => p.block), fuentes: partes.map((p) => p.view) }
-    const vista = composeView("Mi mes", partes)
+    const vista = composeView("Mi mes", partes, diciembre)
     assert.deepEqual(restriccionesMezcla(caso, vista), [], caso.pedidos.join(", "))
   }
 })
@@ -397,7 +397,7 @@ test("una pantalla a medida muestra solo lo que la persona pidió, en ese orden 
 test("«cuánto me queda, mis cuotas y la comida» sale junto, con su título, también en texto", () => {
   const fuentes = fuentesDemo()
   const partes = (["disponible", "cuotas", "categoria"] as const).map((b) => fuentes.find((f) => f.block === b)!)
-  const texto = chatViewText(composeView("Mi mes y la comida", partes))
+  const texto = chatViewText(composeView("Mi mes y la comida", partes, diciembre))
   const lineas = () => texto.split("\n\n").map((p) => p.split("\n")[0])
   assert.deepEqual(lineas(), [
     "Mi mes y la comida", "Te queda para gastar en diciembre: $0", "Cuotas — Faltan $3.000", "Te pasaste en Comida: $30.000",
@@ -409,30 +409,45 @@ test("un bloque sin datos lo dice en vez de desaparecer, y avisa si faltaron los
   const sinAlza = noteMissingRate(compareView({ names: {}, now: { total: 0, byCategory: {} }, before: { total: 0, byCategory: {} } }, null, "noviembre", diciembre), true)
   const vista = composeView(undefined, [
     { block: "cuotas_por_mes", view: sinCuotas }, { block: "atrasados", view: pendingView([], diciembre) }, { block: "mayor_alza", view: sinAlza },
-  ])
+  ], diciembre)
   const vacios = () => vista.pieces.map((p) => seccion(p).empty)
   assert.deepEqual(vacios(), [
-    "No hay cuotas por vencer", "Nada pendiente de antes", "Ninguna categoría encabeza el alza",
+    "No hay cuotas por vencer en los próximos meses", "Nada pendiente de antes", "Ninguna categoría encabeza el alza",
   ])
   assert.equal(vista.heading, undefined)
   assert.match(vista.notice!, /dólares quedaron fuera/)
 })
 
+test("una pantalla a medida de otro mes dice de qué mes es, en pantalla y en texto", () => {
+  const noviembre = { ...diciembre, month: 11, range: { start: "2026-11-01", end: "2026-11-30" } }
+  const encabezado = (titulo: string | undefined, periodo: ChatPeriod) => {
+    const vista = composeView(titulo, [{ block: "categorias", view: budgetView(presupuesto(), periodo) }], periodo)
+    return chatViewText(vista).split("\n\n")[0].split("\n")
+  }
+  assert.deepEqual(encabezado("Mis topes", noviembre), ["Mis topes", "Noviembre de 2026"])
+  assert.deepEqual(encabezado(undefined, noviembre), ["Noviembre de 2026"])
+  assert.deepEqual(encabezado("Mis topes", diciembre), ["Mis topes"])
+})
+
 test("la plata de terceros muestra lo apartado de cada persona y lo que falta para cubrirlo", () => {
   const fondo = (party: string, outstanding: number): ThirdPartyFundDTO =>
     ({ id: party, accountId: "a", party, purpose: "Viaje", currency: "CLP", received: outstanding, returned: 0, spent: 0, outstanding, status: "pending" })
-  const cuenta = (shortfall: number, funds: ThirdPartyFundDTO[]) => ({
-    accountId: "a", name: "Vista", bankName: "Banco Uno", currency: "CLP" as const, disconnected: false, bankBalance: 0, unreflected: 0,
+  const cuenta = (shortfall: number, funds: ThirdPartyFundDTO[], disconnected: boolean) => ({
+    accountId: "a", name: "Vista", bankName: "Banco Uno", currency: "CLP" as const, disconnected, bankBalance: 0, unreflected: 0,
     inBank: 0, reserved: funds.reduce((s, f) => s + f.outstanding, 0), ownCash: 0, shortfall, overdraftUsed: 0, funds,
   })
-  const vista = (falta: number, fondos: ThirdPartyFundDTO[]) =>
-    seccion(thirdPartyView({ accounts: [cuenta(falta, fondos)] }).pieces[0])
+  const vista = (falta: number, fondos: ThirdPartyFundDTO[], desconectada = false) =>
+    seccion(thirdPartyView({ accounts: [cuenta(falta, fondos, desconectada)] }).pieces[0])
   const con = vista(5_000, [fondo("Ana", 20_000), fondo("Luis", 0)])
   const filas = () => con.rows
   assert.deepEqual(filas(), [{ name: "Ana", detail: "Viaje · Banco Uno", value: "$20.000" }])
   assert.equal(con.note, "Apartado $20.000")
   assert.equal(con.more, "Faltan $5.000 en el banco para cubrirla")
   assert.equal(vista(0, []).empty, "No tienes plata de terceros apartada")
+  assert.equal(vista(5_000, [fondo("Luis", 0)]).more, undefined, "sin fondos no falta nada por cubrir")
+  const antigua = vista(5_000, [fondo("Ana", 20_000)], true)
+  assert.match(antigua.rows[0].detail!, /Cuenta desconectada/)
+  assert.equal(antigua.more, undefined, "un saldo antiguo no prueba que falte plata")
   const muchos = Array.from({ length: 10 }, (_, i) => fondo(`P${i}`, 1_000))
   assert.equal(vista(0, muchos).more, "Y 2 más en Luca Plan")
 })
@@ -441,7 +456,7 @@ test("la pantalla a medida exige lo que cada bloque necesita y no deja escribir 
   const ok = (v: object) => pluginTools.lucaplan_mostrar.inputSchema.safeParse(v).success
   for (const bloque of CHAT_BLOCKS) {
     const conNombre = ["categoria", "credito", "cuenta", "uso_cuenta"].includes(bloque)
-    const deHoy = ["compra", "atrasados", "cuotas", "cuotas_por_mes", "credito", "cuentas", "terceros"].includes(bloque)
+    const deHoy = ["compra", "atrasados", "cuotas", "cuotas_por_mes", "credito", "cuentas", "cuenta", "terceros"].includes(bloque)
     const uno = { bloque, ...(conNombre && { nombre: "x" }), ...(bloque === "compra" && { monto: 1 }) }
     assert.equal(ok({ bloques: [uno] }), true, bloque)
     assert.equal(ok({ bloques: [{ bloque }] }), !conNombre && bloque !== "compra", `${bloque} sin datos`)
@@ -457,7 +472,7 @@ test("la pantalla a medida exige lo que cada bloque necesita y no deja escribir 
   assert.equal(ok({ bloques: [pagos], nombre: "x" }), false)
   assert.equal(ok({ bloques: Array(MAX_CHAT_BLOCKS).fill(pagos) }), true)
   assert.equal(ok({ bloques: Array(MAX_CHAT_BLOCKS + 1).fill(pagos) }), false)
-  for (const [titulo, vale] of [["Mi mes de noviembre 2026", true], ["Te quedan $50.000", false], ["Te quedan 50.000", false], ["Usaste el 80 %", false], [" ", false]] as const)
+  for (const [titulo, vale] of [["Mi mes de noviembre 2026", true], ["Te quedan $50.000", false], ["Te quedan 50.000", false], ["Usaste el 80 %", false], ["Te quedan 50 mil", false], ["Te queda 1 millón", false], ["Medio millón libre", false], ["Quedan 9500", false], ["Mi familia y yo", true], [" ", false]] as const)
     assert.equal(ok({ titulo, bloques: [pagos] }), vale, titulo)
 })
 

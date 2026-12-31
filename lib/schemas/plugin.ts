@@ -45,7 +45,7 @@ const NAMED_BLOCKS: readonly ChatBlock[] = ["categoria", "credito", "cuenta", "u
 const TODAY_BLOCKS: readonly ChatBlock[] = [
   "compra", "atrasados", "cuotas", "cuotas_por_mes", "credito", "cuentas", "cuenta", "terceros",
 ]
-const AMOUNT_IN_TITLE = /[\p{Sc}%\d]|(?<!\p{L})(mil|mill[oó]n|millones|lucas)(?!\p{L})/iu
+const AMOUNT_IN_TITLE = /[\p{Sc}%\d]|(?<!\p{L})(mil|mill[oó]n|millones|pesos)(?!\p{L})/iu
 
 const id = z.string().trim().min(1).max(200)
 const ref = (what: string) => id.describe(what)

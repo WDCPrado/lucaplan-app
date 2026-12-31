@@ -472,7 +472,7 @@ test("la pantalla a medida exige lo que cada bloque necesita y no deja escribir 
   assert.equal(ok({ bloques: [pagos], nombre: "x" }), false)
   assert.equal(ok({ bloques: Array(MAX_CHAT_BLOCKS).fill(pagos) }), true)
   assert.equal(ok({ bloques: Array(MAX_CHAT_BLOCKS + 1).fill(pagos) }), false)
-  for (const [titulo, vale] of [["Mi mes de noviembre 2026", true], ["Te quedan $50.000", false], ["Te quedan 50.000", false], ["Usaste el 80 %", false], ["Te quedan 50 mil", false], ["Te queda 1 millón", false], ["Medio millón libre", false], ["Quedan 9500", false], ["Mi familia y yo", true], [" ", false]] as const)
+  for (const [titulo, vale] of [["Mi mes de noviembre 2026", true], ["Te quedan $50.000", false], ["Te quedan 50.000", false], ["Usaste el 80 %", false], ["Te quedan 50 mil", false], ["Te queda 1 millón", false], ["Medio millón libre", false], ["Quedan 9500", false], ["Mi familia y yo", true], ["Gastos de Lucas", true], ["Quedan 2000 pesos", false], [" ", false]] as const)
     assert.equal(ok({ titulo, bloques: [pagos] }), vale, titulo)
 })
 

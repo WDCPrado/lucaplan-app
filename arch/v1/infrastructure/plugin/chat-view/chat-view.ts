@@ -730,7 +730,7 @@ function dailyChart(parts: SpentPart[], { range, today }: ChatPeriod) {
         share: (Math.max(0, spent) / top) * 100,
         free: false,
         cut: false,
-        tip: `${start === today ? "Hoy" : shortDay(start)}: ${spent ? `${formatCLP(spent)} gastados` : start > today ? "todavía no llega" : "sin gastos"}`,
+        tip: `${start === today ? "Hoy" : shortDay(start)}: ${spent ? `${formatCLP(spent)}${start > today ? "" : " gastados"}` : start > today ? "todavía no llega" : "sin gastos"}`,
       })),
       pace: 0,
       selected: last < 0 && range.start <= today ? parts.length - 1 : Math.max(0, last),

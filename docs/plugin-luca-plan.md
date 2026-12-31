@@ -71,8 +71,8 @@ financieras existentes.
 ## Pantallas en el chat
 
 `lucaplan_mostrar` responde con una pantalla dentro de ChatGPT, Claude y otros chats compatibles con
-[MCP Apps](https://modelcontextprotocol.io/seps/1865-mcp-apps-interactive-user-interfaces-for-mcp). El agente elige la `vista`; Luca Plan
-calcula las cifras y decide qué piezas la componen. Un chat sin pantallas, como una consola, recibe las mismas cifras en texto.
+[MCP Apps](https://modelcontextprotocol.io/seps/1865-mcp-apps-interactive-user-interfaces-for-mcp). El agente elige una `vista` ya armada o mezcla
+`bloques` a pedido de la persona. En los dos casos Luca Plan calcula las cifras y las dibuja. Un chat sin pantallas, como una consola, recibe las mismas cifras en texto.
 
 | Vista | Responde | Piezas |
 | --- | --- | --- |
@@ -89,6 +89,35 @@ calcula las cifras y decide qué piezas la componen. Un chat sin pantallas, como
 | `comparar` | en qué gasté más | categorías contra el mes anterior, hasta el mismo día si el mes sigue abierto |
 | `pagos` | qué falta pagar | todo lo del período y lo atrasado de antes |
 | `cuentas` | cuánta plata tengo | tarjetas con saldo o cupo |
+
+### Pantallas a medida
+
+Con `bloques` el agente envía de 1 a 8 partes, en el orden en que se verán, y un `titulo` opcional sin montos:
+
+```json
+{ "titulo": "Mi mes y la comida", "bloques": [
+  { "bloque": "disponible" }, { "bloque": "cuotas" }, { "bloque": "categoria", "nombre": "Comida" } ] }
+```
+
+| Bloque | Muestra |
+| --- | --- |
+| `disponible`, `presupuesto`, `categorias` | lo que queda y el gasto por día, el tope y su reparto, todas las categorías |
+| `categoria`, `movimientos` | una categoría con sus semanas, los últimos gastos de todo o de una categoría |
+| `compra` | si alcanza para un `monto` |
+| `exceso`, `sobre_tope` | en cuánto se pasó y en qué categorías |
+| `pagos`, `atrasados`, `recurrentes` | lo del período, lo pendiente de antes, los cobros recurrentes |
+| `cuotas`, `cuotas_por_mes`, `credito` | todos los planes, lo que vence cada mes, uno solo |
+| `cuentas`, `cuenta`, `uso_cuenta` | todos los saldos, uno solo, en qué se usó |
+| `ingresos`, `comparar`, `mayor_alza` | lo recibido y por recibir, contra el mes anterior, los movimientos de lo que más subió |
+| `terceros` | plata ajena apartada |
+
+- `categoria`, `credito`, `cuenta` y `uso_cuenta` exigen `nombre`; `movimientos` lo acepta. Un bloque se repite con otro nombre.
+- `year` y `month` valen para toda la pantalla. `compra`, `atrasados`, `cuotas`, `cuotas_por_mes`, `credito`, `cuentas` y
+  `terceros` son siempre los de hoy y no se mezclan con otro mes.
+- Un bloque sale de la misma pieza que usa su vista, así que sus cifras coinciden. Si no tiene datos, lo dice.
+- El agente no envía cifras ni HTML: solo elige, ordena y titula.
+
+### Cómo está hecho
 
 - [`chat-view-data.ts`](../arch/v1/infrastructure/plugin/chat-view/chat-view-data.ts) lee con los casos de uso de la app,
   [`chat-view.ts`](../arch/v1/infrastructure/plugin/chat-view/chat-view.ts) arma las piezas y

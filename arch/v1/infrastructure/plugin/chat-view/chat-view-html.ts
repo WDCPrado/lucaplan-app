@@ -1,6 +1,6 @@
 import { LOGO_PATH } from "../../../../../lib/logo.ts"
 
-export const CHAT_VIEW_URI = "ui://lucaplan/vista-1.html"
+export const CHAT_VIEW_URI = "ui://lucaplan/vista-2.html"
 export const CHAT_VIEW_MIME = "text/html;profile=mcp-app"
 
 const STYLE = String.raw`
@@ -28,10 +28,18 @@ body{padding:1px;color:var(--foreground);font:400 15px/22px "Plus Jakarta Sans",
 .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:8px 12px;margin-top:16px}
 .facts dt{font-size:12px;line-height:16px;color:var(--ink-3)}
 .facts dd{font-weight:600;overflow-wrap:anywhere}
+.title{padding:20px 16px 0;font-size:20px;line-height:28px}
+.title+.hero{margin-top:16px}
+.figure{--hero:var(--card);--day-spent:var(--primary);--remaining:var(--success);--pace:var(--committed);--ring:var(--primary)}
+.figure .big{font-size:clamp(26px,9cqi,34px)}
+.figure .note{font-size:14px;line-height:20px;color:var(--ink-3)}
+.figure .bar{margin-top:14px}
+.figure .steps{margin-top:14px}
+.figure .columns i{background:var(--day-spent)}
 .body{display:grid;gap:32px;padding:20px 16px 24px}
 .body>*{min-width:0}
 .head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 12px;margin-bottom:14px}
-h2{font:600 17px/24px "Bricolage Grotesque",ui-sans-serif,system-ui,sans-serif;letter-spacing:-.01em;overflow-wrap:anywhere}
+h1,h2{font:600 17px/24px "Bricolage Grotesque",ui-sans-serif,system-ui,sans-serif;letter-spacing:-.01em;overflow-wrap:anywhere}
 .head span,.more,.empty,.message{font-size:14px;line-height:20px;color:var(--ink-3)}
 .more{margin-top:14px}
 ul{display:grid;gap:14px;padding:0;list-style:none}
@@ -89,6 +97,8 @@ ul{display:grid;gap:14px;padding:0;list-style:none}
 .hero{padding:24px 24px 20px}
 .body{padding:24px}
 .body.two{grid-template-columns:1fr 1fr;gap:32px 40px}
+.body>.wide{grid-column:1/-1}
+.title{padding:24px 24px 0}
 .cards{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
 .days{gap:5px}
 .foot{padding:0 24px}
@@ -180,11 +190,11 @@ function countUp(node, amount) {
   }
   requestAnimationFrame(frame)
 }
-function hero(piece) {
+function hero(piece, inner) {
   const big = el("p", "big")
   countUp(big, piece.amount)
-  return el("section", "hero",
-    el("p", "label", piece.label), big,
+  return el("section", inner ? "figure" : "hero",
+    inner ? el("h2", "", piece.label) : el("p", "label", piece.label), big,
     piece.note && el("p", "note", piece.note),
     ...(piece.days ? days(piece.days) : []),
     piece.bar && bar(piece.bar),
@@ -255,11 +265,22 @@ function show(result) {
   if (result?.isError || !Array.isArray(view?.pieces))
     return message("No pude mostrar esta pantalla. La respuesta sigue en el chat.")
   root.setAttribute("aria-label", view.title)
-  const heroes = view.pieces.filter((p) => p.kind === "hero")
-  const rest = view.pieces.filter((p) => p.kind !== "hero")
+  const lead = view.pieces[0]?.kind === "hero" ? view.pieces[0] : null
+  const rest = lead ? view.pieces.slice(1) : view.pieces
+  const draw = (p) => p.kind === "hero" ? hero(p, true) : p.kind === "cards" ? cards(p) : section(p)
+  const nodes = rest.map(draw)
+  if (view.custom) {
+    let left = true
+    rest.forEach((p, i) => {
+      const wide = p.kind === "cards" || (left && (!rest[i + 1] || rest[i + 1].kind === "cards"))
+      if (wide) nodes[i].classList.add("wide")
+      left = wide || !left
+    })
+  }
   root.replaceChildren(
-    ...heroes.map(hero),
-    ...(rest.length ? [el("div", rest.length > 1 ? "body two" : "body", ...rest.map((p) => (p.kind === "cards" ? cards(p) : section(p))))] : []),
+    ...(view.heading ? [el("h1", "title", view.heading)] : []),
+    ...(lead ? [hero(lead, false)] : []),
+    ...(rest.length ? [el("div", rest.length > 1 ? "body two" : "body", ...nodes)] : []),
     ...(view.notice ? [el("p", "message", view.notice)] : []),
     foot()
   )

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import type { BudgetViewDTO, InstallmentPlanDTO } from "../arch/v1/application/finance-use-cases/finance-read.ts"
 import type { ChatView } from "../arch/v1/infrastructure/plugin/chat-view/chat-view.ts"
-import { CHAT_VIEWS, type PluginToolName } from "../lib/schemas/plugin.ts"
+import { CHAT_BLOCKS, CHAT_VIEWS, type PluginToolName } from "../lib/schemas/plugin.ts"
 import { formatCLP, currentPeriod } from "../lib/finance-format.ts"
 
 const base = new URL(process.env.DATABASE_URL ?? "http://falta")
@@ -47,6 +47,26 @@ try {
     assert.equal(semanas, c.used, `las semanas de ${c.name} suman su gasto`)
   }
 
+  const nombreDe: Record<string, string> = { ...nombres, uso_cuenta: nombres.cuenta }
+  for (const bloque of CHAT_BLOCKS) {
+    const view = await mostrar({ bloques: [{ bloque, ...(nombreDe[bloque] && { nombre: nombreDe[bloque] }), ...(bloque === "compra" && { monto: 10_000 }) }] })
+    assert.ok(view.pieces.length > 0 && view.pieces.every((p) => p.block === bloque), bloque)
+    assert.doesNotMatch(summarize("lucaplan_mostrar", view), /undefined|NaN|\[object|null|Sin datos/, bloque)
+  }
+  const mezcla = await mostrar({
+    titulo: "Mi mes y dos categorías",
+    bloques: [
+      { bloque: "disponible" }, { bloque: "cuotas" }, { bloque: "categoria", nombre: gastos[0].id },
+      { bloque: "categoria", nombre: gastos[1].id }, { bloque: "movimientos", nombre: gastos[0].name },
+    ],
+  })
+  assert.deepEqual(mezcla.pieces.map((p) => p.block), ["disponible", "cuotas", "categoria", "categoria", "movimientos"])
+  const [mes, , una, otraCategoria, ultimos] = mezcla.pieces
+  assert.deepEqual([mes], (await mostrar({ vista: "mes" })).pieces.slice(0, 1), "el bloque es el mismo de la pantalla")
+  assert.deepEqual(una, (await mostrar({ vista: "categoria", nombre: gastos[0].id })).pieces[0])
+  assert.notDeepEqual(una, otraCategoria)
+  assert.ok(ultimos.kind === "section" && ultimos.title === `Movimientos de ${gastos[0].name}`)
+
   const { result: lista } = await publico("tools/list")
   const tool = lista.tools.find((t: { name: string }) => t.name === "lucaplan_mostrar")
   const uri = tool._meta.ui.resourceUri
@@ -65,6 +85,10 @@ try {
     for (const vista of ["categoria", "credito", "cuenta"])
       await assert.rejects(ajeno(vista, nombres[vista]), /Todavía no hay ninguna/, `${vista} ajena`)
     for (const vista of CHAT_VIEWS.filter((v) => !nombres[v] && v !== "compra")) await ajeno(vista)
+    for (const bloque of Object.keys(nombreDe).concat("movimientos"))
+      await assert.rejects(
+        pluginFinanceExecutor.execute({ ...actor, userId: otra.id }, "lucaplan_mostrar", { bloques: [{ bloque, nombre: nombreDe[bloque] ?? gastos[0].id }] }),
+        /Todavía no hay ninguna/, `${bloque} ajeno`)
   } finally {
     await prisma.user.delete({ where: { id: otra.id } })
   }

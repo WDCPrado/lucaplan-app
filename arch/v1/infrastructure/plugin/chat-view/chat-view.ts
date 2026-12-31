@@ -31,6 +31,8 @@ import {
   limitShares,
 } from "../../../../../lib/plan-bars.ts"
 import { spendingLevel } from "../../../../../lib/spending-colors.ts"
+import type { ThirdPartyOverviewDTO } from "../../../application/finance-use-cases/third-party-fund-use-cases.ts"
+import type { ChatBlock } from "../../../../../lib/schemas/plugin.ts"
 
 type PeriodPlan = Awaited<ReturnType<typeof getPeriodPlan>>
 type Amount = { currency: CurrencyCode; amount: number }
@@ -72,7 +74,7 @@ export type Row = {
   steps?: Steps
   compare?: { before: number; now: number }
 }
-export type Piece =
+export type Piece = { block?: ChatBlock } & (
   | {
       kind: "hero"
       label: string
@@ -115,7 +117,14 @@ export type Piece =
       }[]
       empty?: string
     }
-export type ChatView = { title: string; pieces: Piece[]; notice?: string }
+)
+export type ChatView = {
+  title: string
+  heading?: string
+  custom?: true
+  pieces: Piece[]
+  notice?: string
+}
 
 export const noteMissingRate = (view: ChatView, missing: boolean): ChatView =>
   missing
@@ -241,6 +250,7 @@ function categoryRow(c: CategoryDTO): Row {
 function categoriesSection(budget: BudgetViewDTO, period: ChatPeriod): Piece {
   const over = overCategories(budget).length
   return {
+    block: "categorias",
     kind: "section",
     title: "Categorías",
     note: over ? `${over} sobre su tope` : undefined,
@@ -326,6 +336,7 @@ function earlierSection(payments: Payment[], period: ChatPeriod): Piece[] {
   if (!earlier.length) return []
   return [
     {
+      block: "atrasados",
       kind: "section",
       title: "De períodos anteriores",
       note: `Aparte, ${formatAmounts(sumByCurrency(earlier))} por confirmar`,
@@ -361,7 +372,7 @@ function paymentsSection(
   }
 }
 
-function movementsSection(
+export function movementsSection(
   title: string,
   transactions: TransactionDTO[]
 ): Piece {
@@ -428,6 +439,7 @@ export function monthHero(budget: BudgetViewDTO, period: ChatPeriod): Piece {
         : `Tendrás para gastar en ${inMonth(period)}`,
   }[status]
   return {
+    block: "disponible",
     kind: "hero",
     label,
     amount: amountOf(Math.abs(figure)),
@@ -495,6 +507,7 @@ export function budgetView(
     title: `Presupuesto de ${inMonth(period)}`,
     pieces: [
       {
+        block: "presupuesto",
         kind: "hero",
         label:
           globalLimit === null
@@ -552,6 +565,7 @@ export function purchaseView(
     title: `Si gastas ${formatCLP(purchase)}`,
     pieces: [
       {
+        block: "compra",
         kind: "hero",
         label:
           after < 0
@@ -672,6 +686,7 @@ export function categoryView(
     title: `${name} en ${inMonth(period)}`,
     pieces: [
       {
+        block: "categoria",
         kind: "hero",
         label,
         amount: amountOf(figure),
@@ -762,6 +777,7 @@ export function overspendView(
     title: `En cuánto te pasaste en ${inMonth(period)}`,
     pieces: [
       {
+        block: "exceso",
         kind: "hero",
         label: over.length
           ? `Te pasaste en ${plural(over.length, "categoría", "categorías")} por`
@@ -770,6 +786,7 @@ export function overspendView(
         facts: budgetFacts(budget, period),
       },
       {
+        block: "sobre_tope",
         kind: "section",
         title: "Dónde",
         note: month,
@@ -835,6 +852,7 @@ export function installmentsView(
     if (!months.length) return []
     return [
       {
+        block: "cuotas_por_mes",
         kind: "section",
         title:
           currency === "CLP"
@@ -862,6 +880,7 @@ export function installmentsView(
     title: "Tus cuotas",
     pieces: [
       {
+        block: "cuotas",
         kind: "section",
         title: "Cuotas",
         note: active.length
@@ -904,6 +923,7 @@ export function creditView(
     title: plan.description,
     pieces: [
       {
+        block: "credito",
         kind: "hero",
         label: plan.projected
           ? `Proyectado en ${plan.description}`
@@ -964,6 +984,7 @@ export function recurringView(plan: PeriodPlan, period: ChatPeriod): ChatView {
     pieces: [
       {
         ...section,
+        block: "recurrentes",
         ...(total > 0 && {
           bar: [
             {
@@ -991,6 +1012,7 @@ export function pendingView(all: Payment[], period: ChatPeriod): ChatView {
     title: `Qué falta pagar en ${inMonth(period)}`,
     pieces: [
       {
+        block: "pagos",
         ...paymentsSection(
           payments,
           period.today,
@@ -1058,6 +1080,7 @@ export function accountView(
   const charges = accountCharges(transactions, account.id)
   const hero: Piece = credit
     ? {
+        block: "cuenta",
         kind: "hero",
         label: `Cupo disponible en ${label}`,
         amount: amountOf(credit.available, credit.currency as CurrencyCode),
@@ -1087,6 +1110,7 @@ export function accountView(
         ],
       }
     : {
+        block: "cuenta",
         kind: "hero",
         label: `Saldo en ${label}`,
         amount: amountOf(cash!.amount, cash!.currency),
@@ -1116,6 +1140,7 @@ export function accountView(
     pieces: [
       hero,
       {
+        block: "uso_cuenta",
         kind: "section",
         title: `En qué la usaste en ${inMonth(period)}`,
         note: charges.total > 0 ? formatCLP(charges.total) : undefined,
@@ -1148,6 +1173,7 @@ export function accountsView(
     title: "Tus cuentas",
     pieces: [
       {
+        block: "cuentas",
         kind: "cards",
         title: "Cuentas",
         note: `Saldo neto ${formatCLP(liquidity.netPosition)}, sin contar tarjetas${liquidity.thirdPartyFunds > 0 ? ` ni ${formatCLP(liquidity.thirdPartyFunds)} de terceros` : ""}`,
@@ -1205,6 +1231,7 @@ export function incomeView(plan: PeriodPlan, period: ChatPeriod): ChatView {
     title: `Ingresos de ${inMonth(period)}`,
     pieces: [
       {
+        block: "ingresos",
         kind: "section",
         title: `Ingresos de ${inMonth(period)}`,
         note: totals.length
@@ -1297,6 +1324,7 @@ export function compareView(
     title: `${monthName(period.month)} contra ${previousName}`,
     pieces: [
       {
+        block: "comparar",
         kind: "section",
         title: `Contra ${previousName}`,
         note: `${diff === 0 ? "Lo mismo" : `${formatCLP(Math.abs(diff))} ${diff > 0 ? "más" : "menos"}`}${until}`,
@@ -1325,13 +1353,90 @@ export function compareView(
       },
       ...(risen
         ? [
-            movementsSection(
-              `Lo que más subió: ${risen.name}`,
-              risen.transactions
-            ),
+            {
+              ...movementsSection(
+                `Lo que más subió: ${risen.name}`,
+                risen.transactions
+              ),
+              block: "mayor_alza" as const,
+            },
           ]
         : []),
     ],
+  }
+}
+
+export function thirdPartyView({ accounts }: ThirdPartyOverviewDTO): ChatView {
+  const totals = (key: "reserved" | "shortfall") =>
+    formatAmounts(
+      sumByCurrency(
+        accounts.map((a) => ({
+          currency: a.currency as CurrencyCode,
+          amount: a[key],
+        }))
+      )
+    )
+  const funds = accounts.flatMap((a) =>
+    a.funds
+      .filter((f) => f.outstanding > 0)
+      .map((f) => ({
+        name: f.party,
+        detail: `${f.purpose} · ${a.bankName || a.name}`,
+        value: formatMoney(f.outstanding, f.currency as CurrencyCode),
+      }))
+  )
+  return {
+    title: "Fondos de terceros",
+    pieces: [
+      {
+        block: "terceros",
+        kind: "section",
+        title: "Plata de terceros",
+        note: funds.length ? `Apartado ${totals("reserved")}` : undefined,
+        empty: "No tienes plata de terceros apartada",
+        ...capped(funds),
+        ...(accounts.some((a) => a.shortfall > 0) && {
+          more: `Faltan ${totals("shortfall")} en el banco para cubrirla${funds.length > MAX_ROWS ? `. Y ${funds.length - MAX_ROWS} fondos más en Luca Plan` : ""}`,
+        }),
+      },
+    ],
+  }
+}
+
+const NOTHING: Partial<Record<ChatBlock, [title: string, empty: string]>> = {
+  atrasados: ["De períodos anteriores", "Nada pendiente de antes"],
+  cuotas_por_mes: ["Lo que vence cada mes", "No hay cuotas por vencer"],
+  mayor_alza: ["Lo que más subió", "Ninguna categoría encabeza el alza"],
+}
+
+const standaloneTitle = (block: ChatBlock, view: ChatView) =>
+  block === "sobre_tope"
+    ? "Sobre su tope"
+    : block === "uso_cuenta"
+      ? `En qué usaste ${view.title}`
+      : undefined
+
+export function composeView(
+  heading: string | undefined,
+  parts: { block: ChatBlock; view: ChatView }[]
+): ChatView {
+  const notice = parts.find((p) => p.view.notice)?.view.notice
+  return {
+    title: heading ?? "Tu pantalla de Luca Plan",
+    ...(heading && { heading }),
+    custom: true,
+    pieces: parts.flatMap(({ block, view }): Piece[] => {
+      const found = view.pieces.filter((p) => p.block === block)
+      if (!found.length) {
+        const [title, empty] = NOTHING[block] ?? [view.title, "Sin datos"]
+        return [{ block, kind: "section", title, empty, rows: [] }]
+      }
+      const title = standaloneTitle(block, view)
+      return found.map((p) =>
+        title && p.kind === "section" ? { ...p, title } : p
+      )
+    }),
+    ...(notice && { notice }),
   }
 }
 
@@ -1372,5 +1477,6 @@ export function chatViewText(view: ChatView): string {
         .join("\n")
     })
     .concat(view.notice ?? [])
-    .join("\n\n")
+    .reduce((text, part) => `${text}\n\n${part}`, view.heading ?? "")
+    .trimStart()
 }

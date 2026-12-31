@@ -1,6 +1,7 @@
 import { LOGO_PATH } from "../../../../../lib/logo.ts"
 
-export const CHAT_VIEW_URI = "ui://lucaplan/vista-1.html"
+export const CHAT_VIEW_URI = "ui://lucaplan/vista-2.html"
+export const CHAT_VIEW_URIS = [CHAT_VIEW_URI, "ui://lucaplan/vista-1.html"]
 export const CHAT_VIEW_MIME = "text/html;profile=mcp-app"
 
 const STYLE = String.raw`
@@ -28,10 +29,20 @@ body{padding:1px;color:var(--foreground);font:400 15px/22px "Plus Jakarta Sans",
 .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:8px 12px;margin-top:16px}
 .facts dt{font-size:12px;line-height:16px;color:var(--ink-3)}
 .facts dd{font-weight:600;overflow-wrap:anywhere}
+.title{padding:20px 16px 0;font-size:20px;line-height:28px}
+.title+.hero,.subtitle+.hero{margin-top:16px}
+.subtitle{padding:2px 16px 0;font-size:14px;line-height:20px;color:var(--ink-3)}
+.hero h2.label{font-family:"Plus Jakarta Sans",ui-sans-serif,system-ui,sans-serif;font-weight:400;letter-spacing:0}
+.figure{--hero:var(--card);--day-spent:var(--primary);--remaining:var(--success);--pace:var(--committed);--ring:var(--primary)}
+.figure .big{font-size:clamp(26px,9cqi,34px)}
+.figure .note{font-size:14px;line-height:20px;color:var(--ink-3)}
+.figure .bar{margin-top:14px}
+.figure .steps{margin-top:14px}
+.figure .columns i,.figure .steps .paid{background:var(--day-spent)}
 .body{display:grid;gap:32px;padding:20px 16px 24px}
 .body>*{min-width:0}
 .head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 12px;margin-bottom:14px}
-h2{font:600 17px/24px "Bricolage Grotesque",ui-sans-serif,system-ui,sans-serif;letter-spacing:-.01em;overflow-wrap:anywhere}
+h1,h2{font:600 17px/24px "Bricolage Grotesque",ui-sans-serif,system-ui,sans-serif;letter-spacing:-.01em;overflow-wrap:anywhere}
 .head span,.more,.empty,.message{font-size:14px;line-height:20px;color:var(--ink-3)}
 .more{margin-top:14px}
 ul{display:grid;gap:14px;padding:0;list-style:none}
@@ -50,7 +61,7 @@ ul{display:grid;gap:14px;padding:0;list-style:none}
 .low{background:var(--success)}.mid{background:var(--warning-bar)}.high,.over{background:var(--spent-high)}.committed{background:var(--committed-bar)}
 .spent{background:var(--day-spent)}.free{background:var(--remaining)}.buy{background:var(--foreground)}.accent{background:var(--primary)}
 .bar .committed:not(:first-child){margin-left:auto}
-.hero .bar .committed:not(:first-child){margin-left:0}
+.hero .bar .committed:not(:first-child),.figure .bar .committed:not(:first-child){margin-left:0}
 .steps{display:flex;gap:3px;height:8px;margin:7px 3px 0}
 .steps i{flex:1;background:var(--track);transform:skewX(-14deg)}
 .steps .paid{background:var(--ink-2)}.steps .due{background:var(--committed-bar)}
@@ -89,8 +100,12 @@ ul{display:grid;gap:14px;padding:0;list-style:none}
 .hero{padding:24px 24px 20px}
 .body{padding:24px}
 .body.two{grid-template-columns:1fr 1fr;gap:32px 40px}
+.body>.wide{grid-column:1/-1}
+.title{padding:24px 24px 0}
+.subtitle{padding:2px 24px 0}
 .cards{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
 .days{gap:5px}
+.figure:not(.wide) .days{gap:2px}
 .foot{padding:0 24px}
 }
 @media (prefers-reduced-motion:reduce){.up,.grow,.in{animation:none}}
@@ -180,11 +195,11 @@ function countUp(node, amount) {
   }
   requestAnimationFrame(frame)
 }
-function hero(piece) {
+function hero(piece, inner, titled) {
   const big = el("p", "big")
   countUp(big, piece.amount)
-  return el("section", "hero",
-    el("p", "label", piece.label), big,
+  return el("section", inner ? "figure" : "hero",
+    el(inner || titled ? "h2" : "p", inner ? "" : "label", piece.label), big,
     piece.note && el("p", "note", piece.note),
     ...(piece.days ? days(piece.days) : []),
     piece.bar && bar(piece.bar),
@@ -255,11 +270,23 @@ function show(result) {
   if (result?.isError || !Array.isArray(view?.pieces))
     return message("No pude mostrar esta pantalla. La respuesta sigue en el chat.")
   root.setAttribute("aria-label", view.title)
-  const heroes = view.pieces.filter((p) => p.kind === "hero")
-  const rest = view.pieces.filter((p) => p.kind !== "hero")
+  const lead = view.pieces[0]?.kind === "hero" ? view.pieces[0] : null
+  const rest = lead ? view.pieces.slice(1) : view.pieces
+  const draw = (p) => p.kind === "hero" ? hero(p, true) : p.kind === "cards" ? cards(p) : section(p)
+  const nodes = rest.map(draw)
+  if (view.custom) {
+    let left = true
+    rest.forEach((p, i) => {
+      const wide = p.kind === "cards" || (left && (!rest[i + 1] || rest[i + 1].kind === "cards"))
+      if (wide) nodes[i].classList.add("wide")
+      left = wide || !left
+    })
+  }
   root.replaceChildren(
-    ...heroes.map(hero),
-    ...(rest.length ? [el("div", rest.length > 1 ? "body two" : "body", ...rest.map((p) => (p.kind === "cards" ? cards(p) : section(p))))] : []),
+    ...(view.heading ? [el("h1", "title", view.heading)] : []),
+    ...(view.subheading ? [el("p", "subtitle", view.subheading)] : []),
+    ...(lead ? [hero(lead, false, !!view.heading)] : []),
+    ...(rest.length ? [el("div", rest.length > 1 ? "body two" : "body", ...nodes)] : []),
     ...(view.notice ? [el("p", "message", view.notice)] : []),
     foot()
   )
@@ -337,9 +364,9 @@ export function chatViewHtml(origin: string): string {
 </html>`
 }
 
-export function chatViewResource(origin: string) {
+export function chatViewResource(origin: string, uri = CHAT_VIEW_URI) {
   return {
-    uri: CHAT_VIEW_URI,
+    uri,
     mimeType: CHAT_VIEW_MIME,
     text: chatViewHtml(origin),
     _meta: { ui: { csp: { resourceDomains: [origin] }, prefersBorder: false } },
